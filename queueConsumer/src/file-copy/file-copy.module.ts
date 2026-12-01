@@ -9,6 +9,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FileCopyProcessor } from './file-copy.processor';
 import { FileCopyService } from './file-copy.service';
+import { LostCopiesProvider } from './lost-copies.provider';
 
 @Module({
     imports: [
@@ -20,7 +21,7 @@ import { FileCopyService } from './file-copy.service';
         BullModule.registerQueue({ name: 'trigger-queue' }),
         StorageModule,
     ],
-    providers: [FileCopyService, FileCopyProcessor],
+    providers: [FileCopyService, FileCopyProcessor, LostCopiesProvider],
     // the cleanup of failed uploads looks for the jobs of pending copies
     exports: [BullModule],
 })

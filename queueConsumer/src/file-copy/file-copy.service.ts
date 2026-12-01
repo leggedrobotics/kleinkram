@@ -64,7 +64,7 @@ export class FileCopyService {
                 state: FileState.UPLOADING,
                 deletedAt: IsNull(),
             },
-            { state: FileState.ERROR, stateComment },
+            { state: FileState.ERROR, stateComment, copySourceUuid: null },
         );
     }
 
@@ -120,7 +120,11 @@ export class FileCopyService {
                     // an update by criteria also matches soft-deleted rows
                     deletedAt: IsNull(),
                 },
-                { state: FileState.OK, stateComment: null },
+                {
+                    state: FileState.OK,
+                    stateComment: null,
+                    copySourceUuid: null,
+                },
             );
             if (!update.affected) return false;
 

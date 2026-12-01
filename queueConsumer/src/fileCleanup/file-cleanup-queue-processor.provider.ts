@@ -19,8 +19,9 @@ import { Queue } from 'bull';
 import { Redis } from 'ioredis';
 import crypto from 'node:crypto';
 import Redlock from 'redlock';
-import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
+import { IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
 import logger from '../logger';
+import { deleteCanceledUpload } from './canceled-uploads';
 import { failStaleUploads } from './failed-uploads';
 import { reconcileStorage } from './storage-reconciliation';
 
@@ -229,30 +230,18 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     logger.debug(
                         `Cleaning up ${String(canceledUploads.length)} canceled uploads`,
                     );
-                    const canceledUuids = canceledUploads.map((f) => f.uuid);
-                    await this.queueRepository
-                        .softDelete({
-                            identifier: In(canceledUuids),
-                        })
-                        .catch((error: unknown) => {
-                            logger.error(
-                                `Failed to soft-delete ingestion jobs for canceled uploads: ${String(error)}`,
-                            );
-                        });
-
                     await Promise.all(
                         canceledUploads.map(async (file) => {
                             try {
-                                await this.dataStorage
-                                    .deleteFile(file.uuid)
-                                    .catch((error: unknown) => {
-                                        logger.error(
-                                            `Failed to delete S3 object for ${file.uuid}: ${String(error)}`,
-                                        );
-                                    });
-                                await this.fileRepository.softDelete({
-                                    uuid: file.uuid,
-                                    state: FileState.CANCELED,
+                                const deleted = await deleteCanceledUpload(
+                                    this.fileRepository,
+                                    this.dataStorage,
+                                    file.uuid,
+                                    logger,
+                                );
+                                if (!deleted) return;
+                                await this.queueRepository.softDelete({
+                                    identifier: file.uuid,
                                 });
                             } catch (error: unknown) {
                                 logger.error(
