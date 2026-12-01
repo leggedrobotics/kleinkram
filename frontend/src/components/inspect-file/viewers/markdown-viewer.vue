@@ -1,6 +1,6 @@
 <template>
     <div class="bg-white rounded-borders border-solid q-pa-md">
-        <div class="row justify-end q-mb-sm">
+        <div v-if="!bare" class="row justify-end q-mb-sm">
             <q-btn-toggle
                 v-model="mode"
                 dense
@@ -66,8 +66,10 @@ const properties = withDefaults(
         content: string;
         /** Set when `content` is only the leading slice of a larger file. */
         truncated?: boolean;
+        /** Only the rendered text, without the source toggle and copy button. */
+        bare?: boolean;
     }>(),
-    { truncated: false },
+    { truncated: false, bare: false },
 );
 
 const mode = ref<'rendered' | 'source'>('rendered');

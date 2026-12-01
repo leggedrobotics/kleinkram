@@ -11,17 +11,14 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
-import { QueryFailedError, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
+import { isUniqueViolation } from './database-errors';
 
 const README_CHANGED_MESSAGE =
     'The README was changed by someone else in the meantime';
 
 /** Concurrent saves without a base version retry on the next version. */
 const MAX_ATTEMPTS = 5;
-
-const isUniqueViolation = (error: unknown): boolean =>
-    error instanceof QueryFailedError &&
-    (error.driverError as { code?: string }).code === '23505';
 
 @Injectable()
 export class ProjectReadmeService {

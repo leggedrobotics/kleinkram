@@ -172,10 +172,10 @@
                     <q-tab
                         name="info"
                         label="Project Info"
-                        :disable="!hasReadme"
-                        :style="hasReadme ? 'color: #222' : undefined"
+                        :disable="!isInfoAvailable"
+                        :style="isInfoAvailable ? 'color: #222' : undefined"
                     >
-                        <q-tooltip v-if="!hasReadme && !isReadmePending">
+                        <q-tooltip v-if="!isInfoAvailable && !isReadmePending">
                             This project has no README
                         </q-tooltip>
                     </q-tab>
@@ -219,7 +219,13 @@
                 style="background: transparent"
             >
                 <q-tab-panel name="info" class="q-pa-none">
-                    <ProjectInfo :project-uuid="projectUuid" class="q-mt-lg" />
+                    <!-- keyed: an edit must never end up in another project -->
+                    <ProjectInfo
+                        :key="projectUuid ?? ''"
+                        :project-uuid="projectUuid"
+                        :can-edit="canEditReadme"
+                        class="q-mt-lg"
+                    />
                 </q-tab-panel>
 
                 <q-tab-panel name="missions" class="q-pa-none">
@@ -246,6 +252,7 @@ import { useProjectReadme } from 'src/composables/use-project-readme';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import {
     canDeleteProject,
+    canModifyProject,
     registerNoPermissionErrorHandler,
     usePermissionsQuery,
     useProjectQuery,
@@ -265,7 +272,13 @@ registerNoPermissionErrorHandler(isLoadingError, projectUuid, 'project', error);
 const { data: permissions } = usePermissionsQuery();
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 
-const { hasReadme, isPending: isReadmePending } = useProjectReadme(projectUuid);
+const { readme, isPending: isReadmePending } = useProjectReadme(projectUuid);
+
+const canEditReadme = computed(() =>
+    canModifyProject(projectUuid.value, permissions.value),
+);
+/** Without a README, the tab is where those who may can add one. */
+const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
 
 /**
  * Without a tab in the URL the project opens on its README, or on its
@@ -282,7 +295,8 @@ const activeTab = computed({
             return 'missions';
         }
         if (isReadmePending.value) return '';
-        return hasReadme.value ? 'info' : 'missions';
+        const showInfo = requested ? isInfoAvailable.value : !!readme.value;
+        return showInfo ? 'info' : 'missions';
     },
     set: (value: string) => {
         void $router.replace({

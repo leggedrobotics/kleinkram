@@ -1,26 +1,10 @@
 import type { FileDto } from '@kleinkram/api-dto/types/file/file.dto';
-import { FileState, FileType } from '@kleinkram/shared';
+import { FileState, FileType, pickReadme } from '@kleinkram/shared';
 import { useQuery } from '@tanstack/vue-query';
 import { downloadFile, fetchFilteredFiles } from 'src/services/queries/file';
 import { fetchTextPreview, TextPreview } from 'src/services/text-preview';
+import { Readme } from 'src/types/readme';
 import { computed, Ref } from 'vue';
-
-const README_PATTERN = /^readme\.md$/i;
-
-/**
- * Picks the mission's readme from the lookup's candidates, keeping only an
- * exact `readme.md` name in any casing. With several casings present,
- * `README.md` wins.
- */
-export function pickReadme(files: FileDto[]): FileDto | undefined {
-    const candidates = files.filter((file) =>
-        README_PATTERN.test(file.filename),
-    );
-    return (
-        candidates.find((file) => file.filename === 'README.md') ??
-        candidates.toSorted((a, b) => a.filename.localeCompare(b.filename))[0]
-    );
-}
 
 const PAGE_SIZE = 100;
 
@@ -80,6 +64,33 @@ export function useMissionReadme(missionUuid: Ref<string | undefined>) {
     };
 }
 
+async function fetchReadmeContent(fileUuid: string): Promise<TextPreview> {
+    const url = await downloadFile(fileUuid, false, true);
+    const preview = await fetchTextPreview(url);
+    if (!preview) throw new Error('Could not load the readme');
+    return preview;
+}
+
+const toReadme = (file: FileDto, preview: TextPreview): Readme => ({
+    content: preview.text,
+    // every file has a version, the type only allows for older servers
+    version: file.versionUuid ?? file.uuid,
+    truncated: preview.truncated,
+    updatedAt: file.activeVersion?.createdAt ?? file.createdAt,
+    updatedBy: undefined,
+});
+
+/**
+ * The README of a mission as it is saved right now, past the cache.
+ */
+export async function fetchLatestReadme(
+    missionUuid: string,
+): Promise<Readme | undefined> {
+    const file = pickReadme(await fetchReadmeCandidates(missionUuid));
+    if (!file) return undefined;
+    return toReadme(file, await fetchReadmeContent(file.uuid));
+}
+
 /**
  * Loads a README's text (at most the text preview cap). Called from the
  * Mission Info tab, so opening Files or Action Executions directly never
@@ -87,26 +98,25 @@ export function useMissionReadme(missionUuid: Ref<string | undefined>) {
  */
 export function useReadmeContent(readme: Ref<FileDto | undefined>) {
     const contentQuery = useQuery({
-        // The hash changes when the file is replaced, so a new upload is
-        // never served from the cache of the old one.
+        // The version and hash change when the file is replaced, so a new
+        // upload is never served from the cache of the old one.
         queryKey: computed(() => [
             'files',
             'readmeContent',
             readme.value?.uuid,
+            readme.value?.versionUuid,
             readme.value?.hash,
         ]),
-        queryFn: async (): Promise<TextPreview> => {
-            const uuid = readme.value?.uuid ?? '';
-            const url = await downloadFile(uuid, false, true);
-            const preview = await fetchTextPreview(url);
-            if (!preview) throw new Error('Could not load the readme');
-            return preview;
-        },
+        queryFn: () => fetchReadmeContent(readme.value?.uuid ?? ''),
         enabled: computed(() => !!readme.value),
     });
 
     return {
-        content: computed(() => contentQuery.data.value),
+        content: computed(() =>
+            readme.value && contentQuery.data.value
+                ? toReadme(readme.value, contentQuery.data.value)
+                : undefined,
+        ),
         isLoading: contentQuery.isLoading,
         error: contentQuery.error,
     };

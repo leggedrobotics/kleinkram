@@ -1,9 +1,6 @@
 import type { ProjectReadmeDto } from '@kleinkram/api-dto';
 import { MissionEntity, UserEntity } from '@kleinkram/backend-common';
-import {
-    AccessGroupRights,
-    PROJECT_README_MAX_LENGTH,
-} from '@kleinkram/shared';
+import { AccessGroupRights, README_MAX_LENGTH } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import { getAuthHeaders } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
@@ -140,13 +137,13 @@ describe('Project README', () => {
             '',
             'a\0b',
             null,
-            'x'.repeat(PROJECT_README_MAX_LENGTH + 1),
+            'x'.repeat(README_MAX_LENGTH + 1),
         ]) {
             expect(await save(user, projectUuid, { content })).toBe(400);
         }
         expect(
             await save(user, projectUuid, {
-                content: 'x'.repeat(PROJECT_README_MAX_LENGTH),
+                content: 'x'.repeat(README_MAX_LENGTH),
             }),
         ).toBe(200);
     });

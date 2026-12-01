@@ -1,5 +1,5 @@
 import { UserDto } from '@api-dto/user/user.dto';
-import { PROJECT_README_MAX_LENGTH } from '@kleinkram/shared';
+import { README_MAX_LENGTH } from '@kleinkram/shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose, Type } from 'class-transformer';
 import {
@@ -53,11 +53,11 @@ export class ProjectReadmeDto {
 export class UpdateProjectReadmeDto {
     @ApiProperty({
         description: 'The README in Markdown',
-        maxLength: PROJECT_README_MAX_LENGTH,
+        maxLength: README_MAX_LENGTH,
     })
     @IsString()
     @IsNotEmpty()
-    @MaxLength(PROJECT_README_MAX_LENGTH)
+    @MaxLength(README_MAX_LENGTH)
     // Postgres cannot store it
     @NotContains('\0', { message: 'content must not contain NUL characters' })
     content!: string;
