@@ -11,6 +11,7 @@ import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/inge
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 import {
     findNewestUpload,
+    lockFile,
     resolveUploadedFileUuid,
 } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
@@ -878,6 +879,17 @@ export class FileLifecycleService implements OnModuleInit {
                     await manager.transaction(async (nestedManager) => {
                         let file: FileEntity;
                         if (existingFile?.state === FileState.CANCELED) {
+                            // Two retries, or a retry and a late confirm of
+                            // the canceled attempt, must not overlap.
+                            const locked = await lockFile(
+                                nestedManager,
+                                existingFile.uuid,
+                            );
+                            if (locked?.state !== FileState.CANCELED) {
+                                throw new ConflictException(
+                                    'An upload for this file is already in progress',
+                                );
+                            }
                             existingFile.state = FileState.UPLOADING;
                             existingFile.creator = user;
                             existingFile.date = new Date();
@@ -1015,22 +1027,27 @@ export class FileLifecycleService implements OnModuleInit {
 
         await Promise.all(
             uuids.map(async (uuid) => {
-                const manager = this.fileRepository.manager;
-                const fileUuid = await resolveUploadedFileUuid(manager, uuid);
-                const newest = await findNewestUpload(manager, fileUuid);
-                // an attempt that was retried cannot cancel the retry
-                if (fileUuid !== uuid && newest?.uuid !== uuid) return;
+                await this.dataSource.transaction(async (manager) => {
+                    const fileUuid = await resolveUploadedFileUuid(
+                        manager,
+                        uuid,
+                    );
+                    if (!(await lockFile(manager, fileUuid))) return;
+                    // an attempt that was retried cannot cancel the retry
+                    const newest = await findNewestUpload(manager, fileUuid);
+                    if (fileUuid !== uuid && newest?.uuid !== uuid) return;
 
-                // Only an unfinished upload can be canceled. In one statement,
-                // so that it cannot overlap with a confirm.
-                await this.fileRepository.update(
-                    {
-                        uuid: fileUuid,
-                        mission: { uuid: missionUUID },
-                        state: FileState.UPLOADING,
-                    },
-                    { state: FileState.CANCELED },
-                );
+                    // only an unfinished upload can be canceled
+                    await manager.update(
+                        FileEntity,
+                        {
+                            uuid: fileUuid,
+                            mission: { uuid: missionUUID },
+                            state: FileState.UPLOADING,
+                        },
+                        { state: FileState.CANCELED },
+                    );
+                });
             }),
         );
     }

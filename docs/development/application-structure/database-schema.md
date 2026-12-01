@@ -664,12 +664,19 @@ object there. Storage credentials cannot be revoked, so this is what keeps
 them from changing the content later. A retry is a new attempt with a new
 key, out of reach of the credentials of the one before.
 
+### Indices
+
+| Index Definition                |
+| :------------------------------ |
+| `@Index(['file', 'createdAt'])` |
+
 ### Columns
 
-| Column     | Type                                          | Constraints  | Description                                                    |
-| :--------- | :-------------------------------------------- | :----------- | :------------------------------------------------------------- |
-| `file`     | [FileEntity](#fileentity-file_entity) \| null | FK, Nullable | Null once the file row is gone; the object may still be there. |
-| `sealedAt` | `timestamp`                                   | Nullable     | When the object was moved to the key the file is served from.  |
+| Column          | Type                                          | Constraints  | Description                                                                                                                                                                      |
+| :-------------- | :-------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`          | [FileEntity](#fileentity-file_entity) \| null | FK, Nullable | Null once the file row is gone; the object may still be there.                                                                                                                   |
+| `sealStartedAt` | `timestamp`                                   | Nullable     | When the object was found under the key of this attempt, just before it was moved. Only with this set can an object that is already at the final key be the one of this attempt. |
+| `sealedAt`      | `timestamp`                                   | Nullable     | When the object was moved to the key the file is served from.                                                                                                                    |
 
 ---
 

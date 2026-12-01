@@ -11,6 +11,7 @@ import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/inge
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 import {
     findNewestUpload,
+    lockFile,
     resolveUploadedFileUuid,
 } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
@@ -102,8 +103,9 @@ export const parseQueueStateFilter = (
  * nothing can be written to its key anymore long before that.
  */
 const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const UPLOAD_CLEANUP_BATCH_SIZE = 5000;
+const UPLOAD_CLEANUP_BATCH_SIZE = 1000;
 
+const UPLOAD_SUPERSEDED_MESSAGE = 'The upload was started again';
 const UPLOAD_CANCELED_MESSAGE = 'Cannot confirm a canceled upload';
 const UPLOAD_MISSING_MESSAGE = 'File not found in storage. Upload it again.';
 
@@ -252,31 +254,68 @@ export class QueueService implements OnModuleInit {
 
     /**
      * Moves the object of an upload from the key the uploader can write to
-     * the key the file is served from. From here on, its content is final.
+     * the key the file is served from, and records the result. From here on,
+     * its content is final.
+     *
+     * All of it holds the lock of the file, so it cannot overlap with a
+     * cancel, with a retry, or with the confirm of another attempt.
      */
     private async sealUpload(
-        uploadUuid: string,
-        storageKey: string,
-    ): Promise<void> {
-        await this.fileRepository.manager.transaction(async (manager) => {
-            const upload = await manager.findOne(UploadEntity, {
-                where: { uuid: uploadUuid },
-                lock: { mode: 'pessimistic_write' },
-            });
-            if (!upload || upload.sealedAt) return;
-
-            const received = await this.dataStorage.getFileInfo(uploadUuid);
-            if (received) {
-                await this.dataStorage.moveFile(uploadUuid, storageKey);
-            } else if (!(await this.dataStorage.getFileInfo(storageKey))) {
-                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
-            }
-            // else: moved by a confirm that failed before it was recorded
-            await manager.update(
+        upload: UploadEntity,
+        file: FileEntity,
+        md5: string,
+    ): Promise<number> {
+        // Committed on its own: it has to survive a crash right after the move.
+        if (await this.dataStorage.getFileInfo(upload.uuid)) {
+            await this.fileRepository.manager.update(
                 UploadEntity,
-                { uuid: uploadUuid },
-                { sealedAt: new Date() },
+                { uuid: upload.uuid, sealedAt: IsNull() },
+                { sealStartedAt: new Date() },
             );
+        }
+
+        return this.fileRepository.manager.transaction(async (manager) => {
+            const locked = await lockFile(manager, file.uuid);
+            if (!locked || locked.state === FileState.CANCELED) {
+                throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+            }
+            const current = await findNewestUpload(manager, file.uuid);
+            if (current?.uuid !== upload.uuid) {
+                throw new ConflictException(UPLOAD_SUPERSEDED_MESSAGE);
+            }
+
+            if (!current.sealedAt) {
+                if (await this.dataStorage.getFileInfo(upload.uuid)) {
+                    await this.dataStorage.moveFile(upload.uuid, file.uuid);
+                } else if (!current.sealStartedAt) {
+                    throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+                }
+                // else: moved by a confirm that failed before recording it
+            }
+            const info = await this.dataStorage.getFileInfo(file.uuid);
+            if (!info) throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+
+            // a confirm that is repeated does not change what was recorded
+            if (!current.sealedAt) {
+                await manager.update(
+                    UploadEntity,
+                    { uuid: upload.uuid },
+                    { sealedAt: new Date() },
+                );
+                await manager.update(
+                    FileEntity,
+                    { uuid: file.uuid },
+                    {
+                        state:
+                            locked.state === FileState.UPLOADING
+                                ? FileState.OK
+                                : locked.state,
+                        size: info.size,
+                        hash: md5,
+                    },
+                );
+            }
+            return info.size;
         });
     }
 
@@ -286,29 +325,41 @@ export class QueueService implements OnModuleInit {
      */
     @Cron(CronExpression.EVERY_DAY_AT_4AM)
     async cleanupUploads(): Promise<void> {
-        const uploads = await this.fileRepository.manager.find(UploadEntity, {
-            where: {
-                createdAt: LessThan(new Date(Date.now() - UPLOAD_MAX_AGE_MS)),
-            },
-            order: { createdAt: 'ASC' },
-            take: UPLOAD_CLEANUP_BATCH_SIZE,
-        });
-        for (const { uuid, sealedAt } of uploads) {
-            try {
-                if (sealedAt && (await this.dataStorage.getFileInfo(uuid))) {
-                    logger.error(
-                        `SECURITY: something was written to the key of upload ${uuid} after it was confirmed, removing it`,
-                    );
-                }
-                await this.dataStorage.deleteFile(uuid);
-                await this.fileRepository.manager.delete(UploadEntity, {
-                    uuid,
-                });
-            } catch (error: unknown) {
+        const createdAt = LessThan(new Date(Date.now() - UPLOAD_MAX_AGE_MS));
+        let failed = 0;
+        for (;;) {
+            const uploads = await this.fileRepository.manager.find(
+                UploadEntity,
+                {
+                    where: { createdAt },
+                    order: { createdAt: 'ASC', uuid: 'ASC' },
+                    skip: failed,
+                    take: UPLOAD_CLEANUP_BATCH_SIZE,
+                },
+            );
+            if (uploads.length === 0) return;
+            for (const upload of uploads) {
+                if (!(await this.cleanupUpload(upload))) failed++;
+            }
+        }
+    }
+
+    private async cleanupUpload({
+        uuid,
+        sealedAt,
+    }: UploadEntity): Promise<boolean> {
+        try {
+            if (sealedAt && (await this.dataStorage.getFileInfo(uuid))) {
                 logger.error(
-                    `Cleaning up upload ${uuid} failed: ${String(error)}`,
+                    `SECURITY: something was written to the key of upload ${uuid} after it was confirmed, removing it`,
                 );
             }
+            await this.dataStorage.deleteFile(uuid);
+            await this.fileRepository.manager.delete(UploadEntity, { uuid });
+            return true;
+        } catch (error: unknown) {
+            logger.error(`Cleaning up upload ${uuid} failed: ${String(error)}`);
+            return false;
         }
     }
 
@@ -334,7 +385,7 @@ export class QueueService implements OnModuleInit {
         }
         const newest = await findNewestUpload(manager, file.uuid);
         if (newest && newest.uuid !== upload?.uuid) {
-            throw new ConflictException('The upload was started again');
+            throw new ConflictException(UPLOAD_SUPERSEDED_MESSAGE);
         }
 
         let job = await this.queueRepository.findOne({
@@ -368,38 +419,10 @@ export class QueueService implements OnModuleInit {
             );
         }
 
-        // uploads from before attempts had a key of their own have none
-        if (upload) await this.sealUpload(upload.uuid, file.uuid);
-
-        const fileInfo = await this.dataStorage
-            .getFileInfo(file.uuid)
-            .catch((error: unknown): void => {
-                logger.error(
-                    `Error in getFileInfo for ${file.uuid}: ${error instanceof Error ? error.message : String(error)}`,
-                    error,
-                );
-                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
-            });
-
-        // the object never arrived: the client has to upload it again, so
-        // this is a conflict with the file's state, not a server error
-        if (!fileInfo) {
-            logger.warn(
-                `Upload confirmed for ${file.uuid}, but no object found`,
-            );
-            throw new ConflictException(UPLOAD_MISSING_MESSAGE);
-        }
-
-        if (file.state === FileState.UPLOADING) file.state = FileState.OK;
-        file.size = fileInfo.size;
-        file.hash = md5;
-        // in one statement, so that it cannot overlap with a cancel
-        const confirmed = await this.fileRepository.update(
-            { uuid: file.uuid, state: Not(FileState.CANCELED) },
-            { state: file.state, size: file.size, hash: file.hash },
-        );
-        if (confirmed.affected === 0) {
-            throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+        if (upload) {
+            await this.sealUpload(upload, file, md5);
+        } else {
+            await this.confirmUnsealedUpload(file, md5);
         }
 
         job.state = QueueState.AWAITING_PROCESSING;
@@ -426,6 +449,49 @@ export class QueueService implements OnModuleInit {
         );
 
         await this.triggerService.addFileEvent(file.uuid, TriggerEvent.UPLOAD);
+    }
+
+    /**
+     * Confirms an upload that was reserved before attempts had a key of their
+     * own: its object was uploaded straight to the key it is served from.
+     */
+    private async confirmUnsealedUpload(
+        file: FileEntity,
+        md5: string,
+    ): Promise<void> {
+        const fileInfo = await this.dataStorage
+            .getFileInfo(file.uuid)
+            .catch((error: unknown): void => {
+                logger.error(
+                    `Error in getFileInfo for ${file.uuid}: ${error instanceof Error ? error.message : String(error)}`,
+                    error,
+                );
+                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+            });
+
+        // the object never arrived: the client has to upload it again, so
+        // this is a conflict with the file's state, not a server error
+        if (!fileInfo) {
+            logger.warn(
+                `Upload confirmed for ${file.uuid}, but no object found`,
+            );
+            throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+        }
+
+        const confirmed = await this.fileRepository.update(
+            { uuid: file.uuid, state: Not(FileState.CANCELED) },
+            {
+                state:
+                    file.state === FileState.UPLOADING
+                        ? FileState.OK
+                        : file.state,
+                size: fileInfo.size,
+                hash: md5,
+            },
+        );
+        if (confirmed.affected === 0) {
+            throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+        }
     }
 
     async active(
