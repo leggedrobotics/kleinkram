@@ -1,5 +1,9 @@
 import { FileSource, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
-import { IsNoValidUUID, IsValidFileName } from '@kleinkram/validation';
+import {
+    IsNoValidUUID,
+    IsValidFileName,
+    NormalizeUuid,
+} from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     ArrayMaxSize,
@@ -31,6 +35,7 @@ export class TemporaryAccessRequestDto {
         description:
             'UUID of the mission for which to generate temporary access',
     })
+    @NormalizeUuid()
     missionUUID!: string;
 
     @IsEnum(FileSource)

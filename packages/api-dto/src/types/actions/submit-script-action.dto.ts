@@ -1,5 +1,5 @@
 import { MAX_ACTION_SCRIPT_BYTES } from '@kleinkram/shared';
-import { SCRIPT_FILENAME_REGEX } from '@kleinkram/validation';
+import { NormalizeUuid, SCRIPT_FILENAME_REGEX } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     IsNumber,
@@ -24,6 +24,7 @@ const SCRIPT_FILENAME_PATTERN = SCRIPT_FILENAME_REGEX;
 export class SubmitScriptActionDto {
     @ApiProperty({ description: 'Mission the script should run on.' })
     @IsString()
+    @NormalizeUuid()
     missionUUID!: string;
 
     @ApiProperty({

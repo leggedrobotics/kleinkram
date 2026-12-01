@@ -1,4 +1,5 @@
 import { IsAtLeastOnePresent } from '@api-dto/metadata/update-mission-metadata.dto';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsOptional, IsUUID } from 'class-validator';
 
@@ -19,6 +20,7 @@ export class AddMetadataTypeQueryDto {
             'Deprecated alias for metadataTypeUUID. Ignored when ' +
             'metadataTypeUUID is given.',
     })
+    @NormalizeUuid()
     tagTypeUUID?: string;
 
     @IsOptional()
@@ -27,6 +29,7 @@ export class AddMetadataTypeQueryDto {
         required: false,
         description: 'The metadata type to add to the project.',
     })
+    @NormalizeUuid()
     metadataTypeUUID?: string;
 }
 

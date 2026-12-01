@@ -1,4 +1,5 @@
 import { IsAtLeastOnePresent } from '@api-dto/metadata/update-mission-metadata.dto';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { IsArray, IsBoolean, IsOptional, IsUUID } from 'class-validator';
 
@@ -24,6 +25,7 @@ export class UpdateMetadataTypesBodyDto {
             'Deprecated alias for metadataTypeUUIDs. Ignored when ' +
             'metadataTypeUUIDs is given.',
     })
+    @NormalizeUuid()
     tagTypeUUIDs?: string[];
 
     @IsOptional()
@@ -36,6 +38,7 @@ export class UpdateMetadataTypesBodyDto {
             'The complete new set of required metadata types. Pass an empty ' +
             'array to clear them.',
     })
+    @NormalizeUuid()
     metadataTypeUUIDs?: string[];
 }
 

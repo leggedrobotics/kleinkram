@@ -3,6 +3,7 @@ import {
     GRANTABLE_ACCESS_GROUP_RIGHTS,
     MAX_ACCESS_GROUP_BATCH_SIZE,
 } from '@kleinkram/shared';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -18,6 +19,7 @@ import {
 export class AccessGroupProjectRightsDto {
     @IsUUID()
     @ApiProperty({ description: 'Project UUID', format: 'uuid' })
+    @NormalizeUuid()
     projectUuid!: string;
 
     @IsIn(GRANTABLE_ACCESS_GROUP_RIGHTS)

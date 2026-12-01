@@ -1,6 +1,11 @@
 import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
-import { IsValidName } from '@kleinkram/validation';
+import {
+    IsValidName,
+    NormalizeUuid,
+    normalizeUuid,
+} from '@kleinkram/validation';
+import { Transform } from 'class-transformer';
 import {
     IsArray,
     IsBoolean,
@@ -8,6 +13,21 @@ import {
     IsOptional,
     IsString,
 } from 'class-validator';
+
+/**
+ * `accessGroupUUID` and `userUuid` are the only strings of an entry. With
+ * `enableImplicitConversion` class-transformer hands over each entry as an
+ * array with these as named properties, so arrays aren't skipped here.
+ */
+const normalizeUuidValues = (entry: unknown): unknown =>
+    entry !== null && typeof entry === 'object'
+        ? Object.fromEntries(
+              Object.entries(entry).map(([key, value]): [string, unknown] => [
+                  key,
+                  normalizeUuid(value as unknown),
+              ]),
+          )
+        : entry;
 
 /** Fields shared by creating and updating a project, everything but the name. */
 export class ProjectFieldsDto {
@@ -26,6 +46,7 @@ export class ProjectFieldsDto {
     /** Uuids of the metadata types every mission of the project must set. */
     @IsArray()
     @IsOptional()
+    @NormalizeUuid()
     requiredMetadataTypes?: string[];
 
     /**
@@ -34,10 +55,16 @@ export class ProjectFieldsDto {
      */
     @IsArray()
     @IsOptional()
+    @NormalizeUuid()
     requiredTags?: string[];
 
     @IsOptional()
     @IsArray()
+    @Transform(({ value }: { value: unknown }) =>
+        Array.isArray(value)
+            ? value.map((entry: unknown) => normalizeUuidValues(entry))
+            : value,
+    )
     accessGroups?: (
         | { accessGroupUUID: string; rights: AccessGroupRights }
         | { userUuid: string; rights: AccessGroupRights }
@@ -45,6 +72,7 @@ export class ProjectFieldsDto {
 
     @IsOptional()
     @IsArray()
+    @NormalizeUuid()
     removedDefaultGroups?: string[];
 }
 

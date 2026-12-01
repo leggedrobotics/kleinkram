@@ -1,4 +1,5 @@
 import { MAX_ACCESS_GROUP_BATCH_SIZE } from '@kleinkram/shared';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import {
@@ -30,6 +31,7 @@ export class AddUsersToAccessGroupDto {
         maxItems: MAX_ACCESS_GROUP_BATCH_SIZE,
         uniqueItems: true,
     })
+    @NormalizeUuid()
     userUuids!: string[];
 
     @ApiProperty({

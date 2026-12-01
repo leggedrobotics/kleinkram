@@ -228,6 +228,52 @@ describe('Move Files', () => {
         expect(moved.filename).toBe('taken_1.bag');
     }, 30_000);
 
+    test('should move and rename files named by an uppercase uuid', async () => {
+        const first = await createFile(user, sourceMissionUuid, 'a.bag');
+        const second = await createFile(user, sourceMissionUuid, 'b.bag');
+
+        const response = await moveFiles(
+            user,
+            [first.uuid.toUpperCase(), second.uuid],
+            targetMissionUuid.toUpperCase(),
+            { [first.uuid.toUpperCase()]: 'renamed.bag' },
+        );
+
+        expect(response.status).toBe(200);
+        expect(await missionOf(first.uuid)).toBe(targetMissionUuid);
+        expect(await missionOf(second.uuid)).toBe(targetMissionUuid);
+        const moved = await database
+            .getRepository(FileEntity)
+            .findOneByOrFail({ uuid: first.uuid });
+        expect(moved.filename).toBe('renamed.bag');
+    }, 30_000);
+
+    test('should move a file once if it is named in both cases', async () => {
+        const file = await createFile(user, sourceMissionUuid, 'a.bag');
+
+        const response = await moveFiles(
+            user,
+            [file.uuid, file.uuid.toUpperCase()],
+            targetMissionUuid,
+        );
+
+        expect(response.status).toBe(200);
+        expect(await missionOf(file.uuid)).toBe(targetMissionUuid);
+    }, 30_000);
+
+    test('should keep files that already are in a mission named by an uppercase uuid', async () => {
+        const file = await createFile(user, sourceMissionUuid, 'a.bag');
+
+        const response = await moveFiles(
+            user,
+            [file.uuid],
+            sourceMissionUuid.toUpperCase(),
+        );
+
+        expect(response.status).toBe(200);
+        expect(await missionOf(file.uuid)).toBe(sourceMissionUuid);
+    }, 30_000);
+
     test('should return 400 if a rename changes the extension', async () => {
         const file = await createFile(user, sourceMissionUuid, 'a.bag');
 
@@ -304,6 +350,37 @@ describe('Move Files', () => {
             }),
         );
         expect(await object.Body?.transformToString()).toBe('copy me');
+    }, 30_000);
+
+    test('should copy and rename a file named by an uppercase uuid', async () => {
+        const original = await createFile(user, sourceMissionUuid, 'copy.bag');
+        await s3Client.send(
+            new PutObjectCommand({
+                Bucket: environment.S3_DATA_BUCKET_NAME,
+                Key: original.uuid,
+                Body: Buffer.from('copy me'),
+            }),
+        );
+
+        const response = await copyFiles(
+            user,
+            [original.uuid.toUpperCase()],
+            targetMissionUuid.toUpperCase(),
+            { [original.uuid.toUpperCase()]: 'renamed_copy.bag' },
+        );
+
+        expect(response.status).toBe(201);
+        const { fileUUIDs } = (await response.json()) as {
+            fileUUIDs: string[];
+        };
+        expect(fileUUIDs).toHaveLength(1);
+        const copy = await database.getRepository(FileEntity).findOneOrFail({
+            where: { uuid: fileUUIDs[0] ?? '' },
+            relations: { mission: true },
+        });
+        expect(copy.mission?.uuid).toBe(targetMissionUuid);
+        expect(copy.filename).toBe('renamed_copy.bag');
+        expect(copy.state).toBe(FileState.OK);
     }, 30_000);
 
     test('should return 409 when copying into the same mission without a rename', async () => {
