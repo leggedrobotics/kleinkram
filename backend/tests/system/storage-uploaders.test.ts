@@ -1,4 +1,8 @@
 import { FileEntity, UserEntity } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile as insertFileRow,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileType, UserRole } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
@@ -29,8 +33,9 @@ const insertFile = async (options: {
     deleted?: boolean;
 }): Promise<void> => {
     const repository = database.getRepository(FileEntity);
-    const file = await repository.save(
-        repository.create({
+    const file = await insertFileRow(
+        repository.manager,
+        buildFile({
             filename: `file_${crypto.randomUUID().slice(0, 8)}.bag`,
             mission: { uuid: options.missionUuid },
             creator: { uuid: options.creator.uuid },

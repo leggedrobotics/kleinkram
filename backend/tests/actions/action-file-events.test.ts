@@ -7,6 +7,10 @@ import {
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 
 import { appVersion } from '@/app-version';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -68,8 +72,9 @@ describe('Action File Events', () => {
             uuid: missionUuid,
         });
 
-        const file = await fileRepo.save(
-            fileRepo.create({
+        const file = await insertFile(
+            fileRepo.manager,
+            buildFile({
                 filename: 'test.bag',
                 mission: mission,
                 // project: mission.project, // project is not a direct property of FileEntity

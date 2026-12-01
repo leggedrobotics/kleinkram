@@ -80,7 +80,9 @@ To set up a file watcher trigger:
 4. Click **Create Trigger**.
 
 The action now runs on the trigger's mission whenever a matching file is uploaded to it, copied or moved into it, or
-renamed within it. Files in other missions do not start the trigger; create one trigger per mission you want to watch.
+renamed within it. It also runs when a [new version](../files/files.md#file-versions) of a matching file becomes current,
+unless an action uploaded that version, so an action that writes to the file it was started for does not start itself
+again. Files in other missions do not start the trigger; create one trigger per mission you want to watch.
 At least one pattern is required; use `*` to match every file.
 
 ### Glob Pattern Examples

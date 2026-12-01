@@ -1,3 +1,4 @@
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -404,8 +405,8 @@ function fakeDatabase(file: FakeFile, topics: FakeTopic[]) {
         const { updatedAt, ...columns } = values;
         // The backfill must never bump `updatedAt`.
         expect(typeof updatedAt).toBe('function');
-        if (entity === FileEntity) {
-            writes.push({ entity: 'file', values: columns });
+        if (entity === FileVersionEntity) {
+            writes.push({ entity: 'version', values: columns });
             // the `LessThan(TOPIC_STATS_VERSION)` guard
             if (file.topicStatsVersion < TOPIC_STATS_VERSION) {
                 Object.assign(file, columns);
@@ -432,7 +433,7 @@ function fakeDatabase(file: FakeFile, topics: FakeTopic[]) {
         findOne: () =>
             Promise.resolve(
                 file.topicStatsVersion < TOPIC_STATS_VERSION
-                    ? { ...file }
+                    ? { ...file, storageUuid: file.uuid }
                     : null,
             ),
         manager: {
@@ -601,7 +602,7 @@ describe('TopicStatsBackfillService', () => {
         expect(await service.backfillFile(file.uuid)).toBe('marked');
 
         expect(file.topicStatsVersion).toBe(TOPIC_STATS_VERSION);
-        expect(writes.map((write) => write.entity)).toEqual(['file']);
+        expect(writes.map((write) => write.entity)).toEqual(['version']);
         expect(topics).toEqual(legacyTopics());
     });
 
@@ -625,7 +626,7 @@ describe('TopicStatsBackfillService', () => {
 
             expect(await service.backfillFile(file.uuid)).toBe('marked');
             expect(presign).not.toHaveBeenCalled();
-            expect(writes.map((write) => write.entity)).toEqual(['file']);
+            expect(writes.map((write) => write.entity)).toEqual(['version']);
             expect(file.topicStatsVersion).toBe(TOPIC_STATS_VERSION);
         }
     });

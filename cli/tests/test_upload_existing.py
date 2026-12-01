@@ -202,7 +202,7 @@ def test_cli_changed_file_fails(runner, cli, files, verbose):
     assert result.exit_code == 1, result.output
     assert "1 file(s) were NOT uploaded" in result.stderr
     assert f"  {changed}\n" in result.stderr
-    assert "klein file delete" in result.stderr
+    assert "--new-version" in result.stderr
     assert "could not be compared" in result.stderr
     assert f"  {busy}\n" in result.stderr
 
@@ -266,3 +266,33 @@ def test_upload_blocking_file_gone_before_compare_is_unchecked(monkeypatch, rout
 
     assert result.unchecked == [files[0]]
     assert result.conflicts == []
+
+
+# --------------------------------------------------------------------------
+# --new-version
+# --------------------------------------------------------------------------
+
+
+def test_upload_new_version_only_for_changed_files(monkeypatch, files, routes):
+    requested = {}
+
+    def fake_upload_file(*, filename, path, new_version, **_):
+        requested[filename] = new_version
+        return UploadState.UPLOADED, path.stat().st_size
+
+    monkeypatch.setattr(kleinkram.api.file_transfer, "upload_file", fake_upload_file)
+    kleinkram.core.upload(client=MagicMock(), query=QUERY, file_paths=files, new_version=True)
+
+    assert requested == {"same.mcap": False, "changed.mcap": True, "busy.mcap": False, "new.mcap": False}
+
+
+@pytest.mark.parametrize("new_version", [True, False])
+def test_new_version_is_only_sent_when_asked_for(new_version):
+    """servers without file versions reject unknown fields"""
+    client = MagicMock()
+    client.post.return_value = httpx.Response(409, request=httpx.Request("POST", "http://test"))
+    with pytest.raises(FileExistsError):
+        kleinkram.api.file_transfer._get_upload_creditials(
+            client, internal_filename="a.mcap", mission_id=MISSION.id, file_size=1, new_version=new_version
+        )
+    assert ("newVersion" in client.post.call_args.kwargs["json"]) is new_version

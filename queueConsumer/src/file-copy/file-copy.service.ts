@@ -1,5 +1,7 @@
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import { lockFile } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -16,6 +18,14 @@ import { IsNull, Repository } from 'typeorm';
 import { toStateComment } from '../file-processor/helper/state-comment';
 import logger from '../logger';
 
+/** The only version of a copy has the uuid of the file. */
+const uploadingVersionOf = (job: FileCopyJob) => ({
+    uuid: job.copyUuid,
+    state: FileState.UPLOADING,
+    // an update by criteria also matches soft-deleted rows
+    deletedAt: IsNull(),
+});
+
 /**
  * Copies the data of a file that the API accepted for copying (see
  * `POST /files/copy`).
@@ -24,6 +34,9 @@ import logger from '../logger';
  * its worker died or lost its lock. Copying the object twice is harmless; what
  * must happen once is bound to the update from `UPLOADING` to `OK`, which only
  * one run can make.
+ *
+ * Objects are never removed here. The object of a deleted copy goes with the
+ * other objects of deleted files once their grace period is over.
  */
 @Injectable()
 export class FileCopyService {
@@ -50,7 +63,6 @@ export class FileCopyService {
                     job,
                     toStateComment('Copying the data failed', error),
                 );
-                await this.removeObjectOfDeletedCopy(job);
             }
             throw error;
         }
@@ -58,47 +70,38 @@ export class FileCopyService {
 
     /** Marks the copy as `ERROR`, unless it was finished or deleted. */
     async fail(job: FileCopyJob, stateComment: string): Promise<void> {
-        await this.fileRepository.update(
-            {
-                uuid: job.copyUuid,
-                state: FileState.UPLOADING,
-                deletedAt: IsNull(),
-            },
+        await this.fileRepository.manager.update(
+            FileVersionEntity,
+            uploadingVersionOf(job),
             { state: FileState.ERROR, stateComment },
         );
     }
 
     private async attempt(job: FileCopyJob): Promise<void> {
-        const { copyUuid, sourceUuid } = job;
+        const { copyUuid, sourceVersionUuid } = job;
         const copy = await this.fileRepository.findOne({
             where: { uuid: copyUuid },
-            select: { uuid: true, state: true },
         });
-        if (!copy) {
-            // also cleans up after a run that died before it could
-            await this.removeObjectOfDeletedCopy(job);
-            return;
-        }
+        if (!copy) return; // deleted
         if (copy.state !== FileState.UPLOADING) {
             await this.resumeFinishedCopy(job);
             return;
         }
 
         // not worth another attempt: deleted data does not come back
-        if (!(await this.dataStorage.getFileInfo(sourceUuid))) {
+        if (!(await this.dataStorage.getFileInfo(sourceVersionUuid))) {
             await this.fail(
                 job,
-                'The original was deleted or its data is missing, nothing was copied',
+                'The data of the original is missing, nothing was copied',
             );
             return;
         }
-        await this.dataStorage.copyFile(sourceUuid, copyUuid);
+        await this.dataStorage.copyFile(sourceVersionUuid, copyUuid);
 
         if (!(await this.finish(job))) {
             logger.warn(
                 `Copy ${copyUuid} was deleted or changed while its data was copied`,
             );
-            await this.removeObjectOfDeletedCopy(job);
             return;
         }
         await this.addUploadTrigger(copyUuid);
@@ -112,14 +115,12 @@ export class FileCopyService {
      */
     private async finish(job: FileCopyJob): Promise<boolean> {
         return this.fileRepository.manager.transaction(async (manager) => {
+            if ((await lockFile(manager, job.copyUuid)) === undefined) {
+                return false; // deleted
+            }
             const update = await manager.update(
-                FileEntity,
-                {
-                    uuid: job.copyUuid,
-                    state: FileState.UPLOADING,
-                    // an update by criteria also matches soft-deleted rows
-                    deletedAt: IsNull(),
-                },
+                FileVersionEntity,
+                uploadingVersionOf(job),
                 { state: FileState.OK, stateComment: null },
             );
             if (!update.affected) return false;
@@ -186,17 +187,5 @@ export class FileCopyService {
                 `Setting the storage tags of copy ${copyUuid} failed: ${String(error)}`,
             );
         }
-    }
-
-    /**
-     * Deletes the object if the copy is deleted. In every other case the
-     * object stays: it may belong to a copy that an earlier run finished.
-     */
-    private async removeObjectOfDeletedCopy(job: FileCopyJob): Promise<void> {
-        const exists = await this.fileRepository.exists({
-            where: { uuid: job.copyUuid },
-        });
-        if (exists) return;
-        await this.dataStorage.deleteFile(job.copyUuid);
     }
 }

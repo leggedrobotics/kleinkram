@@ -58,6 +58,7 @@ export * from '@api-dto/file/download-response.dto';
 export * from '@api-dto/file/file-event.dto';
 export * from '@api-dto/file/file-query.dto';
 export * from '@api-dto/file/file-queue-entry.dto';
+export * from '@api-dto/file/file-version.dto';
 export * from '@api-dto/file/file.dto';
 export * from '@api-dto/file/files.dto';
 export * from '@api-dto/file/foxglove-link-response.dto';

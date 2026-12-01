@@ -1,4 +1,5 @@
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileCopyJob } from '@kleinkram/backend-common/services/file-copy';
 import { FileState } from '@kleinkram/shared';
 import { In, IsNull } from 'typeorm';
@@ -6,6 +7,7 @@ import { In, IsNull } from 'typeorm';
 const job = (name: string): FileCopyJob => ({
     copyUuid: `${name}-copy`,
     sourceUuid: name,
+    sourceVersionUuid: `${name}-version`,
     actorUuid: 'actor',
 });
 
@@ -14,7 +16,7 @@ const setup = (add: (data: FileCopyJob) => Promise<unknown>) => {
     const update = jest.fn(() => Promise.resolve({ affected: 1 }));
     const service = Object.assign(
         Object.create(FileLifecycleService.prototype) as object,
-        { fileCopyQueue: { add }, fileRepository: { update } },
+        { fileCopyQueue: { add }, fileRepository: { manager: { update } } },
     ) as unknown as { queueCopies: (jobs: FileCopyJob[]) => Promise<void> };
     return { service, update };
 };
@@ -48,6 +50,7 @@ describe('Queueing Copies', () => {
 
         expect(update).toHaveBeenCalledTimes(1);
         expect(update).toHaveBeenCalledWith(
+            FileVersionEntity,
             {
                 uuid: In(['b-copy']),
                 state: FileState.UPLOADING,

@@ -12,6 +12,16 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import { redis } from '@kleinkram/backend-common/consts';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
+    confirmVersion,
+    reserveVersion,
+    settleVersion,
+} from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import environment from '@kleinkram/backend-common/environment';
 import {
     FILE_COPY_QUEUE,
@@ -55,8 +65,9 @@ async function createFile(
     filename: string,
 ): Promise<FileEntity> {
     const fileRepository = database.getRepository(FileEntity);
-    return fileRepository.save(
-        fileRepository.create({
+    return insertFile(
+        fileRepository.manager,
+        buildFile({
             filename,
             mission: { uuid: missionUuid },
             creator: { uuid: user.uuid },
@@ -82,6 +93,37 @@ async function createFileWithData(
         }),
     );
     return file;
+}
+
+async function contentOf(key: string): Promise<string | undefined> {
+    const object = await s3Client.send(
+        new GetObjectCommand({
+            Bucket: environment.S3_DATA_BUCKET_NAME,
+            Key: key,
+        }),
+    );
+    return object.Body?.transformToString();
+}
+
+/** Makes a new version with this content the current one. */
+async function addVersion(
+    file: FileEntity,
+    content: string,
+): Promise<FileVersionEntity> {
+    const manager = database.manager;
+    const version = await reserveVersion(manager, file.uuid, {
+        type: FileType.BAG,
+    });
+    await s3Client.send(
+        new PutObjectCommand({
+            Bucket: environment.S3_DATA_BUCKET_NAME,
+            Key: version.uuid,
+            Body: Buffer.from(content),
+        }),
+    );
+    await confirmVersion(manager, version, { size: content.length });
+    expect(await settleVersion(manager, version.uuid)).toBe(true);
+    return manager.findOneByOrFail(FileVersionEntity, { uuid: version.uuid });
 }
 
 async function objectExists(uuid: string): Promise<boolean> {
@@ -145,7 +187,10 @@ async function copyFile(
 async function getFile(uuid: string): Promise<FileEntity> {
     return database.getRepository(FileEntity).findOneOrFail({
         where: { uuid },
-        relations: { mission: { project: true }, topics: true },
+        relations: {
+            mission: { project: true },
+            activeVersion: { topics: true },
+        },
     });
 }
 
@@ -273,7 +318,7 @@ describe('Copy Files', () => {
             nrMessages: 10n,
             messageEncoding: 'ros1',
             frequency: 100,
-            file: { uuid: original.uuid },
+            fileVersionUuid: original.storageUuid,
         });
         await copyQueue.pause();
 
@@ -292,13 +337,7 @@ describe('Copy Files', () => {
         expect(copy.state).toBe(FileState.OK);
         expect(copy.mission?.uuid).toBe(targetMissionUuid);
         expect(await missionOf(original.uuid)).toBe(sourceMissionUuid);
-        const object = await s3Client.send(
-            new GetObjectCommand({
-                Bucket: environment.S3_DATA_BUCKET_NAME,
-                Key: copyUuid,
-            }),
-        );
-        expect(await object.Body?.transformToString()).toBe('copy me');
+        expect(await contentOf(copyUuid)).toBe('copy me');
 
         const events = await createdEvents(copyUuid);
         expect(events).toHaveLength(1);
@@ -334,6 +373,7 @@ describe('Copy Files', () => {
             {
                 copyUuid,
                 sourceUuid: original.uuid,
+                sourceVersionUuid: original.storageUuid,
                 sourceMissionUuid,
                 actorUuid: user.uuid,
             },
@@ -365,7 +405,7 @@ describe('Copy Files', () => {
         expect(await createdEvents(copyUuid)).toHaveLength(0);
     }, 60_000);
 
-    test('should mark the copy as ERROR if the source is deleted before it is copied', async () => {
+    test('should finish the copy if the source is deleted before it is copied', async () => {
         const original = await createFileWithData(
             user,
             sourceMissionUuid,
@@ -383,8 +423,65 @@ describe('Copy Files', () => {
         expect(response.status).toBe(200);
         await copyQueue.resume();
 
+        // the data of a deleted file stays in the storage for a while
         const copy = await waitForCopy(copyUuid);
-        expect(copy.state).toBe(FileState.ERROR);
+        expect(copy.state).toBe(FileState.OK);
+        expect(await contentOf(copyUuid)).toBe('copy me');
+    }, 60_000);
+
+    test('should copy the version that was current when the copy was accepted', async () => {
+        const original = await createFileWithData(
+            user,
+            sourceMissionUuid,
+            'versions.bag',
+        );
+        const second = await addVersion(original, 'second version');
+        await copyQueue.pause();
+        const copyUuid = await copyFile(user, original.uuid, targetMissionUuid);
+        await addVersion(original, 'third version');
+        await copyQueue.resume();
+
+        const copy = await waitForCopy(copyUuid);
+
+        expect(copy.state).toBe(FileState.OK);
+        expect(copy.size).toBe(second.size);
+        expect(copy.storageUuid).toBe(copyUuid);
+        expect(await contentOf(copyUuid)).toBe('second version');
+        const versions = await database
+            .getRepository(FileVersionEntity)
+            .findBy({ fileUuid: copyUuid });
+        expect(versions).toHaveLength(1);
+    }, 60_000);
+
+    test('should keep the data of a finished copy that is deleted if its job runs again', async () => {
+        const original = await createFileWithData(
+            user,
+            sourceMissionUuid,
+            'grace.bag',
+        );
+        const copyUuid = await copyFile(user, original.uuid, targetMissionUuid);
+        await waitForCopy(copyUuid);
+        await waitForJob(copyUuid);
+        const response = await sendJson(
+            user,
+            'DELETE',
+            `/files/${copyUuid}`,
+            {},
+        );
+        expect(response.status).toBe(200);
+
+        await copyQueue.add(
+            {
+                copyUuid,
+                sourceUuid: original.uuid,
+                sourceVersionUuid: original.storageUuid,
+                actorUuid: user.uuid,
+            },
+            fileCopyJobOptions(copyUuid),
+        );
+        await waitForJob(copyUuid);
+
+        expect(await objectExists(copyUuid)).toBe(true);
     }, 60_000);
 
     test.each(['one file', 'many files'])(
@@ -522,8 +619,8 @@ describe('Copy Files', () => {
             'unfinished.bag',
         );
         await database
-            .getRepository(FileEntity)
-            .update(original.uuid, { state: FileState.UPLOADING });
+            .getRepository(FileVersionEntity)
+            .update(original.storageUuid, { state: FileState.UPLOADING });
 
         const response = await copyFiles(
             user,

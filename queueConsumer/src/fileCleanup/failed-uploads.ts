@@ -1,3 +1,4 @@
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { FileState } from '@kleinkram/shared';
 import { IsNull, LessThanOrEqual, Repository } from 'typeorm';
@@ -27,9 +28,14 @@ export const failStaleUploads = async (
 ): Promise<FileEntity[]> => {
     const stale = await fileRepository.find({
         where: {
-            state: FileState.UPLOADING,
-            updatedAt: LessThanOrEqual(new Date(Date.now() - STALE_UPLOAD_MS)),
+            activeVersion: {
+                state: FileState.UPLOADING,
+                updatedAt: LessThanOrEqual(
+                    new Date(Date.now() - STALE_UPLOAD_MS),
+                ),
+            },
         },
+        relations: { mission: true },
     });
 
     const failed: FileEntity[] = [];
@@ -39,10 +45,11 @@ export const failStaleUploads = async (
             log.debug(`File ${file.uuid} is still being copied, skipping`);
             continue;
         }
-        // conditional: the file may be finished or deleted by now
-        const update = await fileRepository.update(
+        // conditional: the upload may be finished or deleted by now
+        const update = await fileRepository.manager.update(
+            FileVersionEntity,
             {
-                uuid: file.uuid,
+                uuid: file.storageUuid,
                 state: FileState.UPLOADING,
                 deletedAt: IsNull(),
             },

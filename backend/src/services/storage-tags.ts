@@ -14,6 +14,7 @@ const STATES_WITHOUT_OBJECT = new Set<FileState>([
 
 interface TaggableFile {
     uuid: string;
+    storageUuid: string;
     state?: FileState;
 }
 
@@ -24,7 +25,8 @@ interface TaggableFile {
  * The tags only mirror the database and are not needed to serve the file,
  * so this is best effort: a failure is logged and never fails the request,
  * whose change already happened. `POST /files/resetS3Tags` rewrites the tags
- * of all files if they ever drift.
+ * of all files if they ever drift. Only the active version is tagged here,
+ * the nightly storage reconciliation takes care of the older ones.
  */
 export const updateStorageTags = async (
     dataStorage: IStorageBucket,
@@ -35,7 +37,7 @@ export const updateStorageTags = async (
         return;
     }
     try {
-        await dataStorage.addTags(file.uuid, tags);
+        await dataStorage.addTags(file.storageUuid, tags);
     } catch (error: unknown) {
         logger.warn(
             `Updating the storage tags of file ${file.uuid} failed, ` +

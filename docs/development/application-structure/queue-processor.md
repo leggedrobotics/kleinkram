@@ -30,8 +30,9 @@ queue consumer died:
 - The upload trigger is added to the `trigger-queue` after that, with a job id made from the copy. If the queue consumer
   dies in between, the next run of the job adds it; adding it twice has no effect.
 - Storage tags are best effort, the nightly storage reconciliation repairs them.
-- The new object is only deleted if its file is deleted. Deleting a file locks its row before it deletes the object, so
-  a copy that finishes at the same time leaves no object behind.
+- The copied version is the one that was current when the copy was accepted, also if a newer one is uploaded meanwhile.
+- Objects are never removed by the job. Deleting a file, also an original or a copy in progress, leaves its object in the
+  storage until [Version Retention](../cron/CronJobs.md#version-retention) removes it.
 
 ### Action Queues
 

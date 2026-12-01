@@ -1,5 +1,9 @@
 import { appVersion } from '@/app-version';
 import { FileEntity, UserEntity } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { AccessGroupRights, FileType } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
@@ -16,8 +20,9 @@ async function createTestFile(
     creator: UserEntity,
 ): Promise<FileEntity> {
     const fileRepository = database.getRepository(FileEntity);
-    return fileRepository.save(
-        fileRepository.create({
+    return insertFile(
+        fileRepository.manager,
+        buildFile({
             filename,
             mission: { uuid: missionUuid },
             creator: { uuid: creator.uuid },

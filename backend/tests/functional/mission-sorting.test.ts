@@ -3,6 +3,10 @@ import {
     MetadataEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { DataType, FileType, UserRole } from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
@@ -93,8 +97,9 @@ const setup = async (): Promise<Fixture> => {
         [partial, 'small_2.bag', 100],
         [complete, 'big.bag', 1000],
     ] as const) {
-        await fileRepository.save(
-            fileRepository.create({
+        await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename,
                 mission: { uuid: missionUuid },
                 creator: { uuid: user.uuid },

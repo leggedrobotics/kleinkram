@@ -190,6 +190,13 @@ kleinkram.download(
 )
 ```
 
+A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
+[new version](../files/files.md#file-versions) if its content changed:
+
+```python
+kleinkram.upload(project_name="testProject", mission_name="testMission", files=["data.bag"], new_version=True)
+```
+
 ### Verifying Files
 
 Check the verification status of your uploaded files.

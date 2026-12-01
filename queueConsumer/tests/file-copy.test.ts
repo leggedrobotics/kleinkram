@@ -1,5 +1,6 @@
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
@@ -37,13 +38,16 @@ jest.mock('@kleinkram/backend-common/audit/file-audit.service', () => ({}));
 
 const COPY = 'copy-uuid';
 const SOURCE = 'source-uuid';
+const SOURCE_VERSION = 'source-version-uuid';
 const JOB: FileCopyJob = {
     copyUuid: COPY,
     sourceUuid: SOURCE,
+    sourceVersionUuid: SOURCE_VERSION,
     sourceMissionUuid: 'source-mission',
     actorUuid: 'actor',
 };
 
+/** A file and its only version, which has the same uuid. */
 interface Row {
     uuid: string;
     state: FileState;
@@ -71,12 +75,25 @@ const fakeRepository = (
     rows: Row[],
     events: unknown[],
 ): Repository<FileEntity> => {
-    const read = (where: Record<string, unknown>): Row[] =>
-        rows.filter((row) => !row.deletedAt && matches(row, where));
+    const read = ({
+        activeVersion,
+        ...where
+    }: Record<string, unknown> & { activeVersion?: object }): (Row & {
+        storageUuid: string;
+    })[] =>
+        rows
+            .filter(
+                (row) =>
+                    !row.deletedAt &&
+                    matches(row, { ...where, ...activeVersion }),
+            )
+            .map((row) => ({ ...row, storageUuid: row.uuid }));
     const update = (
+        entity: unknown,
         where: Record<string, unknown>,
         changes: Partial<Row>,
     ): Promise<{ affected: number }> => {
+        if (entity !== FileVersionEntity) throw new Error('unexpected');
         const affected = rows.filter((row) => matches(row, where));
         for (const row of affected) Object.assign(row, changes);
         return Promise.resolve({ affected: affected.length });
@@ -86,10 +103,8 @@ const fakeRepository = (
             Promise.resolve(read(where)),
         findOne: ({ where }: { where: Record<string, unknown> }) =>
             Promise.resolve(read(where)[0] ?? null),
-        exists: ({ where }: { where: Record<string, unknown> }) =>
-            Promise.resolve(read(where).length > 0),
-        update,
         manager: {
+            update,
             exists: (entity: unknown) => {
                 if (entity !== FileEventEntity) throw new Error('unexpected');
                 return Promise.resolve(events.length > 0);
@@ -102,11 +117,14 @@ const fakeRepository = (
                 const eventsBefore = events.length;
                 try {
                     return await callback({
-                        update: (
-                            _entity: unknown,
-                            where: Record<string, unknown>,
-                            changes: Partial<Row>,
-                        ) => update(where, changes),
+                        update,
+                        // what `lockFile` selects
+                        query: (_sql: string, [uuid]: [string]) =>
+                            Promise.resolve(
+                                read({ uuid }).map(() => ({
+                                    activeVersionUuid: uuid,
+                                })),
+                            ),
                     });
                 } catch (error: unknown) {
                     for (const [index, row] of rows.entries()) {
@@ -128,7 +146,7 @@ const setup = (overrides: Partial<Row> = {}) => {
         ...overrides,
     };
     const rows = [copy];
-    const objects = new Set([SOURCE]);
+    const objects = new Set([SOURCE_VERSION]);
     const events: unknown[] = [];
     /** Bull ignores a job whose id is taken. */
     const triggers = new Map<string, unknown>();
@@ -275,7 +293,7 @@ describe('File Copy Service', () => {
 
     test('should fail without a retry if the source object is missing', async () => {
         const world = setup();
-        world.objects.delete(SOURCE);
+        world.objects.delete(SOURCE_VERSION);
 
         await world.service.copy(JOB, false);
 
@@ -299,7 +317,7 @@ describe('File Copy Service', () => {
         );
     });
 
-    test('should remove the object if the copy is deleted while it is made', async () => {
+    test('should not finish a copy that is deleted while it is made', async () => {
         const world = setup();
         world.storage.copyFile.mockImplementation((_source, target) => {
             world.objects.add(target);
@@ -309,22 +327,22 @@ describe('File Copy Service', () => {
 
         await world.service.copy(JOB, false);
 
-        expect(world.objects).not.toContain(COPY);
         expect(world.copy.state).toBe(FileState.UPLOADING);
         expect(world.events).toHaveLength(0);
         expect(world.triggers.size).toBe(0);
+        // removed by the retention, like every object of a deleted file
+        expect(world.storage.deleteFile).not.toHaveBeenCalled();
     });
 
-    test('should remove a leftover object in the next run if that failed', async () => {
-        const world = setup({ deletedAt: new Date() });
+    test('should keep the object of a deleted copy if its job runs again', async () => {
+        const world = setup({ state: FileState.OK, deletedAt: new Date() });
         world.objects.add(COPY);
-        world.storage.deleteFile.mockRejectedValueOnce(new Error('timeout'));
-        await expect(world.service.copy(JOB, false)).rejects.toThrow();
 
         await world.service.copy(JOB, false);
 
-        expect(world.objects).not.toContain(COPY);
+        expect(world.objects).toContain(COPY);
         expect(world.storage.copyFile).not.toHaveBeenCalled();
+        expect(world.triggers.size).toBe(0);
     });
 
     test('should keep the object if the copy was changed but not deleted', async () => {

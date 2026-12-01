@@ -1,6 +1,6 @@
 import { ALL_ENTITIES } from '@kleinkram/backend-common';
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
-import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { DataSource } from 'typeorm';
 import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
@@ -21,11 +21,11 @@ const offlineDataSource = async (): Promise<DataSource> => {
 
 const updateSql = (
     dataSource: DataSource,
-    values: QueryDeepPartialEntity<FileEntity>,
+    values: QueryDeepPartialEntity<FileVersionEntity>,
 ): string =>
     dataSource
         .createQueryBuilder()
-        .update(FileEntity)
+        .update(FileVersionEntity)
         .set(values)
         .where('uuid = :uuid', { uuid: 'x' })
         .getQuery();

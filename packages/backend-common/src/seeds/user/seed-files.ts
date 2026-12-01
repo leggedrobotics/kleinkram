@@ -2,6 +2,7 @@
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { CategoryEntity } from '@backend-common/entities/category/category.entity';
 import { FileEventEntity } from '@backend-common/entities/file/file-event.entity';
+import { insertFile } from '@backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MetadataTypeEntity } from '@backend-common/entities/metadata/metadata-type.entity';
 import { MetadataEntity } from '@backend-common/entities/metadata/metadata.entity';
@@ -256,19 +257,22 @@ export const seedFiles = async (
                 if (targetName.endsWith('.mcap')) fileType = FileType.MCAP;
                 else if (targetName.endsWith('.yaml')) fileType = FileType.YAML;
 
-                const fileEntity = await factoryManager
-                    .get(FileEntity)
-                    .setMeta({
-                        mission: mission,
-                        user: adminUser,
-                        filename: targetName,
-                        size: fileSize,
-                        type: fileType,
-                        origin: FileOrigin.UPLOAD,
-                        hash: fileHash,
-                        categories: [category],
-                    })
-                    .save();
+                const fileEntity = await insertFile(
+                    dataSource.manager,
+                    await factoryManager
+                        .get(FileEntity)
+                        .setMeta({
+                            mission: mission,
+                            user: adminUser,
+                            filename: targetName,
+                            size: fileSize,
+                            type: fileType,
+                            origin: FileOrigin.UPLOAD,
+                            hash: fileHash,
+                            categories: [category],
+                        })
+                        .make(),
+                );
 
                 if (!fileEntity.uuid) {
                     console.error(

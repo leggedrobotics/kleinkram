@@ -55,6 +55,7 @@ Configuration for SeaweedFS (or S3-compatible storage), which is used for object
 | `S3_ARTIFACTS_BUCKET_NAME` | The bucket name for build artifacts.                                                                       | `artifacts`                                |
 | `S3_SCRIPTS_BUCKET_NAME`   | Optional. The bucket name for single-file action scripts.                                                  | `action-scripts`                           |
 | `S3_ENDPOINT`              | The S3 address that clients outside Docker (browsers, the CLI, action containers) use.                     | `localhost`                                |
+| `S3_FILER_ENDPOINT`        | Optional. The SeaweedFS filer, used to move a confirmed upload to its final key without copying it.        | `S3_ENDPOINT_INTERNAL` on port 8888        |
 | `S3_ENDPOINT_INTERNAL`     | Optional. The S3 address the API and the queue consumer use inside the Docker network.                     | `seaweedfs:9000`                           |
 | `S3_REGION`                | Optional. Region for requesting temporary upload credentials (STS). The S3 clients always use `us-east-1`. | `us-east-1`                                |
 

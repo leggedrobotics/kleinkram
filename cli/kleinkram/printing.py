@@ -505,6 +505,7 @@ def print_file_verification_status(file_status: Mapping[Path, FileVerificationSt
 
 UPLOAD_ACTION_STYLES = {
     UploadAction.UPLOAD: "green",
+    UploadAction.NEW_VERSION: "green",
     UploadAction.SKIP_SAME: "dim",
     UploadAction.SKIP_DIFFERENT: "bold red",
     UploadAction.SKIP_UNCHECKED: "yellow",
@@ -557,7 +558,7 @@ def print_upload_plan(plan: UploadPlan, *, pprint: bool) -> None:
     scripts (fields escaped with `tsv_field`); the summary goes to stderr then
     """
     mission = f"{plan.project_name}/{plan.mission_name}"
-    to_upload = [e for e in plan.files if e.action == UploadAction.UPLOAD]
+    to_upload = [e for e in plan.files if e.action in (UploadAction.UPLOAD, UploadAction.NEW_VERSION)]
     different = [e for e in plan.files if e.action == UploadAction.SKIP_DIFFERENT]
     unchecked = [e for e in plan.files if e.action == UploadAction.SKIP_UNCHECKED]
     n_skipped = len(plan.files) - len(to_upload)
@@ -570,7 +571,7 @@ def print_upload_plan(plan: UploadPlan, *, pprint: bool) -> None:
     if different:
         warnings.append(
             f"{len(different)} file(s) would be skipped although a different file with the same name is in the "
-            "mission. Rename them, or delete the file in the mission first."
+            "mission. Rename them, or upload them with --new-version."
         )
     if unchecked:
         warnings.append(

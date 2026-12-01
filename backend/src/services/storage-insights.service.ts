@@ -75,7 +75,16 @@ const toNumber = (value: Numeric): number => Number(value ?? 0);
  * An upload reserves its file row (size 0) before any data exists; the row
  * stays until the upload finishes or the nightly cleanup removes it.
  */
-const FINISHED_UPLOAD = `f.state NOT IN ('${FileState.UPLOADING}', '${FileState.CANCELED}')`;
+const FINISHED_UPLOAD = `v.state NOT IN ('${FileState.UPLOADING}', '${FileState.CANCELED}')`;
+
+/**
+ * The files joined with what they store. Every version of a file has its own
+ * object, so all of them count for the stored bytes, not only the active one.
+ * A discarded version (`deletedAt`) has none.
+ */
+const STORED_VERSIONS = `file_entity f
+            JOIN file_version_entity v
+                ON v."fileUuid" = f.uuid AND v."deletedAt" IS NULL`;
 
 /** A file that exists and counts in the statistics */
 const STORED_FILE = `f."deletedAt" IS NULL AND ${FINISHED_UPLOAD}`;
@@ -128,10 +137,10 @@ export class StorageInsightsService {
         const rows = (await this.fileRepository.query(`
             SELECT u.uuid,
                    u.name,
-                   SUM(f.size) AS bytes,
-                   COUNT(*) AS "fileCount",
-                   MAX(f."createdAt") AS "lastUploadAt"
-            FROM file_entity f
+                   SUM(v.size) AS bytes,
+                   COUNT(DISTINCT f.uuid) AS "fileCount",
+                   MAX(v."createdAt") AS "lastUploadAt"
+            FROM ${STORED_VERSIONS}
             JOIN "user" u ON u.uuid = f."creatorUuid"
             WHERE ${STORED_FILE}
             GROUP BY u.uuid, u.name
@@ -218,10 +227,10 @@ export class StorageInsightsService {
         const [row] = (await this.fileRepository.query(
             `
             ${withClause(scope)}
-            SELECT COALESCE(SUM(f.size), 0) AS bytes,
-                   COUNT(*) AS "fileCount",
+            SELECT COALESCE(SUM(v.size), 0) AS bytes,
+                   COUNT(DISTINCT f.uuid) AS "fileCount",
                    COUNT(DISTINCT m."projectUuid") AS "projectCount"
-            FROM file_entity f
+            FROM ${STORED_VERSIONS}
             JOIN mission m ON m.uuid = f."missionUuid"
             WHERE ${STORED_FILE} ${scope.fileFilter}
         `,
@@ -242,19 +251,19 @@ export class StorageInsightsService {
             `
             ${withClause(scope)}
             SELECT
-                COALESCE(SUM(f.size) FILTER (
-                    WHERE f."createdAt" > NOW() - INTERVAL '30 days'), 0)
+                COALESCE(SUM(v.size) FILTER (
+                    WHERE v."createdAt" > NOW() - INTERVAL '30 days'), 0)
                     AS bytes30,
-                COUNT(*) FILTER (
-                    WHERE f."createdAt" > NOW() - INTERVAL '30 days')
+                COUNT(DISTINCT f.uuid) FILTER (
+                    WHERE v."createdAt" > NOW() - INTERVAL '30 days')
                     AS files30,
-                COALESCE(SUM(f.size) FILTER (
-                    WHERE f."createdAt" > NOW() - INTERVAL '90 days'), 0)
+                COALESCE(SUM(v.size) FILTER (
+                    WHERE v."createdAt" > NOW() - INTERVAL '90 days'), 0)
                     AS bytes90,
-                COUNT(*) FILTER (
-                    WHERE f."createdAt" > NOW() - INTERVAL '90 days')
+                COUNT(DISTINCT f.uuid) FILTER (
+                    WHERE v."createdAt" > NOW() - INTERVAL '90 days')
                     AS files90
-            FROM file_entity f
+            FROM ${STORED_VERSIONS}
             WHERE ${STORED_FILE} ${scope.fileFilter}
         `,
             scope.parameters,
@@ -295,10 +304,10 @@ export class StorageInsightsService {
             )`,
             )}
             SELECT to_char(months.month_start, 'YYYY-MM') AS month,
-                   COALESCE(SUM(f.size), 0) AS bytes
+                   COALESCE(SUM(v.size), 0) AS bytes
             FROM months
-            LEFT JOIN file_entity f
-                ON f."createdAt" < months.month_end
+            LEFT JOIN (${STORED_VERSIONS})
+                ON v."createdAt" < months.month_end
                 AND (f."deletedAt" IS NULL
                      OR f."deletedAt" >= months.month_end)
                 AND ${FINISHED_UPLOAD}
@@ -321,12 +330,12 @@ export class StorageInsightsService {
             ${withClause(scope)}
             SELECT p.uuid,
                    p.name,
-                   SUM(f.size) AS bytes,
+                   SUM(v.size) AS bytes,
                    (SELECT COUNT(*) FROM mission pm
                     WHERE pm."projectUuid" = p.uuid
                       AND pm."deletedAt" IS NULL
                       ${scope.missionFilter}) AS "missionCount"
-            FROM file_entity f
+            FROM ${STORED_VERSIONS}
             JOIN mission m ON m.uuid = f."missionUuid"
             JOIN project p ON p.uuid = m."projectUuid"
             WHERE ${STORED_FILE} ${scope.fileFilter}
@@ -353,11 +362,11 @@ export class StorageInsightsService {
         const rows = (await this.fileRepository.query(
             `
             ${withClause(scope)}
-            SELECT f.type, SUM(f.size) AS bytes, COUNT(*) AS "fileCount"
-            FROM file_entity f
+            SELECT v.type, SUM(v.size) AS bytes, COUNT(DISTINCT f.uuid) AS "fileCount"
+            FROM ${STORED_VERSIONS}
             WHERE ${STORED_FILE} ${scope.fileFilter}
-            GROUP BY f.type
-            ORDER BY bytes DESC, f.type
+            GROUP BY v.type
+            ORDER BY bytes DESC, v.type
         `,
             scope.parameters,
         )) as { type: string; bytes: Numeric; fileCount: Numeric }[];
@@ -377,8 +386,8 @@ export class StorageInsightsService {
                    m.name AS "missionName",
                    p.uuid AS "projectUuid",
                    p.name AS "projectName",
-                   SUM(f.size) AS bytes
-            FROM file_entity f
+                   SUM(v.size) AS bytes
+            FROM ${STORED_VERSIONS}
             JOIN mission m ON m.uuid = f."missionUuid"
             JOIN project p ON p.uuid = m."projectUuid"
             WHERE ${STORED_FILE} ${scope.fileFilter}

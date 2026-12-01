@@ -1,5 +1,9 @@
 import { appVersion } from '@/app-version';
 import { FileEntity, UserEntity } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { AccessGroupRights, FileType, UserRole } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
@@ -134,8 +138,9 @@ describe('PUT /files/:uuid moves a file into the mission of the request', () => 
             ]);
 
         const fileRepository = database.getRepository(FileEntity);
-        const file = await fileRepository.save(
-            fileRepository.create({
+        const file = await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename: 'not_yours.bag',
                 mission: { uuid: sourceMissionUuid },
                 creator: { uuid: owner.uuid },
@@ -181,8 +186,9 @@ describe('PUT /files/:uuid moves a file into the mission of the request', () => 
             await createProjectWithMission(owner, 'key_target');
 
         const fileRepository = database.getRepository(FileEntity);
-        const file = await fileRepository.save(
-            fileRepository.create({
+        const file = await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename: 'scoped.bag',
                 mission: { uuid: sourceMissionUuid },
                 creator: { uuid: owner.uuid },

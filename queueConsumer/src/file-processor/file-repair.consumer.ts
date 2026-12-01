@@ -46,7 +46,7 @@ export class FileRepairProcessor {
             // Get an internal presigned URL (valid for 60 minutes)
             const presignedUrl =
                 await this.dataStorage.getInternalPresignedDownloadUrl(
-                    fileUuid,
+                    fileEntity.storageUuid,
                     60 * 60,
                 );
 

@@ -1,4 +1,8 @@
 import { FileEntity, UserEntity } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile as insertFileRow,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileState, FileType } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
@@ -40,8 +44,9 @@ const insertFile = async (options: {
     deletedAgo?: string;
 }): Promise<void> => {
     const repository = database.getRepository(FileEntity);
-    const file = await repository.save(
-        repository.create({
+    const file = await insertFileRow(
+        repository.manager,
+        buildFile({
             filename: `file_${crypto.randomUUID().slice(0, 8)}.${options.type.toLowerCase()}`,
             mission: { uuid: options.missionUuid },
             creator: { uuid: options.creator.uuid },
@@ -62,6 +67,11 @@ const insertFile = async (options: {
             options.createdAgo ?? '0 seconds',
             options.deletedAgo ?? null,
         ],
+    );
+    await database.query(
+        `UPDATE file_version_entity SET "createdAt" = NOW() - $2::interval
+         WHERE "fileUuid" = $1`,
+        [file.uuid, options.createdAgo ?? '0 seconds'],
     );
 };
 

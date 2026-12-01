@@ -22,6 +22,8 @@ export interface FileCopyJob {
     /** The new file, created as `UPLOADING` before the job is queued. */
     copyUuid: string;
     sourceUuid: string;
+    /** The version of the source to copy: the name of its stored object. */
+    sourceVersionUuid: string;
     /** The mission the source was in when the copy was accepted. */
     sourceMissionUuid?: string;
     /** The user who asked for the copy. */
