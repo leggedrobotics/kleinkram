@@ -22,7 +22,8 @@ environment variables are shared with the API in the `packages/backend-common` w
 ### File Copies
 
 The API creates the copies as `UPLOADING` in one transaction, queues one job per copy and answers `202` with their ids.
-A copy that could not be queued is marked as `ERROR`. A job is tried 3 times and can also run more than once because its
+A copy that could not be queued is marked as `ERROR`, and one whose job was lost is queued again (see
+[Lost Copies](../cron/CronJobs.md#lost-copies)). A job is tried 3 times and can also run more than once because its
 queue consumer died:
 
 - The update from `UPLOADING` to `OK` is conditional and writes the audit event in the same transaction, so a copy is
@@ -33,6 +34,8 @@ queue consumer died:
 - The copied version is the one that was current when the copy was accepted, also if a newer one is uploaded meanwhile.
 - Objects are never removed by the job. Deleting a file, also an original or a copy in progress, leaves its object in the
   storage until [Version Retention](../cron/CronJobs.md#version-retention) removes it.
+- `copySourceVersionUuid` of a pending copy names the version it is made from. It is cleared by the update that ends the
+  copy. Version Retention does not remove an object that an `UPLOADING` copy names.
 
 ### Action Queues
 

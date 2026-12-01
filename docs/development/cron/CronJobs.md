@@ -8,33 +8,40 @@ require a lock.
 
 ## Jobs Inventory
 
-| When      | Name                     | Location                | Description                                                                                                                                                                                                                                             |
-| --------- | ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Daily 1AM | Failed Uploads           | Queue Consumer          | If a file is in the state Uploading for more than 12h, it, and its corresponding Queue Entry is considered Failed. Copies that are still queued or running are left alone. See [Multipart Upload Lifecycles](#multipart-upload-lifecycles).             |
-| Daily 2AM | Storage Reconciliation   | Queue Consumer          | Compares S3 with the database: rewrites object tags that drifted, marks files without an object as Lost and counts objects without a file. See [Infrastructure](../application-structure/infrastructure.md).                                            |
-| Daily 3AM | Fix File Hashes          | Queue Consumer          | Calculate File Hash for every file that doesn't have one.                                                                                                                                                                                               |
-| Daily 3AM | Delete Ended Sessions    | Backend                 | Deletes login sessions that ended (revoked, expired or idle) more than 30 days ago.                                                                                                                                                                     |
-| Daily 1AM | Abandoned Versions       | Queue Consumer          | Part of Failed Uploads. Cancels new versions that are uploading for more than 24h and gives up on confirmed ones that were not read within 24h.                                                                                                         |
-| Daily 4AM | Clean Up Uploads         | Backend                 | Deletes the objects of upload attempts that nobody can write to anymore.                                                                                                                                                                                |
-| Daily 5AM | Version Retention        | Queue Consumer          | Deletes versions that are not current for 30 days unless they are kept forever, and removes the stored objects of everything deleted long enough ago. See [Version Retention](#version-retention).                                                      |
-| Every 4h  | Check Group Access       | Queue Consumer          | Soft-deletes any GroupMembership where the expirationDate has passed.                                                                                                                                                                                   |
-| Hourly    | Recording Times Backfill | Queue Consumer          | Queues up to 1,000 recordings without a recording start for a read of their index.                                                                                                                                                                      |
-| Hourly    | Topic Stats Backfill     | Queue Consumer          | Off unless `TOPIC_STATS_BACKFILL=true`. Queues up to 1,000 files whose `topicStatsVersion` is below `TOPIC_STATS_VERSION` to compute per-topic first/last seen, chunk count, coverage and frequency. See [Topic Stats Backfill](#topic-stats-backfill). |
-| Every Min | Worker Healthcheck       | Queue Consumer          | Every Queue Consumer reports that it is alive and thus can process Jobs.                                                                                                                                                                                |
-| Every Min | Time Triggers            | Backend                 | Queues a check of the cron expressions of all time schedule triggers; the Queue Consumer starts the due actions.                                                                                                                                        |
-| Every 30s | Container Cleanup        | Queue Consumer          | Check if containers have crashed or should be killed. Updates the DB                                                                                                                                                                                    |
-| Every 30s | API Health Check         | Backend, Queue Consumer | Check which Queue Consumer have checked in within the last 2min. All others are set to unreachable and no longer receive Jobs. Their jobs are rescheduled.                                                                                              |
-| Every 10s | Loki Health              | Backend, Queue Consumer | Probes Loki. Launching an action is refused while Loki is not ready, because its logs would be lost.                                                                                                                                                    |
-| Every 1s  | Queue Metrics            | Backend, Queue Consumer | Updates the Prometheus metrics of the file and action queues.                                                                                                                                                                                           |
+| When         | Name                     | Location                | Description                                                                                                                                                                                                                                             |
+| ------------ | ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Daily 1AM    | Failed Uploads           | Queue Consumer          | If a file is in the state Uploading for more than 12h, it, and its corresponding Queue Entry is considered Failed. Copies are left to Lost Copies. See [Multipart Upload Lifecycles](#multipart-upload-lifecycles).                                     |
+| Daily 2AM    | Storage Reconciliation   | Queue Consumer          | Compares S3 with the database: rewrites object tags that drifted, marks files without an object as Lost and counts objects without a file. See [Infrastructure](../application-structure/infrastructure.md).                                            |
+| Daily 3AM    | Fix File Hashes          | Queue Consumer          | Calculate File Hash for every file that doesn't have one.                                                                                                                                                                                               |
+| Daily 3AM    | Delete Ended Sessions    | Backend                 | Deletes login sessions that ended (revoked, expired or idle) more than 30 days ago.                                                                                                                                                                     |
+| Daily 1AM    | Abandoned Versions       | Queue Consumer          | Part of Failed Uploads. Cancels new versions that are uploading for more than 24h and gives up on confirmed ones that were not read within 24h.                                                                                                         |
+| Daily 4AM    | Clean Up Uploads         | Backend                 | Deletes the objects of upload attempts that nobody can write to anymore.                                                                                                                                                                                |
+| Daily 5AM    | Version Retention        | Queue Consumer          | Deletes versions that are not current for 30 days unless they are kept forever, and removes the stored objects of everything deleted long enough ago. See [Version Retention](#version-retention).                                                      |
+| Every 4h     | Check Group Access       | Queue Consumer          | Soft-deletes any GroupMembership where the expirationDate has passed.                                                                                                                                                                                   |
+| Hourly       | Recording Times Backfill | Queue Consumer          | Queues up to 1,000 recordings without a recording start for a read of their index.                                                                                                                                                                      |
+| Hourly       | Topic Stats Backfill     | Queue Consumer          | Off unless `TOPIC_STATS_BACKFILL=true`. Queues up to 1,000 files whose `topicStatsVersion` is below `TOPIC_STATS_VERSION` to compute per-topic first/last seen, chunk count, coverage and frequency. See [Topic Stats Backfill](#topic-stats-backfill). |
+| Every 10 Min | Lost Copies              | Queue Consumer          | Queues file copies again whose job was lost. See [Lost Copies](#lost-copies).                                                                                                                                                                           |
+| Every Min    | Worker Healthcheck       | Queue Consumer          | Every Queue Consumer reports that it is alive and thus can process Jobs.                                                                                                                                                                                |
+| Every Min    | Time Triggers            | Backend                 | Queues a check of the cron expressions of all time schedule triggers; the Queue Consumer starts the due actions.                                                                                                                                        |
+| Every 30s    | Container Cleanup        | Queue Consumer          | Check if containers have crashed or should be killed. Updates the DB                                                                                                                                                                                    |
+| Every 30s    | API Health Check         | Backend, Queue Consumer | Check which Queue Consumer have checked in within the last 2min. All others are set to unreachable and no longer receive Jobs. Their jobs are rescheduled.                                                                                              |
+| Every 10s    | Loki Health              | Backend, Queue Consumer | Probes Loki. Launching an action is refused while Loki is not ready, because its logs would be lost.                                                                                                                                                    |
+| Every 1s     | Queue Metrics            | Backend, Queue Consumer | Updates the Prometheus metrics of the file and action queues.                                                                                                                                                                                           |
 
 The jobs in `packages/backend-common` (API Health Check, Loki Health, Queue Metrics of the action queues) run in every
 service that loads their module.
 
-### Failed Uploads and Copies
+### Lost Copies
 
-A copy (`POST /files/copy`) is `UPLOADING` until the queue consumer copied its data, and a large batch can be queued for
-longer than 12h. The `Failed Uploads` job therefore skips files that have a pending job in the `file-copy` queue. A copy
-without a job, for example because the API died before it queued it, is marked as failed like an upload.
+A copy (`POST /files/copy`) is `UPLOADING` until the queue consumer copied its data. Its job can get lost: the API died
+before it queued it, or Redis lost its data. The job looks for pending copies (`UPLOADING` with a
+`copySourceVersionUuid`) that were accepted more than 10 minutes ago and have no waiting, running or delayed job in the
+`file-copy` queue, and queues them again. The job id is made from the copy, so a copy never has two jobs. A job that
+failed without recording the result is removed first, because Bull keeps it and ignores a new job with the same id.
+
+A copy is queued again at most 3 times (`copyRequeues`), then it is marked as `ERROR`. The `Failed Uploads` job leaves
+these copies alone, a large batch can be queued for longer than 12h. Only copies that were accepted before the column
+existed are handled there: it skips them while they have a pending job and marks them as failed otherwise.
 
 ### Multipart Upload Lifecycles
 
@@ -47,7 +54,7 @@ are applied on application startup. The same rule removes the parts of a large c
 Deleting a file or a version never removes its stored object. It sets `purgeAfter` on the version, and the nightly job
 removes the object after that: 30 days later for what a user deleted, at once for versions whose retention is over. The
 job locks the file and looks at the version again before each removal, and never touches the current version of a file
-that still exists. Until the object is removed, a file can be brought back by resetting `deletedAt` and `purgeAfter`.
+that still exists, or data that a pending copy needs. Until the object is removed, a file can be brought back by resetting `deletedAt` and `purgeAfter`.
 
 ### Topic Stats Backfill
 
