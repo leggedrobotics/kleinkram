@@ -8,6 +8,7 @@ import {
 import {
     FileEntity,
     FileEventEntity,
+    IngestionJobEntity,
     TopicEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
@@ -22,8 +23,10 @@ import {
 } from '@kleinkram/backend-common/services/file-copy';
 import {
     FileEventType,
+    FileLocation,
     FileState,
     FileType,
+    QueueState,
     UserRole,
 } from '@kleinkram/shared';
 import Queue from 'bull';
@@ -129,6 +132,27 @@ async function copyFiles(
     });
 }
 
+async function deleteMany(
+    user: UserEntity,
+    missionUUID: string,
+    uuids: string[],
+): Promise<Response> {
+    return sendJson(user, 'DELETE', '/files', { uuids, missionUUID });
+}
+
+async function deleteOne(user: UserEntity, uuid: string): Promise<Response> {
+    return sendJson(user, 'DELETE', `/files/${uuid}`, {});
+}
+
+async function expectDeleteStatus(
+    user: UserEntity,
+    uuid: string,
+    status: number,
+): Promise<void> {
+    const response = await deleteOne(user, uuid);
+    expect(response.status).toBe(status);
+}
+
 /** Copies one file and returns the uuid of the copy. */
 async function copyFile(
     user: UserEntity,
@@ -177,6 +201,24 @@ async function waitForCopy(uuid: string): Promise<FileEntity> {
         async () => (await stateOf(uuid)) !== FileState.UPLOADING,
     );
     return getFile(uuid);
+}
+
+/** Waits until a request waits for a row lock. */
+async function waitForLock(): Promise<void> {
+    await waitUntil('a request waits for a lock', async () => {
+        const rows = await database.query<{ waiting: number }[]>(
+            `SELECT count(*)::int AS waiting FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        return rows.some((row) => row.waiting > 0);
+    });
+}
+
+async function deletedEvents(uuid: string): Promise<number> {
+    return database.getRepository(FileEventEntity).count({
+        where: { file: { uuid }, type: FileEventType.DELETED },
+        withDeleted: true,
+    });
 }
 
 async function createdEvents(uuid: string): Promise<FileEventEntity[]> {
@@ -283,6 +325,7 @@ describe('Copy Files', () => {
         expect(accepted.state).toBe(FileState.UPLOADING);
         expect(accepted.filename).toBe('copy_me.bag');
         expect(accepted.topics?.map((topic) => topic.name)).toEqual(['/imu']);
+        expect(accepted.copySourceUuid).toBe(original.uuid);
         expect(await objectExists(copyUuid)).toBe(false);
         expect(await createdEvents(copyUuid)).toHaveLength(0);
 
@@ -290,6 +333,7 @@ describe('Copy Files', () => {
         const copy = await waitForCopy(copyUuid);
 
         expect(copy.state).toBe(FileState.OK);
+        expect(copy.copySourceUuid).toBeNull();
         expect(copy.mission?.uuid).toBe(targetMissionUuid);
         expect(await missionOf(original.uuid)).toBe(sourceMissionUuid);
         const object = await s3Client.send(
@@ -362,29 +406,8 @@ describe('Copy Files', () => {
 
         expect(copy.state).toBe(FileState.ERROR);
         expect(copy.stateComment).toContain('original');
+        expect(copy.copySourceUuid).toBeNull();
         expect(await createdEvents(copyUuid)).toHaveLength(0);
-    }, 60_000);
-
-    test('should mark the copy as ERROR if the source is deleted before it is copied', async () => {
-        const original = await createFileWithData(
-            user,
-            sourceMissionUuid,
-            'short_lived.bag',
-        );
-        await copyQueue.pause();
-        const copyUuid = await copyFile(user, original.uuid, targetMissionUuid);
-
-        const response = await sendJson(
-            user,
-            'DELETE',
-            `/files/${original.uuid}`,
-            {},
-        );
-        expect(response.status).toBe(200);
-        await copyQueue.resume();
-
-        const copy = await waitForCopy(copyUuid);
-        expect(copy.state).toBe(FileState.ERROR);
     }, 60_000);
 
     test.each(['one file', 'many files'])(
@@ -420,6 +443,7 @@ describe('Copy Files', () => {
                 withDeleted: true,
             });
             expect(row?.state).toBe(FileState.UPLOADING);
+            expect(row?.copySourceUuid).toBeNull();
             expect(await triggerJobs(copyUuid)).toHaveLength(0);
         },
         60_000,
@@ -533,4 +557,358 @@ describe('Copy Files', () => {
 
         expect(response.status).toBe(409);
     }, 30_000);
+
+    describe('Deleting the Source', () => {
+        test('should return 409 and delete nothing while a copy is pending', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'source.bag',
+            );
+            const other = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'other.bag',
+            );
+            await copyQueue.pause();
+            const copyUuid = await copyFile(
+                user,
+                original.uuid,
+                targetMissionUuid,
+            );
+
+            const one = await deleteOne(user, original.uuid);
+            const many = await deleteMany(user, sourceMissionUuid, [
+                other.uuid,
+                original.uuid,
+            ]);
+
+            expect(one.status).toBe(409);
+            const body = (await one.json()) as { message: string };
+            expect(body.message).toBe(
+                'This file is still being copied: 1 copy is not finished. ' +
+                    'Nothing was deleted. Try again once the data is copied.',
+            );
+            expect(many.status).toBe(409);
+            const { message } = (await many.json()) as { message: string };
+            expect(message).toContain('1 of the 2 files is still being copied');
+            expect(message).not.toContain('file_copy_target_mission');
+            for (const { uuid } of [original, other]) {
+                expect(await stateOf(uuid)).toBe(FileState.OK);
+                expect(await objectExists(uuid)).toBe(true);
+                expect(await deletedEvents(uuid)).toBe(0);
+            }
+
+            await copyQueue.resume();
+            const copy = await waitForCopy(copyUuid);
+            expect(copy.state).toBe(FileState.OK);
+        }, 60_000);
+
+        test('should delete the source once the copy is OK', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'copied.bag',
+            );
+            const copyUuid = await copyFile(
+                user,
+                original.uuid,
+                targetMissionUuid,
+            );
+            await waitForCopy(copyUuid);
+
+            await expectDeleteStatus(user, original.uuid, 200);
+
+            expect(await objectExists(original.uuid)).toBe(false);
+            expect(await objectExists(copyUuid)).toBe(true);
+            expect(await deletedEvents(original.uuid)).toBe(1);
+        }, 60_000);
+
+        test('should delete the source once the copy failed', async () => {
+            const original = await createFile(
+                user,
+                sourceMissionUuid,
+                'failed.bag',
+            );
+            const copyUuid = await copyFile(
+                user,
+                original.uuid,
+                targetMissionUuid,
+            );
+            const copy = await waitForCopy(copyUuid);
+            expect(copy.state).toBe(FileState.ERROR);
+
+            const deleted = await deleteMany(user, sourceMissionUuid, [
+                original.uuid,
+            ]);
+            expect(deleted.status).toBe(200);
+        }, 60_000);
+
+        test('should delete the source once the copy is deleted', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'unwanted_copy.bag',
+            );
+            await copyQueue.pause();
+            const copyUuid = await copyFile(
+                user,
+                original.uuid,
+                targetMissionUuid,
+            );
+            await expectDeleteStatus(user, original.uuid, 409);
+
+            await expectDeleteStatus(user, copyUuid, 200);
+
+            await expectDeleteStatus(user, original.uuid, 200);
+        }, 60_000);
+
+        test('should delete the source together with its pending copy', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'both.bag',
+            );
+            await copyQueue.pause();
+            const response = await copyFiles(
+                user,
+                [original.uuid],
+                sourceMissionUuid,
+                { [original.uuid]: 'both_copy.bag' },
+            );
+            const { fileUUIDs } = (await response.json()) as {
+                fileUUIDs: string[];
+            };
+
+            const deleted = await deleteMany(user, sourceMissionUuid, [
+                original.uuid,
+                ...fileUUIDs,
+            ]);
+
+            expect(deleted.status).toBe(200);
+        }, 60_000);
+
+        test('should not delete the source through its upload job', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'ingested.bag',
+            );
+            const jobs = database.getRepository(IngestionJobEntity);
+            const ingestionJob = await jobs.save({
+                identifier: original.uuid,
+                displayName: 'ingested.bag',
+                state: QueueState.COMPLETED,
+                location: FileLocation.S3,
+                mission: { uuid: sourceMissionUuid },
+                creator: { uuid: user.uuid },
+            });
+            const deleteJob = (): Promise<Response> =>
+                sendJson(user, 'DELETE', `/files/queue/${ingestionJob.uuid}`, {
+                    missionUUID: sourceMissionUuid,
+                });
+            await copyQueue.pause();
+            const copyUuid = await copyFile(
+                user,
+                original.uuid,
+                targetMissionUuid,
+            );
+
+            const refused = await deleteJob();
+            expect(refused.status).toBe(409);
+
+            expect(await stateOf(original.uuid)).toBe(FileState.OK);
+            expect(await objectExists(original.uuid)).toBe(true);
+            expect(await jobs.existsBy({ uuid: ingestionJob.uuid })).toBe(true);
+
+            await copyQueue.resume();
+            await waitForCopy(copyUuid);
+            const accepted = await deleteJob();
+            expect(accepted.status).toBe(200);
+            expect(await objectExists(original.uuid)).toBe(false);
+        }, 60_000);
+
+        test('should not be blocked by a copy that ended without clearing its source', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'old_consumer.bag',
+            );
+            const copyUuid = await copyFile(
+                user,
+                original.uuid,
+                targetMissionUuid,
+            );
+            await waitForCopy(copyUuid);
+            await database
+                .getRepository(FileEntity)
+                .update(copyUuid, { copySourceUuid: original.uuid });
+
+            await expectDeleteStatus(user, original.uuid, 200);
+        }, 60_000);
+
+        test('should move and rename the source while a copy is pending', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'moved.bag',
+            );
+            const file = await getFile(original.uuid);
+            const elsewhere = await createMissionUsingPost(
+                {
+                    name: 'file_copy_elsewhere',
+                    projectUUID: file.mission?.project?.uuid ?? '',
+                    metadata: {},
+                    ignoreMissingMetadata: true,
+                },
+                user,
+            );
+            await copyQueue.pause();
+            const copyUuid = await copyFile(
+                user,
+                original.uuid,
+                targetMissionUuid,
+            );
+
+            const moved = await sendJson(user, 'PATCH', '/files', {
+                fileUUIDs: [original.uuid],
+                missionUUID: elsewhere,
+                renames: { [original.uuid]: 'moved_and_renamed.bag' },
+            });
+            expect(moved.status).toBe(200);
+            await copyQueue.resume();
+
+            const copy = await waitForCopy(copyUuid);
+            expect(copy.state).toBe(FileState.OK);
+            expect(await objectExists(copyUuid)).toBe(true);
+            expect(await missionOf(original.uuid)).toBe(elsewhere);
+            const source = await getFile(original.uuid);
+            expect(source.filename).toBe('moved_and_renamed.bag');
+        }, 60_000);
+
+        test('should not accept a copy of a file that is being deleted', async () => {
+            const original = await createFileWithData(
+                user,
+                sourceMissionUuid,
+                'deleted_first.bag',
+            );
+            const pending = await database.transaction(async (manager) => {
+                await manager.findOneOrFail(FileEntity, {
+                    where: { uuid: original.uuid },
+                    lock: { mode: 'pessimistic_write' },
+                });
+                // a promise in an object, or the transaction would wait for it
+                const request = {
+                    response: copyFiles(
+                        user,
+                        [original.uuid],
+                        targetMissionUuid,
+                    ),
+                };
+                await waitForLock();
+                await manager.softDelete(FileEntity, original.uuid);
+                return request;
+            });
+
+            const response = await pending.response;
+            expect(response.status).toBe(404);
+            expect(
+                await database.getRepository(FileEntity).countBy({
+                    mission: { uuid: targetMissionUuid },
+                }),
+            ).toBe(0);
+        }, 60_000);
+
+        test.each(['one file', 'many files'])(
+            'should not delete a file whose copy is being accepted (%s)',
+            async (route) => {
+                const original = await createFileWithData(
+                    user,
+                    sourceMissionUuid,
+                    'accepted_first.bag',
+                );
+                const pending = await database.transaction(async (manager) => {
+                    await manager.findOneOrFail(FileEntity, {
+                        where: { uuid: original.uuid },
+                        lock: { mode: 'pessimistic_read' },
+                    });
+                    const request = {
+                        response:
+                            route === 'one file'
+                                ? deleteOne(user, original.uuid)
+                                : deleteMany(user, sourceMissionUuid, [
+                                      original.uuid,
+                                  ]),
+                    };
+                    await waitForLock();
+                    await manager.save(
+                        manager.create(FileEntity, {
+                            filename: 'accepted_first.bag',
+                            mission: { uuid: targetMissionUuid },
+                            creator: { uuid: user.uuid },
+                            date: new Date(),
+                            type: FileType.BAG,
+                            size: 1024,
+                            state: FileState.UPLOADING,
+                            copySourceUuid: original.uuid,
+                        }),
+                    );
+                    return request;
+                });
+
+                const response = await pending.response;
+                expect(response.status).toBe(409);
+                expect(await stateOf(original.uuid)).toBe(FileState.OK);
+                expect(await objectExists(original.uuid)).toBe(true);
+            },
+            60_000,
+        );
+
+        test('should never lose data if a file is copied and deleted at the same time', async () => {
+            for (let round = 0; round < 10; round++) {
+                const originals: FileEntity[] = [];
+                for (const name of ['a', 'b', 'c']) {
+                    originals.push(
+                        await createFileWithData(
+                            user,
+                            sourceMissionUuid,
+                            `${name}_${round.toString()}.bag`,
+                        ),
+                    );
+                }
+                const uuids = originals.map((file) => file.uuid);
+
+                // the later the deletion starts, the more often the copy wins
+                const copying = copyFiles(user, uuids, targetMissionUuid);
+                await new Promise((resolve) => setTimeout(resolve, round * 5));
+                const [copied, deleted] = await Promise.all([
+                    copying,
+                    deleteMany(user, sourceMissionUuid, [
+                        ...uuids.slice(1),
+                        ...uuids.slice(0, 1),
+                    ]),
+                ]);
+
+                expect([202, 404]).toContain(copied.status);
+                expect([200, 409]).toContain(deleted.status);
+                if (copied.status === 202) {
+                    const { fileUUIDs } = (await copied.json()) as {
+                        fileUUIDs: string[];
+                    };
+                    for (const uuid of fileUUIDs) {
+                        const copy = await waitForCopy(uuid);
+                        expect(copy.state).toBe(FileState.OK);
+                        expect(await objectExists(uuid)).toBe(true);
+                    }
+                } else {
+                    expect(deleted.status).toBe(200);
+                }
+                if (deleted.status === 409) {
+                    for (const uuid of uuids) {
+                        expect(await objectExists(uuid)).toBe(true);
+                    }
+                }
+            }
+        }, 120_000);
+    });
 });

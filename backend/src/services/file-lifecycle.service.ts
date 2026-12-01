@@ -1,4 +1,5 @@
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
+import { assertNotBeingCopied } from '@/services/pending-copies';
 import { TriggerService } from '@/services/trigger.service';
 import { TemporaryFileAccessesDto, UpdateFile } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
@@ -21,6 +22,7 @@ import {
     FileCopyJob,
     fileCopyJobId,
     fileCopyJobOptions,
+    lockFiles,
 } from '@kleinkram/backend-common/services/file-copy';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
@@ -53,10 +55,12 @@ import { InjectRepository } from '@nestjs/typeorm';
 import Queue from 'bull';
 import {
     DataSource,
+    EntityManager,
     In,
     IsNull,
     MoreThan,
     MoreThanOrEqual,
+    Not,
     QueryFailedError,
     Repository,
 } from 'typeorm';
@@ -228,8 +232,17 @@ export class FileLifecycleService implements OnModuleInit {
 
         await this.dataSource
             .transaction(async (transactionalEntityManager) => {
-                // [Existing Transaction Logic]
-                await transactionalEntityManager.save(FileEntity, databaseFile);
+                // Only what changed: the state may have changed since the
+                // file was read, e.g. if it is a copy that is finished now.
+                await transactionalEntityManager.save(FileEntity, {
+                    uuid: databaseFile.uuid,
+                    filename: databaseFile.filename,
+                    date: databaseFile.date,
+                    mission: databaseFile.mission,
+                    ...(databaseFile.categories
+                        ? { categories: databaseFile.categories }
+                        : {}),
+                });
             })
             .catch((error: unknown) => {
                 // a file of the same name already exists in the mission
@@ -457,11 +470,24 @@ export class FileLifecycleService implements OnModuleInit {
 
         try {
             await this.dataSource.transaction(async (manager) => {
+                await lockFiles(
+                    manager,
+                    files.map((file) => file.uuid),
+                    'pessimistic_write',
+                );
                 for (const file of files) {
                     file.mission = targetMission;
                     file.filename = targetNames.get(file.uuid) ?? file.filename;
                 }
-                await manager.save(FileEntity, files);
+                // only what changed, as in `update`
+                await manager.save(
+                    FileEntity,
+                    files.map(({ uuid, mission, filename }) => ({
+                        uuid,
+                        filename,
+                        ...(mission ? { mission } : {}),
+                    })),
+                );
             });
         } catch (error: unknown) {
             throw this.toConflictOnDuplicateName(error, targetMission);
@@ -573,6 +599,10 @@ export class FileLifecycleService implements OnModuleInit {
         let copies: FileEntity[];
         try {
             copies = await this.dataSource.transaction(async (manager) => {
+                await this.lockCopySources(
+                    manager,
+                    files.map((file) => file.uuid),
+                );
                 const created: FileEntity[] = [];
                 for (const file of files) {
                     const source = sourceByUuid.get(file.uuid) ?? file;
@@ -595,6 +625,7 @@ export class FileLifecycleService implements OnModuleInit {
                         type: source.type,
                         // OK only once the queue consumer copied the data
                         state: FileState.UPLOADING,
+                        copySourceUuid: source.uuid,
                         ...(source.hash ? { hash: source.hash } : {}),
                         ...(source.origin ? { origin: source.origin } : {}),
                         categories: sameProject ? source.categories : [],
@@ -675,8 +706,8 @@ export class FileLifecycleService implements OnModuleInit {
         if (notQueued.length === 0) return;
 
         // The copies exist and the caller needs their ids, so a failure here
-        // must not fail the request. The cleanup of failed uploads marks
-        // copies without a job later.
+        // must not fail the request. The sweep of lost copies finds copies
+        // without a job later.
         await this.fileRepository
             .update(
                 {
@@ -686,6 +717,7 @@ export class FileLifecycleService implements OnModuleInit {
                 },
                 {
                     state: FileState.ERROR,
+                    copySourceUuid: null,
                     stateComment:
                         'The copy could not be queued. Delete it and copy the file again.',
                 },
@@ -695,6 +727,27 @@ export class FileLifecycleService implements OnModuleInit {
                     `Marking copies that were not queued failed: ${String(error)}`,
                 );
             });
+    }
+
+    /**
+     * Keeps the sources until the transaction ends. They were checked before
+     * it and may have been deleted since.
+     */
+    private async lockCopySources(
+        manager: EntityManager,
+        uuids: string[],
+    ): Promise<void> {
+        const locked = await lockFiles(manager, uuids, 'pessimistic_read');
+        if (locked.length !== uuids.length) {
+            throw new NotFoundException(
+                'Some files were deleted meanwhile. No file was copied.',
+            );
+        }
+        if (locked.some((file) => file.state !== FileState.OK)) {
+            throw new ConflictException(
+                'Only files in state OK can be copied, and some files changed meanwhile. No file was copied.',
+            );
+        }
     }
 
     /**
@@ -727,31 +780,8 @@ export class FileLifecycleService implements OnModuleInit {
 
         logger.debug(`Deleting file with uuid: ${uuid}`);
 
-        const file = await this.fileRepository.findOne({
-            where: { uuid },
-            relations: {
-                mission: true,
-            },
-        });
-
-        if (file) {
-            await this.auditService.log(
-                FileEventType.DELETED,
-                {
-                    fileUuid: uuid,
-                    filename: file.filename,
-                    missionUuid: file.mission?.uuid ?? '',
-                    ...(actor ? { actor } : {}),
-                    ...(action ? { action } : {}),
-                    details: { snapshot: 'File deleted from DB and Storage' },
-                },
-                true,
-            );
-        }
-
         await this.fileRepository.manager.transaction(
             async (transactionalEntityManager) => {
-                // [Existing Deletion Logic]
                 // Locked before the object is deleted: the queue consumer may
                 // be finishing a copy into this file. It either finished
                 // before, then the object is there and deleted here, or it
@@ -761,6 +791,36 @@ export class FileLifecycleService implements OnModuleInit {
                         where: { uuid },
                         lock: { mode: 'pessimistic_write' },
                     });
+                await assertNotBeingCopied(transactionalEntityManager, [
+                    fileToDelete.uuid,
+                ]);
+
+                // before the file is deleted, the event needs its mission
+                await this.auditService.logInTransaction(
+                    transactionalEntityManager,
+                    FileEventType.DELETED,
+                    {
+                        fileUuid: fileToDelete.uuid,
+                        filename: fileToDelete.filename,
+                        ...(actor ? { actor } : {}),
+                        ...(action ? { action } : {}),
+                        details: {
+                            snapshot: 'File deleted from DB and Storage',
+                        },
+                    },
+                    true,
+                );
+
+                // the copy ends here if this is one that is not finished
+                if (fileToDelete.copySourceUuid) {
+                    await transactionalEntityManager.update(
+                        FileEntity,
+                        fileToDelete.uuid,
+                        { copySourceUuid: null },
+                    );
+                }
+                await transactionalEntityManager.softRemove(fileToDelete);
+
                 await this.dataStorage
                     .deleteFile(fileToDelete.uuid)
                     .catch(() => {
@@ -768,8 +828,6 @@ export class FileLifecycleService implements OnModuleInit {
                             `File ${fileToDelete.uuid} not found in storage, deleting from database only!`,
                         );
                     });
-
-                await transactionalEntityManager.softRemove(fileToDelete);
             },
         );
 
@@ -922,6 +980,8 @@ export class FileLifecycleService implements OnModuleInit {
                             existingFile.size = 0;
                             existingFile.hash = '';
                             existingFile.origin = FileOrigin.UPLOAD;
+                            // a failed copy that was canceled is an upload now
+                            existingFile.copySourceUuid = null;
                             file = await nestedManager.save(
                                 FileEntity,
                                 existingFile,
@@ -1064,7 +1124,10 @@ export class FileLifecycleService implements OnModuleInit {
                 // reused by a new upload, which the copy would overwrite.
                 if (
                     file.state === FileState.UPLOADING &&
-                    (await this.fileCopyQueue.getJob(fileCopyJobId(file.uuid)))
+                    (file.copySourceUuid ??
+                        (await this.fileCopyQueue.getJob(
+                            fileCopyJobId(file.uuid),
+                        )))
                 ) {
                     return;
                 }
@@ -1076,9 +1139,13 @@ export class FileLifecycleService implements OnModuleInit {
                     return;
                 }
 
-                file.state = FileState.CANCELED;
-                await this.fileRepository.save(file);
-                return;
+                // Conditional: a canceled file is deleted with its data after
+                // a day, so an upload that was confirmed meanwhile, and may be
+                // the source of a copy by now, must not be canceled.
+                await this.fileRepository.update(
+                    { uuid, state: file.state, deletedAt: IsNull() },
+                    { state: FileState.CANCELED },
+                );
             }),
         );
     }
@@ -1139,15 +1206,12 @@ export class FileLifecycleService implements OnModuleInit {
 
         await this.fileRepository.manager.transaction(
             async (transactionalEntityManager) => {
-                // see `deleteFile`; a fixed order so that two overlapping
-                // deletions cannot deadlock
-                await transactionalEntityManager
-                    .createQueryBuilder(FileEntity, 'file')
-                    .select('file.uuid')
-                    .where({ uuid: In(uniqueFilesUuids) })
-                    .orderBy('file.uuid')
-                    .setLock('pessimistic_write')
-                    .getMany();
+                // see `deleteFile`
+                await lockFiles(
+                    transactionalEntityManager,
+                    uniqueFilesUuids,
+                    'pessimistic_write',
+                );
                 const files = await transactionalEntityManager.find(
                     FileEntity,
                     {
@@ -1169,12 +1233,31 @@ export class FileLifecycleService implements OnModuleInit {
                     );
                 }
 
+                await assertNotBeingCopied(
+                    transactionalEntityManager,
+                    uniqueDatabaseFilesUuids,
+                );
+
                 // Delete potentially running ingestion jobs
                 await transactionalEntityManager.softDelete(
                     IngestionJobEntity,
                     {
                         identifier: In(uniqueDatabaseFilesUuids),
                     },
+                );
+
+                // copies that are not finished end here
+                await transactionalEntityManager.update(
+                    FileEntity,
+                    {
+                        uuid: In(uniqueDatabaseFilesUuids),
+                        copySourceUuid: Not(IsNull()),
+                    },
+                    { copySourceUuid: null },
+                );
+                await transactionalEntityManager.softDelete(
+                    FileEntity,
+                    uniqueDatabaseFilesUuids,
                 );
 
                 await Promise.all(
@@ -1187,11 +1270,6 @@ export class FileLifecycleService implements OnModuleInit {
                                 );
                             });
                     }),
-                );
-
-                await transactionalEntityManager.softDelete(
-                    FileEntity,
-                    uniqueDatabaseFilesUuids,
                 );
             },
         );

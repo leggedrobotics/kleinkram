@@ -1,4 +1,5 @@
 import { addAccessConstraints } from '@/endpoints/auth/auth-helper';
+import { assertNotBeingCopied } from '@/services/pending-copies';
 import {
     CancelProcessingResponseDto,
     DeleteMissionResponseDto,
@@ -12,6 +13,7 @@ import { MissionEntity } from '@kleinkram/backend-common/entities/mission/missio
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { lockFiles } from '@kleinkram/backend-common/services/file-copy';
 import {
     findFilesMissingRecordingTimes,
     RECORDING_TIMES_BACKFILL_JOB,
@@ -23,7 +25,6 @@ import {
     FileOrigin,
     FileSource,
     FileState,
-    FileType,
     QueueState,
     TriggerEvent,
     UserRole,
@@ -40,6 +41,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import Queue from 'bull';
+import { isUUID } from 'class-validator';
 import * as fs from 'node:fs';
 import { Gauge } from 'prom-client';
 import { FindOptionsWhere, In, IsNull, MoreThan, Repository } from 'typeorm';
@@ -400,38 +402,39 @@ export class QueueService implements OnModuleInit {
             throw new ConflictException('Cannot delete file while processing');
         }
 
-        const waitingJobs = await this.fileQueue.getWaiting();
-        const jobToRemove = waitingJobs.find(
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            (job) => job.data.queueUuid === queueUUID,
-        );
-        if (jobToRemove) await jobToRemove.remove();
-
-        await this.queueRepository.remove(queue);
-
-        const file = await this.fileRepository.findOne({
-            where: { uuid: queue.identifier, mission: { uuid: missionUUID } },
-        });
-
-        if (file) {
-            await this.dataStorage.deleteFile(file.uuid).catch(logger.log);
-            await this.fileRepository.remove(file);
-
-            if (file.type === FileType.BAG) {
-                const mcap = await this.fileRepository.findOne({
-                    where: {
-                        uuid: queue.identifier,
-                        mission: { uuid: missionUUID },
-                    },
-                });
-                if (mcap) {
-                    await this.dataStorage
-                        .deleteFile(mcap.uuid)
-                        .catch(logger.log);
-                    await this.fileRepository.remove(mcap);
-                }
+        await this.queueRepository.manager.transaction(async (manager) => {
+            // the identifier of a Google Drive import is not a file
+            const isFile = isUUID(queue.identifier);
+            if (isFile) {
+                await lockFiles(
+                    manager,
+                    [queue.identifier],
+                    'pessimistic_write',
+                );
             }
-        }
+            const file = isFile
+                ? await manager.findOne(FileEntity, {
+                      where: {
+                          uuid: queue.identifier,
+                          mission: { uuid: missionUUID },
+                      },
+                  })
+                : null;
+            if (file) await assertNotBeingCopied(manager, [file.uuid]);
+
+            const waitingJobs = await this.fileQueue.getWaiting();
+            const jobToRemove = waitingJobs.find(
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+                (job) => job.data.queueUuid === queueUUID,
+            );
+            if (jobToRemove) await jobToRemove.remove();
+
+            await manager.remove(queue);
+            if (!file) return;
+            const { uuid } = file;
+            await manager.remove(file);
+            await this.dataStorage.deleteFile(uuid).catch(logger.log);
+        });
         return { success: true };
     }
 
