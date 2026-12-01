@@ -328,6 +328,7 @@ import FileHeader from './file-header.vue';
 import FileHistory from './file-history.vue';
 import FileMetadataRecords from './file-metadata-records.vue';
 import FileTopicTable from './file-topic-table.vue';
+import FileVersions from './file-versions.vue';
 import RecordingFacts from './recording-facts.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
