@@ -6,7 +6,6 @@ import { FileOrigin, FileState, FileType } from '@kleinkram/shared';
 import * as crypto from 'node:crypto';
 import {
     BeforeInsert,
-    BeforeUpdate,
     Column,
     Entity,
     Index,
@@ -54,15 +53,19 @@ export class FileEntity extends BaseEntity {
      */
     @ManyToOne(() => FileVersionEntity, {
         nullable: true,
-        onDelete: 'SET NULL',
-        cascade: ['update'],
+        // the current version of a file can never be removed from under it
+        onDelete: 'NO ACTION',
         eager: true,
         deferrable: 'INITIALLY DEFERRED',
     })
     @JoinColumn({ name: 'activeVersionUuid' })
     activeVersion?: FileVersionEntity | null | undefined;
 
-    @Column({ type: 'uuid', nullable: true })
+    /**
+     * Only `file-version.transitions.ts` writes it: saving a file that was
+     * loaded earlier must not undo a version that became current since.
+     */
+    @Column({ type: 'uuid', nullable: true, update: false })
     activeVersionUuid?: string | null;
 
     /**
@@ -97,6 +100,113 @@ export class FileEntity extends BaseEntity {
     @OneToMany(() => FileEntity, (file: FileEntity) => file.parent)
     derivedFiles?: FileEntity[];
 
+    // Columns from before versions existed. The previous release still reads
+    // and writes them while a new one is rolled out, a database trigger copies
+    // what it writes to the first version. Nothing else uses them; they are
+    // dropped one release later.
+
+    @Column({
+        type: 'timestamp',
+        nullable: true,
+        name: 'date',
+        select: false,
+        update: false,
+    })
+    legacyDate?: Date | null;
+
+    @Column({
+        type: 'timestamp',
+        nullable: true,
+        name: 'recordingStartDate',
+        select: false,
+        update: false,
+    })
+    legacyRecordingStartDate?: Date | null;
+
+    @Column({
+        type: 'timestamp',
+        nullable: true,
+        name: 'recordingEndDate',
+        select: false,
+        update: false,
+    })
+    legacyRecordingEndDate?: Date | null;
+
+    @Column({
+        type: 'timestamp',
+        nullable: true,
+        name: 'recordingTimesCheckedAt',
+        select: false,
+        update: false,
+    })
+    legacyRecordingTimesCheckedAt?: Date | null;
+
+    @Column({
+        type: 'int',
+        default: 0,
+        name: 'topicStatsVersion',
+        select: false,
+        update: false,
+    })
+    legacyTopicStatsVersion?: number;
+
+    @Column({
+        type: 'bigint',
+        nullable: true,
+        name: 'size',
+        select: false,
+        update: false,
+    })
+    legacySize?: string | null;
+
+    @Column({
+        type: 'enum',
+        enum: FileType,
+        nullable: true,
+        name: 'type',
+        select: false,
+        update: false,
+    })
+    legacyType?: FileType | null;
+
+    @Column({
+        type: 'enum',
+        enum: FileState,
+        default: FileState.OK,
+        name: 'state',
+        select: false,
+        update: false,
+    })
+    legacyState?: FileState;
+
+    @Column({
+        type: 'text',
+        nullable: true,
+        name: 'stateComment',
+        select: false,
+        update: false,
+    })
+    legacyStateComment?: string | null;
+
+    @Column({
+        type: 'varchar',
+        nullable: true,
+        name: 'hash',
+        select: false,
+        update: false,
+    })
+    legacyHash?: string | null;
+
+    @Column({
+        type: 'enum',
+        enum: FileOrigin,
+        nullable: true,
+        name: 'origin',
+        select: false,
+        update: false,
+    })
+    legacyOrigin?: FileOrigin | null;
+
     /**
      * The name of the object in the storage: the uuid of the version it
      * belongs to. The first version of a file shares the uuid of the file, so
@@ -106,9 +216,12 @@ export class FileEntity extends BaseEntity {
         return this.activeVersionUuid ?? this.uuid;
     }
 
-    // Backwards-compatibility getters & setters proxied to activeVersion
+    // What the file is at the moment, read from (and, on a file that is being
+    // built or processed, written to) its current version. Only
+    // `file-version.helpers.ts` persists the version.
+
     get size(): number | undefined {
-        return this.activeVersion?.size;
+        return this.currentVersion.size;
     }
 
     set size(value: number | undefined) {
@@ -116,7 +229,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get state(): FileState {
-        return this.activeVersion?.state ?? FileState.OK;
+        return this.currentVersion.state;
     }
 
     set state(value: FileState) {
@@ -124,7 +237,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get stateComment(): string | null | undefined {
-        return this.activeVersion?.stateComment;
+        return this.currentVersion.stateComment;
     }
 
     set stateComment(value: string | null | undefined) {
@@ -132,7 +245,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get type(): FileType {
-        return this.activeVersion?.type ?? FileType.BAG;
+        return this.currentVersion.type;
     }
 
     set type(value: FileType) {
@@ -140,7 +253,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get hash(): string | undefined {
-        return this.activeVersion?.hash;
+        return this.currentVersion.hash;
     }
 
     set hash(value: string | undefined) {
@@ -148,7 +261,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get date(): Date {
-        return this.activeVersion?.date ?? this.createdAt;
+        return this.currentVersion.date;
     }
 
     set date(value: Date) {
@@ -156,7 +269,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get origin(): FileOrigin | undefined {
-        return this.activeVersion?.origin ?? undefined;
+        return this.currentVersion.origin ?? undefined;
     }
 
     set origin(value: FileOrigin | undefined) {
@@ -164,7 +277,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get recordingStartDate(): Date | null | undefined {
-        return this.activeVersion?.recordingStartDate;
+        return this.currentVersion.recordingStartDate;
     }
 
     set recordingStartDate(value: Date | null | undefined) {
@@ -172,7 +285,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get recordingEndDate(): Date | null | undefined {
-        return this.activeVersion?.recordingEndDate;
+        return this.currentVersion.recordingEndDate;
     }
 
     set recordingEndDate(value: Date | null | undefined) {
@@ -180,7 +293,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get recordingTimesCheckedAt(): Date | null | undefined {
-        return this.activeVersion?.recordingTimesCheckedAt;
+        return this.currentVersion.recordingTimesCheckedAt;
     }
 
     set recordingTimesCheckedAt(value: Date | null | undefined) {
@@ -188,7 +301,7 @@ export class FileEntity extends BaseEntity {
     }
 
     get topicStatsVersion(): number {
-        return this.activeVersion?.topicStatsVersion ?? 0;
+        return this.currentVersion.topicStatsVersion;
     }
 
     set topicStatsVersion(value: number) {
@@ -196,15 +309,27 @@ export class FileEntity extends BaseEntity {
     }
 
     get topics() {
-        return this.activeVersion?.topics;
+        return this.currentVersion.topics;
     }
 
     set topics(value) {
         this.ensureActiveVersion().topics = value;
     }
 
+    /**
+     * Throws rather than making something up: a file whose version was not
+     * loaded, or is gone, must never look like a healthy one.
+     */
+    private get currentVersion(): FileVersionEntity {
+        if (!this.activeVersion) {
+            throw new Error(
+                `File ${this.uuid} was loaded without its current version`,
+            );
+        }
+        return this.activeVersion;
+    }
+
     @BeforeInsert()
-    @BeforeUpdate()
     linkActiveVersion(): void {
         const version = this.activeVersion;
         if (!version) return;

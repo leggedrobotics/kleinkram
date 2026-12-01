@@ -676,6 +676,27 @@ Defined in: `topic/topic.entity.ts`
 
 ---
 
+<h2 id="uploadentity-upload">UploadEntity (upload)</h2>
+
+Defined in: `file/upload.entity.ts`
+
+One attempt to upload the content of a file.
+
+The uuid is the only storage key the uploader gets credentials for, and it
+is not the key the file is served from: confirming the upload moves the
+object there. Storage credentials cannot be revoked, so this is what keeps
+them from changing the content later. A retry is a new attempt with a new
+key, out of reach of the credentials of the one before.
+
+### Columns
+
+| Column     | Type                                          | Constraints  | Description                                                    |
+| :--------- | :-------------------------------------------- | :----------- | :------------------------------------------------------------- |
+| `file`     | [FileEntity](#fileentity-file_entity) \| null | FK, Nullable | Null once the file row is gone; the object may still be there. |
+| `sealedAt` | `timestamp`                                   | Nullable     | When the object was moved to the key the file is served from.  |
+
+---
+
 <h2 id="userentity-user">UserEntity (user)</h2>
 
 Defined in: `user/user.entity.ts`

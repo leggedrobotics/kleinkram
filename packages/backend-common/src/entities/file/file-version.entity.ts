@@ -1,6 +1,12 @@
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { TopicEntity } from '@backend-common/entities/topic/topic.entity';
-import { FileOrigin, FileState, FileType } from '@kleinkram/shared';
+import { UserEntity } from '@backend-common/entities/user/user.entity';
+import {
+    FileOrigin,
+    FileState,
+    FileType,
+    VERSION_RETENTION_DAYS,
+} from '@kleinkram/shared';
 import {
     Column,
     Entity,
@@ -106,6 +112,42 @@ export class FileVersionEntity extends BaseEntity {
     @Column({ type: 'enum', enum: FileOrigin, nullable: true })
     origin?: FileOrigin;
 
+    /** The user who uploaded or restored this version. */
+    @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
+    author?: UserEntity | null;
+
+    /** Uploaded by an action: such versions start no further actions. */
+    @Column({ default: false })
+    uploadedByAction!: boolean;
+
+    /**
+     * Since when the version is not the current one anymore, or since when a
+     * version that never became current is known to be unusable. It is
+     * deleted `VERSION_RETENTION_DAYS` later, unless it is kept forever.
+     */
+    @Column({ type: 'timestamp', nullable: true })
+    inactiveSince?: Date | null;
+
+    /** Excluded from the automatic deletion of versions. */
+    @Column({ default: false })
+    keepForever!: boolean;
+
+    /** When the stored object may be removed. Set by every deletion. */
+    @Column({ type: 'timestamp', nullable: true })
+    purgeAfter?: Date | null;
+
+    /** When the stored object was removed. */
+    @Column({ type: 'timestamp', nullable: true })
+    purgedAt?: Date | null;
+
     @OneToMany(() => TopicEntity, (topic: TopicEntity) => topic.fileVersion)
     topics?: TopicEntity[];
+
+    /** When the version is deleted, null if that is not going to happen. */
+    get expiresAt(): Date | null {
+        if (this.keepForever || !this.inactiveSince) return null;
+        const expiry = new Date(this.inactiveSince);
+        expiry.setDate(expiry.getDate() + VERSION_RETENTION_DAYS);
+        return expiry;
+    }
 }

@@ -1,3 +1,4 @@
+import { FileEntity } from '@kleinkram/backend-common';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
@@ -5,6 +6,7 @@ import {
     createProjectUsingPost,
     getAuthHeaders,
 } from '../utils/api-calls';
+import { database } from '../utils/database-utilities';
 import {
     setupDatabaseHooks,
     setupTestEnvironment,
@@ -46,8 +48,10 @@ const createFile = async (
         missionUUID: missionUuid,
     });
     expect(response.status).toBeLessThan(300);
-    return (response.json as { data: { fileUUID: string }[] }).data[0]
-        ?.fileUUID as string;
+    const file = await database
+        .getRepository(FileEntity)
+        .findOneByOrFail({ filename, mission: { uuid: missionUuid } });
+    return file.uuid;
 };
 
 const createCategory = async (

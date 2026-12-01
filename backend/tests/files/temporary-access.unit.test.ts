@@ -155,6 +155,7 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             'commit',
             ...uuids.map((uuid) => `sts:${uuid}`),
         ]);
+        expect(events).toEqual(['commit', 'sts:row-2', 'sts:row-4']);
     });
 
     it('issues no credentials when a later file conflicts', async () => {

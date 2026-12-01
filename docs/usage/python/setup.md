@@ -41,6 +41,9 @@ A bare host name (`klein login datasets.example.org`) or a link to any page of t
 
 The server must use https. Plain `http://` addresses only work for `localhost`.
 
+If the API of a server you saved earlier has changed, the CLI asks before it replaces that server and removes its login.
+In a script, the login fails instead; run `klein host remove <name>` first.
+
 The CLI then shows a short code such as `KQMX-TRBC` and opens the web app on the page `/cli/activate`. Sign in if
 needed, check that the page shows the same code and click **Authorize CLI**. The terminal finishes the login by itself.
 Codes are valid for 10 minutes.

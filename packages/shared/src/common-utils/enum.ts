@@ -268,6 +268,12 @@ export enum FileEventType {
      * file resolves to. The previous versions stay downloadable.
      */
     VERSION_UPLOADED = 'VERSION_UPLOADED',
+
+    /** An older version became the content of the file again. */
+    VERSION_RESTORED = 'VERSION_RESTORED',
+
+    /** A version was deleted, by a user or because its retention was over. */
+    VERSION_DELETED = 'VERSION_DELETED',
 }
 
 export enum FileSource {
@@ -299,6 +305,9 @@ export enum TriggerEvent {
     RENAME = 'RENAME',
     MOVE = 'MOVE',
     DELETE = 'DELETE',
+
+    /** A new version of the file became the current one. */
+    NEW_VERSION = 'NEW_VERSION',
 }
 
 export enum ActionTriggerSource {

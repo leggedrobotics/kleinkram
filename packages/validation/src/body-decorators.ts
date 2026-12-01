@@ -9,6 +9,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
 import { IsUUID, validateOrReject } from 'class-validator';
 import { metadataApplier } from './metadata-applier';
+import { NormalizeUuid, normalizeUuid } from './uuid-transform';
 import {
     OptionalStringValidate,
     SourceValidate,
@@ -19,6 +20,7 @@ import {
 export function ApiUUIDProperty(description = 'UUID'): PropertyDecorator {
     return applyDecorators(
         IsUUID(),
+        NormalizeUuid(),
         ApiProperty({
             description,
             type: 'string',
@@ -48,7 +50,7 @@ export const BodyUUID = (parameterName: string, parameterDescription: string) =>
             });
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-            return value;
+            return normalizeUuid(value);
         },
         metadataApplier(
             parameterName,
@@ -211,8 +213,7 @@ export const BodyUUIDArray = (
                 });
             }
 
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-            return value;
+            return value.map((uuid: unknown) => normalizeUuid(uuid));
         },
         metadataApplier(
             parameterName,

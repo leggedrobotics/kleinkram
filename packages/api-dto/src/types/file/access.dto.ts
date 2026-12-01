@@ -32,7 +32,11 @@ export class TemporaryFileAccessDto {
     @IsOptional()
     bucket!: string | null;
 
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Id of the upload: the storage key to upload to, and the id to ' +
+            'confirm or cancel the upload with. Not the uuid of the file.',
+    })
     @IsUUID()
     @IsOptional()
     fileUUID!: string | null;

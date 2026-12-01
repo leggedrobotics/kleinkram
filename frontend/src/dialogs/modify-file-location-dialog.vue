@@ -44,7 +44,7 @@
                             <b
                                 >{{ mission.project.name }} /
                                 {{ mission.name }}</b
-                            >.
+                            >. Older versions move with them.
                         </template>
                         <template v-else>
                             The originals stay in
@@ -52,7 +52,7 @@
                                 >{{ mission.project.name }} /
                                 {{ mission.name }}</b
                             >. Kleinkram copies the data on the server; nothing
-                            is downloaded.
+                            is downloaded. Only the current versions are copied.
                         </template>
                     </div>
                 </div>

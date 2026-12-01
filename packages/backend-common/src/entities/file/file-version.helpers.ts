@@ -1,5 +1,5 @@
 import { FileState } from '@kleinkram/shared';
-import { DeepPartial, EntityManager } from 'typeorm';
+import { DeepPartial, EntityManager, IsNull, Not } from 'typeorm';
 import { FileVersionEntity } from './file-version.entity';
 import { FileEntity } from './file.entity';
 
@@ -44,27 +44,47 @@ export const insertFile = async (
 };
 
 /**
- * Persists the version-owned fields of `file` - state, size, hash, recording
- * window and so on - without writing the file row itself.
+ * Persists what was read from the content of `file` - size, hash, dates, state
+ * - to the version it was read from, and nothing else.
  *
  * Ingestion jobs hold on to a `FileEntity` for as long as it takes to read the
- * object out of storage. Saving that entity writes back every column it was
- * loaded with, `activeVersionUuid` included, which would silently undo a
- * version uploaded while the job was running. Writing only the version the job
- * actually worked on keeps the two independent.
+ * object out of storage. Saving that entity, or the whole version, would write
+ * back everything it was loaded with and undo what happened in the meantime:
+ * a newer version, a deletion, the retention of the version.
  */
-export const saveActiveVersion = async (
+export const saveVersionContent = async (
     manager: EntityManager,
     file: FileEntity,
 ): Promise<void> => {
     const version = file.activeVersion;
     if (!version) {
         throw new Error(
-            `File ${file.uuid} has no active version to save the result to`,
+            `File ${file.uuid} has no version to save the result to`,
         );
     }
-
-    await manager.save(FileVersionEntity, version);
+    await manager.update(
+        FileVersionEntity,
+        {
+            uuid: version.uuid,
+            deletedAt: IsNull(),
+            // a canceled upload stays canceled
+            state: Not(FileState.CANCELED),
+        },
+        {
+            date: version.date,
+            size: version.size,
+            state: version.state,
+            stateComment: version.stateComment ?? null,
+            topicStatsVersion: version.topicStatsVersion,
+            ...(version.hash === undefined ? {} : { hash: version.hash }),
+            ...(version.recordingStartDate === undefined
+                ? {}
+                : { recordingStartDate: version.recordingStartDate }),
+            ...(version.recordingEndDate === undefined
+                ? {}
+                : { recordingEndDate: version.recordingEndDate }),
+        },
+    );
 };
 
 /**
@@ -85,7 +105,7 @@ export const resolveFileUuid = async (
 /**
  * Points a loaded file at one of its versions, in memory only: the getters of
  * the file and its storage uuid then describe that version. Persist results
- * with {@link saveActiveVersion}; saving the file would activate the version.
+ * with {@link saveVersionContent}; saving the file would activate the version.
  */
 export const viewVersion = (
     file: FileEntity,
@@ -117,35 +137,12 @@ export const findFileOfVersion = async (
     return file ? viewVersion(file, version) : null;
 };
 
-/**
- * Makes a version the active one, unless a newer version already is.
- * `updatedAt` of the file is bumped: its content changed.
- */
-export const activateVersion = async (
-    manager: EntityManager,
-    version: FileVersionEntity,
-): Promise<void> => {
-    await manager
-        .createQueryBuilder()
-        .update(FileEntity)
-        .set({ activeVersionUuid: version.uuid })
-        .where('uuid = :fileUuid', { fileUuid: version.fileUuid })
-        .andWhere(
-            `NOT EXISTS (
-                SELECT 1 FROM file_version_entity active
-                WHERE active.uuid = "activeVersionUuid"
-                  AND active."deletedAt" IS NULL
-                  AND active."versionNumber" > :versionNumber
-            )`,
-            { versionNumber: version.versionNumber },
-        )
-        .execute();
-};
+/** States of a version nobody confirmed the content of. */
+const UNCONFIRMED_STATES: FileState[] = [
+    FileState.UPLOADING,
+    FileState.CANCELED,
+];
 
-/**
- * Whether a version is a replacement whose upload has not finished: the file
- * still resolves to an older version, so dropping this one loses nothing.
- */
-export const isPendingReplacement = (version: FileVersionEntity): boolean =>
-    version.versionNumber > 1 &&
-    [FileState.UPLOADING, FileState.CANCELED].includes(version.state);
+/** Whether the content of a version is final, whatever its quality. */
+export const isConfirmed = (version: FileVersionEntity): boolean =>
+    !UNCONFIRMED_STATES.includes(version.state);

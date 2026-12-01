@@ -1,6 +1,6 @@
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
-import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -88,7 +88,7 @@ export abstract class AbstractMetadataService {
             targetEntity.state = FileState.OK;
             targetEntity.stateComment = null;
             targetEntity.size = fileSize;
-            await saveActiveVersion(this.fileRepo.manager, targetEntity);
+            await saveVersionContent(this.fileRepo.manager, targetEntity);
 
             // Calculate Duration
             const durationMs = Date.now() - startTime;
@@ -132,7 +132,7 @@ export abstract class AbstractMetadataService {
                 'Failed to save the extracted metadata',
                 error,
             );
-            await saveActiveVersion(this.fileRepo.manager, targetEntity);
+            await saveVersionContent(this.fileRepo.manager, targetEntity);
             throw error;
         }
     }

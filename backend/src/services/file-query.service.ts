@@ -14,10 +14,11 @@ import {
 } from '@kleinkram/api-dto';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import {
-    isPendingReplacement,
+    isConfirmed,
     resolveFileUuid,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { resolveUploadedFileUuid } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
@@ -513,7 +514,7 @@ export class FileQueryService {
                 activeVersion: {
                     topics: true,
                 },
-                versions: true,
+                versions: { author: true },
                 creator: true,
                 categories: true,
 
@@ -531,10 +532,11 @@ export class FileQueryService {
             },
         });
 
-        // Newest first. A replacement that is still uploading is not a version
-        // of the file yet.
+        // Newest first. One that is still uploading is not a version of the
+        // file yet.
         file.versions = (file.versions ?? []).filter(
-            (version) => !isPendingReplacement(version),
+            (version) =>
+                version.uuid === file.activeVersionUuid || isConfirmed(version),
         );
         file.versions.sort((a, b) => b.versionNumber - a.versionNumber);
 
@@ -556,7 +558,12 @@ export class FileQueryService {
     async exists(fileUUID: string): Promise<FileExistsResponseDto> {
         return {
             exists: await this.fileRepository.exists({
-                where: { uuid: fileUUID },
+                where: {
+                    uuid: await resolveUploadedFileUuid(
+                        this.fileRepository.manager,
+                        fileUUID,
+                    ),
+                },
             }),
             uuid: fileUUID,
         };

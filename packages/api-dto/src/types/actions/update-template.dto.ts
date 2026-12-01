@@ -1,8 +1,10 @@
 import { TemplateFieldsDto } from '@api-dto/actions/create-template.dto';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { IsNotEmpty, IsString, IsUUID } from 'class-validator';
 
 export class UpdateTemplateDto extends TemplateFieldsDto {
     @IsUUID()
+    @NormalizeUuid()
     uuid!: string;
 
     /**

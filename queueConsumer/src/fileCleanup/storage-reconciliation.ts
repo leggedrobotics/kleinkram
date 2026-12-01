@@ -116,6 +116,9 @@ export const reconcileStorage = async (
     dataStorage: IStorageBucket,
     versionRepository: Repository<FileVersionEntity>,
     log: { warn: (message: string) => void },
+    /** Which of these objects belong to an upload that is not confirmed yet. */
+    findUploads: (names: string[]) => Promise<Set<string>> = () =>
+        Promise.resolve(new Set()),
 ): Promise<ReconciliationResult> => {
     const listedAt = new Date();
     const objects = await dataStorage.listFiles();
@@ -153,8 +156,10 @@ export const reconcileStorage = async (
             loadEagerRelations: false,
         });
         const known = new Set(versions.map((version) => version.uuid));
-        result.objectsWithoutFile += batch.filter(
-            (name) => !known.has(name),
+        const unknown = batch.filter((name) => !known.has(name));
+        const uploads = await findUploads(unknown);
+        result.objectsWithoutFile += unknown.filter(
+            (name) => !uploads.has(name),
         ).length;
 
         await forEachLimited(versions, CONCURRENCY, async (version) => {

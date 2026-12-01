@@ -13,6 +13,8 @@ export function formatEventType(type: FileEventType): string {
         [FileEventType.FILE_CONVERTED]: 'Auto Converted To',
         [FileEventType.FILE_CONVERTED_FROM]: 'Auto Converted From',
         [FileEventType.VERSION_UPLOADED]: 'New Version Uploaded',
+        [FileEventType.VERSION_RESTORED]: 'Version Restored',
+        [FileEventType.VERSION_DELETED]: 'Version Deleted',
     };
     return map[type] ?? type;
 }
@@ -20,6 +22,8 @@ export function formatEventType(type: FileEventType): string {
 export function getEventIcon(type: FileEventType): string {
     if (type.includes('FAILED') || type.includes('ERROR')) return 'sym_o_error';
     if (type === FileEventType.VERSION_UPLOADED) return 'sym_o_history_2';
+    if (type === FileEventType.VERSION_RESTORED)
+        return 'sym_o_settings_backup_restore';
     if (type.includes('COMPLETED') || type.includes('CREATED'))
         return 'sym_o_check_circle';
     if (type.includes('DOWNLOAD')) return 'sym_o_download';

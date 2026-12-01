@@ -75,4 +75,14 @@ export class TopicEntity extends BaseEntity {
 
     @Column({ type: 'uuid', nullable: true })
     fileVersionUuid?: string;
+
+    /** From before versions existed, see the legacy columns of the file. */
+    @Column({
+        type: 'uuid',
+        name: 'fileUuid',
+        nullable: true,
+        select: false,
+        update: false,
+    })
+    legacyFileUuid?: string | null;
 }

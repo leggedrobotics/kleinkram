@@ -61,8 +61,13 @@ klein # same as above
    file from `BACKEND_URL` (see the `kleinkram-well-known` plugin in `frontend/quasar.config.ts`).
 3. It reads `GET <api>/cli/config` (`backend/src/endpoints/cli/cli.controller.ts`), which returns the web app, API and
    S3 addresses, the server and minimum CLI version and the login options. If step 2 found nothing, the given address
-   is tried as the API address.
-4. It saves the server in `~/.kleinkram.json` and makes it the active one.
+   is tried as the API address. An answer only counts if its `apiUrl` is the address that was asked (as in RFC 8414,
+   section 3.3); if it names another API, that one is asked instead and must confirm its address. Redirects to another
+   origin are not followed here. This way no server can change the S3 address saved for another one.
+4. It saves the server in `~/.kleinkram.json` and makes it the active one. A server whose API is already saved keeps its
+   name. A new one is named after its web app if that is the address the user entered or if the web app's
+   `kleinkram.json` names this API; otherwise after the API's host. A saved name only gets a different API if the user
+   confirms it; without a terminal, the login fails.
 
 Every address it uses must be https, including the ones the server announces and redirects to; plain http is only
 accepted for `localhost`. Servers older than 0.67 have no `/cli/config`; add them with

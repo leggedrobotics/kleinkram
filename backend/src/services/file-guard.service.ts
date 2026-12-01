@@ -1,7 +1,7 @@
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
-import { resolveFileUuid } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { resolveUploadedFileUuid } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { AccessGroupRights, UserRole } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
@@ -37,7 +37,7 @@ export class FileGuardService {
         }
         const file = await this.fileRepository.findOne({
             where: {
-                uuid: await resolveFileUuid(
+                uuid: await resolveUploadedFileUuid(
                     this.fileRepository.manager,
                     fileUUID,
                 ),
@@ -122,7 +122,7 @@ export class FileGuardService {
     ) {
         const file = await this.fileRepository.findOne({
             where: {
-                uuid: await resolveFileUuid(
+                uuid: await resolveUploadedFileUuid(
                     this.fileRepository.manager,
                     fileUUID,
                 ),

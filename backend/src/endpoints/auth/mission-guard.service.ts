@@ -5,6 +5,7 @@ import { MissionEntity } from '@kleinkram/backend-common/entities/mission/missio
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { AccessGroupRights, UserRole } from '@kleinkram/shared';
+import { normalizeUuid } from '@kleinkram/validation';
 import {
     ConflictException,
     Injectable,
@@ -196,7 +197,10 @@ export class MissionGuardService {
         missionUUID: string,
         rights: AccessGroupRights = AccessGroupRights.READ,
     ): boolean {
-        return apikey.mission.uuid === missionUUID && apikey.rights >= rights;
+        return (
+            apikey.mission.uuid === normalizeUuid(missionUUID) &&
+            apikey.rights >= rights
+        );
     }
 
     async canKeyAccessMissionByName(

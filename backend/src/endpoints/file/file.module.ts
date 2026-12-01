@@ -2,6 +2,7 @@ import { FileGuardService } from '@/services/file-guard.service';
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
 import { FileQueryService } from '@/services/file-query.service';
 import { FileStorageService } from '@/services/file-storage.service';
+import { FileVersionService } from '@/services/file-version.service';
 import { MetadataService } from '@/services/metadata.service';
 import { MissionService } from '@/services/mission.service';
 import { StorageInsightsService } from '@/services/storage-insights.service';
@@ -50,6 +51,7 @@ import { FileController } from './file.controller';
         FileStorageService,
         StorageInsightsService,
         FileLifecycleService,
+        FileVersionService,
         TopicService,
         MissionService,
         FileGuardService,

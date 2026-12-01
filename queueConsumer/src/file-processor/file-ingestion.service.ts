@@ -1,5 +1,7 @@
+import { InjectQueue } from '@nestjs/bull';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Queue } from 'bull';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -10,8 +12,9 @@ import {
     buildFile,
     findFileOfVersion,
     insertFile,
-    saveActiveVersion,
+    saveVersionContent,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { settleVersion } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -21,6 +24,7 @@ import {
     FileState,
     FileType,
     QueueState,
+    TriggerEvent,
 } from '@kleinkram/shared';
 import logger from '../logger';
 import {
@@ -48,6 +52,7 @@ export class FileIngestionService {
         private queueRepo: Repository<IngestionJobEntity>,
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
+        @InjectQueue('trigger-queue') private readonly triggerQueue: Queue,
     ) {}
 
     async processJob(
@@ -56,6 +61,7 @@ export class FileIngestionService {
     ): Promise<void> {
         await this.runWithWorkspace(
             async (workDirectory: string): Promise<void> => {
+                let file: FileEntity | null = null;
                 try {
                     const fileData = await this.downloadAndHash(
                         queueItem,
@@ -68,6 +74,7 @@ export class FileIngestionService {
                         fileData,
                     );
 
+                    file = primaryFile;
                     if (primaryFile === null) {
                         logger.warn(
                             `File ${queueItem.identifier} was deleted while job ` +
@@ -79,6 +86,9 @@ export class FileIngestionService {
                         );
                         return;
                     }
+
+                    // the content is what counts, not what the client said
+                    primaryFile.hash = fileData.hash;
 
                     await this.ensureFileIsInS3(
                         queueItem,
@@ -100,10 +110,11 @@ export class FileIngestionService {
                         primaryFile.stateComment =
                             validationResult.error ??
                             'Magic number validation failed';
-                        await saveActiveVersion(
+                        await saveVersionContent(
                             this.fileRepo.manager,
                             primaryFile,
                         );
+                        await this.settle(primaryFile);
                         await this.updateQueueState(
                             queueItem,
                             QueueState.CORRUPTED,
@@ -129,11 +140,12 @@ export class FileIngestionService {
                     // still marked UPLOADING means ingestion succeeded.
                     if (primaryFile.state === FileState.UPLOADING) {
                         primaryFile.state = FileState.OK;
-                        await saveActiveVersion(
-                            this.fileRepo.manager,
-                            primaryFile,
-                        );
                     }
+                    await saveVersionContent(
+                        this.fileRepo.manager,
+                        primaryFile,
+                    );
+                    await this.settle(primaryFile);
 
                     await this.updateQueueState(
                         queueItem,
@@ -142,6 +154,9 @@ export class FileIngestionService {
                 } catch (error: unknown) {
                     const errorMessage = String(error);
                     logger.error(`Failed to ingest file: ${errorMessage}`);
+                    // it may not even have been downloaded
+                    file ??= await this.findUploadedFile(queueItem);
+                    if (file) await this.failNewVersion(file, errorMessage);
                     await this.updateQueueState(
                         queueItem,
                         QueueState.ERROR,
@@ -151,6 +166,57 @@ export class FileIngestionService {
                 }
             },
         );
+    }
+
+    /**
+     * Makes a new version current now that it was read, and lets triggers know.
+     * Versions an action uploaded start no actions, or an action that writes
+     * to the file it was started for would never stop.
+     */
+    private async settle(file: FileEntity): Promise<void> {
+        const version = file.activeVersion;
+        if (!version) return;
+        const becameCurrent = await settleVersion(
+            this.fileRepo.manager,
+            version.uuid,
+        );
+        if (!becameCurrent || version.uploadedByAction) return;
+        await this.triggerQueue.add('fileEvent', {
+            fileUuid: file.uuid,
+            event: TriggerEvent.NEW_VERSION,
+        });
+    }
+
+    private async findUploadedFile(
+        queueItem: IngestionJobEntity,
+    ): Promise<FileEntity | null> {
+        // the identifier of a Drive import is not an uuid
+        if (queueItem.location === FileLocation.DRIVE) return null;
+        return findFileOfVersion(this.fileRepo.manager, queueItem.identifier);
+    }
+
+    /**
+     * A new version that could not be read is left next to the current one,
+     * with the reason. Files keep their own error handling.
+     */
+    private async failNewVersion(
+        file: FileEntity,
+        errorMessage: string,
+    ): Promise<void> {
+        const version = file.activeVersion;
+        if (!version || version.versionNumber === 1) return;
+        if (file.state === FileState.OK) {
+            file.state = FileState.ERROR;
+            file.stateComment = errorMessage.slice(0, 1000);
+        }
+        try {
+            await saveVersionContent(this.fileRepo.manager, file);
+            await this.settle(file);
+        } catch (error: unknown) {
+            logger.error(
+                `Could not record the failure of ${file.filename}: ${String(error)}`,
+            );
+        }
     }
 
     private async downloadAndHash(

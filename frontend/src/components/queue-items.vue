@@ -337,7 +337,7 @@ import { FileLocation, QueueState } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
 import { QTable, useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
-import ConfirmDeleteFile from 'src/dialogs/confirm-delete-file-dialog.vue';
+import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import ROUTES from 'src/router/routes';
 import { formatDate, parseDate } from 'src/services/date-formating';
 import {
@@ -555,11 +555,16 @@ const { mutateAsync: removeFile } = useDeleteQueueItem();
 const { mutate: _cancelProcessing } = useCancelProcessing();
 const { data: permissions } = usePermissionsQuery();
 
-const openDeleteFileDialog = (queueEntry: FileQueueEntryDto): void => {
+const openRemoveDialog = (queueEntry: FileQueueEntryDto): void => {
     $q.dialog({
-        component: ConfirmDeleteFile,
+        component: ConfirmDialog,
         componentProps: {
-            filename: queueEntry.displayName,
+            title: 'Remove Entry',
+            subtitle: queueEntry.displayName,
+            message:
+                'An unfinished upload is canceled. An uploaded file stays.',
+            okLabel: 'Remove',
+            danger: true,
             // the dialog runs the delete and shows a failure itself
             action: () =>
                 removeFile({
@@ -694,10 +699,10 @@ function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
 
     actions.push(
         {
-            label: 'Delete File',
+            label: 'Remove Entry',
             disabled: !canDelete(row),
             handler: (): void => {
-                openDeleteFileDialog(row);
+                openRemoveDialog(row);
             },
         },
         {

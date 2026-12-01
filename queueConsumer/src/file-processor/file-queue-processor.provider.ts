@@ -1,4 +1,4 @@
-import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -128,7 +128,7 @@ export class FileQueueProcessorProvider {
             // Ensure state is OK if it was somehow different
             file.state = FileState.OK;
             file.stateComment = null;
-            await saveActiveVersion(this.fileRepo.manager, file);
+            await saveVersionContent(this.fileRepo.manager, file);
             logger.debug(`Updated hash for ${fileUuid}`);
         } catch (error) {
             logger.error(

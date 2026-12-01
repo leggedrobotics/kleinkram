@@ -1,4 +1,4 @@
-import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
@@ -42,7 +42,7 @@ export class McapHandler implements FileHandler {
                 'Failed to read the MCAP file',
                 error,
             );
-            await saveActiveVersion(this.fileRepo.manager, primaryFile);
+            await saveVersionContent(this.fileRepo.manager, primaryFile);
             throw error;
         }
     }

@@ -33,6 +33,7 @@
 
 <script setup lang="ts">
 import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
+import { FileEventType } from '@kleinkram/shared';
 import { useQuasar } from 'quasar';
 import { formatDate } from 'src/services/date-formating';
 import { computed } from 'vue';
@@ -53,9 +54,17 @@ const $q = useQuasar();
  * event, so the version is only called out once it tells the reader something.
  */
 const versionLabel = computed(() => {
-    const versionNumber = properties.event.details.versionNumber as
-        number | undefined;
-    return typeof versionNumber === 'number' && versionNumber > 1
+    const { versionNumber, restoredVersionNumber } = properties.event
+        .details as {
+        versionNumber?: number;
+        restoredVersionNumber?: number;
+    };
+    if (typeof versionNumber !== 'number') return;
+    if (typeof restoredVersionNumber === 'number') {
+        return `Version ${versionNumber.toString()}, from version ${restoredVersionNumber.toString()}`;
+    }
+    return versionNumber > 1 ||
+        properties.event.type === FileEventType.VERSION_DELETED
         ? `Version ${versionNumber.toString()}`
         : undefined;
 });

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
 import { Paginated } from '@api-dto/pagination';
 import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
-import { IsSkip, IsTake } from '@kleinkram/validation';
+import { IsSkip, IsTake, normalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Expose, Transform, Type } from 'class-transformer';
 import {
@@ -19,7 +19,9 @@ export class ProjectAccessDto {
     // spellings of the same uuid, which would get past string comparisons
     @IsUUID()
     @Expose()
-    @Transform(({ value, obj }) => obj.accessGroup?.uuid ?? value)
+    @Transform(({ value, obj }) =>
+        normalizeUuid(obj.accessGroup?.uuid ?? value),
+    )
     uuid!: string;
 
     @ApiProperty()

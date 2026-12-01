@@ -3,8 +3,9 @@ import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.ser
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import {
+    isConfirmed,
     resolveFileUuid,
-    saveActiveVersion,
+    saveVersionContent,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -145,7 +146,8 @@ export class FileStorageService {
             { where: { uuid: versionUuid, fileUuid: file.uuid } },
         );
 
-        if (!version)
+        // what is still being uploaded was not checked by anyone
+        if (!version || !isConfirmed(version))
             throw new NotFoundException(
                 `File ${file.uuid} has no version ${versionUuid}`,
             );
@@ -251,7 +253,7 @@ export class FileStorageService {
                     );
                     file.state = FileState.LOST;
                 }
-                await saveActiveVersion(this.fileRepository.manager, file);
+                await saveVersionContent(this.fileRepository.manager, file);
             }),
         );
     }
