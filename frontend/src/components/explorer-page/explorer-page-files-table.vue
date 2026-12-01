@@ -640,6 +640,13 @@ const {
     queryFn: () =>
         fetchFilesPage(queryHandler.value.take, queryHandler.value.skip),
     placeholderData: keepPreviousData,
+    // an upload or a copy finishes without any action on this page
+    refetchInterval: (query) =>
+        query.state.data?.data.some(
+            (file) => file.state === FileState.UPLOADING,
+        )
+            ? 5000
+            : false,
 });
 const data = computed(() => (rawData.value ? rawData.value.data : []));
 const total = computed(() => (rawData.value ? rawData.value.count : 0));

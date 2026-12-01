@@ -691,9 +691,14 @@ const { mutate: submitMutation, isPending } = useMutation({
     },
     onSuccess: async (_data, request) => {
         const count = request.fileUuids.length;
+        const files = `${String(count)} ${count === 1 ? 'file' : 'files'}`;
         Notify.create({
             group: false,
-            message: `${request.mode === 'move' ? 'Moved' : 'Copied'} ${String(count)} ${count === 1 ? 'file' : 'files'}`,
+            // the data is copied in the background
+            message:
+                request.mode === 'move'
+                    ? `Moved ${files}`
+                    : `Copying ${files}…`,
             color: 'positive',
             spinner: false,
             position: 'bottom',
