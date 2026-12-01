@@ -4,17 +4,24 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import {
+    FILE_COPY_QUEUE,
+    FileCopyJob,
+    fileCopyJobId,
+} from '@kleinkram/backend-common/services/file-copy';
 import { FileState, QueueState } from '@kleinkram/shared';
-import { Processor } from '@nestjs/bull';
+import { InjectQueue, Processor } from '@nestjs/bull';
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 
+import { Queue } from 'bull';
 import { Redis } from 'ioredis';
 import crypto from 'node:crypto';
 import Redlock from 'redlock';
 import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
 import logger from '../logger';
+import { failStaleUploads } from './failed-uploads';
 import { reconcileStorage } from './storage-reconciliation';
 
 @Processor('file-cleanup')
@@ -30,6 +37,8 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
 
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
+        @InjectQueue(FILE_COPY_QUEUE)
+        private readonly fileCopyQueue: Queue<FileCopyJob>,
     ) {}
 
     onModuleInit(): void {
@@ -164,21 +173,13 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
         await this.redlock
             .using([`lock:cleanup-failed-uploads`], 10_000, async () => {
                 logger.debug('Cleaning up failed uploads');
-                const failedUploads = await this.fileRepository.find({
-                    where: {
-                        state: FileState.UPLOADING,
-                        updatedAt: LessThanOrEqual(
-                            new Date(Date.now() - 1000 * 60 * 60 * 12),
-                        ),
-                    },
-                });
+                const failedUploads = await failStaleUploads(
+                    this.fileRepository,
+                    (uuid) => this.fileCopyQueue.getJob(fileCopyJobId(uuid)),
+                    logger,
+                );
                 await Promise.all(
                     failedUploads.map(async (file) => {
-                        file.state = FileState.ERROR;
-                        file.stateComment =
-                            'Upload timed out (remained in UPLOADING state for over 12 hours)';
-                        await this.fileRepository.save(file);
-
                         if (file.mission === undefined) {
                             logger.error(
                                 `Mission of file ${file.uuid} is undefined, skipping`,

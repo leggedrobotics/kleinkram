@@ -39,6 +39,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import * as pg from 'pg';
 import { AccessGroupExpiryProvider } from './accessGroupExpiry/access-group-expiry.provider';
 import { ActionsModule } from './actions/actions.module';
+import { FileCopyModule } from './file-copy/file-copy.module';
 import { FileProcessorModule } from './file-processor/file-processor.module';
 import { FileCleanupQueueProcessorProvider } from './fileCleanup/file-cleanup-queue-processor.provider';
 import { TriggerProcessorModule } from './trigger-processor/trigger-processor.module';
@@ -50,6 +51,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
         }),
 
         ActionsModule,
+        FileCopyModule,
         FileProcessorModule,
         TriggerProcessorModule,
         BullModule.registerQueue({

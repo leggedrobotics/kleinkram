@@ -3,7 +3,7 @@ import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { AuditActionType, AuditContext } from './audit.types';
 
 @Injectable()
@@ -13,10 +13,6 @@ export class FileAuditService {
     constructor(
         @InjectRepository(FileEventEntity)
         private readonly eventRepo: Repository<FileEventEntity>,
-        @InjectRepository(FileEntity)
-        private readonly fileRepo: Repository<FileEntity>,
-        @InjectRepository(MissionEntity)
-        private readonly missionRepo: Repository<MissionEntity>,
     ) {}
 
     async log(
@@ -26,51 +22,13 @@ export class FileAuditService {
         error?: string,
     ): Promise<void> {
         try {
-            // Resolve File and Mission Relations
-            let file: FileEntity | undefined;
-            let mission: MissionEntity | undefined;
-
-            if (context.fileUuid) {
-                file =
-                    (await this.fileRepo.findOne({
-                        where: { uuid: context.fileUuid },
-                        relations: {
-                            mission: true,
-                        },
-                    })) ?? undefined;
-                mission = file?.mission ?? undefined;
-            }
-
-            // Fallback: Try to find mission if explicitly provided
-            if (!mission && context.missionUuid) {
-                mission =
-                    (await this.missionRepo.findOne({
-                        where: { uuid: context.missionUuid },
-                    })) ?? undefined;
-            }
-
-            if (file === undefined) {
-                return; // abort logging if file not found
-            }
-
-            // Construct the Event
-            const event = this.eventRepo.create({
-                type: action, // Ensure this matches your FileEventType enum
-                file: file,
-                filenameSnapshot:
-                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                    context.filename ?? file?.filename ?? 'UNKNOWN',
-                details: {
-                    ...context.details,
-                    success: isSuccess,
-                    error,
-                },
-                ...(mission ? { mission } : {}),
-                ...(context.actor ? { actor: context.actor } : {}),
-                ...(context.action ? { action: context.action } : {}),
-            });
-
-            await this.eventRepo.save(event);
+            await this.write(
+                this.eventRepo.manager,
+                action,
+                context,
+                isSuccess,
+                error,
+            );
         } catch (databaseError) {
             // Fail-safe: Don't crash the main request if audit logging fails
             this.logger.error(
@@ -78,5 +36,73 @@ export class FileAuditService {
                 `Failed to save audit log for ${action}: ${databaseError}`,
             );
         }
+    }
+
+    /**
+     * Like {@link log}, but as part of the caller's transaction: the event is
+     * only stored if the transaction commits, and a failure is thrown so the
+     * transaction rolls back.
+     */
+    async logInTransaction(
+        manager: EntityManager,
+        action: AuditActionType,
+        context: AuditContext,
+        isSuccess: boolean,
+    ): Promise<void> {
+        await this.write(manager, action, context, isSuccess);
+    }
+
+    private async write(
+        manager: EntityManager,
+        action: AuditActionType,
+        context: AuditContext,
+        isSuccess: boolean,
+        error?: string,
+    ): Promise<void> {
+        // Resolve File and Mission Relations
+        let file: FileEntity | undefined;
+        let mission: MissionEntity | undefined;
+
+        if (context.fileUuid) {
+            file =
+                (await manager.findOne(FileEntity, {
+                    where: { uuid: context.fileUuid },
+                    relations: {
+                        mission: true,
+                    },
+                })) ?? undefined;
+            mission = file?.mission ?? undefined;
+        }
+
+        // Fallback: Try to find mission if explicitly provided
+        if (!mission && context.missionUuid) {
+            mission =
+                (await manager.findOne(MissionEntity, {
+                    where: { uuid: context.missionUuid },
+                })) ?? undefined;
+        }
+
+        if (file === undefined) {
+            return; // abort logging if file not found
+        }
+
+        // Construct the Event
+        const event = manager.create(FileEventEntity, {
+            type: action, // Ensure this matches your FileEventType enum
+            file: file,
+            filenameSnapshot:
+                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+                context.filename ?? file?.filename ?? 'UNKNOWN',
+            details: {
+                ...context.details,
+                success: isSuccess,
+                error,
+            },
+            ...(mission ? { mission } : {}),
+            ...(context.actor ? { actor: context.actor } : {}),
+            ...(context.action ? { action: context.action } : {}),
+        });
+
+        await manager.save(FileEventEntity, event);
     }
 }
