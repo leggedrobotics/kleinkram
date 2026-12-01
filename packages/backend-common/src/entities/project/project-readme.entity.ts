@@ -14,7 +14,6 @@ import { Column, Entity, Index, ManyToOne } from 'typeorm';
  * never loads it.
  */
 @Index('unique_project_readme_version', ['project', 'version'], {
-    where: '"deletedAt" IS NULL',
     unique: true,
 })
 @Entity({ name: 'project_readme' })
@@ -22,7 +21,10 @@ export class ProjectReadmeEntity extends BaseEntity {
     @ManyToOne(() => ProjectEntity, { nullable: false, onDelete: 'CASCADE' })
     project?: ProjectEntity;
 
-    /** Starts at 1 and goes up with every save. */
+    /**
+     * Starts at 1 and goes up with every save, also after the README was
+     * deleted: a number never stands for two different texts.
+     */
     @Column()
     version!: number;
 

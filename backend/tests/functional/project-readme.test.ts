@@ -101,6 +101,21 @@ describe('Project README', () => {
         ).toBe(200);
     });
 
+    test('should reject a change based on a README that was deleted and replaced', async () => {
+        const { user, projectUuid } = await setup();
+        await save(user, projectUuid, { content: '# Old' });
+        await request(user, 'DELETE', `${projectUuid}/readme`);
+        await save(user, projectUuid, { content: '# New', baseVersion: 0 });
+
+        expect(
+            await save(user, projectUuid, { content: 'late', baseVersion: 1 }),
+        ).toBe(409);
+        expect(await load(user, projectUuid)).toMatchObject({
+            content: '# New',
+            version: 2,
+        });
+    });
+
     test('should reject a change based on an outdated version', async () => {
         const { user, projectUuid } = await setup();
         await save(user, projectUuid, { content: '# One', baseVersion: 0 });

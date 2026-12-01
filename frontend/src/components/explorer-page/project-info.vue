@@ -1,5 +1,23 @@
 <template>
-    <div>
+    <div
+        v-if="hasError"
+        class="row items-center q-gutter-x-md text-negative q-pa-md"
+    >
+        <span>
+            <q-icon name="sym_o_warning" /> Could not load the README.
+        </span>
+        <q-btn
+            flat
+            dense
+            no-caps
+            label="Retry"
+            class="button-border q-px-sm"
+            color="primary"
+            :loading="isRetrying"
+            @click="retry"
+        />
+    </div>
+    <div v-else>
         <div class="row items-center q-mb-sm text-grey-8">
             <q-icon name="sym_o_description" size="18px" class="q-mr-xs" />
             README.md
@@ -24,5 +42,7 @@ import { toRef } from 'vue';
 
 const properties = defineProps<{ projectUuid: string | undefined }>();
 
-const { readme } = useProjectReadme(toRef(properties, 'projectUuid'));
+const { readme, hasError, isRetrying, retry } = useProjectReadme(
+    toRef(properties, 'projectUuid'),
+);
 </script>

@@ -54,7 +54,7 @@ export class ProjectReadmeService {
                     await this.readmeRepository.save(
                         this.readmeRepository.create({
                             project: { uuid: projectUuid },
-                            version: current + 1,
+                            version: await this.nextVersion(projectUuid),
                             content,
                             author,
                         }),
@@ -74,6 +74,16 @@ export class ProjectReadmeService {
         await this.readmeRepository.softDelete({
             project: { uuid: projectUuid },
         });
+    }
+
+    /** Deleted versions count, so that no number is used twice. */
+    private async nextVersion(projectUuid: string): Promise<number> {
+        const latest = await this.readmeRepository.findOne({
+            where: { project: { uuid: projectUuid } },
+            order: { version: 'DESC' },
+            withDeleted: true,
+        });
+        return (latest?.version ?? 0) + 1;
     }
 
     private findNewest(

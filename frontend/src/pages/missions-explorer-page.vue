@@ -172,10 +172,10 @@
                     <q-tab
                         name="info"
                         label="Project Info"
-                        :disable="!hasReadme"
-                        :style="hasReadme ? 'color: #222' : undefined"
+                        :disable="!isInfoAvailable"
+                        :style="isInfoAvailable ? 'color: #222' : undefined"
                     >
-                        <q-tooltip v-if="!hasReadme && !isReadmePending">
+                        <q-tooltip v-if="!isInfoAvailable && !isReadmePending">
                             This project has no README
                         </q-tooltip>
                     </q-tab>
@@ -265,7 +265,14 @@ registerNoPermissionErrorHandler(isLoadingError, projectUuid, 'project', error);
 const { data: permissions } = usePermissionsQuery();
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 
-const { hasReadme, isPending: isReadmePending } = useProjectReadme(projectUuid);
+const {
+    hasReadme,
+    hasError: hasReadmeError,
+    isPending: isReadmePending,
+} = useProjectReadme(projectUuid);
+
+/** The tab also shows that the README could not be loaded. */
+const isInfoAvailable = computed(() => hasReadme.value || hasReadmeError.value);
 
 /**
  * Without a tab in the URL the project opens on its README, or on its
@@ -282,7 +289,8 @@ const activeTab = computed({
             return 'missions';
         }
         if (isReadmePending.value) return '';
-        return hasReadme.value ? 'info' : 'missions';
+        const showInfo = requested ? isInfoAvailable.value : hasReadme.value;
+        return showInfo ? 'info' : 'missions';
     },
     set: (value: string) => {
         void $router.replace({
