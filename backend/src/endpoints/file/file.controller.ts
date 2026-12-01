@@ -604,7 +604,13 @@ export class FileController {
                     : FileSource.CLI;
             }
         }
-        await this.queueService.confirmUpload(uuid, md5, auth.user, _source);
+        await this.queueService.confirmUpload(
+            uuid,
+            md5,
+            auth.user,
+            _source,
+            auth.apiKey?.action,
+        );
         return {
             success: true,
         };

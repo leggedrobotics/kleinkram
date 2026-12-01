@@ -90,7 +90,7 @@ const unreadableVersions = computed(
                         [FileState.ERROR, FileState.CORRUPTED] as FileState[]
                     ).includes(state),
                 )
-                .map(({ uuid }) => uuid),
+                .map(({ versionNumber }) => versionNumber),
         ),
 );
 </script>

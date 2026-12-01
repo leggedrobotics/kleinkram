@@ -57,11 +57,14 @@ interface Details {
     topicCount?: number;
     toMission?: string;
     versionNumber?: number;
-    versionUuid?: string;
 }
 
 export const detailsOf = (event: FileEventDto): Details =>
     event.details as Details;
+
+export const isUpload = (event: FileEventDto): boolean =>
+    event.type === FileEventType.UPLOAD_COMPLETED ||
+    event.type === FileEventType.VERSION_UPLOADED;
 
 export const isAutomatic = (event: FileEventDto): boolean =>
     AUTOMATIC.has(event.type) || (!event.actor && !event.action);
@@ -80,12 +83,12 @@ const uploadKey = (event: FileEventDto): string =>
     [
         event.file?.uuid,
         event.actor?.uuid,
-        event.action?.uuid,
+        // not the action: older events name it on the start of an upload only
         detailsOf(event).versionNumber ?? 1,
     ].join('|');
 
 const repeatKey = (event: FileEventDto): string =>
-    [event.type, dayOf(event), uploadKey(event)].join('|');
+    [event.type, dayOf(event), event.action?.uuid, uploadKey(event)].join('|');
 
 /**
  * An upload is logged up to three times: when it starts, when it completes and
@@ -99,19 +102,18 @@ export const toEntries = (events: FileEventDto[]): AuditLogEntry[] => {
     const uploads = new Map<string, AuditLogEntry>();
 
     for (const event of events) {
-        const isUpload =
-            event.type === FileEventType.UPLOAD_COMPLETED ||
-            event.type === FileEventType.VERSION_UPLOADED;
-        if (isUpload || event.type === FileEventType.UPLOAD_STARTED) {
+        const uploaded = isUpload(event);
+        if (uploaded || event.type === FileEventType.UPLOAD_STARTED) {
             const upload = uploads.get(uploadKey(event));
             if (upload) {
                 upload.events.push(event);
-                if (isUpload) upload.event = event;
+                if (uploaded) upload.event = event;
+                // an earlier start is an attempt that was canceled
+                else uploads.delete(uploadKey(event));
                 continue;
             }
             const entry = { event, events: [event] };
-            // one that was started later belongs to another attempt
-            if (isUpload) uploads.set(uploadKey(event), entry);
+            if (uploaded) uploads.set(uploadKey(event), entry);
             entries.push(entry);
             continue;
         }

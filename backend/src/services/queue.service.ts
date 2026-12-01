@@ -6,6 +6,7 @@ import {
 } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { redis } from '@kleinkram/backend-common/consts';
+import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { findFileOfVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import {
@@ -382,6 +383,7 @@ export class QueueService implements OnModuleInit {
         md5: string,
         actor: UserEntity,
         source: FileSource | string = FileSource.WEB_INTERFACE,
+        action?: ActionEntity,
     ): Promise<void> {
         const manager = this.fileRepository.manager;
         const upload = await findUpload(manager, uuid);
@@ -458,6 +460,7 @@ export class QueueService implements OnModuleInit {
                 ...(job.mission?.uuid ? { missionUuid: job.mission.uuid } : {}),
                 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 ...(actor ? { actor } : {}),
+                ...(action ? { action } : {}),
                 details: { origin: FileOrigin.UPLOAD, source, versionNumber },
             },
             true,
@@ -476,6 +479,7 @@ export class QueueService implements OnModuleInit {
                         : {}),
                     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                     ...(actor ? { actor } : {}),
+                    ...(action ? { action } : {}),
                     details: {
                         source,
                         versionNumber,

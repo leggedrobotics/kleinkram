@@ -41,21 +41,18 @@
             <span v-if="isAutomatic(entry.event)" class="audit-row__muted">
                 System
             </span>
-            <template v-else-if="entry.event.action">
+            <template v-else-if="action">
                 <router-link
                     :to="{
                         name: 'AnalysisDetailsPage',
-                        params: { id: entry.event.action.uuid },
+                        params: { id: action.uuid },
                     }"
                     class="audit-row__link"
                 >
-                    {{ entry.event.action.name ?? 'Action' }}
+                    {{ action.name ?? 'Action' }}
                 </router-link>
-                <span
-                    v-if="entry.event.action.creator"
-                    class="audit-row__muted"
-                >
-                    &middot; {{ entry.event.action.creator.name }}
+                <span v-if="action.creator" class="audit-row__muted">
+                    &middot; {{ action.creator.name }}
                 </span>
             </template>
             <span v-else>{{ entry.event.actor?.name }}</span>
@@ -95,22 +92,26 @@ import {
     describe,
     detailsOf,
     isAutomatic,
+    isUpload,
     timeOf,
 } from './audit-log-entries';
 
 const { entry, unreadableVersions, hideAction } = defineProps<{
     entry: AuditLogEntry;
     /** Versions whose content could not be read */
-    unreadableVersions: Set<string>;
+    unreadableVersions: Set<number>;
     /** Every event is from the same action */
     hideAction: boolean;
 }>();
 
 const description = computed(() => describe(entry.event, entry.events.length));
-const unreadable = computed(() =>
-    entry.events.some((event) =>
-        unreadableVersions.has(detailsOf(event).versionUuid ?? ''),
-    ),
+const unreadable = computed(
+    () =>
+        isUpload(entry.event) &&
+        unreadableVersions.has(detailsOf(entry.event).versionNumber ?? 1),
+);
+const action = computed(
+    () => entry.events.find((event) => event.action)?.action,
 );
 
 const expandable = computed(() => entry.events.length > 1);
