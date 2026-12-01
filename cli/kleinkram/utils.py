@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import logging
 import math
@@ -33,6 +34,7 @@ from kleinkram.naming import FILENAME_MAX_LENGTH
 from kleinkram.naming import FILENAME_MIN_LENGTH
 from kleinkram.naming import UUID_REGEX
 from kleinkram.naming import get_file_name_validation_error
+from kleinkram.naming import split_file_name
 from kleinkram.types import IdLike
 from kleinkram.types import PathLike
 
@@ -117,12 +119,22 @@ def check_file_paths(files: Sequence[Path], *, check_filename: bool = True) -> N
         check_file_path(file, check_filename=check_filename)
 
 
+def file_extension(path: Path) -> str:
+    """\
+    the lowercased extension of a file name, split like the server does
+
+    not `Path.suffix`: Python 3.14 changed how it splits names with leading
+    dots (`...bag` has no suffix there, `.bag` before)
+    """
+    return split_file_name(path.name)[1].lower()
+
+
 def check_file_path(file: Path, *, check_filename: bool = True) -> None:
     if file.is_dir():
         raise FileNotFoundError(f"{file} is a directory and not a file")
     if not file.exists():
         raise FileNotFoundError(f"{file} does not exist")
-    if file.suffix.lower() not in SUPPORT_FILE_TYPES:
+    if file_extension(file) not in SUPPORT_FILE_TYPES:
         raise FileTypeNotSupported(f"only {', '.join(SUPPORT_FILE_TYPES)} files are supported: {file}")
     if check_filename:
         error = get_file_name_validation_error(file.name)
@@ -181,10 +193,11 @@ def get_filename(path: Path) -> str:
       appended: `a.bag` -> `a_<hash>.bag`
     the hashed characters are deterministic given the original file name
     """
-    stem = "".join(char if char in INTERNAL_ALLOWED_CHARS else "_" for char in path.stem)
+    raw_stem, raw_suffix = split_file_name(path.name)
+    stem = "".join(char if char in INTERNAL_ALLOWED_CHARS else "_" for char in raw_stem)
     if stem[:1] in (".", "-"):
         stem = f"_{stem[1:]}"
-    suffix = path.suffix.lower() if path.suffix.lower() in SUPPORT_FILE_TYPES else path.suffix
+    suffix = raw_suffix.lower() if raw_suffix.lower() in SUPPORT_FILE_TYPES else raw_suffix
 
     digest = md5(path.name.encode()).hexdigest()
     if len(stem) > FILENAME_MAX_LENGTH:
@@ -262,12 +275,23 @@ def b64_md5(file: Path, cancel_event: Optional[threading.Event] = None) -> str:
     return base64.b64encode(binary_digest).decode("utf-8")
 
 
+def _metadata_value_to_string(value: Any) -> str:
+    """\
+    YAML reads unquoted dates and timestamps (`recorded: 2024-05-13T10:30:00Z`)
+    as `date`/`datetime` objects, whose `str()` puts a space between date and
+    time; the server expects ISO 8601, so they are sent as `isoformat()`
+    """
+    if isinstance(value, (datetime.date, datetime.datetime)):
+        return value.isoformat()
+    return str(value)
+
+
 def load_metadata(path: Path) -> Dict[str, str]:
     if not path.exists():
         raise FileNotFoundError(f"metadata file not found: {path}")
     try:
         with path.open() as f:
-            return {str(k): str(v) for k, v in yaml.safe_load(f).items()}
+            return {str(k): _metadata_value_to_string(v) for k, v in yaml.safe_load(f).items()}
     except Exception as e:
         raise ValueError(f"could not parse metadata file: {e}")
 

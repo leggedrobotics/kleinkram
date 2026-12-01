@@ -12,6 +12,7 @@ from kleinkram.errors import DatatypeNotSupported
 from kleinkram.errors import FileNameNotSupported
 from kleinkram.naming import get_file_name_validation_error
 from kleinkram.utils import SUPPORT_FILE_TYPES
+from kleinkram.utils import file_extension
 
 
 @dataclass
@@ -67,7 +68,7 @@ class FileValidator:
             raise IsADirectoryError(f"{file} is a directory")
 
         # 2. Check if the datatype is supported
-        file_suffix = file.suffix.lower()
+        file_suffix = file_extension(file)
         if file_suffix not in SUPPORT_FILE_TYPES:
             raise DatatypeNotSupported(f"Unsupported file type '{file_suffix}' on file {file}")
 
