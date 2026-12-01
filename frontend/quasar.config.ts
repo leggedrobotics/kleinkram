@@ -253,7 +253,7 @@ export default defineConfig((/* ctx */) => {
             // https: true
             open: false, // Don't auto-open browser in Docker
             host: '0.0.0.0', // Bind to all interfaces for Docker
-            hmr: {
+            ws: {
                 // Use the client host for HMR WebSocket connection
                 clientPort: 8003,
             },
