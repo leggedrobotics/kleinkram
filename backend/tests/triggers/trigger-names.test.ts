@@ -189,12 +189,13 @@ describe('Trigger Names', () => {
         expect(renamed.status).toBe(200);
     });
 
-    test('should keep a name that changed while another edit was waiting', async () => {
+    test('should not restore a name that was freed and taken while an edit was waiting', async () => {
         const uuid = await createTrigger('nightly');
 
         const other = database.createQueryRunner();
         await other.startTransaction();
         let edit: Promise<Response>;
+        let creation: Promise<Response>;
         try {
             // what a rename holds while it checks the name
             await other.query(
@@ -215,18 +216,25 @@ describe('Trigger Names', () => {
                 'UPDATE action_trigger SET name = $1 WHERE uuid = $2',
                 ['weekly', uuid],
             );
+            // takes the freed name as soon as the rename is committed
+            creation = postTrigger('nightly');
             await other.commitTransaction();
         } finally {
             if (other.isTransactionActive) await other.rollbackTransaction();
             await other.release();
         }
 
-        const response = await edit;
-        expect(response.status).toBe(200);
-        const trigger = await database
+        const responses = await Promise.all([edit, creation]);
+        expect(responses.map(({ status }) => status)).toEqual([200, 201]);
+
+        const triggers = await database
             .getRepository(ActionTriggerEntity)
-            .findOneByOrFail({ uuid });
-        expect(trigger.name).toBe('weekly');
-        expect(trigger.description).toBe('changed');
+            .find({ where: { missionUuid }, order: { name: 'ASC' } });
+        expect(
+            triggers.map(({ name, description }) => [name, description]),
+        ).toEqual([
+            ['nightly', 'desc'],
+            ['weekly', 'changed'],
+        ]);
     });
 });
