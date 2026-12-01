@@ -272,13 +272,22 @@ registerNoPermissionErrorHandler(isLoadingError, projectUuid, 'project', error);
 const { data: permissions } = usePermissionsQuery();
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 
-const { readme, isPending: isReadmePending } = useProjectReadme(projectUuid);
+const {
+    readme,
+    hasError: hasReadmeError,
+    isPending: isReadmePending,
+} = useProjectReadme(projectUuid);
 
 const canEditReadme = computed(() =>
     canModifyProject(projectUuid.value, permissions.value),
 );
-/** Without a README, the tab is where those who may can add one. */
-const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
+/**
+ * Without a README, the tab is where those who may can add one. It also shows
+ * that the README could not be loaded.
+ */
+const isInfoAvailable = computed(
+    () => !!readme.value || hasReadmeError.value || canEditReadme.value,
+);
 
 /**
  * Without a tab in the URL the project opens on its README, or on its

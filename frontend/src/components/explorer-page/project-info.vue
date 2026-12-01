@@ -3,6 +3,8 @@
         :readme="readme"
         :is-loading="isPending"
         :has-error="hasError"
+        :is-retrying="isRetrying"
+        :retry="retry"
         :can-edit="canEdit"
         :save-readme="save"
         :load-latest="loadLatest"
@@ -26,9 +28,8 @@ const properties = defineProps<{
 }>();
 
 const queryClient = useQueryClient();
-const { readme, isPending, hasError, refetch } = useProjectReadme(
-    toRef(properties, 'projectUuid'),
-);
+const { readme, isPending, hasError, isRetrying, retry, refetch } =
+    useProjectReadme(toRef(properties, 'projectUuid'));
 
 async function save(
     content: string,

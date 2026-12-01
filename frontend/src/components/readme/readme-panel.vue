@@ -20,8 +20,24 @@
             <span>Loading README...</span>
         </div>
 
-        <div v-else-if="hasError" class="text-negative q-pa-md">
-            <q-icon name="sym_o_warning" /> Could not load the README.
+        <div
+            v-else-if="hasError"
+            class="row items-center q-gutter-x-md text-negative q-pa-md"
+        >
+            <span>
+                <q-icon name="sym_o_warning" /> Could not load the README.
+            </span>
+            <q-btn
+                v-if="retry"
+                flat
+                dense
+                no-caps
+                label="Retry"
+                class="button-border q-px-sm"
+                color="primary"
+                :loading="isRetrying"
+                @click="retry"
+            />
         </div>
 
         <template v-else-if="readme">
@@ -92,6 +108,10 @@ const properties = defineProps<{
     readme: Readme | undefined;
     isLoading: boolean;
     hasError: boolean;
+    isRetrying?: boolean;
+    /** Loads the README again after it could not be loaded. */
+    // eslint-disable-next-line vue/require-default-prop
+    retry?: () => Promise<void>;
     canEdit: boolean;
     /**
      * Saves the text and refreshes `readme`. Fails with 409 if what is saved

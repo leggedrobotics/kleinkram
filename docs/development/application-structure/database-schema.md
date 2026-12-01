@@ -597,18 +597,18 @@ never loads it.
 
 ### Indices
 
-| Index Definition                                                                                                   |
-| :----------------------------------------------------------------------------------------------------------------- |
-| `@Index('unique_project_readme_version', ['project', 'version'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| Index Definition                                                                     |
+| :----------------------------------------------------------------------------------- |
+| `@Index('unique_project_readme_version', ['project', 'version'], { unique: true, })` |
 
 ### Columns
 
-| Column    | Type                                    | Constraints  | Description                              |
-| :-------- | :-------------------------------------- | :----------- | :--------------------------------------- |
-| `project` | [ProjectEntity](#projectentity-project) | FK, Not Null |                                          |
-| `version` | `integer`                               | Not Null     | Starts at 1 and goes up with every save. |
-| `content` | `text`                                  | Not Null     |                                          |
-| `author`  | [UserEntity](#userentity-user)          | FK, Not Null | The user who saved this version.         |
+| Column    | Type                                    | Constraints  | Description                                                                                                                |
+| :-------- | :-------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `project` | [ProjectEntity](#projectentity-project) | FK, Not Null |                                                                                                                            |
+| `version` | `integer`                               | Not Null     | Starts at 1 and goes up with every save, also after the README was deleted: a number never stands for two different texts. |
+| `content` | `text`                                  | Not Null     |                                                                                                                            |
+| `author`  | [UserEntity](#userentity-user)          | FK, Not Null | The user who saved this version.                                                                                           |
 
 ---
 

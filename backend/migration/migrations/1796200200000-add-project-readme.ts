@@ -11,7 +11,7 @@ export class AddProjectReadme1796200200000 implements MigrationInterface {
             `CREATE INDEX "IDX_9969808c839b110870ae410b65" ON "project_readme"  ("deletedAt") `,
         );
         await queryRunner.query(
-            `CREATE UNIQUE INDEX "unique_project_readme_version" ON "project_readme"  ("projectUuid", "version") WHERE "deletedAt" IS NULL`,
+            `CREATE UNIQUE INDEX "unique_project_readme_version" ON "project_readme"  ("projectUuid", "version") `,
         );
         await queryRunner.query(
             `ALTER TABLE "project_readme" ADD CONSTRAINT "FK_34130da5f5fd2ae96cc4279f658" FOREIGN KEY ("projectUuid") REFERENCES "project"("uuid") ON DELETE CASCADE ON UPDATE NO ACTION`,
