@@ -1238,12 +1238,15 @@ def _validate_docker_image(image_name: str) -> None:
 
 def _validate_docker_namespace(image_name: str) -> None:
     # keep in sync with isImageInDockerNamespace in packages/validation
-    namespace = (os.environ.get("VITE_DOCKER_HUB_NAMESPACE") or "").strip().rstrip("/")
+    # `VITE_DOCKER_HUB_NAMESPACE` is the old name
+    namespace = ""
+    for variable in ("DOCKER_HUB_NAMESPACE", "VITE_DOCKER_HUB_NAMESPACE"):
+        namespace = namespace or os.environ.get(variable, "").strip().rstrip("/")
     if not namespace:
         return
     if not DOCKER_HUB_NAMESPACE_REGEX.match(namespace) or namespace == "localhost":
         raise kleinkram.errors.TemplateValidationError(
-            f"Invalid VITE_DOCKER_HUB_NAMESPACE '{namespace}': must be a single Docker Hub namespace."
+            f"Invalid DOCKER_HUB_NAMESPACE '{namespace}': must be a single Docker Hub namespace."
         )
     if not image_name.startswith(f"{namespace}/"):
         raise kleinkram.errors.TemplateValidationError(f"Image name must start with '{namespace}/'")

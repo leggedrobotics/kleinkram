@@ -19,10 +19,11 @@ from kleinkram.core import _validate_docker_namespace
     ],
 )
 def test_docker_namespace_allowed(monkeypatch, namespace, image):
+    monkeypatch.delenv("VITE_DOCKER_HUB_NAMESPACE", raising=False)
     if namespace is None:
-        monkeypatch.delenv("VITE_DOCKER_HUB_NAMESPACE", raising=False)
+        monkeypatch.delenv("DOCKER_HUB_NAMESPACE", raising=False)
     else:
-        monkeypatch.setenv("VITE_DOCKER_HUB_NAMESPACE", namespace)
+        monkeypatch.setenv("DOCKER_HUB_NAMESPACE", namespace)
     _validate_docker_namespace(image)
 
 
@@ -40,6 +41,19 @@ def test_docker_namespace_allowed(monkeypatch, namespace, image):
     ],
 )
 def test_docker_namespace_rejected(monkeypatch, namespace, image):
-    monkeypatch.setenv("VITE_DOCKER_HUB_NAMESPACE", namespace)
+    monkeypatch.setenv("DOCKER_HUB_NAMESPACE", namespace)
     with pytest.raises(kleinkram.errors.TemplateValidationError):
         _validate_docker_namespace(image)
+
+
+@pytest.mark.parametrize("namespace", [None, "", " "])
+def test_docker_namespace_reads_the_old_name(monkeypatch, namespace):
+    if namespace is None:
+        monkeypatch.delenv("DOCKER_HUB_NAMESPACE", raising=False)
+    else:
+        monkeypatch.setenv("DOCKER_HUB_NAMESPACE", namespace)
+    monkeypatch.setenv("VITE_DOCKER_HUB_NAMESPACE", "rslethz")
+
+    _validate_docker_namespace("rslethz/x")
+    with pytest.raises(kleinkram.errors.TemplateValidationError):
+        _validate_docker_namespace("other/x")

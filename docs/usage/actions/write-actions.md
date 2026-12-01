@@ -325,7 +325,7 @@ Docker image must be hosted on a public registry like Docker Hub. This ensures t
 worker nodes executing the actions.
 
 ::: details Restricting Allowed Images (For Administrators)
-Administrators can restrict actions to images of one Docker Hub namespace by setting `VITE_DOCKER_HUB_NAMESPACE`, for
+Administrators can restrict actions to images of one Docker Hub namespace by setting `DOCKER_HUB_NAMESPACE`, for
 example to `rslethz`. Images must then start with `rslethz/`. To pull private images, set `DOCKER_HUB_USERNAME` and
 `DOCKER_HUB_PASSWORD`. See the [Environment Variables](/development/environment-variables.md) for more details.
 :::

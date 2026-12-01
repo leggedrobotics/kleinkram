@@ -11,10 +11,10 @@ import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
+import environment from '@kleinkram/backend-common/environment';
 import { UserRole } from '@kleinkram/shared';
 import {
     isImageInDockerNamespace,
-    normalizeDockerNamespace,
     validateDockerImageName,
 } from '@kleinkram/validation';
 import {
@@ -60,9 +60,7 @@ const parseCount = (value: unknown): number =>
 
 @Injectable()
 export class TemplateService {
-    private readonly DOCKER_NAMESPACE = normalizeDockerNamespace(
-        process.env.VITE_DOCKER_HUB_NAMESPACE,
-    );
+    private readonly DOCKER_NAMESPACE = environment.DOCKER_HUB_NAMESPACE;
 
     constructor(
         @InjectRepository(ActionTemplateEntity)
