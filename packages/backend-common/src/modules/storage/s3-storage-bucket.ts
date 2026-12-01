@@ -21,6 +21,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { toObjectTagValue } from './object-tags';
+import { renameInFiler } from './seaweedfs-filer';
 import { StorageAuthService } from './storage-auth.service';
 import {
     metadataRequestOptions,
@@ -35,6 +36,8 @@ import {
     StorageItemStat,
     StorageSystemMetrics,
 } from './types';
+
+const logger = new Logger('S3StorageBucket');
 
 /** S3 copies objects up to 5 GiB in one request, larger ones in parts. */
 const SINGLE_COPY_LIMIT_BYTES = 5 * 1024 ** 3;
@@ -372,6 +375,32 @@ export class S3StorageBucket implements IStorageBucket {
             usedInodes: 0,
             totalInodes: 0,
         };
+    }
+
+    async moveFile(
+        sourceObjectName: string,
+        targetObjectName: string,
+    ): Promise<void> {
+        const renamed = await renameInFiler(
+            this.bucketName,
+            sourceObjectName,
+            targetObjectName,
+        ).catch((error: unknown) => {
+            logger.warn(
+                `Renaming ${sourceObjectName} in the SeaweedFS filer failed, ` +
+                    `copying it instead: ${String(error)}`,
+            );
+            return false;
+        });
+        if (!renamed) {
+            await this.copyFile(sourceObjectName, targetObjectName);
+            await this.deleteFile(sourceObjectName);
+        }
+        if ((await this.getFileInfo(targetObjectName)) === undefined) {
+            throw new Error(
+                `Object ${targetObjectName} is missing after moving it`,
+            );
+        }
     }
 
     async getTags(objectName: string): Promise<Record<string, string>> {

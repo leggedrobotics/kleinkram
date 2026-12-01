@@ -167,6 +167,14 @@ export default {
         return asOptionalString('S3_ENDPOINT_INTERNAL');
     },
 
+    /**
+     * SeaweedFS filer, used to move uploads to their final key without copying
+     * them. Optional, see `filerEndpoint`.
+     */
+    get S3_FILER_ENDPOINT(): string | undefined {
+        return asOptionalString('S3_FILER_ENDPOINT');
+    },
+
     get GOOGLE_CLIENT_ID(): string | undefined {
         return asOptionalString('GOOGLE_CLIENT_ID');
     },

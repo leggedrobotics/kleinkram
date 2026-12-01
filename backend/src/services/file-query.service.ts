@@ -14,6 +14,7 @@ import {
 } from '@kleinkram/api-dto';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { resolveUploadedFileUuid } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
@@ -528,7 +529,12 @@ export class FileQueryService {
     async exists(fileUUID: string): Promise<FileExistsResponseDto> {
         return {
             exists: await this.fileRepository.exists({
-                where: { uuid: fileUUID },
+                where: {
+                    uuid: await resolveUploadedFileUuid(
+                        this.fileRepository.manager,
+                        fileUUID,
+                    ),
+                },
             }),
             uuid: fileUUID,
         };

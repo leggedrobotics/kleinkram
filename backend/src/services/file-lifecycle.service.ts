@@ -8,6 +8,12 @@ import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.en
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
+import {
+    findNewestUpload,
+    lockFile,
+    resolveUploadedFileUuid,
+} from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -786,6 +792,7 @@ export class FileLifecycleService implements OnModuleInit {
         // Only DB rows are created inside the transaction. Credentials are
         // issued after commit, so a rollback never leaves valid credentials
         // behind and the STS calls don't hold a DB connection.
+        const reservedFileUuids: string[] = [];
         const entries = await this.dataSource.transaction(async (manager) => {
             // Deduplicate filenames to avoid self-collisions
             const uniqueFilenames = [...new Set(filenames)];
@@ -872,6 +879,17 @@ export class FileLifecycleService implements OnModuleInit {
                     await manager.transaction(async (nestedManager) => {
                         let file: FileEntity;
                         if (existingFile?.state === FileState.CANCELED) {
+                            // Two retries, or a retry and a late confirm of
+                            // the canceled attempt, must not overlap.
+                            const locked = await lockFile(
+                                nestedManager,
+                                existingFile.uuid,
+                            );
+                            if (locked?.state !== FileState.CANCELED) {
+                                throw new ConflictException(
+                                    'An upload for this file is already in progress',
+                                );
+                            }
                             existingFile.state = FileState.UPLOADING;
                             existingFile.creator = user;
                             existingFile.date = new Date();
@@ -914,9 +932,18 @@ export class FileLifecycleService implements OnModuleInit {
                             true,
                         );
 
+                        // The uploader only ever gets access to the key of
+                        // this attempt. Clients use `fileUUID` as the key to
+                        // upload to and to confirm or cancel the upload.
+                        const upload = await nestedManager.save(
+                            UploadEntity,
+                            nestedManager.create(UploadEntity, { file }),
+                        );
+                        reservedFileUuids.push(file.uuid);
+
                         credentials.push({
                             bucket: env.S3_DATA_BUCKET_NAME,
-                            fileUUID: file.uuid,
+                            fileUUID: upload.uuid,
                             fileName: filename,
                             accessCredentials: null,
                         });
@@ -965,12 +992,9 @@ export class FileLifecycleService implements OnModuleInit {
             // instead of hitting "File already exists". Only touch rows still
             // UPLOADING: a reused file may have been confirmed meanwhile by a
             // previous uploader holding older credentials.
-            const reservedUUIDs = entries
-                .map((entry) => entry.fileUUID)
-                .filter((uuid): uuid is string => uuid !== null);
-            if (reservedUUIDs.length > 0) {
+            if (reservedFileUuids.length > 0) {
                 await this.fileRepository.update(
-                    { uuid: In(reservedUUIDs), state: FileState.UPLOADING },
+                    { uuid: In(reservedFileUuids), state: FileState.UPLOADING },
                     { state: FileState.CANCELED },
                 );
             }
@@ -1003,29 +1027,27 @@ export class FileLifecycleService implements OnModuleInit {
 
         await Promise.all(
             uuids.map(async (uuid) => {
-                const file = await this.fileRepository.findOne({
-                    where: { uuid, mission: { uuid: missionUUID } },
-                    relations: {
-                        mission: true,
-                    },
-                });
-                if (!file) {
-                    return;
-                }
-                if (file.state === FileState.OK) {
-                    return;
-                }
-
-                if (file.mission === undefined) {
-                    logger.error(
-                        `Mission of file ${file.uuid} is undefined, skipping`,
+                await this.dataSource.transaction(async (manager) => {
+                    const fileUuid = await resolveUploadedFileUuid(
+                        manager,
+                        uuid,
                     );
-                    return;
-                }
+                    if (!(await lockFile(manager, fileUuid))) return;
+                    // an attempt that was retried cannot cancel the retry
+                    const newest = await findNewestUpload(manager, fileUuid);
+                    if (fileUuid !== uuid && newest?.uuid !== uuid) return;
 
-                file.state = FileState.CANCELED;
-                await this.fileRepository.save(file);
-                return;
+                    // only an unfinished upload can be canceled
+                    await manager.update(
+                        FileEntity,
+                        {
+                            uuid: fileUuid,
+                            mission: { uuid: missionUUID },
+                            state: FileState.UPLOADING,
+                        },
+                        { state: FileState.CANCELED },
+                    );
+                });
             }),
         );
     }

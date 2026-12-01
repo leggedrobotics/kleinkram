@@ -19,6 +19,7 @@ import { CategoryEntity } from '@kleinkram/backend-common/entities/category/cate
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
@@ -90,6 +91,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
                     // TypeORM refuses to build the metadata of a relation
                     // whose target is missing from the connection.
                     ProjectStarEntity,
+                    UploadEntity,
                     TopicEntity,
                     ActionEntity,
                     ActionDiagnosticEntity,

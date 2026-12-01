@@ -2,6 +2,7 @@ import { redis } from '@kleinkram/backend-common/consts';
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState, QueueState } from '@kleinkram/shared';
@@ -125,6 +126,16 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     this.dataStorage,
                     this.fileRepository,
                     logger,
+                    async (names) => {
+                        const uploads = await this.fileRepository.manager.find(
+                            UploadEntity,
+                            {
+                                where: { uuid: In(names) },
+                                select: { uuid: true },
+                            },
+                        );
+                        return new Set(uploads.map((upload) => upload.uuid));
+                    },
                 ).catch((error: unknown) => {
                     logger.error(
                         `Storage reconciliation failed: ${String(error)}`,

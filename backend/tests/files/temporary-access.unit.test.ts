@@ -102,7 +102,7 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
                 counter += 1;
                 return Promise.resolve({
                     ...data,
-                    uuid: `file-${counter.toString()}`,
+                    uuid: `row-${counter.toString()}`,
                 });
             }),
         };
@@ -151,11 +151,12 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             'user',
         );
 
-        expect(events).toEqual(['commit', 'sts:file-1', 'sts:file-2']);
+        // every file row is followed by the row of its upload
         expect(result.data.map((entry) => entry.fileUUID)).toEqual([
-            'file-1',
-            'file-2',
+            'row-2',
+            'row-4',
         ]);
+        expect(events).toEqual(['commit', 'sts:row-2', 'sts:row-4']);
     });
 
     it('issues no credentials when a later file conflicts', async () => {
