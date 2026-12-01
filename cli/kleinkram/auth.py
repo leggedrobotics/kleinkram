@@ -27,10 +27,12 @@ from kleinkram.config import get_config
 from kleinkram.config import save_config
 from kleinkram.discovery import CLI_VERSION_HEADER
 from kleinkram.discovery import ServerInfo
+from kleinkram.discovery import canonical_url
 from kleinkram.discovery import discover
-from kleinkram.discovery import host_name
 from kleinkram.discovery import is_version_supported
+from kleinkram.discovery import require_secure
 from kleinkram.errors import NoEndpointConfigured
+from kleinkram.errors import ServerDiscoveryError
 from kleinkram.errors import UpdateCLIVersion
 
 DEFAULT_CALLBACK_PORT = 8000
@@ -248,6 +250,20 @@ def _console() -> Console:
     return Console(file=sys.stderr, highlight=False)
 
 
+def _confirm_replace(name: str, *, old_api: str, new_api: str) -> None:
+    if sys.stdin.isatty():
+        print(
+            f"The saved server {name} uses the API {old_api}, but this one uses {new_api}.",
+            file=sys.stderr,
+        )
+        if input("Replace it and remove its login? [y/N] ").strip().lower() in ("y", "yes"):
+            return
+    raise ServerDiscoveryError(
+        f"The saved server {name} was kept: it uses the API {old_api}, not {new_api}.\n"
+        f"If it moved, remove it with `klein host remove {name}` and log in again."
+    )
+
+
 def add_server(url: str, *, config: Optional[Config] = None) -> ServerInfo:
     """\
     discover the server behind `url`, save it and make it the active host
@@ -264,12 +280,13 @@ def add_server(url: str, *, config: Optional[Config] = None) -> ServerInfo:
         console.print(f"[red]This server needs CLI version {info.min_cli_version} or newer, " f"you have {__version__}.[/red]")
         raise UpdateCLIVersion()
 
-    name = find_endpoint_by_api(config, info.api_url) or host_name(info.frontend_url)
+    name = find_endpoint_by_api(config, info.api_url) or info.name
 
     # a saved server of the same name with another API is a different server:
-    # its login must never be sent to the new address
+    # it is only replaced on request, and its login is never sent to the new address
     previous = config.endpoints.get(name)
-    if previous is not None and previous.api.rstrip("/") != info.api_url.rstrip("/"):
+    if previous is not None and canonical_url(previous.api) != canonical_url(info.api_url):
+        _confirm_replace(name, old_api=previous.api, new_api=info.api_url)
         config.endpoint_credentials.pop(name, None)
         console.print(f"[yellow]  {name} now points to a different API; its saved login was removed.[/yellow]")
 
@@ -327,8 +344,8 @@ def _device_auth(
         authorization = response.json()
 
         user_code = authorization["userCode"]
-        verification_uri = authorization["verificationUri"]
-        complete_uri = authorization["verificationUriComplete"]
+        verification_uri = require_secure(authorization["verificationUri"], what="login page")
+        complete_uri = require_secure(authorization["verificationUriComplete"], what="login page")
         interval = float(authorization.get("interval", 5))
         deadline = time.monotonic() + float(authorization.get("expiresIn", 600))
 

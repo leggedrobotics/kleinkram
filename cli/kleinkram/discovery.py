@@ -13,6 +13,7 @@ import logging
 import re
 import urllib.parse
 from dataclasses import dataclass
+from dataclasses import replace
 from typing import Any
 from typing import List
 from typing import Optional
@@ -43,6 +44,17 @@ class ServerInfo:
     auth_providers: List[str]
     device_flow: bool
     docs_url: Optional[str] = None
+    # whether the web app at `frontend_url` is known to belong to this API
+    frontend_verified: bool = False
+
+    @property
+    def name(self) -> str:
+        """\
+        name under which this server is saved
+
+        A server may only claim the name of a web app that belongs to it.
+        """
+        return host_name(self.frontend_url if self.frontend_verified else self.api_url)
 
 
 def _is_loopback(netloc: str) -> bool:
@@ -94,6 +106,35 @@ def host_name(url: str) -> str:
     return urllib.parse.urlparse(normalize_url(url)).netloc
 
 
+def canonical_url(url: str) -> str:
+    """\
+    form of an address for comparisons: lower case host, no default port, no trailing slash
+    """
+    parsed = urllib.parse.urlparse(url)
+    try:
+        port = parsed.port
+    except ValueError:
+        return url
+    host = parsed.hostname or ""
+    if port is not None and port != {"https": 443, "http": 80}.get(parsed.scheme):
+        host = f"{host}:{port}"
+    return f"{parsed.scheme}://{host}{parsed.path.rstrip('/')}"
+
+
+def _require_api_address(api: str) -> None:
+    """\
+    refuse API addresses that are unsafe or could be read as another server's
+    """
+    require_secure(api, what="API address")
+    if any(character in api for character in "@\\?#;") or any(character.isspace() for character in api):
+        raise ServerDiscoveryError(f"`{api}` is not a valid API address.")
+
+
+def _origin(url: str) -> str:
+    parsed = urllib.parse.urlparse(url)
+    return canonical_url(f"{parsed.scheme}://{parsed.netloc}")
+
+
 def _parse_version(version: str) -> Tuple[int, ...]:
     match = re.match(r"^\s*(\d+)\.(\d+)\.(\d+)", version)
     if match is None:
@@ -105,15 +146,18 @@ def is_version_supported(cli_version: str, min_cli_version: str) -> bool:
     return _parse_version(cli_version) >= _parse_version(min_cli_version)
 
 
-def _get_json(client: httpx.Client, url: str) -> Optional[Any]:
+def _get_json(client: httpx.Client, url: str, *, same_origin: bool = False) -> Optional[Any]:
     try:
         response = client.get(url)
-    except httpx.RequestError as e:
+    except (httpx.RequestError, httpx.InvalidURL) as e:
         logger.info(f"discovery request to {url} failed: {e!r}")
         return None
     # a redirect must not downgrade to http
     for hop in [*response.history, response]:
         require_secure(str(hop.url), what="redirect to")
+    if same_origin and _origin(str(response.url)) != _origin(url):
+        logger.info(f"discovery request to {url} was redirected to another server: {response.url}")
+        return None
     if response.status_code != 200:
         logger.info(f"discovery request to {url} returned {response.status_code}")
         return None
@@ -140,6 +184,54 @@ def _server_info_from_json(data: Any) -> Optional[ServerInfo]:
         )
     except KeyError:
         return None
+
+
+def _ask_api(client: httpx.Client, api: str) -> Optional[ServerInfo]:
+    """\
+    what the API at `api` says about itself; `None` if there is no API
+
+    As in RFC 8414 (section 3.3), an answer only counts if it describes the
+    server it comes from. Otherwise any server could change the storage address
+    saved for another one. An API reached under another address (an alias or a
+    tunnel) names its real address, which is then asked itself.
+    """
+    _require_api_address(api)
+    info = _server_info_from_json(_get_json(client, f"{api}{CLI_CONFIG_PATH}", same_origin=True))
+    if info is None:
+        return None
+    _require_api_address(info.api_url)
+
+    if canonical_url(info.api_url) != canonical_url(api):
+        claimed = info.api_url
+        logger.info(f"{api} says its address is {claimed}, asking there")
+        info = _server_info_from_json(_get_json(client, f"{claimed}{CLI_CONFIG_PATH}", same_origin=True))
+        if info is None or canonical_url(info.api_url) != canonical_url(claimed):
+            raise ServerDiscoveryError(
+                f"{api} says it is the API at {claimed}, but that address does not confirm it.\n"
+                "Check the address you entered, or contact the operator of the server."
+            )
+        _require_api_address(info.api_url)
+
+    require_secure(info.s3_url, what="storage address")
+    return info
+
+
+def _is_web_app_of(client: httpx.Client, info: ServerInfo, base: str) -> bool:
+    """\
+    whether the web app `info` names belongs to this API
+
+    It does if it is the address the user entered, or if it names this API itself.
+    """
+    try:
+        frontend = normalize_url(info.frontend_url)
+        if canonical_url(frontend) == canonical_url(base):
+            return True
+        well_known = _get_json(client, f"{frontend}{WELL_KNOWN_PATH}")
+    except ServerDiscoveryError:
+        return False
+    if not isinstance(well_known, dict) or not isinstance(well_known.get("apiUrl"), str):
+        return False
+    return canonical_url(well_known["apiUrl"]) == canonical_url(info.api_url)
 
 
 def discover(url: str, client: Optional[httpx.Client] = None) -> ServerInfo:
@@ -170,12 +262,9 @@ def discover(url: str, client: Optional[httpx.Client] = None) -> ServerInfo:
         candidates.append(base)
 
         for api in dict.fromkeys(candidates):
-            require_secure(api, what="API address")
-            info = _server_info_from_json(_get_json(client, f"{api}{CLI_CONFIG_PATH}"))
+            info = _ask_api(client, api)
             if info is not None:
-                require_secure(info.api_url, what="API address")
-                require_secure(info.s3_url, what="storage address")
-                return info
+                return replace(info, frontend_verified=_is_web_app_of(client, info, base))
     finally:
         if own_client:
             client.close()

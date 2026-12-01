@@ -9,6 +9,7 @@ import pytest
 import kleinkram.auth
 from kleinkram.auth import LoginFailed
 from kleinkram.auth import _device_auth
+from kleinkram.errors import ServerDiscoveryError
 
 AUTHORIZATION = {
     "deviceCode": "secret-device-code",
@@ -128,7 +129,16 @@ def test_old_server_falls_back_to_token_paste_without_browser(monkeypatch, tmp_p
     assert config.credentials == Credentials(auth_token="a", refresh_token="r")
 
 
-def test_add_server_drops_login_of_a_replaced_server(monkeypatch):
+def test_device_login_refuses_unsafe_login_pages(monkeypatch):
+    monkeypatch.setitem(AUTHORIZATION, "verificationUriComplete", "file:///etc/passwd")
+    _patch_server(monkeypatch, [], [])
+    monkeypatch.setattr(kleinkram.auth.webbrowser, "open", lambda url: pytest.fail("opened"))
+    with pytest.raises(ServerDiscoveryError, match="insecure login page"):
+        _device_auth(api="https://api.example.org", open_browser=True, sleep=lambda _: None)
+
+
+@pytest.mark.parametrize("answer, replaced", [("y", True), ("", False), ("n", False), (None, False)])
+def test_add_server_replaces_a_saved_server_only_if_confirmed(monkeypatch, answer, replaced):
     from kleinkram.config import Config
     from kleinkram.config import Credentials
     from kleinkram.config import Endpoint
@@ -151,13 +161,23 @@ def test_add_server_drops_login_of_a_replaced_server(monkeypatch):
             min_cli_version="0.58.0",
             auth_providers=[],
             device_flow=True,
+            frontend_verified=True,
         ),
     )
 
-    kleinkram.auth.add_server("datasets.example.org", config=config)
+    # `None`: no terminal to ask on
+    monkeypatch.setattr(kleinkram.auth.sys.stdin, "isatty", lambda: answer is not None, raising=False)
+    monkeypatch.setattr("builtins.input", lambda prompt: answer)
 
-    assert config.endpoint.api == "https://api.new.org"
-    assert "datasets.example.org" not in config.endpoint_credentials
+    if replaced:
+        kleinkram.auth.add_server("datasets.example.org", config=config)
+        assert config.endpoint.api == "https://api.new.org"
+        assert "datasets.example.org" not in config.endpoint_credentials
+    else:
+        with pytest.raises(ServerDiscoveryError, match="was kept"):
+            kleinkram.auth.add_server("datasets.example.org", config=config)
+        assert config.endpoint.api == "https://api.old.org"
+        assert config.endpoint_credentials["datasets.example.org"] == Credentials(api_key="secret")
 
 
 def test_add_server_keeps_login_of_the_same_server(monkeypatch):
@@ -183,6 +203,7 @@ def test_add_server_keeps_login_of_the_same_server(monkeypatch):
             min_cli_version="0.58.0",
             auth_providers=[],
             device_flow=True,
+            frontend_verified=True,
         ),
     )
 
