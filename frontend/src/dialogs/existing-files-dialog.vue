@@ -1,5 +1,5 @@
 <template>
-    <base-dialog ref="dialogRef" size="sm">
+    <base-dialog ref="dialogRef" size="sm" hide-cancel>
         <template #title>
             {{
                 filenames.length === 1

@@ -587,6 +587,10 @@ async function _createFileAction(
                         await queryClient.invalidateQueries({
                             queryKey: ['files'],
                         });
+                        // a new version changes a file that may be cached
+                        await queryClient.invalidateQueries({
+                            queryKey: ['file'],
+                        });
                     }
                     return;
                 });
