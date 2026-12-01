@@ -27,14 +27,14 @@
                 no-caps
                 label="Skip"
                 class="button-border"
-                @click="() => onDialogOK('skip')"
+                @click="skip"
             />
             <q-btn
                 flat
                 no-caps
                 label="Rename"
                 class="button-border q-ml-sm"
-                @click="() => onDialogOK('rename')"
+                @click="rename"
             />
         </template>
         <template #actions>
@@ -47,7 +47,7 @@
                         : 'Upload as new versions'
                 "
                 class="bg-button-primary"
-                @click="() => onDialogOK('new-version')"
+                @click="uploadAsNewVersion"
             />
         </template>
     </base-dialog>
@@ -62,6 +62,16 @@ import BaseDialog from 'src/dialogs/base-dialog.vue';
 defineEmits([...useDialogPluginComponent.emits]);
 const { filenames } = defineProps<{ filenames: string[] }>();
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
+
+const skip = (): void => {
+    onDialogOK('skip');
+};
+const rename = (): void => {
+    onDialogOK('rename');
+};
+const uploadAsNewVersion = (): void => {
+    onDialogOK('new-version');
+};
 </script>
 
 <style scoped>

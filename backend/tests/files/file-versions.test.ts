@@ -41,6 +41,16 @@ const waitForJob = async (jobUuid: string): Promise<void> => {
     throw new Error(`Job ${jobUuid} did not finish`);
 };
 
+/** A new version becomes current once it was read. */
+const waitForCurrent = async (versionNumber: number): Promise<FileEntity> => {
+    for (let attempt = 0; attempt < 60; attempt++) {
+        const file = await getFile();
+        if (file.activeVersion?.versionNumber === versionNumber) return file;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new Error(`v${String(versionNumber)} did not become current`);
+};
+
 const requestNewVersion = (
     user: UserEntity,
     missionUuid: string,
@@ -76,6 +86,75 @@ const newVersionStatus = async (
     missionUuid: string,
 ): Promise<number> => {
     const response = await requestNewVersion(user, missionUuid);
+    return response.status;
+};
+
+const grantAccess = async (
+    owner: UserEntity,
+    other: UserEntity,
+    missionUuid: string,
+    rights: AccessGroupRights,
+): Promise<void> => {
+    const mission = await database.getRepository(MissionEntity).findOneOrFail({
+        where: { uuid: missionUuid },
+        relations: { project: true },
+    });
+    const response = await fetch(
+        `${DEFAULT_URL}/projects/${mission.project?.uuid ?? ''}/users`,
+        {
+            method: 'POST',
+            headers: {
+                ...getAuthHeaders(owner),
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ userUuid: other.uuid, rights }),
+        },
+    );
+    expect(response.status).toBeLessThan(300);
+};
+
+const send = (
+    user: UserEntity,
+    method: string,
+    path: string,
+    body: unknown = {},
+): Promise<Response> =>
+    fetch(`${DEFAULT_URL}/files/${path}`, {
+        method,
+        headers: {
+            ...getAuthHeaders(user),
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
+    });
+
+/** `test.bag` with a second version, which is the current one. */
+const setupTwoVersions = async (
+    email: string,
+): Promise<{ user: UserEntity; missionUuid: string; file: FileEntity }> => {
+    const { user, missionUuid } = await setupTestEnvironment(
+        email,
+        'File Versions User',
+    );
+    await uploadFile(user, 'test.bag', missionUuid);
+    const { uuid } = await getFile();
+    const { uuid: jobUuid } = await database
+        .getRepository(IngestionJobEntity)
+        .findOneByOrFail({ identifier: uuid });
+    await waitForJob(jobUuid);
+    await uploadFile(user, 'test.bag', missionUuid, {
+        newVersion: true,
+        fixture: 'file2.bag',
+    });
+    return { user, missionUuid, file: await waitForCurrent(2) };
+};
+
+const statusOf = async (
+    ...request: Parameters<typeof send>
+): Promise<number> => {
+    const response = await send(...request);
     return response.status;
 };
 
@@ -126,7 +205,7 @@ describe('File versions', () => {
             fixture: 'file2.bag',
         });
 
-        const afterSecondUpload = await getFile();
+        const afterSecondUpload = await waitForCurrent(2);
         expect(afterSecondUpload.uuid).toBe(afterFirstUpload.uuid);
         expect(afterSecondUpload.versions).toHaveLength(2);
         expect(afterSecondUpload.activeVersionUuid).not.toBe(firstVersionUuid);
@@ -167,7 +246,7 @@ describe('File versions', () => {
             newVersion: true,
             fixture: 'file2.bag',
         });
-        const file = await getFile();
+        const file = await waitForCurrent(2);
 
         const download = async (versionUuid?: string): Promise<string> => {
             const query = new URLSearchParams({
@@ -277,14 +356,18 @@ describe('File versions', () => {
         expect(file.activeVersionUuid).toBe(file.uuid);
         const pending = await database
             .getRepository(FileVersionEntity)
-            .findOneByOrFail({ uuid: pendingUuid });
+            .findOneOrFail({
+                where: { fileUuid: file.uuid, versionNumber: 2 },
+                withDeleted: true,
+            });
         expect(pending.state).toBe(FileState.CANCELED);
+        expect(pending.deletedAt).not.toBeNull();
 
         // the next attempt gets a version of its own
         expect(await newVersionStatus(user, missionUuid)).toBe(201);
     });
 
-    test('should keep the older versions when the queue entry of the newest is deleted', async () => {
+    test('should keep every version when the queue entry of the newest is deleted', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
             'file-versions-queue@kleinkram.dev',
             'File Versions Queue User',
@@ -294,7 +377,7 @@ describe('File versions', () => {
             newVersion: true,
             fixture: 'file2.bag',
         });
-        const file = await getFile();
+        const file = await waitForCurrent(2);
         expect(file.activeVersion?.versionNumber).toBe(2);
 
         const queue = database.getRepository(IngestionJobEntity);
@@ -315,10 +398,9 @@ describe('File versions', () => {
         });
         expect(response.status).toBeLessThan(300);
 
-        const restored = await getFile();
-        expect(restored.uuid).toBe(file.uuid);
-        expect(restored.activeVersionUuid).toBe(file.uuid);
-        expect(restored.versions).toHaveLength(1);
+        const after = await getFile();
+        expect(after.activeVersionUuid).toBe(file.activeVersionUuid);
+        expect(after.versions).toHaveLength(2);
     });
 
     test('should require write access to replace the content of a file', async () => {
@@ -331,32 +413,159 @@ describe('File versions', () => {
             'external',
             'user',
         );
-        const mission = await database
-            .getRepository(MissionEntity)
-            .findOneOrFail({
-                where: { uuid: missionUuid },
-                relations: { project: true },
-            });
-        const grant = async (rights: AccessGroupRights): Promise<void> => {
-            const response = await fetch(
-                `${DEFAULT_URL}/projects/${mission.project?.uuid ?? ''}/users`,
-                {
-                    method: 'POST',
-                    headers: {
-                        ...getAuthHeaders(owner),
-                        // eslint-disable-next-line @typescript-eslint/naming-convention
-                        'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify({ userUuid: other.uuid, rights }),
-                },
-            );
-            expect(response.status).toBeLessThan(300);
-        };
-
-        await grant(AccessGroupRights.CREATE);
+        await grantAccess(owner, other, missionUuid, AccessGroupRights.CREATE);
         expect(await newVersionStatus(other, missionUuid)).toBe(403);
 
-        await grant(AccessGroupRights.WRITE);
+        await grantAccess(owner, other, missionUuid, AccessGroupRights.WRITE);
         expect(await newVersionStatus(other, missionUuid)).toBe(201);
+    });
+
+    test('should keep the current version when the new one cannot be read', async () => {
+        const { user, missionUuid } = await setupTestEnvironment(
+            'file-versions-corrupted@kleinkram.dev',
+            'File Versions Corrupted User',
+        );
+        await uploadFile(user, 'test.bag', missionUuid);
+        await uploadFile(user, 'test.bag', missionUuid, {
+            newVersion: true,
+            fixture: 'config.yaml',
+        });
+        const versions = database.getRepository(FileVersionEntity);
+        let newest: FileVersionEntity | null = null;
+        for (let attempt = 0; attempt < 60; attempt++) {
+            newest = await versions.findOneBy({ versionNumber: 2 });
+            if (newest?.inactiveSince) break;
+            await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        expect(newest?.state).toBe(FileState.CORRUPTED);
+        const file = await getFile();
+        expect(file.activeVersionUuid).toBe(file.uuid);
+        expect(file.state).toBe(FileState.OK);
+    });
+
+    test('should restore an older version as a new one', async () => {
+        const { user, file } = await setupTwoVersions(
+            'file-versions-restore@kleinkram.dev',
+        );
+        const first = await database
+            .getRepository(FileVersionEntity)
+            .findOneOrFail({
+                where: { uuid: file.uuid },
+                relations: { topics: true },
+            });
+        const response = await send(
+            user,
+            'POST',
+            `${file.uuid}/versions/${file.uuid}/restore`,
+        );
+        expect(response.status).toBe(201);
+
+        const restored = await getFile();
+        expect(restored.versions).toHaveLength(3);
+        expect(restored.activeVersion?.versionNumber).toBe(3);
+        expect(restored.hash).toBe(first.hash);
+        expect(restored.size).toBe(first.size);
+        const topics = await database
+            .getRepository(FileVersionEntity)
+            .findOneOrFail({
+                where: { uuid: restored.storageUuid },
+                relations: { topics: true },
+            });
+        expect(topics.topics).toHaveLength(first.topics?.length ?? -1);
+
+        const download = await fetch(
+            `${DEFAULT_URL}/files/${file.uuid}/download?expires=true&preview_only=true`,
+            { headers: getAuthHeaders(user) },
+        );
+        const { url } = (await download.json()) as { url: string };
+        const stored = await fetch(url);
+        const bytes = await stored.arrayBuffer();
+        expect(bytes.byteLength).toBe(first.size);
+
+        // the current version cannot be restored
+        const again = await send(
+            user,
+            'POST',
+            `${file.uuid}/versions/${restored.storageUuid}/restore`,
+        );
+        expect(again.status).toBe(409);
+    });
+
+    test('should keep a version forever and only delete it after that', async () => {
+        const { user, file } = await setupTwoVersions(
+            'file-versions-keep@kleinkram.dev',
+        );
+        const path = `${file.uuid}/versions/${file.uuid}`;
+        const read = async (): Promise<Record<string, unknown>> => {
+            const response = await fetch(`${DEFAULT_URL}/files/${file.uuid}`, {
+                headers: getAuthHeaders(user),
+            });
+            const { versions } = (await response.json()) as {
+                versions: Record<string, unknown>[];
+            };
+            return versions.find((v) => v.uuid === file.uuid) ?? {};
+        };
+        const before = await read();
+        expect(before.expiresAt).toBeTruthy();
+        expect(before.author).toMatchObject({ uuid: user.uuid });
+
+        const keep = (keepForever: unknown): Promise<number> =>
+            statusOf(user, 'PUT', `${path}/keep`, { keepForever });
+        // not read as true
+        expect(await keep('false')).toBe(400);
+        expect(await keep(true)).toBe(200);
+        const kept = await read();
+        expect(kept.keepForever).toBe(true);
+        expect(kept.expiresAt).toBeNull();
+        expect(await statusOf(user, 'DELETE', path)).toBe(409);
+
+        expect(await keep(false)).toBe(200);
+        expect(await statusOf(user, 'DELETE', path)).toBe(200);
+        const after = await getFile();
+        expect(after.versions).toHaveLength(1);
+        // the current version cannot be deleted
+        const current = await send(
+            user,
+            'DELETE',
+            `${file.uuid}/versions/${file.storageUuid}`,
+        );
+        expect(current.status).toBe(409);
+    });
+
+    test('should require write access to restore and delete access to delete a version', async () => {
+        const { user, missionUuid, file } = await setupTwoVersions(
+            'file-versions-rights@kleinkram.dev',
+        );
+        const { user: other } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const path = `${file.uuid}/versions/${file.uuid}`;
+
+        await grantAccess(user, other, missionUuid, AccessGroupRights.CREATE);
+        expect(await statusOf(other, 'POST', `${path}/restore`)).toBe(403);
+        expect(
+            await statusOf(other, 'PUT', `${path}/keep`, { keepForever: true }),
+        ).toBe(403);
+
+        await grantAccess(user, other, missionUuid, AccessGroupRights.WRITE);
+        expect(await statusOf(other, 'DELETE', path)).toBe(403);
+        expect(await statusOf(other, 'POST', `${path}/restore`)).toBe(201);
+
+        await grantAccess(user, other, missionUuid, AccessGroupRights.DELETE);
+        expect(await statusOf(other, 'DELETE', path)).toBe(200);
+    });
+
+    test('should not change a version of another file through this file', async () => {
+        const { user, missionUuid, file } = await setupTwoVersions(
+            'file-versions-other@kleinkram.dev',
+        );
+        await uploadFile(user, 'file1.bag', missionUuid);
+        const other = await database
+            .getRepository(FileEntity)
+            .findOneByOrFail({ filename: 'file1.bag' });
+        const path = `${file.uuid}/versions/${other.storageUuid}`;
+        expect(await statusOf(user, 'POST', `${path}/restore`)).toBe(404);
+        expect(await statusOf(user, 'DELETE', path)).toBe(404);
     });
 });

@@ -506,23 +506,26 @@ export const purgeObjects = async (
         try {
             await manager.transaction(async (transaction) => {
                 const current = await lockFile(transaction, fileUuid);
-                const version = await transaction.findOne(FileVersionEntity, {
-                    where: { uuid, purgedAt: IsNull() },
-                    withDeleted: true,
-                });
                 const fileDeleted = current === undefined;
-                if (
-                    !version?.purgeAfter ||
-                    version.purgeAfter > now ||
-                    (!fileDeleted && (!version.deletedAt || current === uuid))
-                ) {
-                    return;
-                }
+                // deletedAt is not part of what TypeORM selects by default
+                const removable = await transaction
+                    .createQueryBuilder(FileVersionEntity, 'version')
+                    .withDeleted()
+                    .where('version.uuid = :uuid', { uuid })
+                    .andWhere('version.purgedAt IS NULL')
+                    .andWhere('version.purgeAfter <= :now', { now })
+                    .andWhere(
+                        fileDeleted ? 'TRUE' : 'version.deletedAt IS NOT NULL',
+                    )
+                    .getExists();
+                if (!removable || (!fileDeleted && current === uuid)) return;
+
                 await removeObject(uuid);
-                await transaction.update(
-                    FileVersionEntity,
-                    { uuid },
-                    { purgedAt: now, deletedAt: version.deletedAt ?? now },
+                await transaction.query(
+                    `UPDATE "file_version_entity"
+                     SET "purgedAt" = $2, "deletedAt" = COALESCE("deletedAt", $2)
+                     WHERE "uuid" = $1`,
+                    [uuid, now],
                 );
                 purged++;
             });

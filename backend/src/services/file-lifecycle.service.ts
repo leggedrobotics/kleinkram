@@ -1035,7 +1035,8 @@ export class FileLifecycleService implements OnModuleInit {
                                     origin: FileOrigin.UPLOAD,
                                 }),
                             );
-                            version = file.activeVersion as FileVersionEntity;
+                            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+                            version = file.activeVersion!;
                         }
 
                         await this.auditService.log(

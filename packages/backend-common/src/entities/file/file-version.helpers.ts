@@ -29,6 +29,7 @@ export const insertFile = async (
     const version = file.activeVersion;
     if (!version) throw new Error(`File ${file.filename} has no content`);
     file.linkActiveVersion();
+    version.author ??= file.creator ?? null;
 
     await manager.transaction(async (transaction) => {
         // the reference to the version is only checked on commit
@@ -138,11 +139,12 @@ export const findFileOfVersion = async (
 };
 
 /** States of a version nobody confirmed the content of. */
-const UNCONFIRMED_STATES: FileState[] = [
+const UNCONFIRMED_STATES = new Set([
     FileState.UPLOADING,
+    FileState.CONVERTING,
     FileState.CANCELED,
-];
+]);
 
 /** Whether the content of a version is final, whatever its quality. */
 export const isConfirmed = (version: FileVersionEntity): boolean =>
-    !UNCONFIRMED_STATES.includes(version.state);
+    !UNCONFIRMED_STATES.has(version.state);

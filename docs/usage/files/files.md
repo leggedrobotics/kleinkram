@@ -49,20 +49,27 @@ extension: the upload dialog renames such a file to `.log` for you, and `klein u
 
 ## File Versions
 
-A mission cannot hold two files with the same name, but a file can have several versions. Upload a new one with
-`klein upload --new-version` (see the [CLI reference](../python/cli.md#uploading-a-new-version)) or with
-`new_version=True` in the SDK.
+A mission cannot hold two files with the same name, but a file can have several versions. If a file of that name exists,
+the upload dialog offers **Upload as new version**. With the CLI, use `klein upload --new-version` (see the
+[CLI reference](../python/cli.md#uploading-a-new-version)), with the SDK `new_version=True`.
 
-- The file keeps its UUID, links, name and categories. Everywhere else in Kleinkram it stands for its newest version:
+- The file keeps its UUID, links, name and categories. Everywhere else in Kleinkram it stands for its current version:
   size, topics, recording times, previews and downloads.
-- The new version takes over once it is completely uploaded. Until then, or if the upload is canceled, nothing changes.
-- The older versions are kept. With more than one version, the file page shows a **Versions** tab to download them. They
-  are downloaded as `name.v1.mcap`.
-- Every version takes up its own storage space. Deleting a file deletes all of its versions.
-- A moved or renamed file keeps its versions. A copy starts with the newest version only.
+- A new version becomes current once it is completely uploaded and was read successfully. Until then, nothing changes. If
+  it cannot be read, the previous version stays current.
+- With more than one version, the file page shows a **Versions** tab to download, restore, keep or delete them. They are
+  downloaded as `name.v1.mcap`.
+- **Restore** copies an older version and makes the copy the current one. No other version is removed.
+- **Versions that are not current are deleted after 30 days**, unless you select **Keep forever**. The tab shows how many
+  days are left. Deselecting it starts another 30 days.
+- The current version is never deleted automatically, and cannot be deleted on its own. Deleting a file deletes all of its
+  versions.
+- Every version takes up its own storage space.
+- A moved or renamed file keeps its versions: whoever can read the target mission can read the older ones too. A copy
+  starts with the current version only.
 
-Uploading a new version needs the same rights as renaming the file, see
-[File access](../access-control/file.md).
+Uploading or restoring a version and keeping one forever need the same rights as renaming the file, deleting one the same
+as deleting the file, see [File access](../access-control/file.md).
 
 ## File States
 

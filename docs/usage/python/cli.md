@@ -234,6 +234,9 @@ same command again uploads nothing.
 klein upload --project testProject --mission testMission --new-version data.mcap
 ```
 
+The new version becomes the current one once Kleinkram has read it. A run before that still compares with the version
+before. While a new version is uploading, further uploads of the file are refused.
+
 ::: tip Creating Missions on Upload
 To create a mission automatically during upload if it doesn't already exist, use the `--create` flag. Note that the target project must already exist.
 

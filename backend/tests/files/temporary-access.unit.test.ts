@@ -93,12 +93,20 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
                 events.push(`sts:${uuid}`);
                 return Promise.resolve({ accessKey: uuid });
             });
-        versionUpdate = jest.fn().mockResolvedValue({});
+        versionUpdate = jest.fn().mockResolvedValue({ affected: 1 });
+        const locking = {
+            query: jest.fn().mockResolvedValue([{ activeVersionUuid: null }]),
+            update: versionUpdate,
+        };
 
+        let rows = 0;
         const nestedManager = {
             create: jest.fn((_entity: unknown, data: object) => data),
             save: jest.fn((_entity: unknown, data: object) =>
-                Promise.resolve(data),
+                // new rows get their uuid here, a new file brings its own
+                Promise.resolve(
+                    Object.assign(data, { uuid: `row-${String(++rows)}` }),
+                ),
             ),
             transaction: (
                 callback: (m: unknown) => Promise<unknown>,
@@ -123,7 +131,11 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
 
         service = new FileLifecycleService(
             {
-                manager: { update: versionUpdate },
+                manager: {
+                    transaction: (
+                        callback: (m: unknown) => Promise<unknown>,
+                    ): Promise<unknown> => callback(locking),
+                },
             } as unknown as Repository<FileEntity>,
             {
                 findOneOrFail: jest
@@ -155,7 +167,7 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             'commit',
             ...uuids.map((uuid) => `sts:${uuid}`),
         ]);
-        expect(events).toEqual(['commit', 'sts:row-2', 'sts:row-4']);
+        expect(events).toEqual(['commit', 'sts:row-3', 'sts:row-6']);
     });
 
     it('issues no credentials when a later file conflicts', async () => {
@@ -183,7 +195,7 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             FileVersionEntity,
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             { uuid: expect.anything(), state: FileState.UPLOADING },
-            { state: FileState.CANCELED },
+            expect.objectContaining({ state: FileState.CANCELED }),
         );
     });
 });
