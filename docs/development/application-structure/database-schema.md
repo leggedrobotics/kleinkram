@@ -339,6 +339,7 @@ Defined in: `file/file.entity.ts`
 | Index Definition                                                                                                   |
 | :----------------------------------------------------------------------------------------------------------------- |
 | `@Index('unique_file_name_per_mission', ['filename', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('file_copy_source', ['copySourceUuid'], { where: '"copySourceUuid" IS NOT NULL', })`                       |
 
 ### Columns
 
@@ -362,6 +363,8 @@ Defined in: `file/file.entity.ts`
 | `parent`                  | [FileEntity](#fileentity-file_entity)        | FK, Nullable | The parent file this file was derived from. e.g., If this is a .mcap converted from a .bag, the .bag is the parent.                                                                                                                                                                                                                                                    |
 | `derivedFiles`            | [FileEntity](#fileentity-file_entity)[]      | OneToMany    | Files derived from this file.                                                                                                                                                                                                                                                                                                                                          |
 | `origin`                  | `enum`                                       | Nullable     |                                                                                                                                                                                                                                                                                                                                                                        |
+| `copySourceUuid`          | `uuid`                                       | Nullable     | The file a pending copy gets its data from, `null` for everything else. Set when the copy is accepted and cleared by the update that ends it, so the source cannot be deleted before its data is copied. Not a relation: it is only read together with the state, see `pendingCopiesOf`.                                                                               |
+| `copyRequeues`            | `integer`                                    | Not Null     | How often the sweep queued this copy again because its job was lost.                                                                                                                                                                                                                                                                                                   |
 
 ---
 

@@ -18,6 +18,9 @@ import {
     where: '"deletedAt" IS NULL',
     unique: true,
 })
+@Index('file_copy_source', ['copySourceUuid'], {
+    where: '"copySourceUuid" IS NOT NULL',
+})
 @Entity({ name: 'file_entity' })
 export class FileEntity extends BaseEntity {
     @ManyToOne(() => MissionEntity, (mission: MissionEntity) => mission.files, {
@@ -130,4 +133,17 @@ export class FileEntity extends BaseEntity {
 
     @Column({ type: 'enum', enum: FileOrigin, nullable: true })
     origin?: FileOrigin;
+
+    /**
+     * The file a pending copy gets its data from, `null` for everything else.
+     * Set when the copy is accepted and cleared by the update that ends it, so
+     * the source cannot be deleted before its data is copied. Not a relation:
+     * it is only read together with the state, see `pendingCopiesOf`.
+     */
+    @Column({ type: 'uuid', nullable: true })
+    copySourceUuid?: string | null;
+
+    /** How often the sweep queued this copy again because its job was lost. */
+    @Column({ type: 'int', default: 0 })
+    copyRequeues!: number;
 }
