@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import warnings
 from unittest.mock import MagicMock
 from uuid import uuid4
 
+import pytest
+
+import kleinkram.api.routes
 import kleinkram.core
 import kleinkram.wrappers
 from kleinkram.api.query import FileQuery
@@ -68,14 +72,13 @@ def _record(monkeypatch, name: str) -> dict:
     return calls
 
 
-def test_verify_passes_check_options_without_deprecation_warning(monkeypatch, capsys) -> None:
+def test_verify_passes_check_options(monkeypatch) -> None:
     calls = _record(monkeypatch, "verify")
     kleinkram.wrappers.verify(mission_id=uuid4(), files=[], check_file_size=True, client=MagicMock())
 
     assert calls["skip_hash"] is None
     assert calls["check_file_hash"] is True
     assert calls["check_file_size"] is True
-    assert "deprecated" not in capsys.readouterr().err
 
 
 def test_verify_still_accepts_skip_hash(monkeypatch) -> None:
@@ -83,6 +86,27 @@ def test_verify_still_accepts_skip_hash(monkeypatch) -> None:
     kleinkram.wrappers.verify(mission_id=uuid4(), files=[], skip_hash=True, client=MagicMock())
 
     assert calls["skip_hash"] is True
+
+
+def _stub_verify_requests(monkeypatch) -> None:
+    monkeypatch.setattr(kleinkram.api.routes, "get_mission", lambda *_, **__: None)
+    monkeypatch.setattr(kleinkram.api.routes, "get_files", lambda *_, **__: [])
+
+
+def test_verify_emits_no_deprecation_warning_without_skip_hash(monkeypatch) -> None:
+    _stub_verify_requests(monkeypatch)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        assert kleinkram.wrappers.verify(mission_id=uuid4(), files=[], client=MagicMock()) == {}
+
+
+def test_verify_skip_hash_emits_deprecation_warning(monkeypatch) -> None:
+    _stub_verify_requests(monkeypatch)
+    with pytest.warns(DeprecationWarning, match="check_file_hash") as record:
+        kleinkram.wrappers.verify(mission_id=uuid4(), files=[], skip_hash=True, client=MagicMock())
+
+    # points at the caller, not into kleinkram
+    assert record[0].filename == __file__
 
 
 def test_update_project_can_rename(monkeypatch) -> None:

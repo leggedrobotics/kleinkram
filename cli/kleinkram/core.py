@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 import tarfile
 import tempfile
 import warnings
@@ -471,11 +470,11 @@ def verify(
     verbose: bool = False,
 ) -> Dict[Path, FileVerificationStatus]:
 
-    # add deprecated warning for skip_hash
     if skip_hash is not None:
-        print(
-            "Warning: skip_hash is deprecated and will be removed in a future version. " "Use check_file_hash=False instead.",
-            file=sys.stderr,
+        warnings.warn(
+            "verify(..., skip_hash=...) is deprecated and will be removed in kleinkram 1.0.0, use check_file_hash instead.",
+            DeprecationWarning,
+            stacklevel=3,  # the caller of `kleinkram.verify`
         )
         check_file_hash = not skip_hash
 
