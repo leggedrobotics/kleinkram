@@ -25,6 +25,7 @@ import {
 import { getNameValidationError } from '@kleinkram/validation';
 import {
     BadRequestException,
+    ConflictException,
     ForbiddenException,
     Injectable,
     NotFoundException,
@@ -34,7 +35,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import Queue from 'bull';
-import { Repository } from 'typeorm';
+import { EntityManager, Not, Repository } from 'typeorm';
 
 const MAX_WEBHOOK_PAYLOAD_SIZE = 100 * 1024; // 100KB
 
@@ -47,8 +48,6 @@ export class TriggerService implements OnModuleInit {
         private triggerRepository: Repository<ActionTriggerEntity>,
         @InjectRepository(ActionTemplateEntity)
         private templateRepository: Repository<ActionTemplateEntity>,
-        @InjectRepository(MissionEntity)
-        private missionRepository: Repository<MissionEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
         private readonly missionGuardService: MissionGuardService,
     ) {}
@@ -129,89 +128,155 @@ export class TriggerService implements OnModuleInit {
             throw new NotFoundException('Template not found');
         }
 
-        const mission = await this.missionRepository.findOneBy({
-            uuid: dto.missionUuid,
-        });
-        if (!mission) {
-            throw new NotFoundException('Mission not found');
-        }
+        return this.triggerRepository.manager.transaction(async (manager) => {
+            const mission = await this.lockMission(manager, dto.missionUuid);
+            await this.assertNameIsFree(manager, dto.name, mission.uuid);
 
-        const entity = this.triggerRepository.create({
-            name: dto.name,
-            description: dto.description,
-            type: dto.type,
-            config: dto.config,
-            template,
-            mission,
-            creator,
+            const saved = await manager.save(
+                manager.create(ActionTriggerEntity, {
+                    name: dto.name,
+                    description: dto.description,
+                    type: dto.type,
+                    config: dto.config,
+                    template,
+                    mission,
+                    creator,
+                }),
+            );
+            return this.toDto(saved);
         });
-
-        const saved = await this.triggerRepository.save(entity);
-        return this.toDto(saved);
     }
 
     async update(
         uuid: string,
         dto: UpdateActionTriggerDto,
     ): Promise<ActionTriggerDto> {
-        const trigger = await this.triggerRepository.findOne({
-            where: { uuid },
-            relations: { template: true, mission: true, creator: true },
-        });
-
-        if (!trigger) {
+        // The mission the trigger ends up in is locked before the trigger, the
+        // same order as when a mission is deleted with its triggers.
+        const current = await this.triggerRepository.findOneBy({ uuid });
+        if (!current) {
             throw new NotFoundException('Trigger not found');
         }
 
-        if (dto.type || dto.config) {
-            const type = dto.type ?? trigger.type;
-            const config = (dto.config ?? trigger.config) as Record<
-                string,
-                unknown
-            >;
-            this.validateConfig(type, config);
-        }
+        return this.triggerRepository.manager.transaction(async (manager) => {
+            const missionUuid = dto.missionUuid ?? current.missionUuid;
+            const mission = await this.lockMission(manager, missionUuid);
+            const trigger = await this.lockTrigger(manager, uuid);
 
-        if (dto.templateUuid) {
-            const template = await this.templateRepository.findOneBy({
-                uuid: dto.templateUuid,
-            });
-            if (!template) {
-                throw new NotFoundException('Template not found');
+            const isMoved = missionUuid !== trigger.missionUuid;
+            if (isMoved && !dto.missionUuid) {
+                throw new ConflictException(
+                    'The trigger was moved in the meantime, please try again',
+                );
             }
-            trigger.template = template;
-        }
 
-        if (dto.missionUuid) {
-            const mission = await this.missionRepository.findOneBy({
-                uuid: dto.missionUuid,
-            });
-            if (!mission) {
-                throw new NotFoundException('Mission not found');
+            if (dto.type || dto.config) {
+                const type = dto.type ?? trigger.type;
+                const config = (dto.config ?? trigger.config) as Record<
+                    string,
+                    unknown
+                >;
+                this.validateConfig(type, config);
             }
+
+            if (dto.templateUuid) {
+                const template = await manager.findOneBy(ActionTemplateEntity, {
+                    uuid: dto.templateUuid,
+                });
+                if (!template) {
+                    throw new NotFoundException('Template not found');
+                }
+                trigger.template = template;
+            }
+
+            // Partial update of matching fields. A changed name follows the
+            // naming rules; an unchanged one is kept even if it predates them.
+            const name = dto.name ?? trigger.name;
+            const isRenamed = name !== trigger.name;
+            if (isRenamed) {
+                const error = getNameValidationError(name, 'Trigger name');
+                if (error !== undefined) throw new BadRequestException(error);
+            }
+            // Triggers from before names had to be unique in their mission
+            // can still be edited: only a new name or mission is checked.
+            if (isRenamed || isMoved) {
+                await this.assertNameIsFree(manager, name, missionUuid, uuid);
+            }
+
+            trigger.name = name;
             trigger.mission = mission;
-        }
+            if (dto.description !== undefined)
+                trigger.description = dto.description;
+            if (dto.type !== undefined) trigger.type = dto.type;
+            if (dto.config !== undefined) trigger.config = dto.config;
 
-        // Partial update of matching fields. A changed name follows the naming
-        // rules; an unchanged one is kept even if it predates them.
-        if (dto.name !== undefined && dto.name !== trigger.name) {
-            const error = getNameValidationError(dto.name, 'Trigger name');
-            if (error !== undefined) throw new BadRequestException(error);
-        }
-        if (dto.name !== undefined) trigger.name = dto.name;
-        if (dto.description !== undefined)
-            trigger.description = dto.description;
-        if (dto.type !== undefined) trigger.type = dto.type;
-        if (dto.config !== undefined) trigger.config = dto.config;
-
-        const saved = await this.triggerRepository.save(trigger);
-        return this.toDto(saved);
+            return this.toDto(await manager.save(trigger));
+        });
     }
 
     async delete(uuid: string): Promise<void> {
         const result = await this.triggerRepository.delete({ uuid });
         if (result.affected === 0) {
             throw new NotFoundException('Trigger not found');
+        }
+    }
+
+    /**
+     * Locks the mission, so two requests can't give the same name to two of
+     * its triggers at the same time.
+     */
+    private async lockMission(
+        manager: EntityManager,
+        uuid: string,
+    ): Promise<MissionEntity> {
+        const mission = await manager.findOne(MissionEntity, {
+            where: { uuid },
+            lock: { mode: 'pessimistic_write' },
+        });
+        if (!mission) {
+            throw new NotFoundException('Mission not found');
+        }
+        return mission;
+    }
+
+    /** Locks the trigger and loads its state as of now. */
+    private async lockTrigger(
+        manager: EntityManager,
+        uuid: string,
+    ): Promise<ActionTriggerEntity> {
+        // locked without its relations: Postgres can't lock outer joins
+        await manager.findOne(ActionTriggerEntity, {
+            where: { uuid },
+            select: { uuid: true },
+            lock: { mode: 'pessimistic_write' },
+        });
+        const trigger = await manager.findOne(ActionTriggerEntity, {
+            where: { uuid },
+            relations: { template: true, mission: true, creator: true },
+        });
+        if (!trigger) {
+            throw new NotFoundException('Trigger not found');
+        }
+        return trigger;
+    }
+
+    private async assertNameIsFree(
+        manager: EntityManager,
+        name: string,
+        missionUuid: string,
+        ownUuid?: string,
+    ): Promise<void> {
+        const isTaken = await manager.exists(ActionTriggerEntity, {
+            where: {
+                name,
+                missionUuid,
+                ...(ownUuid === undefined ? {} : { uuid: Not(ownUuid) }),
+            },
+        });
+        if (isTaken) {
+            throw new ConflictException(
+                `A trigger named "${name}" already exists in this mission`,
+            );
         }
     }
 
