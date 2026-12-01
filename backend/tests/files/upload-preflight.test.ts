@@ -53,8 +53,9 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             save: jest.fn((_entity: unknown, data: object) =>
                 Promise.resolve(data),
             ),
-            transaction: (callback: (m: unknown) => Promise<unknown>) =>
-                callback(nestedManager),
+            transaction: (
+                callback: (m: unknown) => Promise<unknown>,
+            ): Promise<unknown> => callback(nestedManager),
         };
         mockDataSource = {
             transaction: jest

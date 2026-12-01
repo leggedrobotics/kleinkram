@@ -100,9 +100,9 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             save: jest.fn((_entity: unknown, data: object) =>
                 Promise.resolve(data),
             ),
-            transaction: jest.fn((callback: (m: unknown) => Promise<unknown>) =>
-                callback(nestedManager),
-            ),
+            transaction: (
+                callback: (m: unknown) => Promise<unknown>,
+            ): Promise<unknown> => callback(nestedManager),
         };
         const manager = {
             find: jest.fn(() => Promise.resolve(existingFiles)),
