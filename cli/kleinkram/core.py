@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import os
 import re
-import sys
 import tarfile
 import tempfile
 import warnings
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Collection
@@ -36,6 +36,7 @@ import httpx
 from tqdm import tqdm
 
 import kleinkram.api.file_transfer
+import kleinkram.api.mcap_summary
 import kleinkram.api.routes
 import kleinkram.errors
 from kleinkram.api.client import AuthenticatedClient
@@ -235,6 +236,22 @@ def download(
     )
 
 
+def inspect_file(
+    *,
+    client: AuthenticatedClient,
+    file: kleinkram.models.File,
+    metadata: bool = False,
+) -> kleinkram.api.mcap_summary.McapInfo:
+    """\
+    reads the header and summary section of a remote `.mcap` through range
+    requests: topics, message counts, time range, schemas, attachments and how
+    the chunks are stored; the messages themselves are not transferred
+
+    `metadata` also reads the metadata records, one request each
+    """
+    return kleinkram.api.file_transfer.read_mcap_info(client, file=file, metadata=metadata)
+
+
 def upload(
     *,
     client: AuthenticatedClient,
@@ -387,6 +404,7 @@ def plan_upload(
     create: bool = False,
     fix_filenames: bool = False,
     metadata: Optional[Dict[str, str]] = None,
+    ignore_missing_metadata: bool = False,
 ) -> UploadPlan:
     """\
     what `upload` with the same arguments would do, without changing anything
@@ -406,7 +424,8 @@ def plan_upload(
         project = kleinkram.api.routes.get_project(client, query=query.project_query, exact_match=True)
         mission_name = check_mission_query_is_creatable(query)
         _validate_mission_name(client, project.id, mission_name)
-        _check_required_metadata(project.required_metadata_types, metadata or {})
+        if not ignore_missing_metadata:
+            _check_required_metadata(project.required_metadata_types, metadata or {})
         _get_metadata_map(client, metadata or {})
         return UploadPlan(
             project_name=project.name,
@@ -453,11 +472,11 @@ def verify(
     verbose: bool = False,
 ) -> Dict[Path, FileVerificationStatus]:
 
-    # add deprecated warning for skip_hash
     if skip_hash is not None:
-        print(
-            "Warning: skip_hash is deprecated and will be removed in a future version. " "Use check_file_hash=False instead.",
-            file=sys.stderr,
+        warnings.warn(
+            "verify(..., skip_hash=...) is deprecated and will be removed in kleinkram 1.0.0, use check_file_hash instead.",
+            DeprecationWarning,
+            stacklevel=3,  # the caller of `kleinkram.verify`
         )
         check_file_hash = not skip_hash
 
@@ -534,12 +553,36 @@ def list_templates(client: AuthenticatedClient, *, latest_only: bool = True) -> 
     return latest_templates
 
 
-def update_file(*, client: AuthenticatedClient, file_id: UUID) -> None:
+def update_file(
+    *,
+    client: AuthenticatedClient,
+    file_id: UUID,
+    new_name: Optional[str] = None,
+    date: Optional[datetime] = None,
+) -> None:
     """\
-    TODO: what should this even do
+    rename a file or change its recording date
+
+    fields that are not passed keep their current value. A new name has to keep
+    the file's extension (e.g. a `.bag` stays a `.bag`); the API rejects it
+    otherwise. To move files to another mission, use `move_files`.
     """
-    _ = client, file_id
-    raise NotImplementedError("if you have an idea what this should do, open an issue")
+    if new_name is None and date is None:
+        raise ValueError("at least one of new_name or date must be provided")
+
+    # the endpoint expects the full name and date, fill in what the caller left out
+    try:
+        file = kleinkram.api.routes.get_file_by_id(client, file_id)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 403:
+            raise kleinkram.errors.AccessDenied(f"cannot read file: {file_id}") from e
+        raise
+    kleinkram.api.routes._update_file(
+        client,
+        file_id,
+        filename=new_name if new_name is not None else file.name,
+        date=date if date is not None else file.date,
+    )
 
 
 def _metadata_value_to_payload(value: MetadataValue) -> MetadataPayloadValue:
@@ -985,7 +1028,8 @@ def create_mission(
         metadata = {}
 
     _validate_mission_name(client, project_id, mission_name)
-    _check_required_metadata(required_metadata_types, metadata)
+    if not ignore_missing_metadata:
+        _check_required_metadata(required_metadata_types, metadata)
 
     metadata_map = _get_metadata_map(client, metadata)
     mission_id = kleinkram.api.routes._create_mission(

@@ -9,6 +9,7 @@ conversion to the internal representation
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Collection
@@ -35,6 +36,7 @@ from kleinkram.api.file_transfer import OnFileStartCb
 from kleinkram.api.file_transfer import OnMessageCb
 from kleinkram.api.file_transfer import OnOverallProgressCb
 from kleinkram.api.file_transfer import UploadResult
+from kleinkram.api.mcap_summary import McapInfo
 from kleinkram.api.query import ExecutionQuery
 from kleinkram.api.query import FileQuery
 from kleinkram.api.query import MissionQuery
@@ -218,6 +220,29 @@ def download(
         on_file_progress_cb=on_file_progress_cb,
         on_message_cb=on_message_cb,
     )
+
+
+def inspect_file(
+    file_id: IdLike,
+    *,
+    metadata: bool = False,
+    client: Optional[AuthenticatedClient] = None,
+) -> McapInfo:
+    """Read what a remote `.mcap` says about itself, without downloading it.
+
+    The header and summary section are fetched through HTTP range requests:
+    topics with their types and message counts, the recorded time range,
+    schemas, attachments, and how the chunks are stored. That is three requests
+    and usually well under a percent of the file.
+
+    `metadata=True` also reads the metadata records, at one request each.
+
+    Times in the result are nanoseconds since the epoch, so `start_time` and
+    `end_time` can be passed straight on to `download`.
+    """
+    client = client or AuthenticatedClient()
+    file = kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
+    return kleinkram.core.inspect_file(client=client, file=file, metadata=metadata)
 
 
 def download_artifact(
@@ -469,6 +494,8 @@ def verify(
     mission_name: str,
     project_name: str,
     files: Sequence[PathLike],
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]: ...
@@ -480,6 +507,8 @@ def verify(
     mission_name: str,
     project_id: IdLike,
     files: Sequence[PathLike],
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]: ...
@@ -490,6 +519,8 @@ def verify(
     *,
     mission_id: IdLike,
     files: Sequence[PathLike],
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]: ...
@@ -502,10 +533,17 @@ def verify(
     project_name: Optional[str] = None,
     project_id: Optional[IdLike] = None,
     files: Sequence[PathLike],
-    skip_hash: bool = False,
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
+    skip_hash: Optional[bool] = None,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]:
+    """\
+    compares local files with the files of a mission
+
+    `skip_hash` is deprecated, use `check_file_hash=False` instead
+    """
     query = _args_to_mission_query(
         mission_names=singleton_list(mission_name),
         mission_ids=singleton_list(mission_id),
@@ -521,6 +559,8 @@ def verify(
         query=query,
         file_paths=[parse_path_like(f) for f in files],
         skip_hash=skip_hash,
+        check_file_hash=check_file_hash,
+        check_file_size=check_file_size,
         verbose=verbose,
     )
 
@@ -645,10 +685,23 @@ def create_trigger(
 def update_file(
     file_id: IdLike,
     *,
+    new_name: Optional[str] = None,
+    date: Optional[datetime] = None,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
+    """\
+    rename a file or change its recording date
+
+    fields that are not passed keep their current value. To move files to
+    another mission, use `move_files`.
+    """
     client = client or AuthenticatedClient()
-    kleinkram.core.update_file(client=client, file_id=parse_uuid_like(file_id))
+    kleinkram.core.update_file(
+        client=client,
+        file_id=parse_uuid_like(file_id),
+        new_name=new_name,
+        date=date,
+    )
 
 
 def update_mission(
@@ -675,6 +728,7 @@ def update_project(
     project_id: IdLike,
     description: Optional[str] = None,
     *,
+    new_name: Optional[str] = None,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
     client = client or AuthenticatedClient()
@@ -682,6 +736,7 @@ def update_project(
         client=client,
         project_id=parse_uuid_like(project_id),
         description=description,
+        new_name=new_name,
     )
 
 
