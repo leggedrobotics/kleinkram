@@ -188,4 +188,45 @@ describe('Trigger Names', () => {
         const renamed = await send('PATCH', `/${uuid}`, { name: 'daily' });
         expect(renamed.status).toBe(200);
     });
+
+    test('should keep a name that changed while another edit was waiting', async () => {
+        const uuid = await createTrigger('nightly');
+
+        const other = database.createQueryRunner();
+        await other.startTransaction();
+        let edit: Promise<Response>;
+        try {
+            // what a rename holds while it checks the name
+            await other.query(
+                'SELECT uuid FROM mission WHERE uuid = $1 FOR UPDATE',
+                [missionUuid],
+            );
+            edit = send('PATCH', `/${uuid}`, { description: 'changed' });
+            const isWaiting = await Promise.race([
+                edit.then(() => false),
+                new Promise<boolean>((resolve) =>
+                    setTimeout(() => {
+                        resolve(true);
+                    }, 500),
+                ),
+            ]);
+            expect(isWaiting).toBe(true);
+            await other.query(
+                'UPDATE action_trigger SET name = $1 WHERE uuid = $2',
+                ['weekly', uuid],
+            );
+            await other.commitTransaction();
+        } finally {
+            if (other.isTransactionActive) await other.rollbackTransaction();
+            await other.release();
+        }
+
+        const response = await edit;
+        expect(response.status).toBe(200);
+        const trigger = await database
+            .getRepository(ActionTriggerEntity)
+            .findOneByOrFail({ uuid });
+        expect(trigger.name).toBe('weekly');
+        expect(trigger.description).toBe('changed');
+    });
 });

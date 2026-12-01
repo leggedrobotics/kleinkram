@@ -151,65 +151,65 @@ export class TriggerService implements OnModuleInit {
         uuid: string,
         dto: UpdateActionTriggerDto,
     ): Promise<ActionTriggerDto> {
-        const trigger = await this.triggerRepository.findOne({
-            where: { uuid },
-            relations: { template: true, mission: true, creator: true },
-        });
-
-        if (!trigger) {
+        // The mission the trigger ends up in is locked before the trigger, the
+        // same order as when a mission is deleted with its triggers.
+        const current = await this.triggerRepository.findOneBy({ uuid });
+        if (!current) {
             throw new NotFoundException('Trigger not found');
         }
 
-        if (dto.type || dto.config) {
-            const type = dto.type ?? trigger.type;
-            const config = (dto.config ?? trigger.config) as Record<
-                string,
-                unknown
-            >;
-            this.validateConfig(type, config);
-        }
-
-        if (dto.templateUuid) {
-            const template = await this.templateRepository.findOneBy({
-                uuid: dto.templateUuid,
-            });
-            if (!template) {
-                throw new NotFoundException('Template not found');
-            }
-            trigger.template = template;
-        }
-
-        // Partial update of matching fields. A changed name follows the naming
-        // rules; an unchanged one is kept even if it predates them.
-        const name = dto.name ?? trigger.name;
-        const isRenamed = name !== trigger.name;
-        if (isRenamed) {
-            const error = getNameValidationError(name, 'Trigger name');
-            if (error !== undefined) throw new BadRequestException(error);
-        }
-        const missionUuid = dto.missionUuid ?? trigger.missionUuid;
-        const isMoved = missionUuid !== trigger.missionUuid;
-        trigger.name = name;
-        if (dto.description !== undefined)
-            trigger.description = dto.description;
-        if (dto.type !== undefined) trigger.type = dto.type;
-        if (dto.config !== undefined) trigger.config = dto.config;
-
-        // Triggers from before names had to be unique in their mission can
-        // still be edited: only a new name or mission is checked.
-        if (!isRenamed && !isMoved) {
-            return this.toDto(await this.triggerRepository.save(trigger));
-        }
-
         return this.triggerRepository.manager.transaction(async (manager) => {
+            const missionUuid = dto.missionUuid ?? current.missionUuid;
             const mission = await this.lockMission(manager, missionUuid);
-            await this.assertNameIsFree(
-                manager,
-                name,
-                missionUuid,
-                trigger.uuid,
-            );
+            const trigger = await this.lockTrigger(manager, uuid);
+
+            const isMoved = missionUuid !== trigger.missionUuid;
+            if (isMoved && !dto.missionUuid) {
+                throw new ConflictException(
+                    'The trigger was moved in the meantime, please try again',
+                );
+            }
+
+            if (dto.type || dto.config) {
+                const type = dto.type ?? trigger.type;
+                const config = (dto.config ?? trigger.config) as Record<
+                    string,
+                    unknown
+                >;
+                this.validateConfig(type, config);
+            }
+
+            if (dto.templateUuid) {
+                const template = await manager.findOneBy(ActionTemplateEntity, {
+                    uuid: dto.templateUuid,
+                });
+                if (!template) {
+                    throw new NotFoundException('Template not found');
+                }
+                trigger.template = template;
+            }
+
+            // Partial update of matching fields. A changed name follows the
+            // naming rules; an unchanged one is kept even if it predates them.
+            const name = dto.name ?? trigger.name;
+            const isRenamed = name !== trigger.name;
+            if (isRenamed) {
+                const error = getNameValidationError(name, 'Trigger name');
+                if (error !== undefined) throw new BadRequestException(error);
+            }
+            // Triggers from before names had to be unique in their mission
+            // can still be edited: only a new name or mission is checked.
+            if (isRenamed || isMoved) {
+                await this.assertNameIsFree(manager, name, missionUuid, uuid);
+            }
+
+            trigger.name = name;
             trigger.mission = mission;
+            if (dto.description !== undefined)
+                trigger.description = dto.description;
+            if (dto.type !== undefined) trigger.type = dto.type;
+            if (dto.config !== undefined) trigger.config = dto.config;
+
             return this.toDto(await manager.save(trigger));
         });
     }
@@ -237,6 +237,27 @@ export class TriggerService implements OnModuleInit {
             throw new NotFoundException('Mission not found');
         }
         return mission;
+    }
+
+    /** Locks the trigger and loads its state as of now. */
+    private async lockTrigger(
+        manager: EntityManager,
+        uuid: string,
+    ): Promise<ActionTriggerEntity> {
+        // locked without its relations: Postgres can't lock outer joins
+        await manager.findOne(ActionTriggerEntity, {
+            where: { uuid },
+            select: { uuid: true },
+            lock: { mode: 'pessimistic_write' },
+        });
+        const trigger = await manager.findOne(ActionTriggerEntity, {
+            where: { uuid },
+            relations: { template: true, mission: true, creator: true },
+        });
+        if (!trigger) {
+            throw new NotFoundException('Trigger not found');
+        }
+        return trigger;
     }
 
     private async assertNameIsFree(
