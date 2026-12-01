@@ -25,6 +25,7 @@ from rich.table import Table
 from rich.text import Text
 
 from kleinkram._version import __version__
+from kleinkram.discovery import canonical_url
 from kleinkram.errors import NoEndpointConfigured
 from kleinkram.utils import format_traceback
 
@@ -297,9 +298,9 @@ def remove_endpoint(config: Config, name: str, path: Path = CONFIG_PATH) -> None
 
 def find_endpoint_by_api(config: Config, api: str) -> Optional[str]:
     """name of a saved endpoint with this API address, so a new login keeps its name"""
-    wanted = api.rstrip("/")
+    wanted = canonical_url(api)
     for name, endpoint in config.endpoints.items():
-        if endpoint.api.rstrip("/") == wanted:
+        if canonical_url(endpoint.api) == wanted:
             return name
     return None
 
