@@ -17,7 +17,7 @@ import { setupDatabaseHooks } from '../../utils/test-helpers';
 describe('addAccessConstraintsToProjectQuery', () => {
     setupDatabaseHooks();
 
-    test('keeps a filter added before it', async () => {
+    test('should keep a filter added before it', async () => {
         const userUuid = await mockDatabaseUser(
             'access-helper@leggedrobotics.com',
             'Access Helper User',
