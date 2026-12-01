@@ -474,12 +474,12 @@ export class McapStrategy extends DecodingStrategy {
                 parsed ??
                 reader.readMessages({
                     topics: [topic],
-                    startTime:
+                    startingAt:
                         startTime !== undefined &&
                         startTime > chunk.messageStartTime
                             ? startTime
                             : chunk.messageStartTime,
-                    endTime: chunk.messageEndTime,
+                    endingAt: chunk.messageEndTime,
                 });
 
             for await (const message of source) {
@@ -606,11 +606,11 @@ export class McapStrategy extends DecodingStrategy {
                 indexed ??
                 reader.readMessages({
                     topics: [topic],
-                    startTime:
+                    startingAt:
                         window && window.start > chunk.messageStartTime
                             ? window.start
                             : chunk.messageStartTime,
-                    endTime:
+                    endingAt:
                         window && window.end - 1n < chunk.messageEndTime
                             ? window.end - 1n
                             : chunk.messageEndTime,
