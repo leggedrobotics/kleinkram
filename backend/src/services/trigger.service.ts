@@ -25,6 +25,7 @@ import {
 import { getNameValidationError } from '@kleinkram/validation';
 import {
     BadRequestException,
+    ConflictException,
     ForbiddenException,
     Injectable,
     NotFoundException,
@@ -34,7 +35,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import Queue from 'bull';
-import { Repository } from 'typeorm';
+import { EntityManager, Not, Repository } from 'typeorm';
 
 const MAX_WEBHOOK_PAYLOAD_SIZE = 100 * 1024; // 100KB
 
@@ -47,8 +48,6 @@ export class TriggerService implements OnModuleInit {
         private triggerRepository: Repository<ActionTriggerEntity>,
         @InjectRepository(ActionTemplateEntity)
         private templateRepository: Repository<ActionTemplateEntity>,
-        @InjectRepository(MissionEntity)
-        private missionRepository: Repository<MissionEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
         private readonly missionGuardService: MissionGuardService,
     ) {}
@@ -129,25 +128,23 @@ export class TriggerService implements OnModuleInit {
             throw new NotFoundException('Template not found');
         }
 
-        const mission = await this.missionRepository.findOneBy({
-            uuid: dto.missionUuid,
-        });
-        if (!mission) {
-            throw new NotFoundException('Mission not found');
-        }
+        return this.triggerRepository.manager.transaction(async (manager) => {
+            const mission = await this.lockMission(manager, dto.missionUuid);
+            await this.assertNameIsFree(manager, dto.name, mission.uuid);
 
-        const entity = this.triggerRepository.create({
-            name: dto.name,
-            description: dto.description,
-            type: dto.type,
-            config: dto.config,
-            template,
-            mission,
-            creator,
+            const saved = await manager.save(
+                manager.create(ActionTriggerEntity, {
+                    name: dto.name,
+                    description: dto.description,
+                    type: dto.type,
+                    config: dto.config,
+                    template,
+                    mission,
+                    creator,
+                }),
+            );
+            return this.toDto(saved);
         });
-
-        const saved = await this.triggerRepository.save(entity);
-        return this.toDto(saved);
     }
 
     async update(
@@ -182,36 +179,83 @@ export class TriggerService implements OnModuleInit {
             trigger.template = template;
         }
 
-        if (dto.missionUuid) {
-            const mission = await this.missionRepository.findOneBy({
-                uuid: dto.missionUuid,
-            });
-            if (!mission) {
-                throw new NotFoundException('Mission not found');
-            }
-            trigger.mission = mission;
-        }
-
         // Partial update of matching fields. A changed name follows the naming
         // rules; an unchanged one is kept even if it predates them.
-        if (dto.name !== undefined && dto.name !== trigger.name) {
-            const error = getNameValidationError(dto.name, 'Trigger name');
+        const name = dto.name ?? trigger.name;
+        const isRenamed = name !== trigger.name;
+        if (isRenamed) {
+            const error = getNameValidationError(name, 'Trigger name');
             if (error !== undefined) throw new BadRequestException(error);
         }
-        if (dto.name !== undefined) trigger.name = dto.name;
+        const missionUuid = dto.missionUuid ?? trigger.missionUuid;
+        const isMoved = missionUuid !== trigger.missionUuid;
+        trigger.name = name;
         if (dto.description !== undefined)
             trigger.description = dto.description;
         if (dto.type !== undefined) trigger.type = dto.type;
         if (dto.config !== undefined) trigger.config = dto.config;
 
-        const saved = await this.triggerRepository.save(trigger);
-        return this.toDto(saved);
+        // Triggers from before names had to be unique in their mission can
+        // still be edited: only a new name or mission is checked.
+        if (!isRenamed && !isMoved) {
+            return this.toDto(await this.triggerRepository.save(trigger));
+        }
+
+        return this.triggerRepository.manager.transaction(async (manager) => {
+            const mission = await this.lockMission(manager, missionUuid);
+            await this.assertNameIsFree(
+                manager,
+                name,
+                missionUuid,
+                trigger.uuid,
+            );
+            trigger.mission = mission;
+            return this.toDto(await manager.save(trigger));
+        });
     }
 
     async delete(uuid: string): Promise<void> {
         const result = await this.triggerRepository.delete({ uuid });
         if (result.affected === 0) {
             throw new NotFoundException('Trigger not found');
+        }
+    }
+
+    /**
+     * Locks the mission, so two requests can't give the same name to two of
+     * its triggers at the same time.
+     */
+    private async lockMission(
+        manager: EntityManager,
+        uuid: string,
+    ): Promise<MissionEntity> {
+        const mission = await manager.findOne(MissionEntity, {
+            where: { uuid },
+            lock: { mode: 'pessimistic_write' },
+        });
+        if (!mission) {
+            throw new NotFoundException('Mission not found');
+        }
+        return mission;
+    }
+
+    private async assertNameIsFree(
+        manager: EntityManager,
+        name: string,
+        missionUuid: string,
+        ownUuid?: string,
+    ): Promise<void> {
+        const isTaken = await manager.exists(ActionTriggerEntity, {
+            where: {
+                name,
+                missionUuid,
+                ...(ownUuid === undefined ? {} : { uuid: Not(ownUuid) }),
+            },
+        });
+        if (isTaken) {
+            throw new ConflictException(
+                `A trigger named "${name}" already exists in this mission`,
+            );
         }
     }
 

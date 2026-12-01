@@ -29,14 +29,14 @@ Names of projects, missions, files, access groups, action templates and triggers
 - Not start with a dot or a hyphen.
 - Not be a UUID.
 
-| Name of         | Length                                    | Unique within                  |
-| --------------- | ----------------------------------------- | ------------------------------ |
-| Project         | 3 to 100 characters                       | the instance                   |
-| Mission         | 3 to 100 characters                       | its project                    |
-| File            | 3 to 50 characters, without the extension | its mission                    |
-| Access group    | 3 to 100 characters                       | the instance                   |
-| Action template | 3 to 100 characters                       | the instance                   |
-| Trigger         | 3 to 100 characters                       | its mission (CLI and SDK only) |
+| Name of         | Length                                    | Unique within |
+| --------------- | ----------------------------------------- | ------------- |
+| Project         | 3 to 100 characters                       | the instance  |
+| Mission         | 3 to 100 characters                       | its project   |
+| File            | 3 to 50 characters, without the extension | its mission   |
+| Access group    | 3 to 100 characters                       | the instance  |
+| Action template | 3 to 100 characters                       | the instance  |
+| Trigger         | 3 to 100 characters                       | its mission   |
 
 The extension of a file must be one of the [supported file types](./files/files.md), in lowercase. The web interface
 lowercases the extension for you, and `klein upload --fix-filenames` turns any file name into a valid one.
