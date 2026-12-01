@@ -45,6 +45,7 @@ the application
     - `queries/` - Functions calling the API to get data (GET), one file per resource
     - `mutations/` - Functions calling the API to change data (POST, PUT, DELETE), one file per resource
     - `decoding-strategies/` - Reading MCAP, ROS 1 bag and db3 files in the browser for the previews
+    - `preview-worker/` - The web worker that loads and decodes file previews
 - `types` - The TypeScript types / classes
 - `utils` - Small helpers
 - `environment.ts` - Wrapper for the environment variables

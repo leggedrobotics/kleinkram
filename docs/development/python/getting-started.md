@@ -144,9 +144,10 @@ In this folder we have all the bindings for the kleinkram API. This includes:
 - `deser.py` deserialization of the API responses (serialization should also go here).
 - `routes.py` all the api routes and low level functions that interact with those endpoints
 - `query.py` abstractions for specificying resources on the backend (e.g. querying projects, missions and files)
+- `pagination.py` reads the paginated API routes page by page.
 - `retry.py` which HTTP errors are retried and how long to wait between attempts.
-- `mcap_index.py`, `mcap_filter.py` and `range_reader.py` reading the index of an MCAP file over HTTP range requests,
-  used to download part of an MCAP.
+- `mcap_index.py`, `mcap_summary.py`, `mcap_filter.py` and `range_reader.py` reading the index of an MCAP file over HTTP
+  range requests, used to inspect an MCAP and to download part of it.
 - `file_transfer.py` implementation of the uploading and downloading. For the uploads we use [`boto3`](https://boto3.amazonaws.com/v1/documentation/api/latest/index.html) to interact with the S3 compatible storage.
 
 #### `cli/`

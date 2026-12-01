@@ -56,6 +56,7 @@ Every request passes through these middlewares (`src/routing/middlewares/`):
   user.
 - `audit-logger-middleware.service.ts` - Records the requests an action makes with its API key in the action's audit
   log.
+- `nul-character-middleware.service.ts` - Rejects requests whose query or JSON body contains a NUL character.
 - `version-checker-middleware.service.ts` - Rejects clients whose version is too old with `426 Upgrade Required`.
 
 ## Development
@@ -84,7 +85,7 @@ Users log in with Google, GitHub or, in development, the fake OAuth provider (`s
 API then sets a session cookie; the CLI uses the same session through a device login. Actions authenticate with an
 API key (a cookie or the `x-api-key` header) that is only valid for their own mission while they run.
 
-Endpoints declare who may call them with the decorators from `src/endpoints/auth/guards/`, for example:
+Endpoints declare who may call them with the decorators from `src/endpoints/auth/roles.decorator.ts`, for example:
 
 | Decorator                                                        | Allows                                                             |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------ |

@@ -12,7 +12,8 @@ access rules to the database query with the helpers in `backend/src/endpoints/au
 | `addAccessConstraints`               | Other queries that join `project` and `mission` (e.g. topics, queue entries) |
 
 Each helper takes the query builder and the UUID of the user, and restricts the query to the rows the user can read
-through the access views (`project_access_view_entity`, `mission_access_view_entity`). Admins see every row.
+through the access views (`project_access_view_entity`, `mission_access_view_entity`). The first four let admins see
+every row. `addAccessConstraints` does not: skip it for admins.
 
 ```ts
 let query = this.projectRepository.createQueryBuilder('project');
