@@ -84,15 +84,7 @@ export class TriggerQueueProcessorProvider {
             this.logger.log(
                 `Trigger ${trigger.name} matched file ${file.filename}`,
             );
-            await this.dispatchAction(
-                trigger,
-                {
-                    fileUuid: file.uuid,
-                    filename: file.filename,
-                    event,
-                },
-                ActionTriggerSource.FILE_EVENT,
-            );
+            await this.dispatchAction(trigger, ActionTriggerSource.FILE_EVENT);
         }
     }
 
@@ -113,6 +105,10 @@ export class TriggerQueueProcessorProvider {
         });
 
         for (const trigger of triggers) {
+            // the mission was deleted before its triggers were deleted with
+            // it: the relation is null although its type says otherwise
+            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+            if (!trigger.mission) continue;
             const config = trigger.config as { cron: string };
             if (!config.cron || !isValidCron(config.cron)) {
                 continue;
@@ -140,10 +136,6 @@ export class TriggerQueueProcessorProvider {
                     );
                     await this.dispatchAction(
                         trigger,
-                        {
-                            scheduledTime: previousDate.toISOString(),
-                            triggerTime: timestamp.toISOString(),
-                        },
                         ActionTriggerSource.CRON,
                     );
                 }
@@ -157,7 +149,6 @@ export class TriggerQueueProcessorProvider {
 
     private async dispatchAction(
         trigger: ActionTriggerEntity,
-        payload: Record<string, unknown>,
         triggerSource: ActionTriggerSource,
     ): Promise<void> {
         try {
@@ -165,7 +156,6 @@ export class TriggerQueueProcessorProvider {
                 trigger.template.uuid,
                 trigger.mission,
                 trigger.creator,
-                payload,
                 triggerSource,
                 trigger.uuid,
             );

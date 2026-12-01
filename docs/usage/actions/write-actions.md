@@ -309,7 +309,8 @@ The following environment variables are available within the Docker container du
 | `KLEINKRAM_S3_ENDPOINT`  | Endpoint of the Kleinkram S3 storage             |
 | `KLEINKRAM_SCRIPT_URL`   | Download URL of the script, for script actions   |
 
-Kleinkram masks `KLEINKRAM_API_KEY` and `KLEINKRAM_SCRIPT_URL` in the action logs.
+Kleinkram masks `KLEINKRAM_API_KEY` in the action logs. Do not print `KLEINKRAM_SCRIPT_URL`: it is not masked, and anyone
+with the URL can download the script until it expires after one hour.
 
 ::: warning The command is not run by a shell
 Kleinkram splits the command of a template at each space and runs it directly. Quotes, pipes, `&&` and variables such
@@ -325,10 +326,8 @@ worker nodes executing the actions.
 
 ::: details Restricting Allowed Images (For Administrators)
 Administrators can restrict actions to images of one Docker Hub namespace by setting `VITE_DOCKER_HUB_NAMESPACE`, for
-example to `rslethz`. Images must then start with `rslethz/`, so `rslethzevil/x` or `docker.io/rslethz/x` are refused. A
-value that is not a single Docker Hub namespace, such as `evil.io/org` or `localhost`, refuses every image. To pull
-private images, set `DOCKER_HUB_USERNAME` and `DOCKER_HUB_PASSWORD`. See the
-[Environment Variables](/development/environment-variables.md) for more details.
+example to `rslethz`. Images must then start with `rslethz/`. To pull private images, set `DOCKER_HUB_USERNAME` and
+`DOCKER_HUB_PASSWORD`. See the [Environment Variables](/development/environment-variables.md) for more details.
 :::
 
 To publish your action:

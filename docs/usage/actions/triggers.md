@@ -15,10 +15,7 @@ Kleinkram supports three types of triggers:
 | File Watcher                  | Data-based     | Run a post-processing action as soon as a new file is uploaded            |
 
 Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
-access rights of the user who created the trigger.
-
-To create a trigger, open the **Actions** page, go to the **Triggers** tab and click **New Trigger**. Give the trigger a
-name, pick the mission and the action template, then choose the trigger type and fill in its configuration.
+access rights of the user who created the trigger. Deleting the mission deletes its triggers.
 
 ## Time Schedule (Cron) Triggers
 
@@ -35,7 +32,7 @@ The action will now run automatically based on the scheduled cron expression.
 
 ::: tip Cron Syntax
 Kleinkram uses standard cron syntax. You can use sites like [crontab.guru](https://crontab.guru/) to help generate expressions.
-Kleinkram checks the schedules once a minute, in the time zone of the server (usually UTC).
+Schedules use the time zone of the server (usually UTC).
 :::
 
 ## Webhook Triggers
@@ -67,6 +64,7 @@ The action runs with the access rights of the user who created the trigger.
 - `POST` requests are limited to 10 per minute per client IP address. Further requests are answered with `429 Too Many Requests`.
 - The response contains the ID of the new execution (`actionUUID`), the template ID (`templateUUID`), its state and
   creation time.
+- A trigger that was deleted, also together with its mission, answers `404 Not Found`.
 
 ## File Watcher Triggers
 
@@ -83,7 +81,7 @@ To set up a file watcher trigger:
 
 The action now runs on the trigger's mission whenever a matching file is uploaded to it, copied or moved into it, or
 renamed within it. Files in other missions do not start the trigger; create one trigger per mission you want to watch.
-Without a pattern, every file starts the action.
+At least one pattern is required; use `*` to match every file.
 
 ### Glob Pattern Examples
 
