@@ -388,3 +388,6 @@ kleinkram.delete_mission(mission_id="...")
 # Delete an entire project
 kleinkram.delete_project(project_id="...")
 ```
+
+A file whose data a copy still needs cannot be deleted: the server answers `409`, an `httpx.HTTPStatusError`, and deletes
+no file of that mission. `copy_files` waits for the copies by default, so deleting the originals after it is safe.
