@@ -87,9 +87,11 @@ export class ProjectReadmeService {
         const newest = await this.readmeRepository
             .createQueryBuilder('readme')
             .withDeleted()
-            .addSelect('readme.deletedAt')
+            // not the content, which can be long
+            .select(['readme.uuid', 'readme.version', 'readme.deletedAt'])
             .where('readme.projectUuid = :projectUuid', { projectUuid })
             .orderBy('readme.version', 'DESC')
+            .limit(1)
             .getOne();
         const latest = newest?.version ?? 0;
         // a deletion takes every version there is
