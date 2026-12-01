@@ -1,6 +1,7 @@
 import { applyDecorators, SetMetadata } from '@nestjs/common';
 import {
     ApiResponseCommonMetadata,
+    ApiAcceptedResponse as SwaggerApiAcceptedResponse,
     ApiCreatedResponse as SwaggerApiCreatedResponse,
     ApiOkResponse as SwaggerApiOkResponse,
     ApiResponse as SwaggerApiResponse,
@@ -44,6 +45,18 @@ export const ApiCreatedResponse = (
             options.resolver ? { resolver: options.resolver } : options.type,
         ),
         SwaggerApiCreatedResponse(options),
+    );
+
+export const ApiAcceptedResponse = (
+    options: ApiResponseCommonMetadata & {
+        resolver?: (request: Request) => unknown;
+    },
+): ReturnType<typeof applyDecorators> =>
+    applyDecorators(
+        OutputDto(
+            options.resolver ? { resolver: options.resolver } : options.type,
+        ),
+        SwaggerApiAcceptedResponse(options),
     );
 
 export const ApiResponse = (
