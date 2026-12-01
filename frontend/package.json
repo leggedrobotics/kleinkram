@@ -1,6 +1,6 @@
 {
     "name": "kleinkram-frontend",
-    "version": "0.66.3",
+    "version": "0.67.0",
     "description": "Data storage of ROS bags",
     "productName": "Kleinkram",
     "author": "Johann Schwabe <johann@schwabe.dev>",
