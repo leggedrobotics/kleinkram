@@ -117,4 +117,4 @@ This will create the necessary `.bag` files in `cli/tests/data` and `backend/tes
 
 ## End-to-End Testing
 
-There are no end-to-end tests of the web app yet.
+There are no end-to-end tests of the web app.
