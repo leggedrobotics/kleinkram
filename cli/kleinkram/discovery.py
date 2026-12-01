@@ -69,7 +69,11 @@ def require_secure(url: str, *, what: str) -> str:
     Logins and tokens must never travel unencrypted, so neither an address the
     user typed nor one a server announces or redirects to may be http.
     """
-    parsed = urllib.parse.urlparse(url)
+    try:
+        parsed = urllib.parse.urlparse(url)
+        parsed.port  # raises for an invalid one
+    except ValueError:
+        raise ServerDiscoveryError(f"`{url}` is not a valid {what}.") from None
     if parsed.scheme == "https":
         return url
     if parsed.scheme == "http" and _is_loopback(parsed.netloc):
@@ -95,7 +99,10 @@ def normalize_url(url: str) -> str:
         scheme = "http" if host.split(":")[0] in _LOCAL_HOSTS or host.startswith("[::1]") else "https"
         url = f"{scheme}://{url}"
 
-    parsed = urllib.parse.urlparse(url)
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        raise ServerDiscoveryError(f"`{url}` is not a valid http(s) address.") from None
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ServerDiscoveryError(f"`{url}` is not a valid http(s) address.")
     return require_secure(f"{parsed.scheme}://{parsed.netloc}", what="address")
@@ -110,12 +117,15 @@ def canonical_url(url: str) -> str:
     """\
     form of an address for comparisons: lower case host, no default port, no trailing slash
     """
-    parsed = urllib.parse.urlparse(url)
     try:
+        parsed = urllib.parse.urlparse(url)
         port = parsed.port
     except ValueError:
         return url
     host = parsed.hostname or ""
+    if ":" in host:
+        # IPv6: without the brackets, the end of the address reads like a port
+        host = f"[{host}]"
     if port is not None and port != {"https": 443, "http": 80}.get(parsed.scheme):
         host = f"{host}:{port}"
     return f"{parsed.scheme}://{host}{parsed.path.rstrip('/')}"

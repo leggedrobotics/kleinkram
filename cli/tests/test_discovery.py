@@ -48,7 +48,7 @@ def test_normalize_url(typed, expected):
     assert normalize_url(typed) == expected
 
 
-@pytest.mark.parametrize("typed", ["", "ftp://example.org", "https://", "http://datasets.example.org"])
+@pytest.mark.parametrize("typed", ["", "ftp://example.org", "https://", "https://[invalid", "http://datasets.example.org"])
 def test_normalize_url_rejects_invalid(typed):
     with pytest.raises(ServerDiscoveryError):
         normalize_url(typed)
@@ -153,10 +153,16 @@ GOOD = {
         ("https://API.example.org:443/", "https://api.example.org"),
         ("http://localhost:80", "http://localhost"),
         ("https://example.org:8443/api/", "https://example.org:8443/api"),
+        ("https://[2001:DB8::1]:443", "https://[2001:db8::1]"),
     ],
 )
 def test_canonical_url(url, expected):
     assert canonical_url(url) == expected
+
+
+def test_canonical_url_keeps_ipv6_addresses_and_ports_apart():
+    assert canonical_url("https://[2001:db8::1]:8443") == "https://[2001:db8::1]:8443"
+    assert canonical_url("https://[2001:db8::1:8443]") == "https://[2001:db8::1:8443]"
 
 
 def test_a_server_cannot_set_the_storage_of_another_one():
@@ -229,6 +235,8 @@ def test_discover_ignores_an_api_that_redirects_to_another_server():
         "https://api.datasets.example.org?x=",
         "https://api.datasets.example.org#",
         "https://api.datasets.example.org#x",
+        "https://[invalid",
+        "https://api.datasets.example.org:99999",
     ],
 )
 def test_discover_refuses_ambiguous_api_addresses(api):
