@@ -101,6 +101,21 @@ describe('Project README', () => {
         ).toBe(200);
     });
 
+    test('should accept only one of several changes to the same version', async () => {
+        const { user, projectUuid } = await setup();
+        await save(user, projectUuid, { content: '# 1' });
+        for (let baseVersion = 1; baseVersion <= 10; baseVersion++) {
+            const statuses = await Promise.all(
+                ['a', 'b', 'c', 'd', 'e'].map((content) =>
+                    save(user, projectUuid, { content, baseVersion }),
+                ),
+            );
+            statuses.sort();
+            expect(statuses).toEqual([200, 409, 409, 409, 409]);
+        }
+        expect(await load(user, projectUuid)).toMatchObject({ version: 11 });
+    });
+
     test('should reject a change based on a README that was deleted and replaced', async () => {
         const { user, projectUuid } = await setup();
         await save(user, projectUuid, { content: '# Old' });

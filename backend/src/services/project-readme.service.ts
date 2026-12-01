@@ -45,8 +45,9 @@ export class ProjectReadmeService {
         await this.assertProjectExists(projectUuid);
 
         for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-            const newest = await this.findNewest(projectUuid);
-            const current = newest?.version ?? 0;
+            // one read for both: the unique index then notices every save
+            // in between
+            const { current, latest } = await this.findVersions(projectUuid);
             if (baseVersion !== undefined && baseVersion !== current) break;
 
             try {
@@ -54,7 +55,7 @@ export class ProjectReadmeService {
                     await this.readmeRepository.save(
                         this.readmeRepository.create({
                             project: { uuid: projectUuid },
-                            version: await this.nextVersion(projectUuid),
+                            version: latest + 1,
                             content,
                             author,
                         }),
@@ -76,14 +77,23 @@ export class ProjectReadmeService {
         });
     }
 
-    /** Deleted versions count, so that no number is used twice. */
-    private async nextVersion(projectUuid: string): Promise<number> {
-        const latest = await this.readmeRepository.findOne({
-            where: { project: { uuid: projectUuid } },
-            order: { version: 'DESC' },
-            withDeleted: true,
-        });
-        return (latest?.version ?? 0) + 1;
+    /**
+     * The version of the README (0 if there is none) and the highest one ever
+     * used. Deleted versions count, so that no number is used twice.
+     */
+    private async findVersions(
+        projectUuid: string,
+    ): Promise<{ current: number; latest: number }> {
+        const newest = await this.readmeRepository
+            .createQueryBuilder('readme')
+            .withDeleted()
+            .addSelect('readme.deletedAt')
+            .where('readme.projectUuid = :projectUuid', { projectUuid })
+            .orderBy('readme.version', 'DESC')
+            .getOne();
+        const latest = newest?.version ?? 0;
+        // a deletion takes every version there is
+        return { current: newest?.deletedAt ? 0 : latest, latest };
     }
 
     private findNewest(
