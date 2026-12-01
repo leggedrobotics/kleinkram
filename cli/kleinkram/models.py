@@ -115,6 +115,8 @@ class UploadAction(str, Enum):
     """what `klein upload` would do with a local file, see `kleinkram.core.plan_upload`"""
 
     UPLOAD = "upload"
+    # only with `--new-version`: the name is taken by a different file
+    NEW_VERSION = "upload as new version"
     # a file with that name exists in the mission; the server refuses the
     # upload by name alone, so the local file is skipped in every case below
     SKIP_SAME = "skip, already uploaded"

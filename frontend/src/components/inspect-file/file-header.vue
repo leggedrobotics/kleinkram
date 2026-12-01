@@ -177,6 +177,15 @@
                     <dt>Size</dt>
                     <dd>{{ formatSize(file.size) }}</dd>
                 </div>
+                <div v-if="versionCount > 1" class="file-header__fact">
+                    <dt>Version</dt>
+                    <dd>
+                        v{{ file.versionNumber }}
+                        <span class="file-header__secondary">
+                            of {{ versionCount }}
+                        </span>
+                    </dd>
+                </div>
                 <div class="file-header__fact">
                     <dt>Uploaded</dt>
                     <dd>
@@ -255,6 +264,11 @@ const duration = computed(() => {
         ? undefined
         : formatDuration(seconds);
 });
+
+const versionCount = computed(
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    () => properties.file?.versions?.length ?? 1,
+);
 
 const isDownloadDisabled = computed(() =>
     [FileState.LOST, FileState.UPLOADING].includes(
@@ -469,6 +483,12 @@ const handleCopyFoxglove = (): void => {
 }
 .button-border {
     border: 1px solid #ddd;
+}
+
+/* Content-width cells no longer get spacing from the old column widths, so
+   the row spaces them itself */
+.file-header__meta {
+    column-gap: 28px;
 }
 
 /* Matches the default title of title-section (ellipsis on one line) */

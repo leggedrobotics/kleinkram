@@ -1,8 +1,8 @@
-import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { toObjectTagValue } from '@kleinkram/backend-common/modules/storage/object-tags';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
-import { In, LessThan, Repository } from 'typeorm';
+import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
 
 /**
  * The database is the source of truth for a file's project, mission and
@@ -23,7 +23,7 @@ const LOST_GRACE_PERIOD_MS = 60 * 60 * 1000;
 /** Objects whose tags are read and written at the same time. */
 const CONCURRENCY = 10;
 
-/** File objects are named by their file's uuid. */
+/** Objects are named by the uuid of the file version they hold. */
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 /** Objects looked up in the database per query. */
@@ -114,7 +114,7 @@ const forEachLimited = async <T>(
  */
 export const reconcileStorage = async (
     dataStorage: IStorageBucket,
-    fileRepository: Repository<FileEntity>,
+    versionRepository: Repository<FileVersionEntity>,
     log: { warn: (message: string) => void },
     /** Which of these objects belong to an upload that is not confirmed yet. */
     findUploads: (names: string[]) => Promise<Set<string>> = () =>
@@ -140,35 +140,41 @@ export const reconcileStorage = async (
     result.objectsWithoutFile += objectNames.size - names.length;
     for (let start = 0; start < names.length; start += BATCH_SIZE) {
         const batch = names.slice(start, start + BATCH_SIZE);
-        const files = await fileRepository.find({
-            where: { uuid: In(batch) },
-            relations: { mission: { project: true } },
+        // Every version of a file has an object, named by its uuid. Deleted
+        // files are not joined, which leaves their versions without a file.
+        const versions = await versionRepository.find({
+            where: { uuid: In(batch), file: { uuid: Not(IsNull()) } },
+            relations: { file: { mission: { project: true } } },
             select: {
                 uuid: true,
-                filename: true,
-                mission: { uuid: true, project: { uuid: true } },
+                file: {
+                    uuid: true,
+                    filename: true,
+                    mission: { uuid: true, project: { uuid: true } },
+                },
             },
+            loadEagerRelations: false,
         });
-        const filesByUuid = new Map(files.map((file) => [file.uuid, file]));
-        const unknown = batch.filter((name) => !filesByUuid.has(name));
+        const known = new Set(versions.map((version) => version.uuid));
+        const unknown = batch.filter((name) => !known.has(name));
         const uploads = await findUploads(unknown);
         result.objectsWithoutFile += unknown.filter(
             (name) => !uploads.has(name),
         ).length;
 
-        await forEachLimited(files, CONCURRENCY, async (file) => {
-            const expected = expectedTags(file);
+        await forEachLimited(versions, CONCURRENCY, async (version) => {
+            const expected = expectedTags(version.file);
             if (!expected) return;
             result.objectsChecked++;
             try {
-                const actual = await dataStorage.getTags(file.uuid);
+                const actual = await dataStorage.getTags(version.uuid);
                 if (!tagsDiffer(actual, expected)) return;
-                await dataStorage.addTags(file.uuid, expected);
+                await dataStorage.addTags(version.uuid, expected);
                 result.tagsRepaired++;
             } catch (error: unknown) {
                 result.tagRepairsFailed++;
                 log.warn(
-                    `Repairing the storage tags of file ${file.uuid} failed: ${String(error)}`,
+                    `Repairing the storage tags of object ${version.uuid} failed: ${String(error)}`,
                 );
             }
         });
@@ -176,19 +182,20 @@ export const reconcileStorage = async (
 
     // Only files older than the listing (minus a grace period) count: a
     // newer upload may simply not have been in the listing yet.
-    const filesThatNeedAnObject = await fileRepository.find({
+    const versionsThatNeedAnObject = await versionRepository.find({
         where: {
             state: In(STATES_WITH_OBJECT),
+            file: { uuid: Not(IsNull()) },
             createdAt: LessThan(
                 new Date(listedAt.getTime() - LOST_GRACE_PERIOD_MS),
             ),
         },
         select: { uuid: true },
     });
-    const candidates = filesThatNeedAnObject
-        .map((file) => file.uuid)
+    const candidates = versionsThatNeedAnObject
+        .map((version) => version.uuid)
         .filter((uuid) => !objectNames.has(uuid));
-    if (!isPlausibleLoss(candidates.length, filesThatNeedAnObject.length)) {
+    if (!isPlausibleLoss(candidates.length, versionsThatNeedAnObject.length)) {
         result.lostCheckSkipped = candidates.length;
         return result;
     }
@@ -210,7 +217,7 @@ export const reconcileStorage = async (
         }
     });
     for (let start = 0; start < lost.length; start += BATCH_SIZE) {
-        const update = await fileRepository.update(
+        const update = await versionRepository.update(
             {
                 uuid: In(lost.slice(start, start + BATCH_SIZE)),
                 state: In(STATES_WITH_OBJECT),

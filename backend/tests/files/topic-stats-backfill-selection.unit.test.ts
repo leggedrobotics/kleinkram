@@ -35,7 +35,9 @@ describe('findFilesNeedingTopicStats', () => {
         const { repository, options } = captureFindOptions();
         await findFilesNeedingTopicStats(repository, 10);
 
-        const where = options().where as Record<string, unknown>;
+        const { activeVersion: where } = options().where as {
+            activeVersion: Record<string, unknown>;
+        };
         expect(where.state).toBe(FileState.OK);
         expect(where.type).toEqual(
             expect.objectContaining({
@@ -48,7 +50,9 @@ describe('findFilesNeedingTopicStats', () => {
         const { repository, options } = captureFindOptions();
         await findFilesNeedingTopicStats(repository, 10);
 
-        const where = options().where as Record<string, unknown>;
+        const { activeVersion: where } = options().where as {
+            activeVersion: Record<string, unknown>;
+        };
         const version = where.topicStatsVersion as FindOperator<number>;
         expect(version.type).toBe('lessThan');
         expect(version.value).toBe(TOPIC_STATS_VERSION);

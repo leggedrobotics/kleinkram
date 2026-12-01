@@ -1,4 +1,4 @@
-import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
 import { randomUUID } from 'node:crypto';
@@ -55,22 +55,27 @@ const matches = (value: unknown, condition: unknown): boolean => {
 };
 
 /** The two repository calls the job makes, on an in-memory table. */
-const fakeRepository = (files: FakeFile[]): Repository<FileEntity> => {
+const fakeRepository = (files: FakeFile[]): Repository<FileVersionEntity> => {
     const select = (where: Record<string, unknown>): FakeFile[] =>
         files.filter((file) =>
-            Object.entries(where).every(([key, condition]) =>
-                matches(file[key as keyof FakeFile], condition),
-            ),
+            Object.entries(where)
+                // the fake has no deleted files
+                .filter(([key]) => key !== 'file')
+                .every(([key, condition]) =>
+                    matches(file[key as keyof FakeFile], condition),
+                ),
         );
     return {
         find: ({ where }: { where: Record<string, unknown> }) =>
             Promise.resolve(
                 select(where).map((file) => ({
                     uuid: file.uuid,
-                    filename: file.filename,
-                    mission: {
-                        uuid: file.missionUuid,
-                        project: { uuid: file.projectUuid },
+                    file: {
+                        filename: file.filename,
+                        mission: {
+                            uuid: file.missionUuid,
+                            project: { uuid: file.projectUuid },
+                        },
                     },
                 })),
             ),
@@ -82,7 +87,7 @@ const fakeRepository = (files: FakeFile[]): Repository<FileEntity> => {
             for (const file of affected) Object.assign(file, changes);
             return Promise.resolve({ affected: affected.length });
         },
-    } as unknown as Repository<FileEntity>;
+    } as unknown as Repository<FileVersionEntity>;
 };
 
 const fakeStorage = (

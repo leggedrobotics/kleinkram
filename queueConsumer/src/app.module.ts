@@ -17,6 +17,7 @@ import { MissionAccessEntity } from '@kleinkram/backend-common/entities/auth/mis
 import { ProjectAccessEntity } from '@kleinkram/backend-common/entities/auth/project-access.entity';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
@@ -86,6 +87,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
                     FileEventEntity,
                     MissionEntity,
                     FileEntity,
+                    FileVersionEntity,
                     ProjectEntity,
                     // Not used here, but `ProjectEntity.stars` points at it:
                     // TypeORM refuses to build the metadata of a relation
@@ -122,6 +124,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
             IngestionJobEntity,
             MissionEntity,
             FileEntity,
+            FileVersionEntity,
             UserEntity,
             ProjectAccessViewEntity,
             MissionAccessViewEntity,
@@ -131,7 +134,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
         StorageModule,
         AccessControlModule,
     ],
-    providers: [FileCleanupQueueProcessorProvider, AccessGroupExpiryProvider],
+    providers: [AccessGroupExpiryProvider, FileCleanupQueueProcessorProvider],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class AppModule {}

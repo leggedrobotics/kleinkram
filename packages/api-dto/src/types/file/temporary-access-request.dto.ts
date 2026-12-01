@@ -1,3 +1,4 @@
+import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { FileSource, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
 import {
     IsNoValidUUID,
@@ -60,4 +61,14 @@ export class TemporaryAccessRequestDto {
         maxItems: MAX_FILES_PER_UPLOAD_REQUEST,
     })
     fileSizes?: number[];
+
+    @IsOptionalStrictBoolean()
+    @ApiProperty({
+        description:
+            'Upload the files as a new version of the existing files with the ' +
+            'same name instead of rejecting them as duplicates',
+        required: false,
+        default: false,
+    })
+    newVersion?: boolean;
 }

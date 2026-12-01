@@ -10,6 +10,7 @@ import { TemporaryAccessRequestDto } from '@kleinkram/api-dto';
 import {
     CategoryEntity,
     FileEntity,
+    FileVersionEntity,
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
@@ -80,31 +81,36 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
     let events: string[];
     let existingFiles: Partial<FileEntity>[];
     let generateTemporaryCredential: jest.Mock;
-    let fileRepositoryUpdate: jest.Mock;
+    let versionUpdate: jest.Mock;
     let service: FileLifecycleService;
 
     beforeEach(() => {
         events = [];
         existingFiles = [];
-        let counter = 0;
-
         generateTemporaryCredential = jest
             .fn()
             .mockImplementation((uuid: string) => {
                 events.push(`sts:${uuid}`);
                 return Promise.resolve({ accessKey: uuid });
             });
-        fileRepositoryUpdate = jest.fn().mockResolvedValue({});
+        versionUpdate = jest.fn().mockResolvedValue({ affected: 1 });
+        const locking = {
+            query: jest.fn().mockResolvedValue([{ activeVersionUuid: null }]),
+            update: versionUpdate,
+        };
 
+        let rows = 0;
         const nestedManager = {
             create: jest.fn((_entity: unknown, data: object) => data),
-            save: jest.fn((_entity: unknown, data: object) => {
-                counter += 1;
-                return Promise.resolve({
-                    ...data,
-                    uuid: `row-${counter.toString()}`,
-                });
-            }),
+            save: jest.fn((_entity: unknown, data: object) =>
+                // new rows get their uuid here, a new file brings its own
+                Promise.resolve(
+                    Object.assign(data, { uuid: `row-${String(++rows)}` }),
+                ),
+            ),
+            transaction: (
+                callback: (m: unknown) => Promise<unknown>,
+            ): Promise<unknown> => callback(nestedManager),
         };
         const manager = {
             find: jest.fn(() => Promise.resolve(existingFiles)),
@@ -125,7 +131,11 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
 
         service = new FileLifecycleService(
             {
-                update: fileRepositoryUpdate,
+                manager: {
+                    transaction: (
+                        callback: (m: unknown) => Promise<unknown>,
+                    ): Promise<unknown> => callback(locking),
+                },
             } as unknown as Repository<FileEntity>,
             {
                 findOneOrFail: jest
@@ -151,12 +161,13 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             'user',
         );
 
-        // every file row is followed by the row of its upload
-        expect(result.data.map((entry) => entry.fileUUID)).toEqual([
-            'row-2',
-            'row-4',
+        const uuids = result.data.map((entry) => String(entry.fileUUID));
+        expect(new Set(uuids).size).toBe(2);
+        expect(events).toEqual([
+            'commit',
+            ...uuids.map((uuid) => `sts:${uuid}`),
         ]);
-        expect(events).toEqual(['commit', 'sts:row-2', 'sts:row-4']);
+        expect(events).toEqual(['commit', 'sts:row-3', 'sts:row-6']);
     });
 
     it('issues no credentials when a later file conflicts', async () => {
@@ -180,10 +191,11 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
         await expect(
             service.getTemporaryAccess(['first.bag'], MISSION_UUID, 'user'),
         ).rejects.toThrow('sts down');
-        expect(fileRepositoryUpdate).toHaveBeenCalledWith(
+        expect(versionUpdate).toHaveBeenCalledWith(
+            FileVersionEntity,
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             { uuid: expect.anything(), state: FileState.UPLOADING },
-            { state: FileState.CANCELED },
+            expect.objectContaining({ state: FileState.CANCELED }),
         );
     });
 });

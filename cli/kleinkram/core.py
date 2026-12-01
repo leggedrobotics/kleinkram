@@ -261,6 +261,7 @@ def upload(
     fix_filenames: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
+    new_version: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -274,6 +275,9 @@ def upload(
 
     if `fix_filenames` is True, badly named files are accepted and uploaded
     under a sanitized name instead of raising, see `get_filename`
+
+    set `new_version` to upload files that already exist with other content as
+    a new version instead of skipping them
     """
     # check that file paths are for valid files and have valid suffixes
     check_file_paths(file_paths, check_filename=not fix_filenames)
@@ -305,10 +309,21 @@ def upload(
 
     assert mission is not None, "unreachable"
 
+    new_versions: List[str] = []
+    if new_version:
+        file_query = FileQuery(mission_query=MissionQuery(ids=[mission.id]))
+        remote_files = {f.name: f for f in kleinkram.api.routes.get_files(client, file_query=file_query)}
+        new_versions = [
+            name
+            for name, path in filename_map.items()
+            if _planned_action(path, remote_files.get(name), new_version=True) == UploadAction.NEW_VERSION
+        ]
+
     result = kleinkram.api.file_transfer.upload_files(
         client,
         filename_map,
         mission.id,
+        new_versions=new_versions,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,
         on_file_progress_cb=on_file_progress_cb,
@@ -379,20 +394,25 @@ def _check_required_metadata(required_metadata_types: Optional[List[str]], metad
         )
 
 
-def _planned_action(path: Path, remote_file: Optional[kleinkram.models.File]) -> UploadAction:
+def _planned_action(path: Path, remote_file: Optional[kleinkram.models.File], *, new_version: bool = False) -> UploadAction:
     """\
     mirrors the server: a name that exists in the mission (unless the earlier
     upload was canceled) is refused without looking at the content; the
     content is compared only to tell the user whether that is fine
+
+    with `new_version`, a file whose content differs (or is broken on the
+    server) is uploaded as a new version
     """
     if remote_file is None or remote_file.state == FileState.CANCELED:
         return UploadAction.UPLOAD
     if remote_file.state != FileState.OK or not remote_file.hash:
-        return UploadAction.SKIP_UNCHECKED
+        busy = remote_file.state in (FileState.UPLOADING, FileState.CONVERTING, FileState.OK)
+        return UploadAction.NEW_VERSION if new_version and not busy else UploadAction.SKIP_UNCHECKED
+    different = UploadAction.NEW_VERSION if new_version else UploadAction.SKIP_DIFFERENT
     if remote_file.size != path.stat().st_size:
-        return UploadAction.SKIP_DIFFERENT
+        return different
     if remote_file.hash != b64_md5(path):
-        return UploadAction.SKIP_DIFFERENT
+        return different
     return UploadAction.SKIP_SAME
 
 
@@ -405,6 +425,7 @@ def plan_upload(
     fix_filenames: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
+    new_version: bool = False,
 ) -> UploadPlan:
     """\
     what `upload` with the same arguments would do, without changing anything
@@ -448,7 +469,7 @@ def plan_upload(
                 path=path,
                 name=name,
                 size=path.stat().st_size,
-                action=_planned_action(path, remote_file),
+                action=_planned_action(path, remote_file, new_version=new_version),
                 remote_state=remote_file.state if remote_file is not None else None,
             )
         )

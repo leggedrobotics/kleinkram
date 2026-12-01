@@ -9,6 +9,10 @@ import {
     TopicEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import environment from '@kleinkram/backend-common/environment';
 import {
     FileEventType,
@@ -34,8 +38,9 @@ async function createFile(
     filename: string,
 ): Promise<FileEntity> {
     const fileRepository = database.getRepository(FileEntity);
-    return fileRepository.save(
-        fileRepository.create({
+    return insertFile(
+        fileRepository.manager,
+        buildFile({
             filename,
             mission: { uuid: missionUuid },
             creator: { uuid: user.uuid },
@@ -310,7 +315,7 @@ describe('Move Files', () => {
             nrMessages: 10n,
             messageEncoding: 'ros1',
             frequency: 100,
-            file: { uuid: original.uuid },
+            fileVersionUuid: original.storageUuid,
         });
         await s3Client.send(
             new PutObjectCommand({
@@ -336,7 +341,7 @@ describe('Move Files', () => {
         expect(await missionOf(original.uuid)).toBe(sourceMissionUuid);
         const copy = await database.getRepository(FileEntity).findOneOrFail({
             where: { uuid: copyUuid },
-            relations: { mission: true, topics: true },
+            relations: { mission: true, activeVersion: { topics: true } },
         });
         expect(copy.mission?.uuid).toBe(targetMissionUuid);
         expect(copy.filename).toBe('copy_me.bag');

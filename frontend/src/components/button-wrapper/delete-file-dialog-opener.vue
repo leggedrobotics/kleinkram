@@ -80,6 +80,7 @@ const openDeleteDialog = (): void => {
         component: ConfirmDeleteFileDialog,
         componentProps: {
             filename: file.filename,
+            versionSizes: file.versions?.map((version) => version.size),
             // a failure is shown in the dialog, which stays open
             action: () => deleteFile(file),
         },

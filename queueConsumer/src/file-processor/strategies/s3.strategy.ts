@@ -1,3 +1,4 @@
+import { findFileOfVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { Inject, Injectable } from '@nestjs/common';
@@ -20,9 +21,12 @@ export class S3Strategy implements FileSourceStrategy {
     }
 
     async fetch(identifier: string): Promise<FileSourceResult> {
-        const fileEntity = await this.fileEntityRepository.findOneOrFail({
-            where: { uuid: identifier },
-        });
+        // uploads are identified by the version they belong to
+        const fileEntity = await findFileOfVersion(
+            this.fileEntityRepository.manager,
+            identifier,
+        );
+        if (!fileEntity) throw new Error(`No upload ${identifier}`);
 
         const stream = await this.dataStorage.getFileStream(identifier);
 

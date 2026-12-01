@@ -1,11 +1,20 @@
 import { redis } from '@kleinkram/backend-common/consts';
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
+import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
+    cancelVersion,
+    expireVersions,
+    failVersion,
+    purgeObjects,
+} from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
-import { FileState, QueueState } from '@kleinkram/shared';
+import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
 import { Processor } from '@nestjs/bull';
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -14,7 +23,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import crypto from 'node:crypto';
 import Redlock from 'redlock';
-import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
+import {
+    In,
+    IsNull,
+    LessThanOrEqual,
+    MoreThan,
+    Not,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { reconcileStorage } from './storage-reconciliation';
 
@@ -48,7 +64,12 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                 logger.debug('Fixing file hashes');
 
                 const files = await this.fileRepository.find({
-                    where: { hash: IsNull(), state: Not(FileState.LOST) },
+                    where: {
+                        activeVersion: {
+                            hash: IsNull(),
+                            state: Not(FileState.LOST),
+                        },
+                    },
                     relations: {
                         mission: {
                             project: true,
@@ -72,9 +93,10 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                         continue;
                     }
 
-                    // Use DataStorageBucket to get stream (files are stored by UUID)
+                    // Each version owns its storage object, so the bytes to
+                    // hash are the ones of the active version.
                     const datastream = await this.dataStorage.getFileStream(
-                        file.uuid,
+                        file.storageUuid,
                     );
                     await new Promise((resolve, reject) => {
                         datastream.on('error', (error) => {
@@ -87,9 +109,10 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                         datastream.on('end', () => {
                             // A repaired hash is not a change to the file, so
                             // it must not bump `updatedAt`.
-                            this.fileRepository
+                            this.fileRepository.manager
                                 .update(
-                                    { uuid: file.uuid },
+                                    FileVersionEntity,
+                                    { uuid: file.storageUuid },
                                     {
                                         hash: hash.digest('base64'),
                                         ...KEEP_UPDATED_AT,
@@ -124,7 +147,9 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
             .using([`lock:storage-reconciliation`], 10_000, async () => {
                 const result = await reconcileStorage(
                     this.dataStorage,
-                    this.fileRepository,
+                    this.fileRepository.manager.getRepository(
+                        FileVersionEntity,
+                    ),
                     logger,
                     async (names) => {
                         const uploads = await this.fileRepository.manager.find(
@@ -177,18 +202,24 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                 logger.debug('Cleaning up failed uploads');
                 const failedUploads = await this.fileRepository.find({
                     where: {
-                        state: FileState.UPLOADING,
-                        updatedAt: LessThanOrEqual(
-                            new Date(Date.now() - 1000 * 60 * 60 * 12),
-                        ),
+                        activeVersion: {
+                            state: FileState.UPLOADING,
+                            updatedAt: LessThanOrEqual(
+                                new Date(Date.now() - 1000 * 60 * 60 * 12),
+                            ),
+                        },
                     },
+                    relations: { mission: true },
                 });
                 await Promise.all(
                     failedUploads.map(async (file) => {
                         file.state = FileState.ERROR;
                         file.stateComment =
                             'Upload timed out (remained in UPLOADING state for over 12 hours)';
-                        await this.fileRepository.save(file);
+                        await saveVersionContent(
+                            this.fileRepository.manager,
+                            file,
+                        );
 
                         if (file.mission === undefined) {
                             logger.error(
@@ -226,20 +257,26 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     }),
                 );
 
+                await this.cancelAbandonedVersions();
+
                 // Clean up canceled uploads older than 24 hours
                 const canceledUploads = await this.fileRepository.find({
                     where: {
-                        state: FileState.CANCELED,
-                        updatedAt: LessThanOrEqual(
-                            new Date(Date.now() - 1000 * 60 * 60 * 24),
-                        ),
+                        activeVersion: {
+                            state: FileState.CANCELED,
+                            updatedAt: LessThanOrEqual(
+                                new Date(Date.now() - 1000 * 60 * 60 * 24),
+                            ),
+                        },
                     },
                 });
                 if (canceledUploads.length > 0) {
                     logger.debug(
                         `Cleaning up ${String(canceledUploads.length)} canceled uploads`,
                     );
-                    const canceledUuids = canceledUploads.map((f) => f.uuid);
+                    const canceledUuids = canceledUploads.map(
+                        (file) => file.storageUuid,
+                    );
                     await this.queueRepository
                         .softDelete({
                             identifier: In(canceledUuids),
@@ -253,17 +290,23 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     await Promise.all(
                         canceledUploads.map(async (file) => {
                             try {
-                                await this.dataStorage
-                                    .deleteFile(file.uuid)
-                                    .catch((error: unknown) => {
-                                        logger.error(
-                                            `Failed to delete S3 object for ${file.uuid}: ${String(error)}`,
-                                        );
-                                    });
-                                await this.fileRepository.softDelete({
-                                    uuid: file.uuid,
-                                    state: FileState.CANCELED,
-                                });
+                                // Again in the statement, and only while
+                                // there is no other version to fall back to.
+                                await this.fileRepository.manager.query(
+                                    `UPDATE "file_entity" f
+                                     SET "deletedAt" = now()
+                                     WHERE f."uuid" = $1
+                                       AND EXISTS (
+                                           SELECT 1 FROM "file_version_entity" v
+                                           WHERE v."uuid" = f."activeVersionUuid"
+                                             AND v."state" = 'CANCELED')
+                                       AND NOT EXISTS (
+                                           SELECT 1 FROM "file_version_entity" o
+                                           WHERE o."fileUuid" = f."uuid"
+                                             AND o."uuid" <> f."activeVersionUuid"
+                                             AND o."deletedAt" IS NULL)`,
+                                    [file.uuid],
+                                );
                             } catch (error: unknown) {
                                 logger.error(
                                     `Failed to clean up canceled upload ${file.uuid}: ${String(error)}`,
@@ -278,5 +321,92 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     "Couldn't acquire lock for cleanup failed uploads",
                 );
             });
+    }
+
+    /**
+     * Cancels new versions whose upload never finished. They were never
+     * current, so their files stay as they are.
+     */
+    private async cancelAbandonedVersions(): Promise<void> {
+        const manager = this.fileRepository.manager;
+        const versions = await manager.find(FileVersionEntity, {
+            where: {
+                versionNumber: MoreThan(1),
+                state: FileState.UPLOADING,
+                // twice as long as anyone can write to the storage
+                updatedAt: LessThanOrEqual(
+                    new Date(Date.now() - 1000 * 60 * 60 * 24),
+                ),
+            },
+        });
+        for (const version of versions) await cancelVersion(manager, version);
+
+        // Confirmed, but the job that reads it was lost on the way
+        const stuck = await manager
+            .createQueryBuilder(FileVersionEntity, 'version')
+            .innerJoin('version.file', 'file')
+            .where('version.uuid <> file.activeVersionUuid')
+            .andWhere('version.state = :ok', { ok: FileState.OK })
+            .andWhere('version.inactiveSince IS NULL')
+            .andWhere('version.updatedAt <= :cutoff', {
+                cutoff: new Date(Date.now() - 1000 * 60 * 60 * 24),
+            })
+            .getMany();
+        for (const version of stuck) {
+            await failVersion(manager, version, 'Processing did not finish');
+        }
+    }
+
+    /**
+     * Deletes versions that are not current anymore after their retention,
+     * except for the ones kept forever, and then removes the stored objects of
+     * everything that was deleted long enough ago.
+     */
+    @Cron(CronExpression.EVERY_DAY_AT_5AM)
+    async applyRetention(): Promise<void> {
+        await this.redlock
+            .using([`lock:version-retention`], 10_000, async () => {
+                const manager = this.fileRepository.manager;
+                const expired = await expireVersions(manager);
+                for (const { fileUuid, versionNumber } of expired) {
+                    await this.recordExpiry(fileUuid, versionNumber);
+                }
+                const purged = await purgeObjects(
+                    manager,
+                    (name) => this.dataStorage.deleteFile(name),
+                    (uuid, error) => {
+                        logger.error(
+                            `Removing the object of version ${uuid} failed: ${String(error)}`,
+                        );
+                    },
+                );
+                logger.debug(
+                    `Retention: ${expired.length.toString()} versions expired, ${purged.toString()} objects removed`,
+                );
+            })
+            .catch((error: unknown) => {
+                logger.error(`Version retention failed: ${String(error)}`);
+            });
+    }
+
+    private async recordExpiry(
+        fileUuid: string,
+        versionNumber: number,
+    ): Promise<void> {
+        const file = await this.fileRepository.findOne({
+            where: { uuid: fileUuid },
+            relations: { mission: true },
+        });
+        if (!file) return;
+        await this.fileRepository.manager.save(
+            FileEventEntity,
+            this.fileRepository.manager.create(FileEventEntity, {
+                file,
+                ...(file.mission ? { mission: file.mission } : {}),
+                type: FileEventType.VERSION_DELETED,
+                filenameSnapshot: file.filename,
+                details: { versionNumber, reason: 'retention' },
+            }),
+        );
     }
 }

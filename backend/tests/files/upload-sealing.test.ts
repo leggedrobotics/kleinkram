@@ -6,12 +6,13 @@ import {
 } from '@aws-sdk/client-s3';
 import {
     FileEntity,
+    FileVersionEntity,
     IngestionJobEntity,
     UploadEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import environment from '@kleinkram/backend-common/environment';
-import { FileState } from '@kleinkram/shared';
+import { FileState, QueueState } from '@kleinkram/shared';
 import { createHash } from 'node:crypto';
 import { DEFAULT_URL } from '../auth/utilities';
 import { getAuthHeaders } from '../utils/api-calls';
@@ -105,6 +106,16 @@ const cancel = (
     uuid: string,
 ): Promise<Response> =>
     send(user, 'DELETE', 'files/uploads', { uuids: [uuid], missionUuid });
+
+const waitForIngestion = async (identifier: string): Promise<void> => {
+    const queue = database.getRepository(IngestionJobEntity);
+    for (let attempt = 0; attempt < 60; attempt++) {
+        const { state } = await queue.findOneByOrFail({ identifier });
+        if (state >= QueueState.COMPLETED) return;
+        await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error(`The job of ${identifier} did not finish`);
+};
 
 const getFile = (): Promise<FileEntity> =>
     database.getRepository(FileEntity).findOneByOrFail({ filename: FILENAME });
@@ -296,13 +307,15 @@ describe('Sealing confirmed uploads', () => {
         const upload = await reserve(user, missionUuid);
         await put(upload, upload.fileUUID, 'moved: 1');
         expect(await confirm(user, upload.fileUUID, 'moved: 1')).toBe(201);
-        // as if nothing after the move had been recorded
         const file = await getFile();
+        // the job that reads the file writes to it as well
+        await waitForIngestion(file.uuid);
+        // as if nothing after the move had been recorded
         await database
             .getRepository(UploadEntity)
             .update(upload.fileUUID, { sealedAt: null });
         await database
-            .getRepository(FileEntity)
+            .getRepository(FileVersionEntity)
             .update(file.uuid, { state: FileState.UPLOADING });
         await database
             .getRepository(IngestionJobEntity)

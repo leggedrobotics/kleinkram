@@ -1,5 +1,9 @@
 import { FileEntity, UserEntity } from '@kleinkram/backend-common';
 import { ProjectAccessEntity } from '@kleinkram/backend-common/entities/auth/project-access.entity';
+import {
+    buildFile,
+    insertFile as insertFileRow,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import {
     AccessGroupRights,
@@ -33,8 +37,9 @@ const insertFile = async (
     size: number,
 ): Promise<void> => {
     const repository = database.getRepository(FileEntity);
-    await repository.save(
-        repository.create({
+    await insertFileRow(
+        repository.manager,
+        buildFile({
             filename: `file_${crypto.randomUUID().slice(0, 8)}.${type.toLowerCase()}`,
             mission: { uuid: missionUuid },
             creator: { uuid: creator.uuid },

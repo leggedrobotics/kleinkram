@@ -9,6 +9,10 @@ import {
     UserEntity,
     WorkerEntity,
 } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { AccessGroupRights, FileType, KeyTypes } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
@@ -231,7 +235,7 @@ describe('Comprehensive Soft Delete Behavior', () => {
         const filename = 'test_file.mcap';
 
         // 1. Create File record
-        const file = fileRepo.create({
+        const file = buildFile({
             filename,
             mission: { uuid: missionUuid } as MissionEntity,
             creator: admin,
@@ -239,13 +243,13 @@ describe('Comprehensive Soft Delete Behavior', () => {
             type: FileType.MCAP,
             size: 100,
         });
-        await fileRepo.save(file);
+        await insertFile(fileRepo.manager, file);
 
         // 2. Soft-delete File record
         await fileRepo.softRemove(file);
 
         // 3. Re-create file with SAME NAME in SAME mission
-        const file2 = fileRepo.create({
+        const file2 = buildFile({
             filename,
             mission: { uuid: missionUuid } as MissionEntity,
             creator: admin,
@@ -253,7 +257,7 @@ describe('Comprehensive Soft Delete Behavior', () => {
             type: FileType.MCAP,
             size: 200,
         });
-        await fileRepo.save(file2);
+        await insertFile(fileRepo.manager, file2);
 
         // 4. Verify both exist in DB
         const allFiles = await fileRepo.find({

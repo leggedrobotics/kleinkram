@@ -1,3 +1,4 @@
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { FileState } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
@@ -32,7 +33,7 @@ export class Db3Handler implements FileHandler {
                 'Failed to read the DB3 file',
                 error,
             );
-            await this.fileRepo.save(primaryFile);
+            await saveVersionContent(this.fileRepo.manager, primaryFile);
             throw error;
         }
     }

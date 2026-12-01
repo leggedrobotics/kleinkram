@@ -19,6 +19,7 @@
                     {{ filenames.slice(-1)[0] }}
                 </li>
             </ul>
+            <p class="q-my-sm">All versions of the files are deleted.</p>
             <label :for="inputId" class="confirm-label">
                 Type <b>{{ confirmationText }}</b> to confirm. This can't be
                 undone.
