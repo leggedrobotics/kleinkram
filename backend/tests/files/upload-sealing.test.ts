@@ -53,9 +53,7 @@ const reserve = async (
     });
     expect(response.status).toBe(201);
     const { data } = (await response.json()) as { data: Reservation[] };
-    const [reservation] = data;
-    if (!reservation) throw new Error('nothing reserved');
-    return reservation;
+    return data[0];
 };
 
 const put = async (
@@ -117,11 +115,16 @@ const served = async (user: UserEntity): Promise<string> => {
     return object.text();
 };
 
+const setup = (): Promise<{ user: UserEntity; missionUuid: string }> =>
+    setupTestEnvironment('upload-sealing@kleinkram.dev', 'Upload Sealing');
+
+const stateOfFile = async (): Promise<FileState> => {
+    const file = await getFile();
+    return file.state;
+};
+
 describe('Sealing confirmed uploads', () => {
     setupDatabaseHooks();
-
-    const setup = (): Promise<{ user: UserEntity; missionUuid: string }> =>
-        setupTestEnvironment('upload-sealing@kleinkram.dev', 'Upload Sealing');
 
     test('should not let the uploader change the content after the confirm', async () => {
         const { user, missionUuid } = await setup();
@@ -160,7 +163,7 @@ describe('Sealing confirmed uploads', () => {
         const first = await reserve(user, missionUuid);
         await put(first, first.fileUUID, 'first: 1');
         await cancel(user, missionUuid, first.fileUUID);
-        expect((await getFile()).state).toBe(FileState.CANCELED);
+        expect(await stateOfFile()).toBe(FileState.CANCELED);
 
         const second = await reserve(user, missionUuid);
         expect(second.fileUUID).not.toBe(first.fileUUID);
@@ -170,7 +173,7 @@ describe('Sealing confirmed uploads', () => {
         // the first attempt can neither confirm nor cancel the second
         expect(await confirm(user, first.fileUUID, 'first: 1')).toBe(409);
         await cancel(user, missionUuid, first.fileUUID);
-        expect((await getFile()).state).toBe(FileState.UPLOADING);
+        expect(await stateOfFile()).toBe(FileState.UPLOADING);
 
         await put(second, second.fileUUID, 'second: 1');
         expect(await confirm(user, second.fileUUID, 'second: 1')).toBe(201);
@@ -185,7 +188,7 @@ describe('Sealing confirmed uploads', () => {
 
         await cancel(user, missionUuid, upload.fileUUID);
 
-        expect((await getFile()).state).toBe(FileState.OK);
+        expect(await stateOfFile()).toBe(FileState.OK);
         expect(await served(user)).toBe('kept: 1');
     });
 
@@ -199,7 +202,7 @@ describe('Sealing confirmed uploads', () => {
             cancel(user, missionUuid, upload.fileUUID),
         ]);
 
-        const { state } = await getFile();
+        const state = await stateOfFile();
         expect(state).toBe(status === 201 ? FileState.OK : FileState.CANCELED);
     });
 
