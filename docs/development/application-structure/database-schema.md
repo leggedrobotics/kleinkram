@@ -202,24 +202,25 @@ Defined in: `file/file.entity.ts`
 
 ### Columns
 
-| Column                    | Type                                         | Constraints  | Description                                                                                                         |
-| :------------------------ | :------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------ |
-| `mission`                 | [MissionEntity](#missionentity-mission)      | FK, Nullable |                                                                                                                     |
-| `date`                    | `Date`                                       | Not Null     | The date the file is sorted and filtered by. Mirrors `recordingStartDate` once known, otherwise the upload time.    |
-| `recordingStartDate`      | `timestamp`                                  | Nullable     | Timestamp of the first message in the recording. Null while unknown.                                                |
-| `recordingEndDate`        | `timestamp`                                  | Nullable     | Timestamp of the last message in the recording. Null while unknown.                                                 |
-| `recordingTimesCheckedAt` | `timestamp`                                  | Nullable     | When the recording window of this file was last looked for, whether or not one was found.                           |
-| `topics`                  | [TopicEntity](#topicentity-topic)[]          | OneToMany    |                                                                                                                     |
-| `filename`                | `string`                                     | Not Null     |                                                                                                                     |
-| `size`                    | `bigint`                                     | Nullable     |                                                                                                                     |
-| `creator`                 | [UserEntity](#userentity-user)               | FK, Nullable | The user who uploaded the file.                                                                                     |
-| `type`                    | `enum`                                       | Not Null     |                                                                                                                     |
-| `state`                   | `enum`                                       | Not Null     |                                                                                                                     |
-| `hash`                    | `string`                                     | Nullable     |                                                                                                                     |
-| `categories`              | [CategoryEntity](#categoryentity-category)[] | ManyToMany   |                                                                                                                     |
-| `parent`                  | [FileEntity](#fileentity-file_entity)        | FK, Nullable | The parent file this file was derived from. e.g., If this is a .mcap converted from a .bag, the .bag is the parent. |
-| `derivedFiles`            | [FileEntity](#fileentity-file_entity)[]      | OneToMany    | Files derived from this file.                                                                                       |
-| `origin`                  | `enum`                                       | Nullable     |                                                                                                                     |
+| Column                    | Type                                         | Constraints         | Description                                                                                                                                                 |
+| :------------------------ | :------------------------------------------- | :------------------ | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mission`                 | [MissionEntity](#missionentity-mission)      | FK, Nullable        |                                                                                                                                                             |
+| `date`                    | `Date`                                       | Not Null            | The date the file is sorted and filtered by. Mirrors `recordingStartDate` once known, otherwise the upload time.                                            |
+| `recordingStartDate`      | `timestamp`                                  | Nullable            | Timestamp of the first message in the recording. Null while unknown.                                                                                        |
+| `recordingEndDate`        | `timestamp`                                  | Nullable            | Timestamp of the last message in the recording. Null while unknown.                                                                                         |
+| `recordingTimesCheckedAt` | `timestamp`                                  | Nullable            | When the recording window of this file was last looked for, whether or not one was found.                                                                   |
+| `topicStatsVersion`       | `integer`                                    | Not Null, Default 0 | Version of the per-topic statistics of this file's topics (see `TOPIC_STATS_VERSION`). 0 means not computed yet. Set even when the index could not be read. |
+| `topics`                  | [TopicEntity](#topicentity-topic)[]          | OneToMany           |                                                                                                                                                             |
+| `filename`                | `string`                                     | Not Null            |                                                                                                                                                             |
+| `size`                    | `bigint`                                     | Nullable            |                                                                                                                                                             |
+| `creator`                 | [UserEntity](#userentity-user)               | FK, Nullable        | The user who uploaded the file.                                                                                                                             |
+| `type`                    | `enum`                                       | Not Null            |                                                                                                                                                             |
+| `state`                   | `enum`                                       | Not Null            |                                                                                                                                                             |
+| `hash`                    | `string`                                     | Nullable            |                                                                                                                                                             |
+| `categories`              | [CategoryEntity](#categoryentity-category)[] | ManyToMany          |                                                                                                                                                             |
+| `parent`                  | [FileEntity](#fileentity-file_entity)        | FK, Nullable        | The parent file this file was derived from. e.g., If this is a .mcap converted from a .bag, the .bag is the parent.                                         |
+| `derivedFiles`            | [FileEntity](#fileentity-file_entity)[]      | OneToMany           | Files derived from this file.                                                                                                                               |
+| `origin`                  | `enum`                                       | Nullable            |                                                                                                                                                             |
 
 ---
 
@@ -373,16 +374,17 @@ Defined in: `project/project.entity.ts`
 
 ### Columns
 
-| Column                  | Type                                                         | Constraints  | Description                                                                                                   |
-| :---------------------- | :----------------------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------ |
-| `name`                  | `string`                                                     | Not Null     | The name of the project. This is the name that will be displayed in the UI. The name must be globally unique. |
-| `missions`              | [MissionEntity](#missionentity-mission)[]                    | OneToMany    |                                                                                                               |
-| `project_accesses`      | [ProjectAccessEntity](#projectaccessentity-project_access)[] | OneToMany    |                                                                                                               |
-| `description`           | `string`                                                     | Not Null     |                                                                                                               |
-| `creator`               | [UserEntity](#userentity-user)                               | FK, Nullable |                                                                                                               |
-| `requiredMetadataTypes` | [MetadataTypeEntity](#metadatatypeentity-metadata_type)[]    | ManyToMany   |                                                                                                               |
-| `categories`            | [CategoryEntity](#categoryentity-category)[]                 | OneToMany    |                                                                                                               |
-| `autoConvert`           | `boolean`                                                    | Nullable     |                                                                                                               |
+| Column                   | Type                                                         | Constraints  | Description                                                                                                   |
+| :----------------------- | :----------------------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------ |
+| `name`                   | `string`                                                     | Not Null     | The name of the project. This is the name that will be displayed in the UI. The name must be globally unique. |
+| `missions`               | [MissionEntity](#missionentity-mission)[]                    | OneToMany    |                                                                                                               |
+| `project_accesses`       | [ProjectAccessEntity](#projectaccessentity-project_access)[] | OneToMany    |                                                                                                               |
+| `description`            | `string`                                                     | Not Null     |                                                                                                               |
+| `creator`                | [UserEntity](#userentity-user)                               | FK, Nullable |                                                                                                               |
+| `requiredMetadataTypes`  | [MetadataTypeEntity](#metadatatypeentity-metadata_type)[]    | ManyToMany   |                                                                                                               |
+| `categories`             | [CategoryEntity](#categoryentity-category)[]                 | OneToMany    |                                                                                                               |
+| `autoConvert`            | `boolean`                                                    | Nullable     |                                                                                                               |
+| `foxglovePreviewEnabled` | `boolean`                                                    | Not Null     | Shows the Foxglove preview tab in the project's missions. Default `true`                                      |
 
 ---
 
@@ -422,20 +424,41 @@ so revoking a session takes effect on the next request.
 
 ---
 
+<h2 id="systemsettingentity-system_setting">SystemSettingEntity (system_setting)</h2>
+
+Defined in: `system/system-setting.entity.ts`
+
+Instance-wide settings that admins change at runtime, one row per key. A missing row means the setting has its default
+value. Keys: `foxglovePreviewEnabled` (default `true`).
+
+### Columns
+
+| Column      | Type          | Constraints | Description          |
+| :---------- | :------------ | :---------- | :------------------- |
+| `key`       | `string`      | PK          | Name of the setting  |
+| `value`     | `jsonb`       | Not Null    | Value of the setting |
+| `updatedAt` | `timestamptz` | Not Null    |                      |
+
+---
+
 <h2 id="topicentity-topic">TopicEntity (topic)</h2>
 
 Defined in: `topic/topic.entity.ts`
 
 ### Columns
 
-| Column            | Type                                  | Constraints  | Description |
-| :---------------- | :------------------------------------ | :----------- | :---------- |
-| `name`            | `string`                              | Not Null     |             |
-| `type`            | `string`                              | Not Null     |             |
-| `nrMessages`      | `bigint`                              | Nullable     |             |
-| `messageEncoding` | `string`                              | Not Null     |             |
-| `frequency`       | `number`                              | Not Null     |             |
-| `file`            | [FileEntity](#fileentity-file_entity) | FK, Nullable |             |
+| Column            | Type                                  | Constraints  | Description                                                                                                                                                                                                                                                                          |
+| :---------------- | :------------------------------------ | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`            | `string`                              | Not Null     |                                                                                                                                                                                                                                                                                      |
+| `type`            | `string`                              | Not Null     |                                                                                                                                                                                                                                                                                      |
+| `nrMessages`      | `bigint`                              | Nullable     |                                                                                                                                                                                                                                                                                      |
+| `messageEncoding` | `string`                              | Not Null     |                                                                                                                                                                                                                                                                                      |
+| `frequency`       | `number`                              | Nullable     | Messages per second between `firstSeen` and `lastSeen`. Null when the topic has no rate: a single message, a zero span, no message counts, or a one-shot topic (fewer than 5 chunks in a file of at least 5). Where `firstSeen` is null, the message count over the whole recording. |
+| `firstSeen`       | `timestamptz`                         | Nullable     | Start of the first chunk holding the topic. Accurate to one chunk. Null while unknown (db3, MCAP chunks without message index, unreadable index).                                                                                                                                    |
+| `lastSeen`        | `timestamptz`                         | Nullable     | End of the last chunk holding the topic. Null while unknown.                                                                                                                                                                                                                         |
+| `chunkCount`      | `integer`                             | Nullable     | Chunks with at least one message of the topic. Null while unknown.                                                                                                                                                                                                                   |
+| `coverage`        | `jsonb`                               | Nullable     | Where the topic has data: `[startMs, endMs]` spans in milliseconds since the file's recording start. Null while unknown.                                                                                                                                                             |
+| `file`            | [FileEntity](#fileentity-file_entity) | FK, Nullable |                                                                                                                                                                                                                                                                                      |
 
 ---
 

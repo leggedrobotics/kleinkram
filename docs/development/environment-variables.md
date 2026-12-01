@@ -1,31 +1,40 @@
 # Environment Variables
 
-This document lists the environment variables used to configure the Kleinkram application. These variables are typically defined in a `.env` file in the root directory. The compose files set some of them per service (e.g. `REDIS_HOST`, `ACCESS_CONFIG_PATH`), overriding `.env`.
+This document lists the environment variables used to configure the Kleinkram application. These variables are typically
+defined in a `.env` file in the root directory. The compose files set some of them per service (e.g. `REDIS_HOST`,
+`ACCESS_CONFIG_PATH`), overriding `.env`.
 
-The **Default** column shows the value from the committed `.env`, or the fallback in the code when the variable is unset. Variables without a fallback are required: the service fails at startup when they are missing.
+The **Default** column shows the value from the committed `.env`, or the fallback in the code. `-` means there is
+neither. The variables marked _Optional_ can be left unset.
 
 ## Server Configuration
 
-| Variable                  | Description                                                                                                                                                                                   | Default |
-| :------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| `SERVER_PORT`             | The port on which the backend server listens.                                                                                                                                                 | `3000`  |
-| `API_COMPRESSION_ENABLED` | Compress API responses larger than 1 KB with Brotli or gzip, depending on the client's `Accept-Encoding`. Set to `false` if a reverse proxy in front of the API already compresses responses. | `true`  |
+| Variable                  | Description                                                                                                                                                                                             | Default |
+| :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------ |
+| `SERVER_PORT`             | The port on which the backend server listens.                                                                                                                                                           | `3000`  |
+| `API_COMPRESSION_ENABLED` | Optional. Compress API responses larger than 1 KB with Brotli or gzip, depending on the client's `Accept-Encoding`. Set to `false` if a reverse proxy in front of the API already compresses responses. | `true`  |
 
 Compression runs in the API server itself, so every deployment gets it without proxy configuration. Server-sent
 events (`text/event-stream`) are never compressed, and a client can opt out for a single request by sending the
 `x-no-compression` header.
 
+## Background Jobs
+
+| Variable               | Description                                                                                                                                                                                                                                           | Default |
+| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| `TOPIC_STATS_BACKFILL` | Optional. Set to `true` to let the queue consumer compute per-topic statistics (first and last seen, coverage, frequency) for files ingested before they were stored, 1,000 files per hour. See [Cron Jobs](./cron/CronJobs.md#topic-stats-backfill). | `false` |
+
 ## Service URLs
 
 These URLs are used for communication between services and for generating links.
 
-| Variable       | Description                                           | Default                 |
-| :------------- | :---------------------------------------------------- | :---------------------- |
-| `FRONTEND_URL` | The URL where the frontend application is accessible. | `http://localhost:8003` |
-| `DOCS_URL`     | The URL where the documentation site is accessible.   | `http://localhost:4000` |
-| `BACKEND_URL`  | The URL where the backend API is accessible.          | `http://localhost:3000` |
-| `REDIS_HOST`   | Hostname of the Redis server holding the queues.      | `localhost`             |
-| `LOKI_URL`     | Base URL of the Loki instance storing action logs.    | `http://loki:3100`      |
+| Variable       | Description                                                  | Default                 |
+| :------------- | :----------------------------------------------------------- | :---------------------- |
+| `FRONTEND_URL` | The URL where the frontend application is accessible.        | `http://localhost:8003` |
+| `DOCS_URL`     | The URL where the documentation site is accessible.          | `http://localhost:4000` |
+| `BACKEND_URL`  | The URL where the backend API is accessible.                 | `http://localhost:3000` |
+| `REDIS_HOST`   | Optional. Hostname of the Redis server holding the queues.   | `localhost`             |
+| `LOKI_URL`     | Optional. Base URL of the Loki instance storing action logs. | `http://loki:3100`      |
 
 ::: warning Use https outside local development
 Except on `localhost`, Kleinkram must be served over https. The login cookies are always marked `Secure`, so
@@ -37,17 +46,17 @@ plain http address other than `localhost`, logging in does not work.
 
 Configuration for SeaweedFS (or S3-compatible storage), which is used for object storage.
 
-| Variable                   | Description                                                                               | Default                                    |
-| :------------------------- | :---------------------------------------------------------------------------------------- | :----------------------------------------- |
-| `S3_ACCESS_KEY`            | The access key for S3 clients.                                                            | `pMEKIOCnYJhmssiKZDGU`                     |
-| `S3_SECRET_KEY`            | The secret key for S3 clients.                                                            | `ECnXGyUR5ZrPsxeD5JEWxtI1CMZFMJ8kTJMMAQ5B` |
-| `S3_DATA_BUCKET_NAME`      | The bucket name for main data storage.                                                    | `data`                                     |
-| `S3_DB_BUCKET_NAME`        | Bucket for database dumps (created by SeaweedFS, written by the deployment's backup job). | `dbdumps`                                  |
-| `S3_ARTIFACTS_BUCKET_NAME` | The bucket name for build artifacts.                                                      | `artifacts`                                |
-| `S3_SCRIPTS_BUCKET_NAME`   | The bucket name for single-file action scripts. Optional, unlike the other buckets.       | `action-scripts`                           |
-| `S3_ENDPOINT`              | The S3 address that clients outside Docker (browsers, the CLI, action containers) use.    | `localhost`                                |
-| `S3_ENDPOINT_INTERNAL`     | The S3 address the API and the queue consumer use inside the Docker network.              | `seaweedfs:9000`                           |
-| `S3_REGION`                | Region sent to the S3 API.                                                                | `us-east-1`                                |
+| Variable                   | Description                                                                                                | Default                                    |
+| :------------------------- | :--------------------------------------------------------------------------------------------------------- | :----------------------------------------- |
+| `S3_ACCESS_KEY`            | The access key for S3 clients.                                                                             | `pMEKIOCnYJhmssiKZDGU`                     |
+| `S3_SECRET_KEY`            | The secret key for S3 clients.                                                                             | `ECnXGyUR5ZrPsxeD5JEWxtI1CMZFMJ8kTJMMAQ5B` |
+| `S3_DATA_BUCKET_NAME`      | The bucket name for main data storage.                                                                     | `data`                                     |
+| `S3_DB_BUCKET_NAME`        | Bucket for database dumps (created by SeaweedFS, written by the deployment's backup job).                  | `dbdumps`                                  |
+| `S3_ARTIFACTS_BUCKET_NAME` | The bucket name for build artifacts.                                                                       | `artifacts`                                |
+| `S3_SCRIPTS_BUCKET_NAME`   | Optional. The bucket name for single-file action scripts.                                                  | `action-scripts`                           |
+| `S3_ENDPOINT`              | The S3 address that clients outside Docker (browsers, the CLI, action containers) use.                     | `localhost`                                |
+| `S3_ENDPOINT_INTERNAL`     | Optional. The S3 address the API and the queue consumer use inside the Docker network.                     | `seaweedfs:9000`                           |
+| `S3_REGION`                | Optional. Region for requesting temporary upload credentials (STS). The S3 clients always use `us-east-1`. | `us-east-1`                                |
 
 ## Database Configuration
 
@@ -60,7 +69,7 @@ Configuration for the PostgreSQL database.
 | `DB_DATABASE`      | The name of the database.                                                                                                                  | `dbname`                                                              |
 | `DB_USER`          | The database username.                                                                                                                     | `dbuser`                                                              |
 | `DB_PASSWORD`      | The database password.                                                                                                                     | `dbuserpass`                                                          |
-| `DB_SSL`           | Set to `true` to connect to the database over TLS.                                                                                         | `false`                                                               |
+| `DB_SSL`           | Optional. Set to `true` to connect to the database over TLS.                                                                               | `false`                                                               |
 | `DATA_SOURCE_NAME` | Connection string for the `postgres-exporter` of the local compose setup (Prometheus metrics). Kleinkram itself uses the `DB_*` variables. | `postgresql://dbuser:dbuserpass@database:5432/dbname?sslmode=disable` |
 | `DEV`              | Set to `true` to enable development features (verbose logging, etc.).                                                                      | `true`                                                                |
 
@@ -76,10 +85,10 @@ Configuration for the PostgreSQL database.
 | :------------------------------------ | :----------------------------------------------------------------------------------------------------------------- | :---------------------------- |
 | `VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT` | Set to `true` to enable the mock OAuth provider for local dev. Read by the API and, at build time, by the web app. | `true`                        |
 | `GOOGLE_KEY_FILE`                     | Path to the Google Cloud service account key file.                                                                 | `google-service-account.json` |
-| `GOOGLE_CLIENT_ID`                    | Google OAuth Client ID.                                                                                            | -                             |
-| `GOOGLE_CLIENT_SECRET`                | Google OAuth Client Secret.                                                                                        | -                             |
-| `GITHUB_CLIENT_ID`                    | GitHub OAuth Client ID.                                                                                            | -                             |
-| `GITHUB_CLIENT_SECRET`                | GitHub OAuth Client Secret.                                                                                        | -                             |
+| `GOOGLE_CLIENT_ID`                    | Optional. Google OAuth Client ID. Google login is off without it.                                                  | -                             |
+| `GOOGLE_CLIENT_SECRET`                | Optional. Google OAuth Client Secret.                                                                              | -                             |
+| `GITHUB_CLIENT_ID`                    | Optional. GitHub OAuth Client ID. GitHub login is off without it.                                                  | -                             |
+| `GITHUB_CLIENT_SECRET`                | Optional. GitHub OAuth Client Secret.                                                                              | -                             |
 
 ### Access Config
 
@@ -91,29 +100,33 @@ Configuration for the PostgreSQL database.
 
 ## Docker & Registry Configuration
 
-| Variable                    | Description                                                                                                                                                                                                             | Default                                      |
-| :-------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------- |
-| `DOCKER_HUB_USERNAME`       | Username for Docker Hub authentication.                                                                                                                                                                                 | -                                            |
-| `DOCKER_HUB_PASSWORD`       | Password for Docker Hub authentication.                                                                                                                                                                                 | -                                            |
-| `VITE_DOCKER_HUB_NAMESPACE` | Restricts allowed Docker images to one Docker Hub namespace (see [Writing Actions](../usage/actions/write-actions.md#push-actions-to-docker-hub)). Read by the API, the queue consumer and, at build time, the web app. | -                                            |
-| `ARTIFACTS_UPLOADER_IMAGE`  | Docker image used for uploading artifacts.                                                                                                                                                                              | `rslethz/kleinkram:artifact-uploader-latest` |
-| `DOCKER_GID`                | The group ID of the docker group on the host system (`stat -c '%g' /var/run/docker.sock`). The compose files fall back to `999`.                                                                                        | `984`                                        |
+| Variable                    | Description                                                                                                                                                                                                                       | Default                                      |
+| :-------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------- |
+| `DOCKER_HUB_USERNAME`       | Optional. Username for Docker Hub authentication.                                                                                                                                                                                 | -                                            |
+| `DOCKER_HUB_PASSWORD`       | Optional. Password for Docker Hub authentication.                                                                                                                                                                                 | -                                            |
+| `VITE_DOCKER_HUB_NAMESPACE` | Optional. Restricts allowed Docker images to one Docker Hub namespace (see [Writing Actions](../usage/actions/write-actions.md#push-actions-to-docker-hub)). Read by the API, the queue consumer and, at build time, the web app. | -                                            |
+| `ARTIFACTS_UPLOADER_IMAGE`  | Docker image used for uploading artifacts.                                                                                                                                                                                        | `rslethz/kleinkram:artifact-uploader-latest` |
+| `DOCKER_GID`                | The group ID of the docker group on the host system (`stat -c '%g' /var/run/docker.sock`). The compose files fall back to `999`.                                                                                                  | `984`                                        |
 
 ## Web App (Build Time)
 
-The web app is a static build: these variables are read when it is built (`docker/frontend.Dockerfile` or
-`quasar build`), not when it runs. Besides `BACKEND_URL`, `VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT` and
-`VITE_DOCKER_HUB_NAMESPACE` from above:
+The web app is a static build: these variables are read when it is built, not when it runs. `BACKEND_URL`,
+`VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT` and `VITE_DOCKER_HUB_NAMESPACE` from above are read too.
 
 | Variable           | Description                                                                                | Default                     |
 | :----------------- | :----------------------------------------------------------------------------------------- | :-------------------------- |
 | `VITE_S3_ENDPOINT` | The S3 address the browser uploads to. Required unless `BACKEND_URL` contains `localhost`. | `http://localhost:9000`     |
-| `VITE_DOCS_URL`    | The documentation site linked from the web app.                                            | `https://kleinkram.io/docs` |
+| `VITE_DOCS_URL`    | Optional. The documentation site linked from the web app.                                  | `https://kleinkram.io/docs` |
+
+A Docker build (`docker/frontend.Dockerfile`) does not read `.env` and only takes these build arguments: `BACKEND_URL`,
+`VITE_S3_ENDPOINT`, `GIT_BRANCH` and `GIT_COMMIT`. `docker-compose.dev.yml` and `docker-compose.prod.yml` fill
+`VITE_S3_ENDPOINT` from `S3_ENDPOINT`. To set another variable in the image, add an `ARG` and `ENV` for it to the Dockerfile
+and pass it under `args` in the compose file.
 
 ## Build and Compose
 
-| Variable              | Description                                                                                                   | Default |
-| :-------------------- | :------------------------------------------------------------------------------------------------------------ | :------ |
-| `GIT_COMMIT`          | Commit hash baked into the images. The queue consumer stores it with each action runner.                      | -       |
-| `USER_ID`, `GROUP_ID` | User and group ID the development images run as, so files written to mounted volumes belong to you.           | `1000`  |
-| `DEVBUILD`            | Set by the compose files. `true` starts the API in watch mode, generates the API docs and seeds the database. | -       |
+| Variable              | Description                                                                                                                                                            | Default |
+| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| `GIT_COMMIT`          | Optional. Commit hash. The web app gets it as a build argument. The queue consumer reads it when it starts and stores it with each action runner (`unknown` if unset). | -       |
+| `USER_ID`, `GROUP_ID` | User and group ID the development images run as, so files written to mounted volumes belong to you.                                                                    | `1000`  |
+| `DEVBUILD`            | Set by the compose files. `true` starts the API in watch mode, generates the API docs and seeds the database.                                                          | -       |

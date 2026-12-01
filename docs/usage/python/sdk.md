@@ -99,6 +99,39 @@ kleinkram.download(
 See [Partial Download](../files/partial-download.md) for what actually saves
 bandwidth.
 
+### Inspecting a Recording Without Downloading It
+
+`inspect_file` reads the header and summary section of a remote `.mcap` through
+range requests and returns a `McapInfo`.
+
+```python
+info = kleinkram.inspect_file("38d7e53e-64d6-434e-a21a-f02017dc6290")
+
+info.start_time, info.end_time      # nanoseconds, as `download` takes them
+info.message_count
+for topic in info.topics:
+    print(topic.name, topic.message_type, topic.message_count, topic.frequency)
+    topic.first_seen, topic.last_seen   # nanoseconds, the topic's own span
+    topic.chunk_count                   # chunks that hold the topic
+    topic.coverage                      # [(start, end), ...] where it has data
+
+info.schemas                        # message definitions
+info.attachments                    # name, media type, size
+info.compression                    # chunk count per compression
+```
+
+`frequency` is the message count over the topic's own span, not over the whole
+recording. It is `None` for a single message and, in a file of five or more
+chunks, for a topic found in fewer than five (a one-shot topic such as
+`/tf_static`). `first_seen`, `last_seen`, `chunk_count` and
+`coverage` come from the chunk index, at chunk resolution, and are all `None`
+when any chunk lacks a message index.
+
+Pass `metadata=True` to also read the metadata records. Only `.mcap` files can
+be inspected; other types raise `FileTypeNotSupported`. A file without a
+readable summary section (never closed, not an MCAP, or with a summary that
+fails its checksum) raises `kleinkram.McapSummaryUnavailable`.
+
 ### Getting Resources by ID
 
 If you already know the unique identifier for a resource, you can fetch it directly.
@@ -195,7 +228,9 @@ not_verified = [path for path, s in status.items() if s != FileVerificationStatu
 These are the same checks that decide the [exit code](./cli.md#exit-codes) of the CLI.
 
 `verify` returns a status per local file: `uploaded`, `uploading`, `computing hash`, `missing`, `hash mismatch`,
-`size mismatch` or `unknown`. On Ctrl+C, `upload` and `download` raise `KeyboardInterrupt`;
+`size mismatch` or `unknown`. It compares the MD5 hash of each file (`check_file_hash=True`, the default); pass
+`check_file_size=True` to also compare the size, which is checked first, or `check_file_hash=False` to skip reading the
+local files. `skip_hash=True` still works but is deprecated. On Ctrl+C, `upload` and `download` raise `KeyboardInterrupt`;
 `kleinkram.errors.get_transfer_result(exc)` returns what finished before.
 
 ### Updating Resources
@@ -203,12 +238,24 @@ These are the same checks that decide the [exit code](./cli.md#exit-codes) of th
 Modify the metadata and descriptions of existing resources.
 
 ```python
-# Update a project's description
+# Update a project's description, or rename it
 kleinkram.update_project(project_id="...", description="Updated Description")
+kleinkram.update_project(project_id="...", new_name="renamed-project")
 
 # Update a mission's metadata
 kleinkram.update_mission(mission_id="...", metadata={"status": "completed"})
+
+# Rename a file
+kleinkram.update_file(file_id="...", new_name="run_2.bag")
+
+# Change a file's recording date
+from datetime import datetime, timezone
+kleinkram.update_file(file_id="...", date=datetime(2025, 6, 1, 8, 30, tzinfo=timezone.utc))
 ```
+
+`update_file` only changes the arguments you pass; everything else stays as it is. It does not re-process the file:
+the stored content and the extracted topics stay unchanged. To move files to another mission, use `move_files` (see
+below).
 
 ### Moving and Copying Files
 
