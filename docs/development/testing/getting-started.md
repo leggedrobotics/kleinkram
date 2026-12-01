@@ -7,16 +7,16 @@ test suite.
 
 Every Pull Request is validated by GitHub Actions. The following checks must pass:
 
-| Check                         | Workflow               | Directory         | Command                                                                |
-| ----------------------------- | ---------------------- | ----------------- | ---------------------------------------------------------------------- |
-| Pre-commit hooks              | `eslint.yml`           | `.` (root)        | `pre-commit run --all-files` (includes Black, flake8, isort)           |
-| Type check                    | `eslint.yml`           | `.` (root)        | `pnpm run type-check` (after `pnpm exec quasar prepare` in `frontend`) |
-| Linting                       | `eslint.yml`           | `.` (root)        | `pnpm run lint:check`                                                  |
-| Formatting (JS/TS/Markdown)   | `eslint.yml`           | `.` (root)        | `pnpm run prettier:check`                                              |
-| Queue consumer unit tests     | `api-tests.yml`        | `./queueConsumer` | `pnpm test --ci`                                                       |
-| API tests                     | `api-tests.yml`        | `./backend`       | `pnpm test --ci`                                                       |
-| CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ -v --tb=short`                                          |
-| Migrations                    | `check-migrations.yml` | `./backend`       | `pnpm run migration:check`                                             |
+| Check                         | Workflow               | Directory         | Command                                                                           |
+| ----------------------------- | ---------------------- | ----------------- | --------------------------------------------------------------------------------- |
+| Pre-commit hooks              | `eslint.yml`           | `.` (root)        | `SKIP=eslint,prettier pre-commit run --all-files` (includes Black, flake8, isort) |
+| Type check                    | `eslint.yml`           | `.` (root)        | `pnpm run type-check` (after `pnpm exec quasar prepare` in `frontend`)            |
+| Linting                       | `eslint.yml`           | `.` (root)        | `pnpm run lint:check`                                                             |
+| Formatting (JS/TS/Markdown)   | `eslint.yml`           | `.` (root)        | `pnpm run prettier:check`                                                         |
+| Queue consumer unit tests     | `api-tests.yml`        | `./queueConsumer` | `pnpm test --ci`                                                                  |
+| API tests                     | `api-tests.yml`        | `./backend`       | `pnpm test --ci`                                                                  |
+| CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ -v --tb=short`                                                     |
+| Migrations                    | `check-migrations.yml` | `./backend`       | `pnpm run migration:check`                                                        |
 
 The CLI tests run on Python 3.14 for PRs to `dev`, and on every supported version (3.10 to 3.14) for PRs to `main`.
 
