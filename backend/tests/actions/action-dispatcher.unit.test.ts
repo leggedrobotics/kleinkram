@@ -146,7 +146,6 @@ describe('ActionDispatcherService Unit Tests', () => {
                 'template-uuid',
                 mission,
                 creator,
-                {},
                 ActionTriggerSource.MANUAL,
             ),
         ).rejects.toThrow('No worker available');
@@ -202,7 +201,6 @@ describe('ActionDispatcherService Unit Tests', () => {
                 'template-uuid',
                 mission,
                 creator,
-                {},
                 ActionTriggerSource.MANUAL,
             );
         } catch (error) {
@@ -217,6 +215,63 @@ describe('ActionDispatcherService Unit Tests', () => {
 
         // the submission is rejected outright, no half-created run is left behind
         expect(saveSpy).not.toHaveBeenCalled();
+    });
+
+    test('dispatch should pick the worker by the template requirements only', async () => {
+        const mission = { uuid: 'mission-uuid' } as MissionEntity;
+        const creator = {
+            uuid: 'user-uuid',
+            role: UserRole.USER,
+        } as UserEntity;
+        (templateRepo.findOneOrFail as jest.Mock).mockResolvedValue({
+            uuid: 'template-uuid',
+            cpuCores: 2,
+            cpuMemory: 4,
+            gpuMemory: 8,
+            maxRuntime: 3,
+            accessRights: 0,
+        });
+        (accessControlService.canAccessMission as jest.Mock).mockResolvedValue(
+            true,
+        );
+        const transactionManager = {
+            findOne: jest.fn().mockResolvedValue({ uuid: 'mission-uuid' }),
+            create: jest.fn((_entity: unknown, d: object) => d),
+            save: jest.fn((d: object) =>
+                Promise.resolve({ ...d, uuid: 'action-uuid' } as ActionEntity),
+            ),
+        } as unknown as EntityManager;
+        (actionRepo.manager.transaction as jest.Mock).mockImplementation(
+            (work: (manager: EntityManager) => Promise<unknown>) =>
+                work(transactionManager),
+        );
+        const addActionQueueSpy = (schedulingLogic.addActionQueue as jest.Mock)
+            .mockReset()
+            .mockResolvedValue({ id: 'job' });
+
+        await service.dispatch(
+            'template-uuid',
+            mission,
+            creator,
+            ActionTriggerSource.WEBHOOK,
+            'trigger-uuid',
+        );
+
+        // a webhook or trigger payload never reaches worker selection
+        expect(addActionQueueSpy).toHaveBeenCalledTimes(1);
+        expect(addActionQueueSpy).toHaveBeenCalledWith(
+            expect.anything(),
+            {
+                cpuCores: 2,
+                cpuMemory: 4,
+                gpuMemory: 8,
+                maxRuntime: 3,
+            },
+            expect.anything(),
+            expect.anything(),
+            expect.anything(),
+            expect.anything(),
+        );
     });
 
     test('dispatch should not create an action if the mission was deleted meanwhile', async () => {
@@ -249,7 +304,6 @@ describe('ActionDispatcherService Unit Tests', () => {
                 'template-uuid',
                 mission,
                 creator,
-                {},
                 ActionTriggerSource.MANUAL,
             ),
         ).rejects.toThrow('Mission not found');
