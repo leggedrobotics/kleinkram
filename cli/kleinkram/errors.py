@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from typing import Any
+from typing import Mapping
 from typing import Optional
+from typing import Sequence
+from uuid import UUID
 
 LOGIN_MESSAGE = "Please login using `klein login`."
 UPDATE_MESSAGE = "Please update your CLI using `pip install --upgrade kleinkram`."
@@ -137,8 +140,47 @@ def transfer_interrupted(result: Any) -> KeyboardInterrupt:
 
 
 def get_transfer_result(exc: BaseException) -> Optional[Any]:
-    """The partial result attached by `transfer_interrupted`, or None."""
+    """The partial result attached by `transfer_interrupted` or `copy_interrupted`, or None."""
     return getattr(exc, TRANSFER_RESULT_ATTR, None)
+
+
+class FileCopyError(Exception):
+    """Some copies of `copy_files` failed; the others are finished.
+
+    `file_ids` are the ids of all copies in the order of the request, `failed`
+    maps the ids of the failed ones to the reason.
+    """
+
+    def __init__(self, file_ids: Sequence[UUID], failed: Mapping[UUID, str]) -> None:
+        self.file_ids = list(file_ids)
+        self.failed = dict(failed)
+        reasons = "\n".join(f"  {file_id}: {reason}" for file_id, reason in self.failed.items())
+        super().__init__(f"{len(self.failed)} of {len(self.file_ids)} copies failed:\n{reasons}")
+
+
+class FileCopyStatusUnknown(Exception):
+    """`copy_files` could not check its copies; they continue on the server.
+
+    `file_ids` are the ids of all copies in the order of the request.
+    """
+
+    def __init__(self, file_ids: Sequence[UUID]) -> None:
+        self.file_ids = list(file_ids)
+        super().__init__(
+            f"could not check the copies, but they continue on the server. "
+            f"Do not copy again, check these files later: {', '.join(map(str, self.file_ids))}"
+        )
+
+
+def copy_interrupted(file_ids: Sequence[UUID]) -> KeyboardInterrupt:
+    """The exception `copy_files` raises on Ctrl+C while it waits for the copies.
+
+    Like `transfer_interrupted`; the ids of all copies are attached, read them
+    with `get_transfer_result`.
+    """
+    exc = KeyboardInterrupt("stopped waiting, the copy continues on the server")
+    setattr(exc, TRANSFER_RESULT_ATTR, list(file_ids))
+    return exc
 
 
 class NotInsideAction(Exception): ...

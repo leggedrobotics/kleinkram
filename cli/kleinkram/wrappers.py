@@ -806,6 +806,7 @@ def copy_files(
     mission_id: IdLike,
     *,
     renames: Optional[Mapping[IdLike, str]] = None,
+    wait: bool = True,
     client: Optional[AuthenticatedClient] = None,
 ) -> List[UUID]:
     """\
@@ -813,6 +814,13 @@ def copy_files(
 
     returns the ids of the copies. `renames` maps file ids to a new name in
     the target mission. on a name conflict nothing is copied
+
+    the server copies the data in the background. by default this waits for it
+    and raises `FileCopyError` if some copies failed, or `FileCopyStatusUnknown`
+    if the server cannot be asked; both have the ids of all copies as
+    `file_ids`. with `wait=False` the copies can still be `UPLOADING` when this
+    returns. Ctrl+C only stops the waiting, the ids are then available via
+    `kleinkram.errors.get_transfer_result(exc)`
     """
     client = client or AuthenticatedClient()
     return kleinkram.core.copy_files(
@@ -820,6 +828,7 @@ def copy_files(
         file_ids=[parse_uuid_like(_id) for _id in file_ids],
         mission_id=parse_uuid_like(mission_id),
         renames={parse_uuid_like(_id): name for _id, name in (renames or {}).items()},
+        wait=wait,
     )
 
 
