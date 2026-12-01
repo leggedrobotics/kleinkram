@@ -94,8 +94,9 @@ export KLEINKRAM_S3_ENDPOINT=https://s3.datasets.example.org
 export KLEINKRAM_API_KEY=<API_KEY>
 ```
 
-All three are required; `KLEINKRAM_API_KEY` alone is not enough. Like inside actions, the variables are only used when there is no saved `~/.kleinkram.json`. `klein login <url>` prints
-both addresses, or open `<api address>/cli/config` in a browser.
+All three are required; `KLEINKRAM_API_KEY` alone is not enough. Like inside actions, the variables are only used when
+there is no saved `~/.kleinkram.json`. `klein login <url>` prints both addresses, or open `<api address>/cli/config` in
+a browser.
 
 Inside an action you need none of this: the action container sets all three variables for you (see below).
 :::

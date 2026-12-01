@@ -23,18 +23,36 @@ Kleinkram organizes data in a three-level hierarchy: **Project**, **Mission**, a
 
 ### Naming Rules
 
-Project and mission names are used as identifiers in the CLI and SDK (for example `klein upload -p <project> -m <mission>`), so they follow a strict format:
+Names of projects, missions, files, access groups, action templates and triggers must meet the following requirements:
 
-- 3 to 100 characters long.
-- Only ASCII letters (`a-z`, `A-Z`), digits (`0-9`), dots (`.`), underscores (`_`) and hyphens (`-`). Spaces, slashes and accented characters are not allowed.
-- Must not start with a dot or a hyphen.
-- Must not be a UUID.
-- Project names must be unique across the instance. Mission names must be unique within their project.
+- Contain only ASCII letters (`a-z`, `A-Z`), digits (`0-9`), dots (`.`), underscores (`_`) and hyphens (`-`).
+- Not start with a dot or a hyphen.
+- Not be a UUID.
 
-File names follow the same rules for the part before the extension, which is 3 to 50 characters long. The extension
-must be one of the [supported file types](./files/files.md), in lowercase: `run_01.mcap` and `calib.2024-05-14.bag`
-are valid, `a.bag`, `run 1.bag` and `REC.MCAP` are not. The web interface lowercases the extension for you, and
-`klein upload --fix-filenames` turns any name into a valid one.
+| Name of         | Length                                    | Unique within                  |
+| --------------- | ----------------------------------------- | ------------------------------ |
+| Project         | 3 to 100 characters                       | the instance                   |
+| Mission         | 3 to 100 characters                       | its project                    |
+| File            | 3 to 50 characters, without the extension | its mission                    |
+| Access group    | 3 to 100 characters                       | the instance                   |
+| Action template | 3 to 100 characters                       | the instance                   |
+| Trigger         | 3 to 100 characters                       | its mission (CLI and SDK only) |
+
+The extension of a file must be one of the [supported file types](./files/files.md), in lowercase. The web interface
+lowercases the extension for you, and `klein upload --fix-filenames` turns any file name into a valid one.
+
+Valid names:
+
+- `field-testing-2024`
+- `2024-05-14_calibration-run`
+- `run_01.mcap` (file)
+
+Invalid names:
+
+- `Field Testing 2024` (contains spaces)
+- `-run-1` (starts with a hyphen)
+- `a.bag` (file, shorter than 3 characters without the extension)
+- `REC.MCAP` (file, uppercase extension)
 
 These rules apply to new names. Existing projects, missions, files, action templates and triggers keep their names, and
 can still be edited without renaming them: a new version of an action template keeps the name of the template. A name
