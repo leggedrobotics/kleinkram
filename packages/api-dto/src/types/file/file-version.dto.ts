@@ -51,7 +51,7 @@ export class FileVersionDto {
     @IsString()
     @IsOptional()
     @Expose()
-    state_cause?: string | null;
+    stateComment?: string | null;
 
     @ApiPropertyOptional()
     @IsString()

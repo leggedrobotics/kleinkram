@@ -1,3 +1,4 @@
+import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -61,12 +62,16 @@ export class RecordingTimesBackfillService {
         // `IsNull` guard makes that a no-op if another worker got there first,
         // and scoping the update to the version we probed makes it a no-op if
         // a new version was uploaded instead.
+        // `updatedAt` is left alone: the backfill only recovers data the file
+        // always had, and bumping it made every project with a backfilled file
+        // show up as just updated.
         await this.fileRepo.manager.update(
             FileVersionEntity,
             { uuid: file.storageUuid, recordingStartDate: IsNull() },
             {
                 ...recordingTimeColumns(recordingTimes ?? {}),
                 recordingTimesCheckedAt: new Date(),
+                ...KEEP_UPDATED_AT,
             },
         );
 

@@ -12,14 +12,18 @@ import {
     MissionDto,
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { ProjectDto } from '@kleinkram/api-dto/types/project/base-project.dto';
-import { FileType } from '@kleinkram/shared';
-import { isValidFileName } from '@kleinkram/validation/frontend';
+import { FileType, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
+import {
+    getFileNameValidationError,
+    isValidFileName,
+} from '@kleinkram/validation/frontend';
 import { QueryClient } from '@tanstack/vue-query';
 import { AxiosError } from 'axios';
 import pLimit from 'p-limit';
 import { Dialog, Notify } from 'quasar';
 import SparkMD5 from 'spark-md5';
 import RenameFilesDialog from 'src/components/rename-files-dialog.vue';
+import { getErrorMessage } from 'src/services/error-handling';
 import {
     cancelUploads,
     confirmUpload,
@@ -160,26 +164,21 @@ async function _createFileAction(
         (file) =>
             !isValidFileTypeFilter(file.name) ||
             !isValidNameFilter(file.name) ||
-            !hasValidFileSize(file) ||
-            file.name.length > 50,
+            !hasValidFileSize(file),
     );
 
     if (invalidFiles.length > 0) {
-        const invalidFileNameMessage = `Invalid filename. Only alphanumeric characters, underscores, hyphens, dots, spaces, brackets, and umlauts are allowed.`;
-        const invalidFileNameLengthMessage = `File name is too long. Maximum length is 50 characters.`;
-
         const errorMessages: string[] = invalidFiles.map((file) => {
             const errors: string[] = [];
 
-            // Check errors in order of precedence
-            if (file.name.length > 50) {
-                errors.push(invalidFileNameLengthMessage);
-            }
-            if (!isValidFileTypeFilter(file.name)) {
+            // Check errors in order of precedence; the name rules of
+            // `packages/validation/src/filename.validation.ts` count the
+            // length without the extension
+            if (isValidFileTypeFilter(file.name)) {
+                const nameError = getFileNameValidationError(file.name);
+                if (nameError !== undefined) errors.push(nameError);
+            } else {
                 errors.push(invalidFileTypeMessage);
-            }
-            if (!isValidNameFilter(file.name)) {
-                errors.push(invalidFileNameMessage);
             }
 
             if (!hasValidFileSize(file)) {
@@ -213,6 +212,17 @@ async function _createFileAction(
         });
     }
 
+    if (validFiles.length > MAX_FILES_PER_UPLOAD_REQUEST) {
+        Notify.create({
+            message: `Too many files to upload (${validFiles.length.toString()}). Upload at most ${MAX_FILES_PER_UPLOAD_REQUEST.toString()} files at once, or use the CLI.`,
+            color: 'negative',
+            spinner: false,
+            timeout: 10_000,
+            closeBtn: true,
+        });
+        return;
+    }
+
     const fileItems = validFiles.map((file) => ({
         file,
         virtualName: file.name,
@@ -239,31 +249,62 @@ async function _createFileAction(
                     responseData.message === 'Validation failed'
                 ) {
                     try {
-                        const renameMap: Record<string, string> =
-                            await new Promise((resolve, reject) => {
+                        // the dialog retries with the new names itself and
+                        // stays open (showing the errors) until it succeeds
+                        temporaryCredentials = await new Promise(
+                            (resolve, reject) => {
+                                let retried:
+                                    TemporaryFileAccessesDto | undefined;
                                 Dialog.create({
                                     component: RenameFilesDialog,
                                     componentProps: {
                                         invalidFiles: responseData.errors,
+                                        action: async (
+                                            renameMap: Record<string, string>,
+                                        ) => {
+                                            const names = fileItems.map(
+                                                (item) =>
+                                                    renameMap[
+                                                        item.virtualName
+                                                    ] ?? item.virtualName,
+                                            );
+                                            retried =
+                                                await generateTemporaryCredentials(
+                                                    {
+                                                        filenames: names,
+                                                        missionUUID:
+                                                            selectedMission.uuid,
+                                                        fileSizes,
+                                                    },
+                                                );
+                                            for (const [
+                                                index,
+                                                item,
+                                            ] of fileItems.entries()) {
+                                                item.virtualName =
+                                                    names[index] ??
+                                                    item.virtualName;
+                                            }
+                                        },
                                     },
                                 })
-                                    .onOk(resolve)
-                                    .onCancel(reject)
-                                    .onDismiss(reject);
-                            });
-
-                        // Update virtual names
-                        for (const item of fileItems) {
-                            if (renameMap[item.virtualName]) {
-                                item.virtualName =
-                                    renameMap[item.virtualName] ??
-                                    item.virtualName;
-                            }
-                        }
+                                    .onOk(() => {
+                                        if (retried) resolve(retried);
+                                        else reject(new Error('No retry'));
+                                    })
+                                    .onCancel(reject);
+                            },
+                        );
                         handled = true;
-                        // Continue loop to retry
                     } catch {
-                        // User cancelled
+                        // the user closed the dialog instead of renaming
+                        Notify.create({
+                            message: 'Upload cancelled',
+                            color: 'grey',
+                            spinner: false,
+                            position: 'bottom',
+                            timeout: 3000,
+                        });
                         return;
                     }
                 }
@@ -463,14 +504,9 @@ async function _createFileAction(
                             md5Hash,
                         );
                     } catch (error: unknown) {
-                        let errorMessage = '';
-                        if (error instanceof Error) {
-                            errorMessage = error.message;
-                        }
-
                         newFileUploadReference.value.canceled = true;
                         Notify.create({
-                            message: `Upload of File ${file.name} failed: ${errorMessage}`,
+                            message: `Upload of File ${file.name} failed: ${getErrorMessage(error)}`,
                             color: 'negative',
                             spinner: false,
                             timeout: 0,

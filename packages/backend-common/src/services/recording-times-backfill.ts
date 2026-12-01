@@ -67,11 +67,23 @@ export const findFilesMissingRecordingTimes = async (
     return fileRepository.find({
         select: { uuid: true },
         where: [
-            { ...eligible, recordingTimesCheckedAt: IsNull() },
-            { ...eligible, recordingTimesCheckedAt: LessThan(retryBefore) },
+            {
+                activeVersion: {
+                    ...eligible,
+                    recordingTimesCheckedAt: IsNull(),
+                },
+            },
+            {
+                activeVersion: {
+                    ...eligible,
+                    recordingTimesCheckedAt: LessThan(retryBefore),
+                },
+            },
         ],
         order: {
-            recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            activeVersion: {
+                recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            },
         },
         take: limit,
     });

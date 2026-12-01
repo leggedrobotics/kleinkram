@@ -1,13 +1,17 @@
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import { TOPIC_STATS_VERSION } from '@kleinkram/backend-common/services/topic-stats-backfill';
 import { FileEventType, FileState } from '@kleinkram/shared';
 import { Repository } from 'typeorm';
 import logger from '../../logger';
+import { toStateComment } from '../helper/state-comment';
 import { ExtractedTopicInfo } from './file-handler.interface';
 import { RecordingTimes } from './time';
+import { TopicStatsByName, topicStatsColumns } from './topic-stats';
 
 export abstract class AbstractMetadataService {
     constructor(
@@ -19,10 +23,15 @@ export abstract class AbstractMetadataService {
     /**
      * Common logic to finalize metadata extraction.
      * Handles deduplication, saving entities, and logging the timed event.
+     *
+     * `topicStats` replaces the whole-recording frequency of every topic it
+     * knows, with null where the topic has no rate; it is keyed by topic
+     * name, so it already spans every channel of a topic.
      */
     protected async finishExtraction(
         targetEntity: FileEntity,
         rawTopics: ExtractedTopicInfo[],
+        topicStats: TopicStatsByName,
         fileSize: number,
         recordingTimes: RecordingTimes,
         method: string,
@@ -30,17 +39,6 @@ export abstract class AbstractMetadataService {
         actor?: UserEntity,
     ): Promise<void> {
         try {
-            // Ensure activeVersion is loaded if we only have the file
-            if (!targetEntity.activeVersion && targetEntity.activeVersionUuid) {
-                const reloaded = await this.fileRepo.findOne({
-                    where: { uuid: targetEntity.uuid },
-                    relations: { activeVersion: true },
-                });
-                if (reloaded?.activeVersion) {
-                    targetEntity.activeVersion = reloaded.activeVersion;
-                }
-            }
-
             // Deduplicate topics and sum counts
             const uniqueTopicsMap = new Map<string, ExtractedTopicInfo>();
 
@@ -62,23 +60,23 @@ export abstract class AbstractMetadataService {
 
             const uniqueTopics = [...uniqueTopicsMap.values()];
 
-            const versionUuid =
-                targetEntity.activeVersion?.uuid ??
-                targetEntity.activeVersionUuid ??
-                targetEntity.storageUuid;
-
             // Save Topics
             if (uniqueTopics.length > 0) {
-                const topicEntities = uniqueTopics.map((t) =>
-                    this.topicRepo.create({
+                const topicEntities = uniqueTopics.map((t) => {
+                    const stats = topicStats.get(t.name);
+                    return this.topicRepo.create({
                         name: t.name,
                         type: t.type,
                         nrMessages: t.nrMessages,
-                        frequency: this.normalizeFrequency(t.frequency),
-                        fileVersionUuid: versionUuid,
-                        fileVersion: targetEntity.activeVersion ?? undefined,
-                    }),
-                );
+                        // With stats, a topic without a rate stores null;
+                        // without, the whole-recording rate stays.
+                        frequency: stats
+                            ? (stats.frequency ?? null)
+                            : this.normalizeFrequency(t.frequency),
+                        ...topicStatsColumns(stats),
+                        fileVersionUuid: targetEntity.storageUuid,
+                    });
+                });
                 await this.topicRepo.save(topicEntities, { chunk: 100 });
             }
 
@@ -86,7 +84,9 @@ export abstract class AbstractMetadataService {
             // writing the file row here would undo a version uploaded while
             // this job was running.
             applyRecordingTimes(targetEntity, recordingTimes);
+            targetEntity.topicStatsVersion = TOPIC_STATS_VERSION;
             targetEntity.state = FileState.OK;
+            targetEntity.stateComment = null;
             targetEntity.size = fileSize;
             await saveActiveVersion(this.fileRepo.manager, targetEntity);
 
@@ -128,8 +128,10 @@ export abstract class AbstractMetadataService {
                 `Metadata extraction finalize failed for ${targetEntity.filename}: ${String(error)}`,
             );
             targetEntity.state = FileState.CONVERSION_ERROR;
-            targetEntity.state_cause =
-                error instanceof Error ? error.message : String(error);
+            targetEntity.stateComment = toStateComment(
+                'Failed to save the extracted metadata',
+                error,
+            );
             await saveActiveVersion(this.fileRepo.manager, targetEntity);
             throw error;
         }
@@ -143,7 +145,7 @@ export abstract class AbstractMetadataService {
 }
 
 /**
- * Maps recording bounds to the column updates needed on `FileEntity`.
+ * The columns the extracted recording bounds are written to.
  *
  * `date` is what the API sorts and filters by, so it follows the recording
  * start as soon as we know it; without a start it keeps the upload time the
@@ -153,7 +155,7 @@ export abstract class AbstractMetadataService {
 export function recordingTimeColumns(
     recordingTimes: RecordingTimes,
 ): Partial<
-    Pick<FileEntity, 'date' | 'recordingStartDate' | 'recordingEndDate'>
+    Pick<FileVersionEntity, 'date' | 'recordingStartDate' | 'recordingEndDate'>
 > {
     return {
         ...(recordingTimes.startDate

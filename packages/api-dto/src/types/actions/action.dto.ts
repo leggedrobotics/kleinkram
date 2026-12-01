@@ -6,6 +6,8 @@ import { MissionDto } from '@api-dto/mission/mission.dto';
 import { UserDto } from '@api-dto/user/user.dto';
 import {
     ActionErrorHint,
+    ActionFailureOrigin,
+    ActionSeverity,
     ActionState,
     ActionTriggerSource,
     ArtifactState,
@@ -14,6 +16,7 @@ import {
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+    IsBoolean,
     IsDate,
     IsEnum,
     IsInt,
@@ -32,6 +35,30 @@ export class ActionDto {
     @IsEnum(ActionState)
     state!: ActionState;
 
+    @ApiProperty({
+        enum: ActionSeverity,
+        description:
+            'The verdict of the run, independent of its state. A DONE action with severity WARNING finished successfully and reported warnings.',
+    })
+    @IsEnum(ActionSeverity)
+    severity!: ActionSeverity;
+
+    @ApiProperty({
+        required: false,
+        enum: ActionFailureOrigin,
+        description:
+            'Who is responsible for a failure. Only set when state is FAILED.',
+    })
+    @IsOptional()
+    @IsEnum(ActionFailureOrigin)
+    failureOrigin?: ActionFailureOrigin;
+
+    @ApiProperty({
+        description: 'Number of diagnostics the action reported while running.',
+    })
+    @IsInt()
+    diagnosticCount!: number;
+
     @ApiProperty()
     @IsEnum(ArtifactState)
     artifacts!: ArtifactState;
@@ -41,9 +68,18 @@ export class ActionDto {
     @Type(() => ActionTemplateDto)
     template!: ActionTemplateDto;
 
-    @ApiProperty()
+    @ApiProperty({ description: 'Why the action is in its state, as text.' })
     @IsString()
     stateCause!: string;
+
+    @ApiProperty({
+        nullable: true,
+        description:
+            'Machine-readable cause, an ActionStateCause. Treat as an open set: clients must fall back to `stateCause` for codes they do not know.',
+    })
+    @IsOptional()
+    @IsString()
+    stateCauseCode!: string | null;
 
     @ApiProperty()
     @IsDate()
@@ -95,6 +131,14 @@ export class ActionDto {
     @ValidateNested()
     @Type(() => ActionWorkerDto)
     worker!: ActionWorkerDto | null;
+
+    @ApiProperty({
+        description:
+            'True when this action ran a submitted Python file rather than a ' +
+            'Docker image. The source is readable at GET /actions/:uuid/script.',
+    })
+    @IsBoolean()
+    hasScript!: boolean;
 
     @ApiProperty()
     @IsEnum(ActionTriggerSource)

@@ -5,6 +5,7 @@ import { FileState } from '@kleinkram/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { toStateComment } from '../helper/state-comment';
 import { FileHandler, FileProcessingContext } from './file-handler.interface';
 import { McapMetadataService } from './mcap-metadata.service';
 
@@ -37,8 +38,10 @@ export class McapHandler implements FileHandler {
             );
         } catch (error) {
             primaryFile.state = FileState.CORRUPTED;
-            primaryFile.state_cause =
-                error instanceof Error ? error.message : String(error);
+            primaryFile.stateComment = toStateComment(
+                'Failed to read the MCAP file',
+                error,
+            );
             await saveActiveVersion(this.fileRepo.manager, primaryFile);
             throw error;
         }

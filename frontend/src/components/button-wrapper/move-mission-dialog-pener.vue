@@ -1,16 +1,6 @@
 <template>
-    <div
-        :class="{
-            disabled: !canModify,
-            'cursor-pointer': !canModify,
-            'cursor-not-allowed': canModify,
-        }"
-        @click="moveMission"
-    >
+    <div v-if="canModify" class="cursor-pointer" @click="moveMission">
         <slot />
-        <q-tooltip v-if="!canModify">
-            You do not have permission to move this mission
-        </q-tooltip>
     </div>
 </template>
 
@@ -18,7 +8,7 @@
 import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import { useQuasar } from 'quasar';
 import MoveMission from 'src/dialogs/modify-mission-location-dialog.vue';
-import { canModifyMission, usePermissionsQuery } from 'src/hooks/query-hooks';
+import { canDeleteMission, usePermissionsQuery } from 'src/hooks/query-hooks';
 import { useMissionUUID } from 'src/hooks/router-hooks';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
@@ -30,18 +20,17 @@ const { mission } = defineProps<{
 }>();
 const urlMissionUUID = useMissionUUID();
 const { data: permissions } = usePermissionsQuery();
+// Moving takes the mission out of its project, which needs DELETE on it
+// (MoveMissionToProjectGuard in the backend).
 const canModify = computed(() =>
-    canModifyMission(mission.uuid, mission.project.uuid, permissions.value),
+    canDeleteMission(mission.uuid, mission.project.uuid, permissions.value),
 );
 const $router = useRouter();
 
 const moveMission = (): void => {
     if (!canModify.value) return;
     $q.dialog({
-        title: 'Move mission',
         component: MoveMission,
-        persistent: false,
-        style: 'max-width: 1500px',
 
         componentProps: { mission: mission },
     }).onOk((newProjectUUID: string) => {
@@ -59,9 +48,3 @@ const moveMission = (): void => {
     });
 };
 </script>
-
-<style scoped>
-.disabled {
-    opacity: 0.5;
-}
-</style>

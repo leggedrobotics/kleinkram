@@ -13,11 +13,14 @@ import {
     SortOrder,
 } from '@kleinkram/api-dto';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import {
+    isPendingReplacement,
+    resolveFileUuid,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
-import { TagTypeEntity } from '@kleinkram/backend-common/entities/tagType/tag-type.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import {
     DataType,
@@ -27,6 +30,7 @@ import {
     UserRole,
 } from '@kleinkram/shared';
 import {
+    BadRequestException,
     ForbiddenException,
     Injectable,
     NotFoundException,
@@ -47,7 +51,7 @@ const FIND_MANY_SORT_KEYS = {
     filename: 'file.filename',
     createdAt: 'file.createdAt',
     updatedAt: 'file.updatedAt',
-    creator: 'user.name',
+    creator: 'creator.name',
     size: 'activeVersion.size',
     state: 'activeVersion.state',
     date: 'activeVersion.date',
@@ -66,6 +70,60 @@ const FIND_MANY_SORT_KEYS = {
     'file.state': 'activeVersion.state',
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'file.date': 'activeVersion.date',
+
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'creator.name': 'creator.name',
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'mission.name': 'mission.name',
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'project.name': 'project.name',
+};
+
+/**
+ * Converts a metadata filter value to what the metadata type's column holds,
+ * or rejects it, e.g. `abc` for a NUMBER. The converted value is what goes
+ * into the query: Postgres can't read every string JavaScript accepts as a
+ * number or date (`0x10`, `1715600000000`), so the original must not be
+ * passed on. The web UI uses typed inputs, so this only catches API and CLI
+ * requests.
+ */
+const toMetadataFilterValue = (
+    name: string,
+    datatype: DataType,
+    value: unknown,
+): unknown => {
+    const text = typeof value === 'string' ? value.trim() : value;
+    const reject = (expected: string): never => {
+        throw new BadRequestException(`Metadata "${name}" must be ${expected}`);
+    };
+    switch (datatype) {
+        case DataType.NUMBER: {
+            const number =
+                typeof text === 'number' ||
+                (typeof text === 'string' && text !== '')
+                    ? Number(text)
+                    : NaN;
+            if (!Number.isFinite(number)) reject('a number');
+            return number;
+        }
+        case DataType.DATE: {
+            const date =
+                typeof text === 'number' ||
+                (typeof text === 'string' && text !== '')
+                    ? new Date(text)
+                    : new Date(NaN);
+            if (Number.isNaN(date.getTime())) reject('a date');
+            return date;
+        }
+        case DataType.BOOLEAN: {
+            if (text === true || text === 'true') return true;
+            if (text === false || text === 'false') return false;
+            return reject('true or false');
+        }
+        default: {
+            return value;
+        }
+    }
 };
 
 @Injectable()
@@ -79,8 +137,8 @@ export class FileQueryService {
         private projectRepository: Repository<ProjectEntity>,
         @InjectRepository(UserEntity)
         private userRepository: Repository<UserEntity>,
-        @InjectRepository(TagTypeEntity)
-        private tagTypeRepository: Repository<TagTypeEntity>,
+        @InjectRepository(MetadataTypeEntity)
+        private metadataTypeRepository: Repository<MetadataTypeEntity>,
         @InjectRepository(FileEventEntity)
         private eventRepo: Repository<FileEventEntity>,
     ) {}
@@ -367,13 +425,16 @@ export class FileQueryService {
             );
         }
 
-        // The tag filter is async, so it must be awaited
-        if (query.tags && Object.keys(query.tags).length > 0) {
-            await this._applyTagFilter(idQuery, query.tags);
+        // `tags` is a deprecated alias kept for old clients; the canonical
+        // field wins when both are given. The filter is async, so it must be
+        // awaited.
+        const metadataByTypeUuid = query.metadataByTypeUuid ?? query.tags;
+        if (metadataByTypeUuid && Object.keys(metadataByTypeUuid).length > 0) {
+            await this._applyMetadataFilter(idQuery, metadataByTypeUuid);
         }
 
         // Group by file.uuid to deduplicate results from joins
-        // and allow 'HAVING' clauses for topics and tags
+        // and allow 'HAVING' clauses for topics and metadata
         idQuery.groupBy('file.uuid');
 
         const sortField = query.sort ?? query.sortBy ?? 'createdAt';
@@ -384,6 +445,19 @@ export class FileQueryService {
         }
 
         idQuery = addSort(idQuery, FIND_MANY_SORT_KEYS, sortField, order);
+
+        // The id query groups by file.uuid, which only makes the file's own
+        // columns available to ORDER BY. Sorting by a joined relation therefore
+        // has to add that column to the GROUP BY; all of the joined relations
+        // used for sorting are many-to-one, so this does not change the number
+        // of groups (and thus neither the page nor the count).
+        // `addSort` already rejected anything that is not a known sort key
+        const sortColumn = (FIND_MANY_SORT_KEYS as Record<string, string>)[
+            sortField
+        ];
+        if (!sortColumn.startsWith('file.')) {
+            idQuery.addGroupBy(sortColumn);
+        }
 
         const take = query.take;
         const skip = query.skip;
@@ -428,7 +502,9 @@ export class FileQueryService {
 
     async findOne(uuid: string): Promise<FileWithTopicDto> {
         const file = await this.fileRepository.findOneOrFail({
-            where: [{ uuid }, { activeVersionUuid: uuid }],
+            where: {
+                uuid: await resolveFileUuid(this.fileRepository.manager, uuid),
+            },
             relations: {
                 mission: {
                     project: true,
@@ -455,26 +531,12 @@ export class FileQueryService {
             },
         });
 
-        if (
-            file.activeVersion?.state === FileState.CORRUPTED &&
-            !file.activeVersion.state_cause
-        ) {
-            const job = await this.fileRepository.manager
-                .getRepository(IngestionJobEntity)
-                .findOne({
-                    where: [
-                        { identifier: file.uuid },
-                        { identifier: file.storageUuid },
-                    ],
-                    order: { createdAt: 'DESC' },
-                });
-            if (job?.errorMessage) {
-                file.activeVersion.state_cause = job.errorMessage;
-            }
-        }
-
-        // Newest first, so the frontend can render the version list as-is.
-        file.versions?.sort((a, b) => b.versionNumber - a.versionNumber);
+        // Newest first. A replacement that is still uploading is not a version
+        // of the file yet.
+        file.versions = (file.versions ?? []).filter(
+            (version) => !isPendingReplacement(version),
+        );
+        file.versions.sort((a, b) => b.versionNumber - a.versionNumber);
 
         return fileEntityToDtoWithTopic(file);
     }
@@ -864,89 +926,93 @@ export class FileQueryService {
         });
     }
 
-    private async _applyTagFilter(
+    private async _applyMetadataFilter(
         query: SelectQueryBuilder<FileEntity>,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        tags: Record<string, any>,
+        metadataByTypeUuid: Record<string, any>,
     ): Promise<void> {
-        const tagTypeUUIDs = Object.keys(tags);
-        if (tagTypeUUIDs.length === 0) {
+        const metadataTypeUUIDs = Object.keys(metadataByTypeUuid);
+        if (metadataTypeUUIDs.length === 0) {
             return;
         }
 
-        const tagTypes = await this.tagTypeRepository.find({
-            where: { uuid: In(tagTypeUUIDs) },
+        const metadataTypes = await this.metadataTypeRepository.find({
+            where: { uuid: In(metadataTypeUUIDs) },
         });
-        const tagTypeMap = new Map(tagTypes.map((t) => [t.uuid, t]));
+        const metadataTypeMap = new Map(metadataTypes.map((t) => [t.uuid, t]));
 
-        // Add the necessary joins for tag filtering
+        // Add the necessary joins for metadata filtering
         query
-            .leftJoin('mission.tags', 'tag')
-            .leftJoin('tag.tagType', 'tagtype');
+            .leftJoin('mission.metadata', 'metadata')
+            .leftJoin('metadata.metadataType', 'metadataType');
 
-        const tagWhereClauses: string[] = [];
+        const metadataWhereClauses: string[] = [];
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const tagParameters: Record<string, any> = {};
-        const validTagNames = new Set<string>();
-        let validTagCount = 0;
+        const metadataParameters: Record<string, any> = {};
+        const validMetadataTypeNames = new Set<string>();
+        let validMetadataCount = 0;
 
-        for (const uuid of tagTypeUUIDs) {
-            const tagtype = tagTypeMap.get(uuid);
-            if (!tagtype) {
-                logger.warn(`Invalid tag type UUID in filter: ${uuid}`);
+        for (const uuid of metadataTypeUUIDs) {
+            const metadataType = metadataTypeMap.get(uuid);
+            if (!metadataType) {
+                logger.warn(`Invalid metadata type UUID in filter: ${uuid}`);
                 continue;
             }
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            const value = tags[uuid];
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            const [column, processedValue] = this._getTagColumnAndValue(
-                tagtype.datatype,
+            const value = metadataByTypeUuid[uuid];
+            const converted = toMetadataFilterValue(
+                metadataType.name,
+                metadataType.datatype,
                 value,
+            );
+            const [column, processedValue] = this._getMetadataColumnAndValue(
+                metadataType.datatype,
+                converted,
             );
 
             if (!column) {
-                logger.warn(`Unknown data type for tag type ${uuid}`);
+                logger.warn(`Unknown data type for metadata type ${uuid}`);
                 continue;
             }
 
             // Create unique parameter names for this condition
             // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            const uuidParameter = `tagtype${validTagCount}`;
+            const uuidParameter = `metadataType${validMetadataCount}`;
             // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            const valueParameter = `tagval${validTagCount}`;
+            const valueParameter = `metadataValue${validMetadataCount}`;
 
-            // Build the clause: (tagtype.uuid = :uuid AND tag.VALUE_COLUMN = :value)
-            tagWhereClauses.push(
-                `(tagtype.uuid = :${uuidParameter} AND tag.${column} = :${valueParameter})`,
+            // Build the clause:
+            // (metadataType.uuid = :uuid AND metadata.VALUE_COLUMN = :value)
+            metadataWhereClauses.push(
+                `(metadataType.uuid = :${uuidParameter} AND metadata.${column} = :${valueParameter})`,
             );
-            tagParameters[uuidParameter] = uuid;
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            tagParameters[valueParameter] = processedValue;
+            metadataParameters[uuidParameter] = uuid;
+            metadataParameters[valueParameter] = processedValue;
 
-            validTagCount++;
-            validTagNames.add(tagtype.name);
+            validMetadataCount++;
+            validMetadataTypeNames.add(metadataType.name);
         }
 
-        if (validTagCount === 0) {
-            // All provided tag filters were invalid
+        if (validMetadataCount === 0) {
+            // All provided metadata filters were invalid
             query.andWhere('1 = 0'); // Return no results
             return;
         }
 
         query.andWhere(
             new Brackets((qb) => {
-                for (const clause of tagWhereClauses) qb.orWhere(clause);
+                for (const clause of metadataWhereClauses) qb.orWhere(clause);
             }),
-            tagParameters,
+            metadataParameters,
         );
 
-        query.having('COUNT(DISTINCT tagtype.name) = :tagCount', {
-            tagCount: validTagNames.size,
+        query.having('COUNT(DISTINCT metadataType.name) = :metadataTypeCount', {
+            metadataTypeCount: validMetadataTypeNames.size,
         });
     }
 
-    private _getTagColumnAndValue<T>(
+    private _getMetadataColumnAndValue<T>(
         dataType: DataType,
         value: T,
     ): [string | null, T | undefined] {

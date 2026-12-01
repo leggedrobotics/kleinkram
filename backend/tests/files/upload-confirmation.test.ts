@@ -1,4 +1,8 @@
 import { ProjectEntity } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 
 jest.mock('uuid', () => ({
     v4: () => 'test-uuid',
@@ -44,7 +48,6 @@ const mockGauge = {
 };
 
 const mockTriggerService = {
-    // eslint-disable-next-line unicorn/no-useless-undefined
     addFileEvent: jest.fn().mockResolvedValue(undefined),
 };
 
@@ -115,16 +118,19 @@ describe('Reproduction Issue: File Hash Not Saved', () => {
 
     it('should save the file hash and source when confirming upload', async () => {
         // 1. Create a file in UPLOADING state
-        const file = await fileRepository.save({
-            filename: 'test.bag',
-            mission: { uuid: missionUuid },
-            creator: user,
-            type: FileType.BAG,
-            state: FileState.UPLOADING,
-            origin: FileOrigin.UPLOAD,
-            date: new Date(),
-            size: 0,
-        });
+        const file = await insertFile(
+            fileRepository.manager,
+            buildFile({
+                filename: 'test.bag',
+                mission: { uuid: missionUuid },
+                creator: user,
+                type: FileType.BAG,
+                state: FileState.UPLOADING,
+                origin: FileOrigin.UPLOAD,
+                date: new Date(),
+                size: 0,
+            }),
+        );
 
         const testHash = 'd41d8cd98f00b204e9800998ecf8427e'; // MD5 for empty string
         const testSource = 'CLI';
@@ -158,16 +164,19 @@ describe('Reproduction Issue: File Hash Not Saved', () => {
 
     it('should default source to Web Interface if not provided', async () => {
         // 1. Create a file in UPLOADING state
-        const file = await fileRepository.save({
-            filename: 'test_default.bag',
-            mission: { uuid: missionUuid },
-            creator: user,
-            type: FileType.BAG,
-            state: FileState.UPLOADING,
-            origin: FileOrigin.UPLOAD,
-            date: new Date(),
-            size: 0,
-        });
+        const file = await insertFile(
+            fileRepository.manager,
+            buildFile({
+                filename: 'test_default.bag',
+                mission: { uuid: missionUuid },
+                creator: user,
+                type: FileType.BAG,
+                state: FileState.UPLOADING,
+                origin: FileOrigin.UPLOAD,
+                date: new Date(),
+                size: 0,
+            }),
+        );
 
         const testHash = 'd41d8cd98f00b204e9800998ecf8427e';
 

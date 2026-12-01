@@ -10,6 +10,7 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
 import { AccessControlService } from '@kleinkram/backend-common/modules/access-control/access-control.service';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
+import { LokiHealthService } from '@kleinkram/backend-common/modules/loki-health/loki-health.service';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
 import { AccessGroupRights, Providers, UserRole } from '@kleinkram/shared';
@@ -75,7 +76,7 @@ const createTestProject = async (
     const project = getRepo<ProjectEntity>(ProjectEntity).create({
         name,
         description: 'Test Project Description',
-        requiredTags: [],
+        requiredMetadataTypes: [],
         creator: owner,
     });
     await getRepo(ProjectEntity).save(project);
@@ -120,6 +121,7 @@ describe('Trigger Security', () => {
             mockGauge, // backend_completed_jobs
             mockGauge, // backend_failed_jobs
             accessControlService,
+            new LokiHealthService(),
         );
     });
 
@@ -128,7 +130,7 @@ describe('Trigger Security', () => {
         const project = await createTestProject(user);
 
         const mission = getRepo<MissionEntity>(MissionEntity).create({
-            name: 'Mission Downgrade',
+            name: 'Mission-Downgrade',
             project,
             creator: user,
         });
@@ -137,7 +139,7 @@ describe('Trigger Security', () => {
         const template = getRepo<ActionTemplateEntity>(
             ActionTemplateEntity,
         ).create({
-            name: `Template Write ${uuidv4()}`,
+            name: `Template-Write-${uuidv4()}`,
             // eslint-disable-next-line @typescript-eslint/naming-convention
             image_name: 'ubuntu:latest',
             version: 1,
@@ -153,7 +155,7 @@ describe('Trigger Security', () => {
 
         // 1. Success case (Has WRITE)
         try {
-            await actionDispatcher.dispatch(template.uuid, mission, user, {});
+            await actionDispatcher.dispatch(template.uuid, mission, user);
         } catch (error: unknown) {
             if (
                 error instanceof Error &&
@@ -177,7 +179,7 @@ describe('Trigger Security', () => {
 
         // 3. Fail case
         await expect(
-            actionDispatcher.dispatch(template.uuid, mission, user, {}),
+            actionDispatcher.dispatch(template.uuid, mission, user),
         ).rejects.toThrow('Creator no longer has access to this mission');
     });
 
@@ -186,7 +188,7 @@ describe('Trigger Security', () => {
         const project = await createTestProject(user);
 
         const mission = getRepo<MissionEntity>(MissionEntity).create({
-            name: 'Mission Transfer',
+            name: 'Mission-Transfer',
             project,
             creator: user,
         });
@@ -195,7 +197,7 @@ describe('Trigger Security', () => {
         const template = getRepo<ActionTemplateEntity>(
             ActionTemplateEntity,
         ).create({
-            name: `Template Transfer ${uuidv4()}`,
+            name: `Template-Transfer-${uuidv4()}`,
             // eslint-disable-next-line @typescript-eslint/naming-convention
             image_name: 'ubuntu:latest',
             version: 1,
@@ -211,7 +213,7 @@ describe('Trigger Security', () => {
 
         // 1. Success case (In Group A with WRITE)
         try {
-            await actionDispatcher.dispatch(template.uuid, mission, user, {});
+            await actionDispatcher.dispatch(template.uuid, mission, user);
         } catch (error: unknown) {
             if (
                 error instanceof Error &&
@@ -228,7 +230,7 @@ describe('Trigger Security', () => {
 
         // Create Group B with NO access to project
         const groupB = getRepo<AccessGroupEntity>(AccessGroupEntity).create({
-            name: 'Group B No Access',
+            name: 'Group-B-No-Access',
         });
         await getRepo(AccessGroupEntity).save(groupB);
 
@@ -246,7 +248,7 @@ describe('Trigger Security', () => {
 
         // 3. Fail case
         await expect(
-            actionDispatcher.dispatch(template.uuid, mission, user, {}),
+            actionDispatcher.dispatch(template.uuid, mission, user),
         ).rejects.toThrow('Creator no longer has access to this mission');
     });
 });

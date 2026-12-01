@@ -157,18 +157,15 @@ export class FileDto {
     )
     state!: FileState;
 
-    @ApiPropertyOptional()
+    @ApiProperty({
+        description: 'Diagnostic message when state is non-OK',
+        required: false,
+    })
     @IsString()
     @IsOptional()
     @Expose()
-    @Transform(
-        ({ value, obj }) =>
-            obj.activeVersion?.state_cause ??
-            obj.state_cause ??
-            value ??
-            undefined,
-    )
-    state_cause?: string | null;
+    @Transform(({ obj }) => obj.activeVersion?.stateComment ?? obj.stateComment)
+    stateComment?: string | null;
 
     @ApiProperty({
         description: 'The creator of the file',
@@ -248,6 +245,18 @@ export class FileDto {
             obj.activeVersion?.versionNumber ?? value ?? undefined,
     )
     versionNumber?: number;
+
+    @ApiProperty({
+        description:
+            'Version of the per-topic statistics (firstSeen, lastSeen, chunkCount, coverage, frequency) of the topics of this file; 0 while not computed yet',
+    })
+    @IsNumber()
+    @Expose()
+    @Transform(
+        ({ obj }) =>
+            obj.activeVersion?.topicStatsVersion ?? obj.topicStatsVersion ?? 0,
+    )
+    topicStatsVersion!: number;
 }
 
 @Expose()

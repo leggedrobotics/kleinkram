@@ -1,5 +1,6 @@
+import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
-import { IsNoValidUUID, IsValidName } from '@kleinkram/validation';
+import { IsValidName } from '@kleinkram/validation';
 import {
     IsArray,
     IsBoolean,
@@ -8,13 +9,8 @@ import {
     IsString,
 } from 'class-validator';
 
-export class CreateProject {
-    @IsString()
-    @IsNotEmpty()
-    @IsValidName()
-    @IsNoValidUUID()
-    name!: string;
-
+/** Fields shared by creating and updating a project, everything but the name. */
+export class ProjectFieldsDto {
     @IsNotEmpty()
     @IsString()
     description!: string;
@@ -23,6 +19,19 @@ export class CreateProject {
     @IsBoolean()
     autoConvert?: boolean;
 
+    /** Show the Foxglove preview tab in the project's missions. */
+    @IsOptionalStrictBoolean()
+    foxglovePreviewEnabled?: boolean;
+
+    /** Uuids of the metadata types every mission of the project must set. */
+    @IsArray()
+    @IsOptional()
+    requiredMetadataTypes?: string[];
+
+    /**
+     * Deprecated alias for `requiredMetadataTypes`. Ignored when
+     * `requiredMetadataTypes` is given.
+     */
     @IsArray()
     @IsOptional()
     requiredTags?: string[];
@@ -37,4 +46,21 @@ export class CreateProject {
     @IsOptional()
     @IsArray()
     removedDefaultGroups?: string[];
+}
+
+export class CreateProject extends ProjectFieldsDto {
+    @IsString()
+    @IsNotEmpty()
+    @IsValidName('Project name')
+    name!: string;
+}
+
+/**
+ * The name is checked by the server only if it changes, so a project named
+ * before the naming rules can still be edited without renaming it.
+ */
+export class UpdateProject extends ProjectFieldsDto {
+    @IsString()
+    @IsNotEmpty()
+    name!: string;
 }

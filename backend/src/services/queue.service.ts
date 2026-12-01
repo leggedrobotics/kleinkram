@@ -6,6 +6,13 @@ import {
 } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { redis } from '@kleinkram/backend-common/consts';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import {
+    activateVersion,
+    findFileOfVersion,
+    isPendingReplacement,
+    saveActiveVersion,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
@@ -23,7 +30,6 @@ import {
     FileOrigin,
     FileSource,
     FileState,
-    FileType,
     QueueState,
     TriggerEvent,
     UserRole,
@@ -34,6 +40,7 @@ import {
     ConflictException,
     Inject,
     Injectable,
+    NotFoundException,
     OnModuleInit,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
@@ -42,7 +49,14 @@ import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import Queue from 'bull';
 import * as fs from 'node:fs';
 import { Gauge } from 'prom-client';
-import { FindOptionsWhere, In, IsNull, MoreThan, Repository } from 'typeorm';
+import {
+    FindOptionsWhere,
+    In,
+    IsNull,
+    MoreThan,
+    Not,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { TriggerService } from './trigger.service';
 import { UserService } from './user.service';
@@ -52,6 +66,39 @@ import { UserService } from './user.service';
  * cannot enqueue a million storage reads at once.
  */
 const RECORDING_TIMES_BACKFILL_BATCH_SIZE = 2000;
+
+const QUEUE_STATES = new Set<number>(
+    Object.values(QueueState).filter(
+        (value): value is number => typeof value === 'number',
+    ),
+);
+
+/**
+ * Parses the `stateFilter` of `GET /files/queue`: a comma-separated list of
+ * numeric queue states, e.g. `10,20`.
+ *
+ * @returns the states, or `undefined` if no filter was given
+ */
+export const parseQueueStateFilter = (
+    stateFilter: string | undefined,
+): number[] | undefined => {
+    if (!stateFilter) return undefined;
+
+    const entries = stateFilter.split(',').map((state) => state.trim());
+    // `Number('')` is 0, a valid state: an empty entry (`10,`) must not
+    // silently select waiting uploads
+    const states = entries.map((state) => (state === '' ? NaN : Number(state)));
+    if (!states.every((state) => QUEUE_STATES.has(state))) {
+        throw new BadRequestException(
+            `stateFilter must be a comma-separated list of queue states: ${[
+                ...QUEUE_STATES,
+            ].join(', ')}`,
+        );
+    }
+    return states;
+};
+
+const UPLOAD_MISSING_MESSAGE = 'File not found in storage. Upload it again.';
 
 @Injectable()
 export class QueueService implements OnModuleInit {
@@ -203,33 +250,17 @@ export class QueueService implements OnModuleInit {
         actor: UserEntity,
         source: FileSource | string = FileSource.WEB_INTERFACE,
     ): Promise<void> {
-        const file = await this.fileRepository.findOneOrFail({
-            where: [{ uuid }, { activeVersionUuid: uuid }],
-            relations: {
-                mission: {
-                    project: true,
-                },
-            },
-        });
+        // the file as of the version that was uploaded, active or not
+        const file = await findFileOfVersion(this.fileRepository.manager, uuid);
+        const version = file?.activeVersion;
+        if (!version) throw new NotFoundException('Upload not found');
 
         if (file.state === FileState.CANCELED) {
             throw new ConflictException('Cannot confirm a canceled upload');
         }
 
-        // The first version's job is keyed by the file uuid, which every later
-        // version would otherwise reuse - and find already completed, silently
-        // skipping ingestion of the bytes just uploaded. Versions past the
-        // first therefore get a job of their own, keyed by the version uuid.
-        const isFirstVersion = (file.activeVersion?.versionNumber ?? 1) === 1;
-
         let job = await this.queueRepository.findOne({
-            where: isFirstVersion
-                ? [
-                      { identifier: file.uuid },
-                      { identifier: file.storageUuid },
-                      { identifier: uuid },
-                  ]
-                : [{ identifier: file.storageUuid }],
+            where: { identifier: version.uuid },
             relations: {
                 mission: {
                     project: true,
@@ -239,7 +270,7 @@ export class QueueService implements OnModuleInit {
 
         job ??= await this.queueRepository.save(
             this.queueRepository.create({
-                identifier: isFirstVersion ? file.uuid : file.storageUuid,
+                identifier: version.uuid,
                 displayName: file.filename,
                 state: QueueState.AWAITING_UPLOAD,
                 location: FileLocation.S3,
@@ -266,23 +297,25 @@ export class QueueService implements OnModuleInit {
                     `Error in getFileInfo for ${file.uuid}: ${error instanceof Error ? error.message : String(error)}`,
                     error,
                 );
-                throw new ConflictException('File not found in storage');
+                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
             });
 
+        // the object never arrived: the client has to upload it again, so
+        // this is a conflict with the file's state, not a server error
         if (!fileInfo) {
-            logger.error(`getFileInfo returned undefined for ${file.uuid}`);
-            throw new Error('File not found in storage');
+            logger.warn(
+                `Upload confirmed for ${file.uuid}, but no object found`,
+            );
+            throw new ConflictException(UPLOAD_MISSING_MESSAGE);
         }
 
         if (file.state === FileState.UPLOADING) file.state = FileState.OK;
         file.size = fileInfo.size;
         file.hash = md5;
-        if (file.activeVersion) {
-            file.activeVersion.state = file.state;
-            file.activeVersion.size = file.size;
-            file.activeVersion.hash = file.hash;
-        }
-        await this.fileRepository.save(file);
+        await this.fileRepository.manager.transaction(async (manager) => {
+            await saveActiveVersion(manager, file);
+            await activateVersion(manager, version);
+        });
 
         job.state = QueueState.AWAITING_PROCESSING;
         await this.queueRepository.save(job);
@@ -294,7 +327,7 @@ export class QueueService implements OnModuleInit {
 
         logger.debug(`Confirmed upload for ${uuid}, job ${job.uuid} queued.`);
 
-        const versionNumber = file.activeVersion?.versionNumber ?? 1;
+        const versionNumber = version.versionNumber;
 
         await this.auditService.log(
             FileEventType.UPLOAD_COMPLETED,
@@ -325,7 +358,7 @@ export class QueueService implements OnModuleInit {
                     details: {
                         source,
                         versionNumber,
-                        versionUuid: file.activeVersionUuid,
+                        versionUuid: version.uuid,
                         size: file.size,
                     },
                 },
@@ -349,13 +382,10 @@ export class QueueService implements OnModuleInit {
             updatedAt: MoreThan(startDate),
         };
 
+        const states = parseQueueStateFilter(stateFilter);
+
         if (user.role === UserRole.ADMIN) {
-            if (stateFilter) {
-                const filter = stateFilter
-                    .split(',')
-                    .map((state) => Number.parseInt(state));
-                where.state = In(filter);
-            }
+            if (states) where.state = In(states);
             return await this.queueRepository.find({
                 where,
                 relations: {
@@ -384,11 +414,8 @@ export class QueueService implements OnModuleInit {
             .take(take)
             .orderBy('ingestion_job.createdAt', 'DESC');
 
-        if (stateFilter) {
-            const filter = stateFilter
-                .split(',')
-                .map((state) => Number.parseInt(state));
-            query.andWhere('ingestion_job.state IN (:...filter)', { filter });
+        if (states) {
+            query.andWhere('ingestion_job.state IN (:...states)', { states });
         }
         return (await query.getMany()) as IngestionJobEntity[];
     }
@@ -422,38 +449,47 @@ export class QueueService implements OnModuleInit {
 
         await this.queueRepository.remove(queue);
 
-        const file = await this.fileRepository.findOne({
-            where: [
-                { uuid: queue.identifier, mission: { uuid: missionUUID } },
-                {
-                    activeVersionUuid: queue.identifier,
-                    mission: { uuid: missionUUID },
-                },
-            ],
-        });
+        const file = await findFileOfVersion(
+            this.fileRepository.manager,
+            queue.identifier,
+        );
 
-        if (file) {
-            await this.dataStorage
-                .deleteFile(file.storageUuid)
-                .catch(logger.log);
-            await this.fileRepository.remove(file);
-
-            if (file.type === FileType.BAG) {
-                const mcap = await this.fileRepository.findOne({
-                    where: {
-                        uuid: queue.identifier,
-                        mission: { uuid: missionUUID },
-                    },
-                });
-                if (mcap) {
-                    await this.dataStorage
-                        .deleteFile(mcap.storageUuid)
-                        .catch(logger.log);
-                    await this.fileRepository.remove(mcap);
-                }
-            }
+        if (file?.activeVersion && file.mission?.uuid === missionUUID) {
+            await this.deleteVersion(file, file.activeVersion);
         }
         return { success: true };
+    }
+
+    /**
+     * Deletes the object of a version. With older versions left, the file
+     * goes back to the newest one of them; the file itself is only removed
+     * with its last version.
+     */
+    private async deleteVersion(
+        file: FileEntity,
+        version: FileVersionEntity,
+    ): Promise<void> {
+        await this.dataStorage.deleteFile(version.uuid).catch(logger.log);
+
+        await this.fileRepository.manager.transaction(async (manager) => {
+            const others = await manager.find(FileVersionEntity, {
+                where: { fileUuid: file.uuid, uuid: Not(version.uuid) },
+                order: { versionNumber: 'DESC' },
+            });
+            const replacement = others.find(
+                (other) => !isPendingReplacement(other),
+            );
+            if (!replacement) {
+                await manager.delete(FileEntity, { uuid: file.uuid });
+                return;
+            }
+            await manager.update(
+                FileEntity,
+                { uuid: file.uuid, activeVersionUuid: version.uuid },
+                { activeVersionUuid: replacement.uuid },
+            );
+            await manager.softDelete(FileVersionEntity, { uuid: version.uuid });
+        });
     }
 
     async cancelProcessing(

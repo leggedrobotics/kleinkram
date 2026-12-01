@@ -1,17 +1,5 @@
 <template>
-    <div class="q-mt-lg">
-        <h2 class="text-h5 q-mb-sm text-grey-9">
-            File Versions
-            <span class="text-body2 text-grey-6 q-ml-xs">
-                {{ versions.length }}
-            </span>
-        </h2>
-        <p class="text-body2 text-grey-7 q-mb-sm">
-            Every upload under the same name is kept as its own version. The
-            latest one is what the file resolves to everywhere else; older ones
-            stay available for download.
-        </p>
-
+    <div>
         <q-list bordered separator dense class="rounded-borders">
             <q-item
                 v-for="version in versions"

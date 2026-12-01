@@ -1,77 +1,100 @@
 <template>
-    <div class="metadata-filter-builder column q-gutter-y-md">
-        <!-- Add New Metadata Filter -->
-        <div class="row q-gutter-x-sm items-center">
-            <div class="col-grow">
-                <q-select
-                    v-model="selectedTagToAdd"
-                    :options="filteredTags"
-                    :placeholder="metadataPlaceholder"
-                    option-label="name"
-                    dense
-                    outlined
-                    use-input
-                    fill-input
-                    hide-selected
-                    input-debounce="0"
-                    clearable
-                    bg-color="white"
-                    @filter="filterTags"
-                    @update:model-value="addTagFilter"
-                >
-                    <template #no-option>
-                        <q-item>
-                            <q-item-section class="text-grey">
-                                No metadata tags found.
-                            </q-item-section>
-                        </q-item>
-                    </template>
-                </q-select>
-            </div>
-        </div>
-
-        <!-- Active Metadata Filters -->
+    <div class="metadata-filter-builder">
         <div
-            v-if="Object.keys(localTagValues).length === 0"
-            class="text-grey-6 text-center q-pa-sm"
+            v-if="Object.keys(localMetadataValues).length === 0"
+            class="text-secondary"
         >
             No metadata filters active.
         </div>
 
-        <div v-else class="column q-gutter-y-sm">
+        <div v-else class="row-grid">
             <div
-                v-for="tagTypeUUID in Object.keys(localTagValues)"
-                :key="tagTypeUUID"
-                class="row items-start q-gutter-x-sm bg-grey-1 q-pa-sm rounded-borders"
+                v-for="(metadataTypeUUID, index) in Object.keys(
+                    localMetadataValues,
+                )"
+                :key="metadataTypeUUID"
+                class="row-grid__row"
             >
-                <div class="col-grow">
-                    <MetadataFilterInput
-                        :tag-type-uuid="tagTypeUUID"
-                        :tag-lookup="tagLookup"
-                        :tag-values="localTagValues"
-                        @update:tag-values="updateLocalTagValues"
-                    />
-                </div>
-                <div class="col-auto">
+                <div v-if="index > 0" class="row-grid__separator" />
+                <MetadataFilterInput
+                    :metadata-type-uuid="metadataTypeUUID"
+                    :metadata-type-lookup="metadataTypeLookup"
+                    :metadata-values="localMetadataValues"
+                    @update:metadata-values="updateLocalMetadataValues"
+                />
+                <div class="row-grid__action">
                     <q-btn
                         flat
+                        round
                         dense
-                        icon="sym_o_close"
-                        color="negative"
-                        aria-label="Remove metadata filter"
-                        class="remove-metadata-filter"
-                        @click="() => removeTag(tagTypeUUID)"
+                        icon="sym_o_delete"
+                        class="row-grid__remove remove-metadata-filter"
+                        :aria-label="`Remove ${localMetadataValues[metadataTypeUUID]?.name ?? 'filter'}`"
+                        @click="() => removeMetadataType(metadataTypeUUID)"
                     />
                 </div>
             </div>
         </div>
+
+        <q-btn
+            flat
+            no-caps
+            dense
+            icon="sym_o_add"
+            label="Add filter"
+            class="text-link-primary add-button"
+        >
+            <q-menu
+                v-model="menuOpen"
+                style="min-width: 280px"
+                @hide="clearSearch"
+            >
+                <div class="add-menu__search">
+                    <q-input
+                        v-model="search"
+                        dense
+                        outlined
+                        autofocus
+                        color="button-primary"
+                        aria-label="Search metadata"
+                        placeholder="Search metadata"
+                        autocomplete="off"
+                        @keydown.enter.prevent="addFirstResult"
+                    >
+                        <template #prepend>
+                            <q-icon name="sym_o_search" />
+                        </template>
+                    </q-input>
+                </div>
+                <q-list class="add-menu__list">
+                    <q-item v-if="availableMetadataTypes.length === 0">
+                        <q-item-section class="text-secondary">
+                            No metadata types found.
+                        </q-item-section>
+                    </q-item>
+                    <q-item
+                        v-for="metadataType in availableMetadataTypes"
+                        :key="metadataType.uuid"
+                        clickable
+                        @click="() => addMetadataTypeFilter(metadataType)"
+                    >
+                        <q-item-section>
+                            {{ metadataType.name }}
+                        </q-item-section>
+                        <q-item-section side class="add-menu__type">
+                            {{ metadataType.datatype }}
+                        </q-item-section>
+                    </q-item>
+                </q-list>
+            </q-menu>
+        </q-btn>
     </div>
 </template>
 
 <script setup lang="ts">
-import type { TagTypeDto } from '@kleinkram/api-dto/types/tags/tags.dto';
+import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import MetadataFilterInput from 'components/metadata-filter-input.vue';
-import { useAllTags } from 'src/hooks/query-hooks';
+import { useAllMetadataTypes } from 'src/hooks/query-hooks';
 import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -87,114 +110,169 @@ const emit = defineEmits<
     ) => void
 >();
 
-const { data: allTags } = useAllTags();
+const { data: allMetadataTypes } = useAllMetadataTypes();
 
 // Local state to manage the UI before emitting
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const localTagValues = ref<Record<string, { value: any; name: string }>>({});
+const localMetadataValues = ref<Record<string, { value: any; name: string }>>(
+    {},
+);
 
 watch(
     () => props.modelValue,
     (value) => {
         // Deep sync needed to keep local state consistent with props
-        localTagValues.value = { ...value };
+        localMetadataValues.value = { ...value };
     },
     { immediate: true, deep: true },
 );
 
-function updateLocalTagValues(
+function updateLocalMetadataValues(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     newVals: Record<string, { value: any; name: string }>,
 ) {
-    localTagValues.value = newVals;
-    emit('update:modelValue', localTagValues.value);
+    localMetadataValues.value = newVals;
+    emit('update:modelValue', localMetadataValues.value);
 }
 
-function removeTag(uuid: string) {
-    const { [uuid]: _removed, ...rest } = localTagValues.value;
-    updateLocalTagValues(rest);
+function removeMetadataType(uuid: string) {
+    const { [uuid]: _removed, ...rest } = localMetadataValues.value;
+    updateLocalMetadataValues(rest);
 }
 
-// --- Tag Search ---
-const selectedTagToAdd = ref<TagTypeDto | null>(null);
-const filteredTags = ref<TagTypeDto[]>([]);
+// --- Metadata Type Search ---
+const menuOpen = ref(false);
+const search = ref('');
 
-function filterTags(value: string, update: (function_: () => void) => void) {
-    if (!allTags.value) {
-        update(() => {
-            filteredTags.value = [];
-        });
-        return;
-    }
-    update(() => {
-        const needle = value.toLowerCase();
-        // available = all tags NOT yet in localTagValues
-        const available = allTags.value.filter(
-            (t) => !localTagValues.value[t.uuid],
-        );
+const clearSearch = (): void => {
+    search.value = '';
+};
 
-        // Deduplicate suggestions by name
-        const seenNames = new Set<string>();
-        const uniqueTags: TagTypeDto[] = [];
-
-        for (const tag of available) {
-            if (
-                tag.name.toLowerCase().includes(needle) &&
-                !seenNames.has(tag.name)
-            ) {
-                uniqueTags.push(tag);
-                seenNames.add(tag.name);
-            }
+/** Metadata types not filtered yet, matching the search, one per name */
+const availableMetadataTypes = computed<MetadataTypeDto[]>(() => {
+    const needle = search.value.toLowerCase();
+    const seenNames = new Set<string>();
+    const unique: MetadataTypeDto[] = [];
+    for (const metadataType of allMetadataTypes.value ?? []) {
+        if (
+            !localMetadataValues.value[metadataType.uuid] &&
+            metadataType.name.toLowerCase().includes(needle) &&
+            !seenNames.has(metadataType.name)
+        ) {
+            unique.push(metadataType);
+            seenNames.add(metadataType.name);
         }
+    }
+    return unique;
+});
 
-        filteredTags.value = uniqueTags;
-    });
-}
+/** Enter in the search adds the first match */
+const addFirstResult = (): void => {
+    const first = availableMetadataTypes.value[0];
+    if (first) addMetadataTypeFilter(first);
+};
 
-function addTagFilter(selectedTag: TagTypeDto | null) {
-    if (!selectedTag || !allTags.value) return;
+function addMetadataTypeFilter(selectedMetadataType: MetadataTypeDto) {
+    if (!allMetadataTypes.value) return;
+    menuOpen.value = false;
 
     // We must use a new object reference to trigger reactivity
-    const newVals = { ...localTagValues.value };
+    const newVals = { ...localMetadataValues.value };
 
-    // Find ALL tags with the same name as the selected one (ignoring case)
-    const matchingTags = allTags.value.filter(
-        (t) => t.name.toLowerCase() === selectedTag.name.toLowerCase(),
+    // Find ALL metadata types with the same name as the selected one (ignoring case)
+    const matchingMetadataTypes = allMetadataTypes.value.filter(
+        (t) => t.name.toLowerCase() === selectedMetadataType.name.toLowerCase(),
     );
 
     // Add all of them
-    for (const tag of matchingTags) {
+    for (const metadataType of matchingMetadataTypes) {
         // Initialize with empty value if not already present
-        newVals[tag.uuid] ??= { name: tag.name, value: undefined };
+        newVals[metadataType.uuid] ??= {
+            name: metadataType.name,
+            value: undefined,
+        };
     }
 
-    updateLocalTagValues(newVals);
-
-    // Reset input
-    selectedTagToAdd.value = null;
+    updateLocalMetadataValues(newVals);
 }
 
-// Tag Lookup for the Input Component
-const tagLookup = computed(() => {
-    const lookup: Record<string, TagTypeDto> = {};
-    for (const tag of allTags.value ?? []) {
-        lookup[tag.uuid] = tag;
+// Metadata Type Lookup for the Input Component
+const metadataTypeLookup = computed(() => {
+    const lookup: Record<string, MetadataTypeDto> = {};
+    for (const metadataType of allMetadataTypes.value ?? []) {
+        lookup[metadataType.uuid] = metadataType;
     }
     return lookup;
-});
-
-// Dynamic placeholder showing example format
-const metadataPlaceholder = computed(() => {
-    return "e.g. description='some description'";
 });
 </script>
 
 <style scoped>
+/* the datatype, right-aligned: small monospace $text-secondary */
+.add-menu__type {
+    color: #525252;
+    font-family: monospace;
+    font-size: 11px;
+    text-transform: uppercase;
+}
+
+/* rows share their columns: name | value | remove */
+.row-grid {
+    display: grid;
+    grid-template-columns: minmax(100px, 200px) minmax(0, 1fr) 32px;
+    gap: 8px 16px;
+    align-items: center;
+}
+
+.row-grid__row {
+    display: contents;
+}
+
+/* $border-subtle-00 */
+.row-grid__separator {
+    grid-column: 1 / -1;
+    height: 1px;
+    background: #e0e0e0;
+}
+
+.row-grid__action {
+    display: flex;
+    justify-content: center;
+}
+
+/* $icon-secondary */
+.row-grid__remove {
+    color: #525252;
+}
+
+.add-button {
+    margin-top: 8px;
+}
+
+.add-menu__search {
+    padding: 8px;
+}
+
+.add-menu__list {
+    max-height: 320px;
+    overflow-y: auto;
+}
+
 /* Finger-sized delete target on touch devices */
 @media (max-width: 1023px) {
     .remove-metadata-filter {
         min-width: 40px;
         min-height: 40px;
+    }
+}
+
+@media (max-width: 599px) {
+    .row-grid {
+        grid-template-columns: minmax(0, 1fr) 40px;
+    }
+
+    .row-grid :deep(.filter-cells__name) {
+        grid-column: 1 / -1;
+        margin-top: 8px;
     }
 }
 </style>

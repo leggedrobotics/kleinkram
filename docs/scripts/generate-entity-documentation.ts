@@ -1,6 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ClassDeclaration, Project, PropertyDeclaration } from 'ts-morph';
+import {
+    ClassDeclaration,
+    Decorator,
+    Node,
+    Project,
+    PropertyDeclaration,
+} from 'ts-morph';
 
 import { fileURLToPath } from 'node:url';
 
@@ -12,77 +18,161 @@ const ENTITIES_DIR = path.resolve(
     ROOT_DIR,
     '../packages/backend-common/src/entities',
 );
-// Adjust this path if your docs structure is different
 const OUTPUT_FILE = path.resolve(
     ROOT_DIR,
-    'development/application-structure/postgres.md',
+    'development/application-structure/database-schema.md',
 );
 
-// Initialize ts-morph project
-const project = new Project();
+// Load the package's tsconfig so relation types (e.g. `creator: UserEntity`)
+// resolve instead of falling back to `any`.
+const project = new Project({
+    tsConfigFilePath: path.resolve(
+        ROOT_DIR,
+        '../packages/backend-common/tsconfig.json',
+    ),
+    skipAddingFilesFromTsConfig: true,
+});
 
 // Add source files
 project.addSourceFilesAtPaths(`${ENTITIES_DIR}/**/*.entity.ts`);
 
-function getColumnType(property: PropertyDeclaration): string {
-    const decorators = property.getDecorators();
-    for (const dec of decorators) {
-        if (dec.getName() === 'Column') {
-            const args = dec.getArguments();
-            if (args.length > 0) {
-                // Try to extract type from options object e.g. @Column({ type: 'enum' })
-                // This is a naive extraction for simplicity
-                const text = args[0].getText();
-                if (text.includes("type: 'enum'")) return 'enum';
-                if (text.includes("type: 'int'")) return 'integer';
-                if (text.includes("type: 'bigint'")) return 'bigint';
-                if (text.includes("type: 'text'")) return 'text';
-                if (text.includes("type: 'jsonb'")) return 'jsonb';
-            }
-        }
-        if (dec.getName() === 'PrimaryGeneratedColumn') return 'uuid (PK)';
-        if (dec.getName() === 'CreateDateColumn') return 'timestamp';
-        if (dec.getName() === 'UpdateDateColumn') return 'timestamp';
-    }
+const RELATIONS = new Set(['ManyToOne', 'OneToMany', 'ManyToMany', 'OneToOne']);
 
-    // Fallback to TS type
+// The Postgres type TypeORM uses when a column names none
+const DEFAULT_COLUMN_TYPES: Record<string, string> = {
+    string: 'varchar',
+    number: 'integer',
+    boolean: 'boolean',
+    Date: 'timestamp',
+};
+
+// Short names the entities use for Postgres types
+const TYPE_ALIASES: Record<string, string> = {
+    int: 'integer',
+    float: 'double precision',
+};
+
+// The value of an option in a decorator's options object, as source text
+// without quotes, e.g. `jsonb` for `@Column({ type: 'jsonb' })`
+function getOption(dec: Decorator, option: string): string | undefined {
+    for (const argument of dec.getArguments()) {
+        if (!Node.isObjectLiteralExpression(argument)) continue;
+        const property = argument.getProperty(option);
+        if (!Node.isPropertyAssignment(property)) continue;
+        return property
+            .getInitializerOrThrow()
+            .getText()
+            .replaceAll(/^['"]|['"]$/g, '');
+    }
+    return undefined;
+}
+
+function getTypeScriptType(property: PropertyDeclaration): string {
     return property
         .getType()
         .getText()
-        .replaceAll(/import\(.*?\)\./g, '');
+        .replaceAll(/import\(.*?\)\./g, '')
+        .replace(/ \| undefined$/, '');
+}
+
+function getColumnDecorator(
+    property: PropertyDeclaration,
+): Decorator | undefined {
+    return property
+        .getDecorators()
+        .find(
+            (dec) =>
+                dec.getName().endsWith('Column') &&
+                dec.getName() !== 'JoinColumn',
+        );
+}
+
+function getColumnType(property: PropertyDeclaration): string {
+    const tsType = getTypeScriptType(property);
+    const dec = getColumnDecorator(property);
+    if (!dec) return tsType;
+
+    if (
+        getOption(dec, 'generated') === 'uuid' ||
+        property.getDecorator('Generated')?.getArguments()[0]?.getText() ===
+            "'uuid'"
+    ) {
+        return 'uuid';
+    }
+
+    const firstArgument = dec.getArguments().at(0);
+    let type =
+        getOption(dec, 'type') ??
+        (Node.isStringLiteral(firstArgument)
+            ? firstArgument.getLiteralText()
+            : undefined);
+    type ??= dec.getName().endsWith('DateColumn')
+        ? 'timestamp'
+        : (DEFAULT_COLUMN_TYPES[tsType] ?? tsType);
+    type = TYPE_ALIASES[type] ?? type;
+
+    const length = getOption(dec, 'length');
+    const array = getOption(dec, 'array') === 'true' ? '[]' : '';
+    return `${type}${length ? `(${length})` : ''}${array}`;
 }
 
 function getConstraints(property: PropertyDeclaration): string {
-    const decorators = property.getDecorators();
+    const relation = property
+        .getDecorators()
+        .find((dec) => RELATIONS.has(dec.getName()));
+    if (relation) {
+        const ownsColumn =
+            relation.getName() === 'ManyToOne' ||
+            (relation.getName() === 'OneToOne' &&
+                property.getDecorator('JoinColumn') !== undefined);
+        if (!ownsColumn) return relation.getName();
+        // relations are nullable unless they say otherwise, whether or not
+        // the property is optional in TypeScript
+        return getOption(relation, 'nullable') === 'false'
+            ? 'FK, Not Null'
+            : 'FK, Nullable';
+    }
+
+    const dec = getColumnDecorator(property);
+    if (!dec) return '';
+
     const constraints: string[] = [];
-
-    // Check for explicit nullable: true in decorators
-    let isNullable = false;
-
-    for (const dec of decorators) {
-        if (dec.getName() === 'OneToMany') return 'OneToMany'; // Skip simple constraints for relations
-        if (dec.getName() === 'ManyToMany') return 'ManyToMany';
-
-        if (dec.getName() === 'ManyToOne') {
-            constraints.push('FK');
-        }
-
-        const args = dec.getArguments();
-        if (args.length > 0 && args[0].getText().includes('nullable: true')) {
-            isNullable = true;
-        }
+    if (
+        dec.getName().startsWith('Primary') ||
+        getOption(dec, 'primary') === 'true'
+    ) {
+        constraints.push('PK');
     }
-
-    if (property.hasQuestionToken() || isNullable) {
-        constraints.push('Nullable');
-    } else {
-        constraints.push('Not Null');
-    }
-
-    // Unique decorator on class level handled separately?
-    // For now simple column checking
-
+    if (getOption(dec, 'unique') === 'true') constraints.push('Unique');
+    constraints.push(
+        dec.getName() === 'DeleteDateColumn' ||
+            getOption(dec, 'nullable') === 'true'
+            ? 'Nullable'
+            : 'Not Null',
+    );
     return constraints.join(', ');
+}
+
+// The JSDoc of an entity or column
+function getDescription(node: ClassDeclaration | PropertyDeclaration): string {
+    return (
+        node
+            .getJsDocs()
+            .map((document) => document.getInnerText())
+            .join(' ')
+            // `{@link name}` → `name`
+            .replaceAll(/\{@link\s+([^}]+)\}/g, '`$1`')
+    );
+}
+
+// Decorator arguments on one line, so they fit in a table cell
+function decoratorArguments(dec: Decorator): string {
+    return dec
+        .getArguments()
+        .map((a) => a.getText())
+        .join(', ')
+        .replaceAll(/\s+/g, ' ')
+        .replaceAll('|', String.raw`\|`);
 }
 
 // Helper to get indices
@@ -94,9 +184,7 @@ function getIndices(entity: ClassDeclaration): string[] {
         .getDecorators()
         .filter((d) => d.getName() === 'Index');
     for (const dec of classDecorators) {
-        const args = dec.getArguments();
-        const text = args.map((a) => a.getText()).join(', ');
-        indices.push(`\`@Index(${text})\``);
+        indices.push(`\`@Index(${decoratorArguments(dec)})\``);
     }
 
     // Property level indices @Index()
@@ -105,10 +193,8 @@ function getIndices(entity: ClassDeclaration): string[] {
             .getDecorators()
             .filter((d) => d.getName() === 'Index');
         for (const dec of propertyDecorators) {
-            const args = dec.getArguments();
-            const text = args.map((a) => a.getText()).join(', ');
             indices.push(
-                `Column \`${property.getName()}\`: \`@Index(${text})\``,
+                `Column \`${property.getName()}\`: \`@Index(${decoratorArguments(dec)})\``,
             );
         }
     }
@@ -127,8 +213,9 @@ function slugify(text: string): string {
 // eslint-disable-next-line complexity
 function generateMarkdown(entities: ClassDeclaration[]): string {
     let md =
-        '# Postgres\n\nAuto-generated documentation from TypeORM entities.\n\n';
-    md += `Entities are located in \`${path.relative(ROOT_DIR, ENTITIES_DIR)}\`.\n\n`;
+        '# Postgres\n\nGenerated from the TypeORM entities in `packages/backend-common/src/entities`. ' +
+        'Do not edit this page by hand: after changing an entity, run ' +
+        '`pnpm --filter kleinkram-docs run gen:entities` and commit the result.\n\n';
 
     // Sort by name
     entities.sort((a, b) =>
@@ -190,6 +277,9 @@ function generateMarkdown(entities: ClassDeclaration[]): string {
         md += `<h2 id="${anchor}">${safeName} (${safeTableName})</h2>\n\n`;
         md += `Defined in: \`${sourcePath}\`\n\n`;
 
+        const description = getDescription(entity);
+        if (description) md += `${description}\n\n`;
+
         // Indices
         const indices = getIndices(entity);
         if (indices.length > 0) {
@@ -245,11 +335,10 @@ function generateMarkdown(entities: ClassDeclaration[]): string {
             }
 
             // Extract JSDoc description
-            const jsDocumentation = property
-                .getJsDocs()
-                .map((document) => document.getInnerText())
-                .join(' ')
-                .replaceAll('\n', ' ');
+            const jsDocumentation = getDescription(property).replaceAll(
+                '\n',
+                ' ',
+            );
 
             const containsLink = /]\(#[^)]+\)/.test(type);
             // eslint-disable-next-line unicorn/consistent-function-scoping

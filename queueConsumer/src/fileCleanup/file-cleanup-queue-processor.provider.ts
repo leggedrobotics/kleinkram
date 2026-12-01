@@ -1,4 +1,6 @@
 import { redis } from '@kleinkram/backend-common/consts';
+import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
@@ -13,8 +15,16 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import crypto from 'node:crypto';
 import Redlock from 'redlock';
-import { In, IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
+import {
+    In,
+    IsNull,
+    LessThanOrEqual,
+    MoreThan,
+    Not,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
+import { reconcileStorage } from './storage-reconciliation';
 
 @Processor('file-cleanup')
 @Injectable()
@@ -89,8 +99,17 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                             hash.update(chunk);
                         });
                         datastream.on('end', () => {
-                            file.hash = hash.digest('base64');
-                            saveActiveVersion(this.fileRepository.manager, file)
+                            // A repaired hash is not a change to the file, so
+                            // it must not bump `updatedAt`.
+                            this.fileRepository.manager
+                                .update(
+                                    FileVersionEntity,
+                                    { uuid: file.storageUuid },
+                                    {
+                                        hash: hash.digest('base64'),
+                                        ...KEEP_UPDATED_AT,
+                                    },
+                                )
                                 .then(resolve)
                                 .catch((error: unknown) => {
                                     reject(
@@ -105,6 +124,56 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
             })
             .catch(() => {
                 logger.debug("Couldn't acquire lock for hash repair");
+            });
+    }
+
+    /**
+     * Repairs the storage copy of each file's project, mission and name (the
+     * object tags) and marks files whose object is missing as LOST. Tags are
+     * written best effort when a file changes, so they can drift; see
+     * `reconcileStorage`.
+     */
+    @Cron(CronExpression.EVERY_DAY_AT_2AM)
+    async reconcileStorage(): Promise<void> {
+        await this.redlock
+            .using([`lock:storage-reconciliation`], 10_000, async () => {
+                const result = await reconcileStorage(
+                    this.dataStorage,
+                    this.fileRepository.manager.getRepository(
+                        FileVersionEntity,
+                    ),
+                    logger,
+                ).catch((error: unknown) => {
+                    logger.error(
+                        `Storage reconciliation failed: ${String(error)}`,
+                    );
+                });
+                if (!result) return;
+                const summary = `Storage reconciliation: ${JSON.stringify(result)}`;
+                // anything repaired or suspicious is a warning, so it can be
+                // alerted on; a clean run is only debug output
+                if (result.lostCheckSkipped > 0) {
+                    logger.error(
+                        `${summary}. ${result.lostCheckSkipped.toString()} files look lost, too many to be plausible; none were marked. Check the storage.`,
+                    );
+                } else if (
+                    result.tagsRepaired +
+                        result.tagRepairsFailed +
+                        result.lostChecksFailed +
+                        result.filesMarkedLost +
+                        result.objectsWithoutFile >
+                    0
+                ) {
+                    logger.warn(summary);
+                } else {
+                    logger.debug(summary);
+                }
+            })
+            .catch(() => {
+                // another queue consumer instance holds the lock
+                logger.debug(
+                    "Couldn't acquire lock for storage reconciliation",
+                );
             });
     }
 
@@ -127,6 +196,8 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                 await Promise.all(
                     failedUploads.map(async (file) => {
                         file.state = FileState.ERROR;
+                        file.stateComment =
+                            'Upload timed out (remained in UPLOADING state for over 12 hours)';
                         await saveActiveVersion(
                             this.fileRepository.manager,
                             file,
@@ -168,6 +239,8 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     }),
                 );
 
+                await this.discardAbandonedReplacements();
+
                 // Clean up canceled uploads older than 24 hours
                 const canceledUploads = await this.fileRepository.find({
                     where: {
@@ -183,12 +256,9 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     logger.debug(
                         `Cleaning up ${String(canceledUploads.length)} canceled uploads`,
                     );
-                    // Jobs of versions past the first are keyed by the version
-                    // uuid rather than by the file uuid.
-                    const canceledUuids = canceledUploads.flatMap((f) => [
-                        f.uuid,
-                        f.storageUuid,
-                    ]);
+                    const canceledUuids = canceledUploads.map(
+                        (file) => file.storageUuid,
+                    );
                     await this.queueRepository
                         .softDelete({
                             identifier: In(canceledUuids),
@@ -230,5 +300,43 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
                     "Couldn't acquire lock for cleanup failed uploads",
                 );
             });
+    }
+
+    /**
+     * Removes new versions of files whose upload was canceled or never
+     * finished. They were never active, so their files stay as they are.
+     */
+    private async discardAbandonedReplacements(): Promise<void> {
+        const versions = await this.fileRepository.manager.find(
+            FileVersionEntity,
+            {
+                where: {
+                    versionNumber: MoreThan(1),
+                    state: In([FileState.UPLOADING, FileState.CANCELED]),
+                    updatedAt: LessThanOrEqual(
+                        new Date(Date.now() - 1000 * 60 * 60 * 12),
+                    ),
+                },
+            },
+        );
+        for (const { uuid } of versions) {
+            try {
+                // only if still unfinished: it may have been confirmed since
+                const discarded = await this.fileRepository.manager.softDelete(
+                    FileVersionEntity,
+                    {
+                        uuid,
+                        state: In([FileState.UPLOADING, FileState.CANCELED]),
+                    },
+                );
+                if (discarded.affected) {
+                    await this.dataStorage.deleteFile(uuid);
+                }
+            } catch (error: unknown) {
+                logger.error(
+                    `Failed to discard the abandoned version ${uuid}: ${String(error)}`,
+                );
+            }
+        }
     }
 }

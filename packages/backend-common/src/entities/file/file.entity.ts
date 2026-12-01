@@ -45,16 +45,22 @@ export class FileEntity extends BaseEntity {
     creator?: UserEntity;
 
     /**
-     * The active / latest version of the file.
+     * The version the file currently resolves to: what it is listed,
+     * previewed and downloaded as. A version that is still being uploaded is
+     * not active; it takes over once its upload is confirmed.
+     *
+     * The constraint is deferred because the two rows point at each other, see
+     * `insertFile`.
      */
     @ManyToOne(() => FileVersionEntity, {
         nullable: true,
         onDelete: 'SET NULL',
-        cascade: ['insert', 'update'],
+        cascade: ['update'],
         eager: true,
+        deferrable: 'INITIALLY DEFERRED',
     })
     @JoinColumn({ name: 'activeVersionUuid' })
-    activeVersion?: FileVersionEntity | null;
+    activeVersion?: FileVersionEntity | null | undefined;
 
     @Column({ type: 'uuid', nullable: true })
     activeVersionUuid?: string | null;
@@ -65,7 +71,6 @@ export class FileEntity extends BaseEntity {
     @OneToMany(
         () => FileVersionEntity,
         (fileVersion: FileVersionEntity) => fileVersion.file,
-        { cascade: ['insert', 'update'] },
     )
     versions?: FileVersionEntity[];
 
@@ -93,8 +98,9 @@ export class FileEntity extends BaseEntity {
     derivedFiles?: FileEntity[];
 
     /**
-     * The UUID used for underlying storage (SeaweedFS / S3).
-     * For versioned files, this corresponds to activeVersionUuid.
+     * The name of the object in the storage: the uuid of the version it
+     * belongs to. The first version of a file shares the uuid of the file, so
+     * objects stored before versions existed keep their name.
      */
     get storageUuid(): string {
         return this.activeVersionUuid ?? this.uuid;
@@ -106,10 +112,7 @@ export class FileEntity extends BaseEntity {
     }
 
     set size(value: number | undefined) {
-        this.ensureActiveVersion();
-        if (value !== undefined && this.activeVersion) {
-            this.activeVersion.size = value;
-        }
+        if (value !== undefined) this.ensureActiveVersion().size = value;
     }
 
     get state(): FileState {
@@ -117,21 +120,15 @@ export class FileEntity extends BaseEntity {
     }
 
     set state(value: FileState) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.state = value;
-        }
+        this.ensureActiveVersion().state = value;
     }
 
-    get state_cause(): string | null | undefined {
-        return this.activeVersion?.state_cause;
+    get stateComment(): string | null | undefined {
+        return this.activeVersion?.stateComment;
     }
 
-    set state_cause(value: string | null | undefined) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.state_cause = value;
-        }
+    set stateComment(value: string | null | undefined) {
+        this.ensureActiveVersion().stateComment = value ?? null;
     }
 
     get type(): FileType {
@@ -139,10 +136,7 @@ export class FileEntity extends BaseEntity {
     }
 
     set type(value: FileType) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.type = value;
-        }
+        this.ensureActiveVersion().type = value;
     }
 
     get hash(): string | undefined {
@@ -150,10 +144,7 @@ export class FileEntity extends BaseEntity {
     }
 
     set hash(value: string | undefined) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.hash = value;
-        }
+        this.ensureActiveVersion().hash = value;
     }
 
     get date(): Date {
@@ -161,10 +152,7 @@ export class FileEntity extends BaseEntity {
     }
 
     set date(value: Date) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.date = value;
-        }
+        this.ensureActiveVersion().date = value;
     }
 
     get origin(): FileOrigin | undefined {
@@ -172,10 +160,7 @@ export class FileEntity extends BaseEntity {
     }
 
     set origin(value: FileOrigin | undefined) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.origin = value;
-        }
+        this.ensureActiveVersion().origin = value;
     }
 
     get recordingStartDate(): Date | null | undefined {
@@ -183,10 +168,7 @@ export class FileEntity extends BaseEntity {
     }
 
     set recordingStartDate(value: Date | null | undefined) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.recordingStartDate = value;
-        }
+        this.ensureActiveVersion().recordingStartDate = value;
     }
 
     get recordingEndDate(): Date | null | undefined {
@@ -194,10 +176,7 @@ export class FileEntity extends BaseEntity {
     }
 
     set recordingEndDate(value: Date | null | undefined) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.recordingEndDate = value;
-        }
+        this.ensureActiveVersion().recordingEndDate = value;
     }
 
     get recordingTimesCheckedAt(): Date | null | undefined {
@@ -205,10 +184,15 @@ export class FileEntity extends BaseEntity {
     }
 
     set recordingTimesCheckedAt(value: Date | null | undefined) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.recordingTimesCheckedAt = value;
-        }
+        this.ensureActiveVersion().recordingTimesCheckedAt = value;
+    }
+
+    get topicStatsVersion(): number {
+        return this.activeVersion?.topicStatsVersion ?? 0;
+    }
+
+    set topicStatsVersion(value: number) {
+        this.ensureActiveVersion().topicStatsVersion = value;
     }
 
     get topics() {
@@ -216,65 +200,39 @@ export class FileEntity extends BaseEntity {
     }
 
     set topics(value) {
-        this.ensureActiveVersion();
-        if (this.activeVersion) {
-            this.activeVersion.topics = value;
-        }
+        this.ensureActiveVersion().topics = value;
     }
 
     @BeforeInsert()
-    beforeInsert() {
-        if (!this.uuid) {
-            this.uuid = crypto.randomUUID();
-        }
-        if (this.activeVersion) {
-            if (!this.activeVersion.uuid) {
-                this.activeVersion.uuid = crypto.randomUUID();
-            }
-            this.activeVersionUuid = this.activeVersion.uuid;
-            this.activeVersion.file = this;
-            this.activeVersion.fileUuid = this.uuid;
-            if (!this.versions) {
-                this.versions = [this.activeVersion];
-            } else if (!this.versions.includes(this.activeVersion)) {
-                this.versions.push(this.activeVersion);
-            }
-        }
-    }
-
     @BeforeUpdate()
-    beforeUpdate() {
-        if (this.activeVersion) {
-            if (!this.activeVersion.uuid) {
-                this.activeVersion.uuid = crypto.randomUUID();
-            }
-            this.activeVersionUuid = this.activeVersion.uuid;
-            this.activeVersion.file = this;
-            this.activeVersion.fileUuid = this.uuid;
-            if (!this.versions) {
-                this.versions = [this.activeVersion];
-            } else if (!this.versions.includes(this.activeVersion)) {
-                this.versions.push(this.activeVersion);
-            }
-        }
+    linkActiveVersion(): void {
+        const version = this.activeVersion;
+        if (!version) return;
+        this.ensureUuid();
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- not set before the first insert
+        version.uuid ??= this.uuid;
+        version.fileUuid = this.uuid;
+        this.activeVersionUuid = version.uuid;
     }
 
-    private ensureActiveVersion(): void {
-        if (!this.activeVersion) {
-            this.activeVersion = new FileVersionEntity();
-            this.activeVersion.uuid = crypto.randomUUID();
-            this.activeVersionUuid = this.activeVersion.uuid;
-            this.activeVersion.file = this;
-            this.activeVersion.versionNumber = 1;
-            this.activeVersion.date = new Date();
-            this.activeVersion.size = 0;
-            this.activeVersion.type = FileType.BAG;
-            this.activeVersion.state = FileState.OK;
-            if (!this.versions) {
-                this.versions = [this.activeVersion];
-            } else if (!this.versions.includes(this.activeVersion)) {
-                this.versions.push(this.activeVersion);
-            }
-        }
+    private ensureUuid(): void {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- not set before the first insert
+        this.uuid ??= crypto.randomUUID();
+    }
+
+    /** The active version, or a first version for a file that has none. */
+    private ensureActiveVersion(): FileVersionEntity {
+        if (this.activeVersion) return this.activeVersion;
+
+        this.ensureUuid();
+        const version = new FileVersionEntity();
+        version.uuid = this.uuid;
+        version.fileUuid = this.uuid;
+        version.versionNumber = 1;
+        version.date = new Date();
+        version.size = 0;
+        this.activeVersion = version;
+        this.activeVersionUuid = version.uuid;
+        return version;
     }
 }

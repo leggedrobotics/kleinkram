@@ -6,7 +6,7 @@
                 ellipsized) mission name, so it is rendered underneath the
                 title instead of beside it.
             -->
-            <template v-if="mission?.tags" #[metadataChipSlot]>
+            <template v-if="mission?.metadata" #[metadataChipSlot]>
                 <div class="q-shrink">
                     <q-btn
                         unelevated
@@ -32,7 +32,7 @@
                                 class="q-mr-xs"
                             />
                             <span
-                                >{{ mission.tags.length }} metadata
+                                >{{ mission.metadata.length }} metadata
                                 attributes</span
                             >
                         </span>
@@ -159,27 +159,61 @@
                     dense
                     class="text-grey"
                 >
+                    <q-tab
+                        name="info"
+                        label="Mission Info"
+                        :disable="!readme"
+                        :style="readme ? 'color: #222' : undefined"
+                    >
+                        <q-tooltip v-if="!readme && !isReadmeLookupPending">
+                            Add a README.md to this mission to describe it here
+                        </q-tooltip>
+                    </q-tab>
                     <q-tab name="files" label="Files" style="color: #222" />
                     <q-tab
                         name="actions"
                         label="Action Executions"
                         style="color: #222"
                     />
+                    <q-tab
+                        v-if="isPreviewEnabled"
+                        name="preview"
+                        label="Preview"
+                        style="color: #222"
+                    />
                 </q-tabs>
             </template>
         </title-section>
 
+        <div v-if="!activeTab" class="row justify-center q-mt-xl text-grey-7">
+            <q-spinner-dots size="2em" />
+        </div>
+
         <q-tab-panels
+            v-else
             v-model="activeTab"
             class="q-mt-lg"
             style="background: transparent"
         >
+            <q-tab-panel name="info" class="q-pa-none">
+                <MissionInfo :readme="readme" />
+            </q-tab-panel>
+
             <q-tab-panel name="files" class="q-pa-none">
                 <MissionFiles />
             </q-tab-panel>
 
             <q-tab-panel name="actions" class="q-pa-none">
                 <MissionActions />
+            </q-tab-panel>
+
+            <q-tab-panel
+                v-if="isPreviewEnabled"
+                name="preview"
+                class="q-pa-none"
+            >
+                <!-- keyed: moving to another mission starts a fresh preview -->
+                <MissionPreview :key="missionUuid" />
             </q-tab-panel>
         </q-tab-panels>
 
@@ -199,15 +233,19 @@ import ButtonGroup from 'components/buttons/button-group.vue';
 import KleinDownloadMission from 'components/cli-links/klein-download-mission.vue';
 import MissionActions from 'components/explorer-page/mission-actions.vue';
 import MissionFiles from 'components/explorer-page/mission-files.vue';
+import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
+import MissionPreview from 'components/explorer-page/mission-preview.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, Notify, useQuasar } from 'quasar';
+import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
+import { useMissionReadme } from 'src/composables/use-mission-readme';
 import {
     registerNoPermissionErrorHandler,
     useMission,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID } from 'src/hooks/router-hooks';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const $router = useRouter();
@@ -215,6 +253,23 @@ const $route = useRoute();
 const $q = useQuasar();
 
 const missionUuid = useMissionUUID();
+const { isEnabled: isPreviewEnabled, isDisabled: isPreviewDisabled } =
+    useFoxglovePreviewEnabled(missionUuid);
+
+// A bookmarked preview of a project (or instance) that turned it off opens
+// the file list instead.
+watch(
+    [isPreviewDisabled, () => $route.params.tab],
+    ([disabled, tab]) => {
+        if (!disabled || tab !== 'preview') return;
+        void $router.replace({
+            params: { ...$route.params, tab: 'files' },
+            query: {},
+        });
+    },
+    { immediate: true },
+);
+
 const isMetadataDrawerOpen = ref(false);
 
 /**
@@ -229,8 +284,26 @@ const openMetadataDrawer = () => {
     isMetadataDrawerOpen.value = true;
 };
 
+const { readme, isLookupPending: isReadmeLookupPending } =
+    useMissionReadme(missionUuid);
+
+/**
+ * Without a tab in the URL the mission opens on its README, or on the file
+ * list when it has none. Until the lookup answers there is no tab to show,
+ * which renders a spinner instead of flashing the files first.
+ */
 const activeTab = computed({
-    get: () => ($route.params.tab as string) || 'files',
+    get: (): string => {
+        const requested = $route.params.tab as string | undefined;
+        if (requested && requested !== 'info') return requested;
+        // Query parameters only come from the file list (filters, paging,
+        // sorting). A link carrying them is a saved file view, so it opens
+        // on Files; showing Mission Info first would drop them on the way.
+        if (!requested && Object.keys($route.query).length > 0) return 'files';
+        if (isReadmeLookupPending.value) return '';
+        if (readme.value) return 'info';
+        return 'files';
+    },
     set: (value: string) => {
         void $router.replace({
             params: { ...$route.params, tab: value },

@@ -1,5 +1,5 @@
 <template>
-    <q-card-section>
+    <div>
         <ScopeSelector
             v-model:project-uuid="selectedProjectUuid"
             v-model:mission-uuid="selectedMissionUuid"
@@ -27,10 +27,10 @@
             <div class="drop-zone-icon">
                 <q-icon name="sym_o_upload_file" size="28px" />
             </div>
-            <div class="text-body1 text-grey-9">
+            <div class="text-body1 text-primary">
                 {{ dropZoneLabel }}
             </div>
-            <div class="text-caption text-grey-6">
+            <div class="text-caption text-secondary">
                 Accepts {{ acceptedExtensionsLabel }} · max
                 {{ MAX_FILE_SIZE_LABEL }} per file
             </div>
@@ -47,12 +47,12 @@
 
         <div v-if="entries.length > 0" class="q-mt-md">
             <div class="row items-center justify-between q-mb-sm">
-                <div class="text-caption text-grey-7">
+                <div class="text-caption text-secondary">
                     {{ entries.length }} file{{
                         entries.length === 1 ? '' : 's'
                     }}
                     · {{ formatSize(totalSize) }}
-                    <span v-if="invalidCount > 0" class="text-negative">
+                    <span v-if="invalidCount > 0" class="text-error">
                         · {{ invalidCount }} need{{
                             invalidCount === 1 ? 's' : ''
                         }}
@@ -84,6 +84,7 @@
                     <div class="col file-card-body">
                         <template v-if="entry.editing">
                             <q-input
+                                no-error-icon
                                 :model-value="entry.namePart"
                                 dense
                                 outlined
@@ -91,7 +92,7 @@
                                 :suffix="entry.extension"
                                 :error="entry.errors.length > 0"
                                 :error-message="entry.errors[0]"
-                                :hint="`${entry.fullName.length} / ${FILENAME_MAX_LENGTH} characters`"
+                                :hint="`${entry.namePart.length} / ${FILENAME_MAX_LENGTH} characters`"
                                 hide-bottom-space
                                 @update:model-value="
                                     (value) => setNamePart(entry.id, value)
@@ -127,19 +128,19 @@
                                     v-if="entry.renamed"
                                     name="sym_o_edit"
                                     size="14px"
-                                    class="q-ml-xs text-grey-6"
+                                    class="q-ml-xs text-secondary"
                                 >
                                     <q-tooltip>
                                         Renamed from {{ entry.file.name }}
                                     </q-tooltip>
                                 </q-icon>
                             </div>
-                            <div class="text-caption text-grey-6">
+                            <div class="text-caption text-secondary">
                                 {{ formatSize(entry.file.size) }}
                             </div>
                             <div
                                 v-if="entry.errors.length > 0"
-                                class="text-caption text-negative"
+                                class="text-caption text-error"
                             >
                                 {{ entry.errors[0] }}
                             </div>
@@ -175,7 +176,7 @@
             </div>
         </div>
 
-        <div class="row items-center q-my-md text-grey-6 text-caption">
+        <div class="row items-center q-my-md text-secondary text-caption">
             <q-separator class="col" />
             <span class="q-px-sm">or</span>
             <q-separator class="col" />
@@ -185,6 +186,7 @@
 
         <q-input
             v-model="driveUrl"
+            no-error-icon
             outlined
             dense
             clearable
@@ -197,20 +199,18 @@
                     : ''
             "
         />
-    </q-card-section>
+    </div>
 </template>
 
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { ProjectDto } from '@kleinkram/api-dto/types/project/base-project.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
-import { FileType } from '@kleinkram/shared';
 import {
+    FILE_EXTENSIONS,
     FILENAME_MAX_LENGTH,
-    isValidFileName,
-    isValidFileNamePart,
+    getFileNameValidationError,
     isValidGoogleDriveUrl,
-    NON_UUID_REGEX,
     splitFileName,
 } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
@@ -240,12 +240,7 @@ const props = withDefaults(
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024 * 1024;
 const MAX_FILE_SIZE_LABEL = '50 GB';
 
-const acceptedExtensions = [
-    ...Object.values(FileType)
-        .filter((type) => type !== FileType.ALL)
-        .map((type) => `.${type.toLowerCase()}`),
-    '.yml', // yaml files can have both .yml and .yaml as extension
-];
+const acceptedExtensions = FILE_EXTENSIONS;
 const acceptedExtensionSet = new Set(acceptedExtensions);
 const acceptedFileTypes = acceptedExtensions.join(',');
 const acceptedExtensionsLabel = acceptedExtensions.join(', ');
@@ -272,7 +267,10 @@ const toEntry = (file: File): FileEntry => {
         id: nextEntryId++,
         file,
         namePart: name,
-        extension,
+        // `REC.MCAP` is uploaded as `REC.mcap`: the server only accepts lowercase extensions
+        extension: acceptedExtensionSet.has(extension.toLowerCase())
+            ? extension.toLowerCase()
+            : extension,
         editing: false,
     };
 };
@@ -291,26 +289,10 @@ const driveUrlRules = computed(() => [
 const hasValidExtension = (extension: string): boolean =>
     acceptedExtensionSet.has(extension.toLowerCase());
 
-const nameErrors = (entry: FileEntry, fullName: string): string[] => {
-    const errors: string[] = [];
-    if (entry.namePart.trim().length === 0) {
-        errors.push('File name must not be empty');
-    } else if (fullName.length > FILENAME_MAX_LENGTH) {
-        errors.push(
-            `File name is too long (${String(fullName.length)} of ${String(FILENAME_MAX_LENGTH)} characters)`,
-        );
-    } else if (!isValidFileNamePart(entry.namePart)) {
-        errors.push(
-            'Only letters, digits, underscores, hyphens, dots and brackets are allowed',
-        );
-    } else if (entry.namePart.length < 3) {
-        errors.push('File name must have at least 3 characters');
-    } else if (!isValidFileName(fullName)) {
-        errors.push('File name contains characters that are not accepted');
-    } else if (!NON_UUID_REGEX.test(fullName)) {
-        errors.push('File name must not be a UUID');
-    }
-    return errors;
+// the rules of `packages/validation/src/filename.validation.ts`, as on the server
+const nameErrors = (fullName: string): string[] => {
+    const error = getFileNameValidationError(fullName);
+    return error === undefined ? [] : [error];
 };
 
 const entries = computed<FileEntryView[]>(() => {
@@ -336,7 +318,7 @@ const entries = computed<FileEntryView[]>(() => {
                 `File is larger than ${MAX_FILE_SIZE_LABEL}. Please use the CLI to upload it.`,
             );
         } else {
-            errors.push(...nameErrors(entry, fullName));
+            errors.push(...nameErrors(fullName));
             if ((nameCounts.get(fullName) ?? 0) > 1) {
                 errors.push('Another selected file has the same name');
             }
@@ -374,6 +356,15 @@ const fileIcon = (extension: string): string => {
         case '.yaml':
         case '.yml': {
             return 'sym_o_data_object';
+        }
+        case '.csv': {
+            return 'sym_o_table';
+        }
+        case '.md': {
+            return 'sym_o_article';
+        }
+        case '.log': {
+            return 'sym_o_receipt_long';
         }
         default: {
             return 'sym_o_draft';

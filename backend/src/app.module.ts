@@ -1,3 +1,4 @@
+import { loadAccessConfig } from '@kleinkram/backend-common';
 import env from '@kleinkram/backend-common/environment';
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
 import configuration from '@kleinkram/backend-common/typeorm-config';
@@ -9,12 +10,12 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PrometheusModule } from '@willsoto/nestjs-prometheus';
 import * as pg from 'pg';
-import accessConfig from './access_config.json';
 import { appVersion } from './app-version';
 import { AccessModule } from './endpoints/access/access.module';
 import { ActionModule } from './endpoints/action/action.module';
 import { AuthModule } from './endpoints/auth/auth.module';
 import { CategoryModule } from './endpoints/category/category.module';
+import { CliModule } from './endpoints/cli/cli.module';
 import { FileModule } from './endpoints/file/file.module';
 import { HealthModule } from './endpoints/health/health.module';
 import { FoxgloveModule } from './endpoints/integrations/foxglove.module';
@@ -22,6 +23,7 @@ import { MetadataModule } from './endpoints/metadata/metadata.module';
 import { MissionModule } from './endpoints/mission/mission.module';
 import { ProjectModule } from './endpoints/project/project.module';
 import { QueueModule } from './endpoints/queue/queue.module';
+import { SystemSettingsModule } from './endpoints/system/system-settings.module';
 import { TemplatesModule } from './endpoints/templates/templates.module';
 import { TopicModule } from './endpoints/topic/topic.module';
 import { TriggerModule } from './endpoints/trigger/trigger.module';
@@ -29,8 +31,8 @@ import { UserModule } from './endpoints/user/user.module';
 import { WorkerModule } from './endpoints/worker/worker.module';
 import { APIKeyResolverMiddleware } from './routing/middlewares/api-key-resolver-middleware.service';
 import { AuditLoggerMiddleware } from './routing/middlewares/audit-logger-middleware.service';
+import { NulCharacterMiddleware } from './routing/middlewares/nul-character-middleware.service';
 import { VersionCheckerMiddlewareService } from './routing/middlewares/version-checker-middleware.service';
-import { DBDumper } from './services/dbdumper.service';
 
 @Module({
     imports: [
@@ -48,7 +50,7 @@ import { DBDumper } from './services/dbdumper.service';
                 configuration,
                 (): {
                     accessConfig: AccessGroupConfig;
-                } => ({ accessConfig: accessConfig }),
+                } => ({ accessConfig: loadAccessConfig() }),
             ],
         }),
         TypeOrmModule.forRootAsync({
@@ -86,11 +88,12 @@ import { DBDumper } from './services/dbdumper.service';
         TemplatesModule,
         MetadataModule,
         WorkerModule,
+        SystemSettingsModule,
         CategoryModule,
+        CliModule,
         ScheduleModule.forRoot(),
         StorageModule,
     ],
-    providers: [DBDumper],
 })
 export class AppModule implements NestModule {
     /**
@@ -104,7 +107,11 @@ export class AppModule implements NestModule {
      */
     configure(consumer: MiddlewareConsumer): void {
         consumer
-            .apply(APIKeyResolverMiddleware, AuditLoggerMiddleware)
+            .apply(
+                APIKeyResolverMiddleware,
+                AuditLoggerMiddleware,
+                NulCharacterMiddleware,
+            )
             .forRoutes('*');
 
         consumer
@@ -114,6 +121,7 @@ export class AppModule implements NestModule {
                 '/integrations/{*path}', // excludes integration endpoints
                 '/hooks/{*path}', // excludes hook endpoints
                 '/api/health', // excludes health check
+                '/cli/config', // lets any CLI version discover the instance
                 '/', // excludes root for convenience
                 '/favicon.ico', // excludes favicon for browser requests
             )

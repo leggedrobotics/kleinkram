@@ -18,7 +18,13 @@ system:
 - Chrome or Firefox Browser (Safari might cause issues while developing locally)
 
 ::: info Additional Tools
-To enable code completion and linting in your IDE, you may also need a NodeJS, pnpm and python installation.
+For code completion, linting and running tests outside Docker you also need:
+
+- [Node.js](https://nodejs.org/) 22 or later
+- [pnpm](https://pnpm.io/) 11. The exact version is pinned in the `packageManager` field of `package.json`;
+  `corepack enable` installs it for you.
+- Python 3.10 or later for the CLI
+
 :::
 
 ## Pre-commit Hooks
@@ -79,6 +85,8 @@ In principle the setup works similar to running the project locally, however, th
     - seaweedfs console at `http://localhost:9333`.
     - documentation at `http://localhost:4000`.
 
+    See [Local Ports](#local-ports) for every service.
+
     ::: warning
     There are some known issues with Safari while developing locally. Please use Chrome or Firefox instead.
     The production build does support Safari.
@@ -103,50 +111,98 @@ machine. This is necessary for code completion and linting in your IDE.
 6. For installing the cli, you can use the following command:
 
     ```bash
-    cd kleinkram/cli
+    cd cli
 
     virtualenv -ppython3.10 .venv
     source .venv/bin/activate
-    pip install -e . -r requirements.txt
+    pip install -e . -r requirements.txt -r requirements-dev.txt
     ```
 
-### Enable Database Seeding
+### Local Ports
 
-In order to seed the database with mock data, you can run the following command:
+`docker compose up` (with `docker-compose.yml`) publishes these ports on your machine:
 
-````bash
+| Port | Service                                                               |
+| ---- | --------------------------------------------------------------------- |
+| 3000 | API server (`SERVER_PORT` in `.env`; only on `127.0.0.1`)             |
+| 4000 | Documentation                                                         |
+| 5432 | PostgreSQL                                                            |
+| 6379 | Redis                                                                 |
+| 8003 | Frontend                                                              |
+| 8004 | Fake OAuth provider (see [Fake OAuth Provider](#fake-oauth-provider)) |
+| 9000 | SeaweedFS S3 API (only on `127.0.0.1`)                                |
+| 9333 | SeaweedFS management console (only on `127.0.0.1`)                    |
+| 3100 | Loki (logs)                                                           |
+| 3200 | Tempo (traces)                                                        |
+| 9050 | Grafana, without login                                                |
+| 9099 | Prometheus (port 9090 in the container)                               |
+| 9187 | PostgreSQL exporter for Prometheus                                    |
+
+To run another stack next to this one, for example the testing stack, stop this one first: most of the ports are the
+same.
+
+### Docker Compose Files
+
+| File                         | Used for                                                                                                                                                                             |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `docker-compose.yml`         | Local development. Builds everything from source, mounts the source code into the containers and reloads on changes with `--watch`.                                                  |
+| `docker-compose.testing.yml` | The stack the API and CLI tests run against, locally and in CI. See [Testing](./testing/getting-started.md).                                                                         |
+| `docker-compose.dev.yml`     | Reference setup of the staging environment. CI builds and pushes the `*-dev` images from it on every push to `dev`.                                                                  |
+| `docker-compose.prod.yml`    | Reference setup of a production deployment. CI builds and pushes the `*-latest` images from it on every push to `main`. Use it as the starting point for hosting Kleinkram yourself. |
+
+### Repository Layout
+
+Besides the services described in [Application Structure](./application-structure.md), the repository contains:
+
+| Directory        | Contents                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `backend/`       | API server (NestJS)                                                                                                                                             |
+| `frontend/`      | Web interface (Vue, Quasar)                                                                                                                                     |
+| `queueConsumer/` | Queue processor: file processing, actions, artifact upload                                                                                                      |
+| `packages/`      | Code shared between the services: entities and seeds (`backend-common`), API types (`api-dto`), enums and helpers (`shared`), request validation (`validation`) |
+| `cli/`           | Python CLI and SDK, published to PyPI as `kleinkram`                                                                                                            |
+| `docs/`          | This documentation (VitePress)                                                                                                                                  |
+| `observability/` | Configuration for Prometheus, Loki, Tempo and Grafana, including the provisioned Grafana datasources and dashboards                                             |
+| `dev-oauth/`     | The fake OAuth provider used for local development and tests                                                                                                    |
+| `docker/`        | Dockerfiles of the services                                                                                                                                     |
+| `examples/`      | Source of the example actions in `examples/kleinkram-actions/`, including the image that runs `klein action run-script`                                         |
+
+### Database Seeding
+
+The committed `.env` has `SEED=true`, so a fresh database is seeded with mock data on startup. To start over with a
+freshly seeded database, run:
+
+```bash
 # This will remove the existing database
 docker compose down --volumes
 
-# enable seeding by changing SEED in the .env file to true
-sed -i 's/SEED=false/SEED=true/' .env
-
-```bash
 # This will seed the database with mock data
 docker compose up --build --watch
-````
+```
+
+Set `SEED=false` in `.env` to start with an empty database instead.
 
 ### Seeded Entities
 
 When seeding is enabled, the following entities are created in the database:
 
-| Entity Type          | Name / Identifier             | Details                                                                           |
-| :------------------- | :---------------------------- | :-------------------------------------------------------------------------------- |
-| **Users**            | `admin@kleinkram.dev`         | Role: `ADMIN`. Has access to all projects.                                        |
-|                      | `internal-user@kleinkram.dev` | Role: `USER`. Member of primary access group.                                     |
-|                      | `external-user@example.com`   | Role: `USER`. No default project access.                                          |
-| **Projects**         | Autonomous Driving            | Missions: `Highway Pilot`, `Urban Navigation`                                     |
-|                      | Robotics Manipulation         | Missions: `Pick and Place`, `Assembly`                                            |
-|                      | Drone Surveillance            | Missions: `Perimeter Check`, `Search and Rescue`                                  |
-| **Action Templates** | `validate-data`               | Validates data integrity                                                          |
-|                      | `extract-metadata`            | Extracts metadata from files                                                      |
-|                      | `convert-formats`             | Converts file formats                                                             |
-|                      | `python-template`             | Basic Python action template                                                      |
-|                      | `gpu-example`                 | Python action template with GPU acceleration                                      |
-| **Files**            | Various                       | `.bag`, `.mcap`, and `.yaml` files are generated and distributed across missions. |
+| Entity Type          | Name / Identifier                  | Details                                                                           |
+| :------------------- | :--------------------------------- | :-------------------------------------------------------------------------------- |
+| **Users**            | `admin@leggedrobotics.com`         | Role: `ADMIN`. Has access to all projects.                                        |
+|                      | `internal-user@leggedrobotics.com` | Role: `USER`. Member of primary access group.                                     |
+|                      | `external-user@example.com`        | Role: `USER`. No default project access.                                          |
+| **Projects**         | Autonomous Driving                 | Missions: `Highway Pilot`, `Urban Navigation`                                     |
+|                      | Robotics Manipulation              | Missions: `Pick and Place`, `Assembly`                                            |
+|                      | Drone Surveillance                 | Missions: `Perimeter Check`, `Search and Rescue`                                  |
+| **Action Templates** | `validate-data`                    | Validates data integrity                                                          |
+|                      | `extract-metadata`                 | Extracts metadata from files                                                      |
+|                      | `convert-formats`                  | Converts file formats                                                             |
+|                      | `python-template`                  | Basic Python action template                                                      |
+|                      | `gpu-example`                      | Python action template with GPU acceleration                                      |
+| **Files**            | Various                            | `.bag`, `.mcap`, and `.yaml` files are generated and distributed across missions. |
 
 ::: tip Source Code
-For a complete list of what is seeded, check out the seed files in `common/seeds`.
+For a complete list of what is seeded, check out the seed files in `packages/backend-common/src/seeds`.
 :::
 
 ::: tip Actions
@@ -157,16 +213,16 @@ More info about actions can be found in the [actions](/usage/actions/use-actions
 
 The application can be configured using environment variables. For a complete list of available variables, see usage [Environment Variables](./environment-variables.md).
 
-- `VITE_DOCKER_HUB_NAMESPACE`: This variable restricts which Docker Hub namespaces can be used for actions. If set, only images starting with this namespace (e.g., `my-org/`) will be allowed. If left empty, any image can be used. This is important for security in production environments.
+- `DOCKER_HUB_NAMESPACE`: This variable restricts which Docker Hub namespaces can be used for actions. If set (e.g., `my-org`), only Docker Hub images of the form `my-org/<image>` will be allowed. If left empty, any image can be used. This is important for security in production environments.
 
 ### Fake OAuth Provider
 
 For development purposes, Kleinkram includes a `fake-oauth` provider. This allows you to log in without setting up a real OAuth application with Google or GitHub.
 
-To use it with the CLI:
+To use it with the CLI, add the local server first (once) and log in:
 
 ```bash
-klein login --oauth-provider fake-oauth
+klein login http://localhost:3000 --oauth-provider fake-oauth
 ```
 
 This provider is only available when the application is running in development mode (i.e., when the API endpoint is set to a local instance).
@@ -188,11 +244,11 @@ klein login --oauth-provider fake-oauth --user 3
 
 **Available fake users:**
 
-| User ID | Email                         | Role          | Description                                                             |
-| ------- | ----------------------------- | ------------- | ----------------------------------------------------------------------- |
-| 1       | `admin@kleinkram.dev`         | Admin         | Has admin access, sees all seeded projects                              |
-| 2       | `internal-user@kleinkram.dev` | Internal User | Part of affiliation group, can create projects, sees no seeded projects |
-| 3       | `external-user@example.com`   | External User | Cannot create projects, sees no projects by default                     |
+| User ID | Email                              | Role          | Description                                                             |
+| ------- | ---------------------------------- | ------------- | ----------------------------------------------------------------------- |
+| 1       | `admin@leggedrobotics.com`         | Admin         | Has admin access, sees all seeded projects                              |
+| 2       | `internal-user@leggedrobotics.com` | Internal User | Part of affiliation group, can create projects, sees no seeded projects |
+| 3       | `external-user@example.com`        | External User | Cannot create projects, sees no projects by default                     |
 
 ::: tip
 The `--user` parameter only works with the `fake-oauth` provider. Using it with other providers (Google, GitHub) will result in an error.
@@ -201,3 +257,8 @@ The `--user` parameter only works with the `fake-oauth` provider. Using it with 
 ::: info
 When using `--user`, the authentication happens entirely programmatically without opening a browser, making it perfect for automated scripts and testing.
 :::
+
+To log in a fake user from your own script or test, start the login at the API like a browser does, then follow the
+redirects and keep the `oauthlogin` cookie: `GET /auth/fake-oauth?user=<id>` redirects to the fake provider, which
+redirects back to `/auth/fake-oauth/callback` with a code. Opening the callback with a code directly is refused, see
+[How a Login is Bound to the Browser](./access-control/base-concepts.md#how-a-login-is-bound-to-the-browser).

@@ -6,6 +6,7 @@
                 align="left"
                 active-color="primary"
                 dense
+                no-caps
                 class="text-grey"
                 @update:model-value="onTabChange"
             >
@@ -72,9 +73,13 @@
     <ActionDefinitionDrawer
         :open="isCreateOpen"
         :mode="drawerMode"
-        :initial-template="selectedTemplate"
+        :initial-template="
+            drawerMode === ActionDrawerMode.ACTION_CREATE
+                ? undefined
+                : selectedTemplate
+        "
         @saved="onTemplateSaved"
-        @close="closeDrawers"
+        @close="closeDefinitionDrawer"
     />
 
     <ActionRevisionsDrawer
@@ -99,6 +104,10 @@ import ActionLaunchDrawer from 'components/actions/action-launch-drawer.vue';
 import ActionRevisionsDrawer from 'components/actions/action-revisions-drawer.vue';
 import ActionStore from 'components/actions/action-store.vue';
 import ActionTriggers from 'components/actions/action-triggers.vue';
+import {
+    canCreateActionTemplate,
+    usePermissionsQuery,
+} from 'src/hooks/query-hooks';
 
 import TitleSection from 'components/title-section.vue';
 import { Notify } from 'quasar';
@@ -186,6 +195,7 @@ const selectedHistoryVersions = ref<ActionTemplatesDto>({
 } as ActionTemplatesDto);
 
 const queryClient = useQueryClient();
+const { data: permissions } = usePermissionsQuery();
 
 // --- Handlers ---
 const openHistoryDrawer = async (
@@ -229,8 +239,21 @@ const closeDrawers = async () => {
     });
 };
 
-const onTemplateSaved = (): void => {
+/**
+ * "Create New Action" opens the template drawer on top of the launch drawer.
+ * Closing or saving it then returns to the launch drawer instead of closing
+ * both.
+ */
+const closeDefinitionDrawer = (): void => {
+    if (isLaunchOpen.value) {
+        isCreateOpen.value = false;
+        return;
+    }
     void closeDrawers();
+};
+
+const onTemplateSaved = (): void => {
+    closeDefinitionDrawer();
 };
 
 const closeHistoryDrawer = (): void => {
@@ -238,7 +261,7 @@ const closeHistoryDrawer = (): void => {
 };
 
 const openCreateConfiguration = (): void => {
-    selectedTemplate.value = undefined;
+    // keep `selectedTemplate`: the launch drawer below still shows it
     drawerMode.value = ActionDrawerMode.ACTION_CREATE;
     isCreateOpen.value = true;
     // Optional: add a route for create if desired
@@ -293,6 +316,9 @@ const handleRouteUpdate = async () => {
 
     switch (drawerAction) {
         case ActionDrawerMode.ACTION_EDIT: {
+            // Editing creates a new template version, which needs template
+            // create rights; don't open the editor from a direct link without.
+            if (!canCreateActionTemplate(permissions.value)) break;
             drawerMode.value = ActionDrawerMode.ACTION_EDIT;
             isCreateOpen.value = true;
             break;
@@ -321,7 +347,9 @@ const handleRouteUpdate = async () => {
 };
 
 watch(
-    () => route.fullPath,
+    // Permissions load asynchronously; re-run once they arrive so a direct
+    // edit link still opens for users who may edit.
+    [() => route.fullPath, permissions],
     () => {
         void handleRouteUpdate();
     },

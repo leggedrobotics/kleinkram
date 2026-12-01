@@ -19,6 +19,12 @@
                     style="color: #222"
                 />
                 <q-tab
+                    v-if="action?.hasScript"
+                    name="script"
+                    label="Script"
+                    style="color: #222"
+                />
+                <q-tab
                     name="resources"
                     label="Resource Consumption"
                     style="color: #222"
@@ -79,7 +85,7 @@
                     <q-tooltip> Analyze Actions</q-tooltip>
                 </q-btn>
                 <q-btn
-                    v-if="canCancel"
+                    v-if="canCancel && hasCancelPermission"
                     class="button-border"
                     flat
                     color="negative"
@@ -90,6 +96,7 @@
                     <q-tooltip>Cancel running action</q-tooltip>
                 </q-btn>
                 <q-btn
+                    v-if="canRestart"
                     class="button-border"
                     flat
                     color="primary"
@@ -149,6 +156,13 @@
             <ActionDetailsTemplateTab
                 v-if="action"
                 :template="action.template"
+            />
+        </q-tab-panel>
+
+        <q-tab-panel name="script">
+            <ActionDetailsScriptTab
+                v-if="action?.hasScript"
+                :action-uuid="action.uuid"
             />
         </q-tab-panel>
 
@@ -369,6 +383,7 @@
 import { ActionState } from '@kleinkram/shared';
 import ActionDetailsExecutionTab from 'components/actions/action-details-execution-tab.vue';
 import ActionDetailsResourcesTab from 'components/actions/action-details-resources-tab.vue';
+import ActionDetailsScriptTab from 'components/actions/action-details-script-tab.vue';
 import ActionDetailsTemplateTab from 'components/actions/action-details-template-tab.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import InfoBanner from 'components/info-banner.vue';
@@ -382,6 +397,12 @@ import {
     useActionFileEvents,
     useActionLogs,
 } from 'src/composables/use-actions-queries';
+import {
+    canCancelAction,
+    canLaunchActionOnMissions,
+    usePermissionsQuery,
+    useUser,
+} from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { formatDate } from 'src/services/date-formating';
 import { computed, ref, watch } from 'vue';
@@ -533,6 +554,36 @@ const canCancel = computed(() => {
         state === ActionState.PROCESSING
     );
 });
+
+const { data: permissions } = usePermissionsQuery();
+const { data: currentUser } = useUser();
+
+const hasCancelPermission = computed(
+    () =>
+        !!action.value &&
+        canCancelAction(
+            action.value,
+            currentUser.value?.uuid,
+            permissions.value,
+        ),
+);
+
+// Restarting launches the action again, which needs the template's access
+// rights on the mission (CreateActionGuard in the backend).
+const canRestart = computed(
+    () =>
+        !!action.value &&
+        canLaunchActionOnMissions(
+            [
+                {
+                    missionUuid: action.value.mission.uuid,
+                    projectUuid: action.value.mission.project.uuid,
+                },
+            ],
+            action.value.template.accessRights,
+            permissions.value,
+        ),
+);
 
 const cancelAction = async (): Promise<void> => {
     if (!action.value) return;

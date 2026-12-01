@@ -7,9 +7,77 @@
         @copy-hash="copyHash"
         @copy-uuid="copyUuid"
         @copy-foxglove="copyFoxgloveLink"
-    />
+    >
+        <template #tabs>
+            <q-tabs
+                :model-value="activeTab"
+                align="left"
+                active-color="primary"
+                dense
+                class="text-grey"
+                @update:model-value="selectTab"
+            >
+                <q-tab
+                    name="content"
+                    :label="displayTopics ? 'Messages' : 'Preview'"
+                    style="color: #222"
+                />
+                <q-tab
+                    v-if="attachments.length > 0"
+                    name="attachments"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Attachments</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="attachments.length"
+                        />
+                    </div>
+                </q-tab>
+                <q-tab
+                    v-if="metadataCount > 0"
+                    name="metadata"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Metadata</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="metadataCount"
+                        />
+                    </div>
+                </q-tab>
+                <q-tab
+                    v-if="hasMultipleVersions"
+                    name="versions"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Versions</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="file.versions?.length"
+                        />
+                    </div>
+                </q-tab>
+                <q-tab name="history" label="File Events" style="color: #222" />
+            </q-tabs>
+        </template>
+    </FileHeader>
 
-    <div v-if="file" class="q-my-lg">
+    <!-- Kept mounted while another tab is open: the previews hold loaded
+         messages and expanded rows that should survive a look at the history -->
+    <div v-if="file" v-show="activeTab === 'content'" class="q-my-lg">
         <!-- YAML/Text Preview -->
         <div v-if="isYaml" class="q-mb-lg">
             <h2 class="text-h5 text-md-h4 q-mb-md">Content Preview</h2>
@@ -20,6 +88,20 @@
                 <pre class="q-ma-none text-code" style="overflow-x: auto">{{
                     yamlContent
                 }}</pre>
+            </div>
+            <div
+                v-else-if="logFormat === 'failed'"
+                class="text-center q-pa-xl q-px-md bg-grey-1 rounded-borders border-dashed text-grey-7"
+            >
+                <q-icon name="sym_o_warning" size="4em" class="q-mb-md" />
+                <div class="text-h6 q-mb-sm">The log could not be loaded</div>
+                <q-btn
+                    label="Download"
+                    color="primary"
+                    icon="sym_o_download"
+                    unelevated
+                    @click="handleDownload"
+                />
             </div>
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
@@ -54,6 +136,66 @@
             </div>
         </div>
 
+        <!-- Markdown Preview -->
+        <div v-else-if="isMarkdown" class="q-mb-lg">
+            <h2 class="text-h5 text-md-h4 q-mb-md">Content Preview</h2>
+            <div v-if="textContent">
+                <MarkdownViewer
+                    :content="textContent"
+                    :truncated="textTruncated"
+                />
+            </div>
+            <div v-else class="row items-center q-gutter-sm text-grey-7">
+                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
+            </div>
+        </div>
+
+        <!-- CSV Preview -->
+        <div v-else-if="isCsv" class="q-mb-lg">
+            <h2 class="text-h5 text-md-h4 q-mb-md">Table Preview</h2>
+            <div v-if="textContent">
+                <CsvViewer :content="textContent" :truncated="textTruncated" />
+            </div>
+            <div v-else class="row items-center q-gutter-sm text-grey-7">
+                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
+            </div>
+        </div>
+
+        <!-- Log Preview: the content decides the viewer, see detectLogFormat -->
+        <div v-else-if="isLog" class="q-mb-lg">
+            <template v-if="logFormat === 'novatel'">
+                <h2 class="text-h5 text-md-h4 q-mb-md">Receiver Log</h2>
+                <NovatelLogViewer
+                    v-if="logUrl"
+                    :url="logUrl"
+                    :size="file.size"
+                />
+            </template>
+            <template v-else-if="logFormat === 'text'">
+                <h2 class="text-h5 text-md-h4 q-mb-md">Log Preview</h2>
+                <TextLogViewer v-if="logUrl" :url="logUrl" :size="file.size" />
+            </template>
+            <div
+                v-else-if="logFormat === 'unknown'"
+                class="text-center q-pa-xl q-px-md bg-grey-1 rounded-borders border-dashed text-grey-7"
+            >
+                <q-icon name="sym_o_description" size="4em" class="q-mb-md" />
+                <div class="text-h6 q-mb-sm">
+                    No preview for this log format
+                </div>
+                <q-btn
+                    label="Download"
+                    color="primary"
+                    icon="sym_o_download"
+                    unelevated
+                    @click="handleDownload"
+                />
+            </div>
+            <div v-else class="row items-center q-gutter-sm text-grey-7">
+                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
+            </div>
+        </div>
+
         <!-- SVO2 Preview -->
         <div v-else-if="isSvo2" class="q-mb-lg">
             <Svo2Viewer :url="svo2Url" @download="handleDownload" />
@@ -61,14 +203,20 @@
 
         <!-- Binary/ROS Preview -->
         <div v-else-if="displayTopics">
+            <RecordingFacts v-if="insights" :insights="insights" />
+
             <FileTopicTable
                 :topics="file.topics"
                 :is-loading="isLoading"
+                :insights="insights"
+                :stats="topicStats"
                 :previews="preview.topicPreviews"
                 :loading-state="preview.topicLoadingState"
                 :topic-errors="preview.topicErrors"
+                :sample-cost="preview.sampleCost"
                 @load-preview="preview.fetchTopicMessages"
                 @pause-preview="preview.cancelTopic"
+                @load-window="preview.fetchTopicWindow"
                 @resume-preview="handleResumePreview"
             />
 
@@ -114,10 +262,6 @@
             <FileErrorState :file="file" />
         </div>
 
-        <FileVersions v-if="hasMultipleVersions" :file="file" />
-
-        <FileHistory v-if="events !== undefined" :events="events" />
-
         <div
             v-if="preview.readerError.value"
             class="q-my-md text-negative text-center"
@@ -126,14 +270,45 @@
         </div>
     </div>
 
-    <div v-else class="text-center q-pa-md">
+    <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
+        <FileAttachments
+            :attachments="attachments"
+            :read="preview.readAttachment"
+        />
+    </div>
+
+    <!-- Kept mounted once opened, so coming back to the tab neither reads
+         every record again nor folds the rows that were open. -->
+    <div
+        v-if="file && insights && metadataOpenedFor === file.uuid"
+        v-show="activeTab === 'metadata'"
+        class="q-my-lg"
+    >
+        <FileMetadataRecords :key="file.uuid" :read="preview.readMetadata" />
+    </div>
+
+    <div v-if="file && activeTab === 'versions'" class="q-my-lg">
+        <FileVersions :file="file" />
+    </div>
+
+    <div v-if="file && activeTab === 'history'" class="q-mb-lg">
+        <FileHistory v-if="events !== undefined" :events="events" />
+    </div>
+
+    <div v-if="!file" class="text-center q-pa-md">
         <q-spinner size="3em" color="primary" />
         <div class="text-grey q-mt-sm">Loading file...</div>
     </div>
 </template>
 
 <script setup lang="ts">
-import { FileState, FileType } from '@kleinkram/shared';
+import type { FileTopicStats, LogFormat } from '@kleinkram/shared';
+import {
+    FileState,
+    FileType,
+    rebaseSpans,
+    storedFileTopicStats,
+} from '@kleinkram/shared';
 import { copyToClipboard, Notify } from 'quasar';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import {
@@ -143,14 +318,22 @@ import {
 } from 'src/hooks/query-hooks';
 import { useFileUUID } from 'src/hooks/router-hooks';
 import { _downloadFile } from 'src/services/generic';
+import { detectRemoteLogFormat } from 'src/services/log-preview';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
+import { fetchTextPreview } from 'src/services/text-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import FileAttachments from './file-attachments.vue';
 import FileErrorState from './file-error-state.vue';
 import FileHeader from './file-header.vue';
 import FileHistory from './file-history.vue';
+import FileMetadataRecords from './file-metadata-records.vue';
 import FileTopicTable from './file-topic-table.vue';
-import FileVersions from './file-versions.vue';
+import RecordingFacts from './recording-facts.vue';
+import CsvViewer from './viewers/csv-viewer.vue';
+import MarkdownViewer from './viewers/markdown-viewer.vue';
+import NovatelLogViewer from './viewers/novatel-log-viewer.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
+import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumViewer from './viewers/tum-viewer.vue';
 
 const fileUuid = useFileUUID();
@@ -159,9 +342,89 @@ registerNoPermissionErrorHandler(isLoadingError, fileUuid, 'file', error);
 const { data: events } = useFileEvents(fileUuid);
 
 const preview = useRosmsgPreview();
+
+type FileTab = 'content' | 'attachments' | 'metadata' | 'versions' | 'history';
+const tab = ref<FileTab>('content');
+
+// Most files only ever have one version: the tab shows up with the second.
+const hasMultipleVersions = computed(
+    () => (file.value?.versions?.length ?? 0) > 1,
+);
+
+const insights = computed(() => preview.insights.value);
+const attachments = computed(() => insights.value?.attachments ?? []);
+
+/**
+ * Span, rate and coverage per topic: stored with the file once it has been
+ * indexed for them, otherwise read live from the MCAP summary. Bags have no
+ * live read, so they show stored statistics or none. Pauses are only known
+ * from the live read, and are moved onto the stored time axis when both exist.
+ */
+const topicStats = computed<FileTopicStats | undefined>(() => {
+    const current = file.value;
+    if (!current) return;
+    const live = insights.value?.topicStats;
+    const stored = storedFileTopicStats(current, current.topics);
+    if (!stored) return live;
+    if (!live) return stored;
+    return {
+        ...stored,
+        pauses: rebaseSpans(live.pauses, live.startTime, stored.startTime),
+    };
+});
+// A record written several times counts once, as in the Metadata tab.
+const metadataCount = computed(
+    () => new Set(insights.value?.metadataNames).size,
+);
+
+const selectTab = (name: FileTab): void => {
+    tab.value = name;
+};
+
+/**
+ * The attachment and metadata tabs only exist once the file's index has been
+ * read and turned out to hold some, so a tab can go away under the selection
+ * (another file, a failed read). The content tab is always there to fall back to.
+ */
+const activeTab = computed<FileTab>(() => {
+    if (tab.value === 'attachments' && attachments.value.length === 0) {
+        return 'content';
+    }
+    if (tab.value === 'metadata' && metadataCount.value === 0) {
+        return 'content';
+    }
+    if (tab.value === 'versions' && !hasMultipleVersions.value) {
+        return 'content';
+    }
+    return tab.value;
+});
+// The file whose metadata tab has been opened; another file starts closed.
+const metadataOpenedFor = ref<string | undefined>(undefined);
+watch(
+    activeTab,
+    (current) => {
+        if (current === 'metadata' && file.value) {
+            metadataOpenedFor.value = file.value.uuid;
+        }
+    },
+    { immediate: true },
+);
+// Leaving a file closes its panel: on return it is only mounted again once
+// the tab is opened, by which time the file's reader is ready to read from.
+watch(fileUuid, () => {
+    metadataOpenedFor.value = undefined;
+});
 const yamlContent = ref<string | undefined>(undefined);
 const tumContent = ref<string | undefined>(undefined);
+const textContent = ref<string | undefined>(undefined);
+const textTruncated = ref(false);
 const svo2Url = ref<string | undefined>(undefined);
+const logUrl = ref<string | undefined>(undefined);
+// `failed`: the first bytes could not be read, so the format is not known.
+const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
+// Tracks which file the loaded preview belongs to, so navigating to another
+// file clears it instead of showing the previous file's content.
+const loadedFileUuid = ref<string | undefined>(undefined);
 
 const fileExtension = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -177,6 +440,21 @@ const isTum = computed(
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.TUM && file.value?.state === FileState.OK,
 );
+const isMarkdown = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.MD && file.value?.state === FileState.OK,
+);
+const isCsv = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.CSV && file.value?.state === FileState.OK,
+);
+const isLog = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.LOG && file.value?.state === FileState.OK,
+);
 const isSvo2 = computed(
     () =>
         file.value?.type === FileType.SVO2 &&
@@ -191,36 +469,71 @@ const isSupportedBinary = computed(() => {
         file.value.type === FileType.DB3
     );
 });
-// A single version is already spelled out by the chip in the header, so the
-// list only earns its space once the file actually has a history.
-const hasMultipleVersions = computed(
-    () => (file.value?.versions?.length ?? 0) > 1,
-);
-
 const displayTopics = computed(
     () => file.value?.state === FileState.OK && isSupportedBinary.value,
 );
+
+/** The viewer a `.log` file gets depends on what its first bytes hold. */
+async function loadLogPreview(
+    url: string,
+    size: number,
+    isStale: () => boolean,
+): Promise<void> {
+    let format: LogFormat | undefined;
+    try {
+        format = await detectRemoteLogFormat(url, size);
+    } catch (error) {
+        console.error(error);
+    }
+    if (isStale()) return;
+    logUrl.value = url;
+    logFormat.value = format ?? 'failed';
+}
 
 // --- Init ---
 watch(
     () => file.value,
     async (currentFile) => {
+        if (currentFile?.uuid !== loadedFileUuid.value) {
+            loadedFileUuid.value = currentFile?.uuid;
+            yamlContent.value = undefined;
+            tumContent.value = undefined;
+            textContent.value = undefined;
+            textTruncated.value = false;
+            svo2Url.value = undefined;
+            logUrl.value = undefined;
+            logFormat.value = undefined;
+            tab.value = 'content';
+            preview.reset();
+        }
+
         if (currentFile?.state !== FileState.OK || preview.isReaderReady.value)
             return;
 
+        // Navigating away mid-request must not let a late response overwrite
+        // the preview of the file now on screen.
+        const requestedUuid = currentFile.uuid;
+        const isStale = (): boolean => file.value?.uuid !== requestedUuid;
+
         try {
             const url = await downloadFile(currentFile.uuid, false, true);
+            if (isStale()) return;
 
             if (isYaml.value) {
-                const results = await fetch(url);
-                yamlContent.value = results.ok
-                    ? await results.text()
-                    : 'Error loading content';
+                const loaded = await fetchTextPreview(url);
+                if (isStale()) return;
+                yamlContent.value = loaded?.text ?? 'Error loading content';
             } else if (isTum.value) {
-                const results = await fetch(url);
-                tumContent.value = results.ok
-                    ? await results.text()
-                    : 'Error loading content';
+                const loaded = await fetchTextPreview(url);
+                if (isStale()) return;
+                tumContent.value = loaded?.text ?? 'Error loading content';
+            } else if (isMarkdown.value || isCsv.value) {
+                const loaded = await fetchTextPreview(url);
+                if (isStale()) return;
+                textContent.value = loaded?.text ?? 'Error loading content';
+                textTruncated.value = loaded?.truncated ?? false;
+            } else if (isLog.value) {
+                await loadLogPreview(url, currentFile.size, isStale);
             } else if (isSvo2.value) {
                 // For SVO2, we just need the URL to be available for the viewer
                 // The viewer will handle the range requests
@@ -230,10 +543,13 @@ watch(
                 if (currentFile.type === FileType.BAG) type = 'rosbag';
                 else if (currentFile.type === FileType.MCAP) type = 'mcap';
                 else type = 'db3';
+                if (isStale()) return;
                 await preview.init(url, type);
             }
         } catch (error_) {
             console.error(error_);
+            // The download link itself failed: say so instead of spinning.
+            if (isLog.value && !isStale()) logFormat.value = 'failed';
         }
     },
     { immediate: true },

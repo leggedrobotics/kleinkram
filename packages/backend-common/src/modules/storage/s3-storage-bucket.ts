@@ -1,4 +1,9 @@
 import {
+    _Object,
+    AbortMultipartUploadCommand,
+    CompleteMultipartUploadCommand,
+    CopyObjectCommand,
+    CreateMultipartUploadCommand,
     DeleteObjectCommand,
     DeleteObjectTaggingCommand,
     GetObjectCommand,
@@ -8,23 +13,33 @@ import {
     NotFound,
     PutObjectCommand,
     PutObjectTaggingCommand,
-    _Object,
+    UploadPartCopyCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Logger } from '@nestjs/common';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { toObjectTagValue } from './object-tags';
 import { StorageAuthService } from './storage-auth.service';
-import { S3ClientContainer } from './storage-config.factory';
+import {
+    metadataRequestOptions,
+    S3ClientContainer,
+} from './storage-config.factory';
 import { MetricPoint, StorageMetricsService } from './storage-metrics.service';
 import {
     IStorageBucket,
+    PresignedResponseHeaders,
     StorageCredentials,
     StorageItem,
     StorageItemStat,
     StorageSystemMetrics,
 } from './types';
+
+/** S3 copies objects up to 5 GiB in one request, larger ones in parts. */
+const SINGLE_COPY_LIMIT_BYTES = 5 * 1024 ** 3;
+const COPY_PART_SIZE_BYTES = 512 * 1024 ** 2;
+const COPY_PART_CONCURRENCY = 4;
 
 export class S3StorageBucket implements IStorageBucket {
     constructor(
@@ -38,13 +53,13 @@ export class S3StorageBucket implements IStorageBucket {
         objectName: string,
         expirySeconds: number,
         isInternal: boolean,
-        responseDisposition?: Record<string, string>,
+        responseHeaders?: PresignedResponseHeaders,
     ): Promise<string> {
         const command = new GetObjectCommand({
             Bucket: this.bucketName,
             Key: objectName,
-            ResponseContentDisposition:
-                responseDisposition?.['response-content-disposition'],
+            ResponseContentType: responseHeaders?.contentType,
+            ResponseContentDisposition: responseHeaders?.contentDisposition,
         });
         const client = isInternal
             ? this.clients.internal
@@ -57,26 +72,26 @@ export class S3StorageBucket implements IStorageBucket {
     async getPresignedDownloadUrl(
         objectName: string,
         expirySeconds: number,
-        responseDisposition?: Record<string, string>,
+        responseHeaders?: PresignedResponseHeaders,
     ): Promise<string> {
         return this.generatePresignedUrl(
             objectName,
             expirySeconds,
             false,
-            responseDisposition,
+            responseHeaders,
         );
     }
 
     async getInternalPresignedDownloadUrl(
         objectName: string,
         expirySeconds: number,
-        responseDisposition?: Record<string, string>,
+        responseHeaders?: PresignedResponseHeaders,
     ): Promise<string> {
         return this.generatePresignedUrl(
             objectName,
             expirySeconds,
             true,
-            responseDisposition,
+            responseHeaders,
         );
     }
 
@@ -108,19 +123,36 @@ export class S3StorageBucket implements IStorageBucket {
         throw new TypeError('S3 body is not a readable stream');
     }
 
+    /**
+     * Lists every object of the bucket. `ListObjectsV2` returns at most
+     * 1000 objects per call, so this follows the continuation token until
+     * the listing is complete; callers rely on a complete listing (e.g. to
+     * find files whose object is missing).
+     */
     async listFiles(): Promise<StorageItem[]> {
-        const command = new ListObjectsV2Command({
-            Bucket: this.bucketName,
-        });
-        const response = await this.clients.internal.send(command);
-        return (
-            response.Contents?.map((item: _Object) => ({
-                name: item.Key ?? '',
-                lastModified: item.LastModified ?? new Date(),
-                etag: item.ETag ?? '',
-                size: item.Size ?? 0,
-            })) ?? []
-        );
+        const items: StorageItem[] = [];
+        let continuationToken: string | undefined;
+        do {
+            const response = await this.clients.internal.send(
+                new ListObjectsV2Command({
+                    Bucket: this.bucketName,
+                    ContinuationToken: continuationToken,
+                }),
+                metadataRequestOptions(),
+            );
+            for (const item of response.Contents ?? ([] as _Object[])) {
+                items.push({
+                    name: item.Key ?? '',
+                    lastModified: item.LastModified ?? new Date(),
+                    etag: item.ETag ?? '',
+                    size: item.Size ?? 0,
+                });
+            }
+            continuationToken = response.IsTruncated
+                ? response.NextContinuationToken
+                : undefined;
+        } while (continuationToken);
+        return items;
     }
 
     async getFileInfo(
@@ -131,7 +163,10 @@ export class S3StorageBucket implements IStorageBucket {
             Key: objectName,
         });
         try {
-            const response = await this.clients.internal.send(command);
+            const response = await this.clients.internal.send(
+                command,
+                metadataRequestOptions(),
+            );
             return {
                 size: response.ContentLength ?? 0,
                 etag: response.ETag ?? '',
@@ -195,7 +230,105 @@ export class S3StorageBucket implements IStorageBucket {
             Bucket: this.bucketName,
             Key: objectName,
         });
-        await this.clients.internal.send(command);
+        await this.clients.internal.send(command, metadataRequestOptions());
+    }
+
+    async copyFile(
+        sourceObjectName: string,
+        targetObjectName: string,
+    ): Promise<void> {
+        const copySource = `${this.bucketName}/${encodeURIComponent(sourceObjectName)}`;
+        const info = await this.getFileInfo(sourceObjectName);
+        if (!info) {
+            throw new Error(`Object ${sourceObjectName} not found`);
+        }
+
+        if (info.size <= SINGLE_COPY_LIMIT_BYTES) {
+            await this.clients.internal.send(
+                new CopyObjectCommand({
+                    Bucket: this.bucketName,
+                    Key: targetObjectName,
+                    CopySource: copySource,
+                }),
+            );
+            return;
+        }
+
+        const { UploadId: uploadId } = await this.clients.internal.send(
+            new CreateMultipartUploadCommand({
+                Bucket: this.bucketName,
+                Key: targetObjectName,
+            }),
+        );
+        if (!uploadId) throw new Error('S3 returned no multipart upload id');
+
+        const ranges: { partNumber: number; start: number; end: number }[] = [];
+        for (
+            let start = 0, partNumber = 1;
+            start < info.size;
+            start += COPY_PART_SIZE_BYTES, partNumber++
+        ) {
+            const end = Math.min(start + COPY_PART_SIZE_BYTES, info.size) - 1;
+            ranges.push({ partNumber, start, end });
+        }
+
+        try {
+            const parts: { ETag: string; PartNumber: number }[] = [];
+            for (
+                let index = 0;
+                index < ranges.length;
+                index += COPY_PART_CONCURRENCY
+            ) {
+                const batch = ranges.slice(
+                    index,
+                    index + COPY_PART_CONCURRENCY,
+                );
+                const results = await Promise.all(
+                    batch.map(async ({ partNumber, start, end }) => {
+                        const result = await this.clients.internal.send(
+                            new UploadPartCopyCommand({
+                                Bucket: this.bucketName,
+                                Key: targetObjectName,
+                                UploadId: uploadId,
+                                PartNumber: partNumber,
+                                CopySource: copySource,
+                                CopySourceRange: `bytes=${String(start)}-${String(end)}`,
+                            }),
+                        );
+                        const entityTag = result.CopyPartResult?.ETag;
+                        if (!entityTag) {
+                            throw new Error('S3 returned no part ETag');
+                        }
+                        return { ETag: entityTag, PartNumber: partNumber };
+                    }),
+                );
+                parts.push(...results);
+            }
+
+            await this.clients.internal.send(
+                new CompleteMultipartUploadCommand({
+                    Bucket: this.bucketName,
+                    Key: targetObjectName,
+                    UploadId: uploadId,
+                    MultipartUpload: { Parts: parts },
+                }),
+            );
+        } catch (error) {
+            await this.clients.internal
+                .send(
+                    new AbortMultipartUploadCommand({
+                        Bucket: this.bucketName,
+                        Key: targetObjectName,
+                        UploadId: uploadId,
+                    }),
+                )
+                .catch((abortError: unknown) => {
+                    Logger.warn(
+                        `Aborting the multipart copy to ${targetObjectName} failed: ${String(abortError)}`,
+                    );
+                });
+            throw error;
+        }
     }
 
     async getSystemMetrics(): Promise<StorageSystemMetrics> {
@@ -246,7 +379,10 @@ export class S3StorageBucket implements IStorageBucket {
             Bucket: this.bucketName,
             Key: objectName,
         });
-        const response = await this.clients.internal.send(command);
+        const response = await this.clients.internal.send(
+            command,
+            metadataRequestOptions(),
+        );
         const tags: Record<string, string> = {};
         if (response.TagSet) {
             for (const tag of response.TagSet) {
@@ -268,11 +404,11 @@ export class S3StorageBucket implements IStorageBucket {
             Tagging: {
                 TagSet: Object.entries(tags).map(([key, value]) => ({
                     Key: key,
-                    Value: value,
+                    Value: toObjectTagValue(value),
                 })),
             },
         });
-        await this.clients.internal.send(command);
+        await this.clients.internal.send(command, metadataRequestOptions());
     }
 
     async removeTags(objectName: string): Promise<void> {
@@ -280,7 +416,7 @@ export class S3StorageBucket implements IStorageBucket {
             Bucket: this.bucketName,
             Key: objectName,
         });
-        await this.clients.internal.send(command);
+        await this.clients.internal.send(command, metadataRequestOptions());
     }
 
     async generateTemporaryCredential(

@@ -7,6 +7,7 @@ import {
     UpdateTemplateDto,
 } from '@kleinkram/api-dto';
 import {
+    BadRequestException,
     Body,
     Controller,
     Delete,
@@ -46,10 +47,11 @@ export class TemplatesController {
     @ApiOperation({ summary: 'Create a new version of an existing template' })
     @ApiCreatedResponse({ type: ActionTemplateDto })
     async createNewTemplateVersion(
+        @ParameterUuid('uuid') uuid: string,
         @Body() dto: UpdateTemplateDto,
         @AddUser() user: AuthHeader,
     ): Promise<ActionTemplateDto> {
-        return this.templateService.createVersion(dto, user);
+        return this.templateService.createVersion(uuid, dto, user);
     }
 
     @Get()
@@ -75,8 +77,13 @@ export class TemplatesController {
     @ApiOperation({ summary: 'Check if a template name is available' })
     @ApiOkResponse({ type: ActionTemplateAvailabilityDto })
     async checkTemplateNameAvailability(
-        @Query('name') name: string,
+        @Query('name') name: string | undefined,
     ): Promise<ActionTemplateAvailabilityDto> {
+        // TypeORM can't compare with `undefined`; a missing name is the
+        // client's mistake, not a server error
+        if (typeof name !== 'string' || name.trim() === '') {
+            throw new BadRequestException('name is required');
+        }
         const available = await this.templateService.isNameAvailable(name);
         return { available };
     }
@@ -97,7 +104,10 @@ export class TemplatesController {
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiOperation({ summary: 'Archive or delete a template' })
     @OutputDto(null)
-    async removeTemplate(@ParameterUuid('uuid') uuid: string): Promise<void> {
-        await this.templateService.delete(uuid);
+    async removeTemplate(
+        @ParameterUuid('uuid') uuid: string,
+        @AddUser() user: AuthHeader,
+    ): Promise<void> {
+        await this.templateService.delete(uuid, user);
     }
 }

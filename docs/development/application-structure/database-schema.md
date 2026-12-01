@@ -1,18 +1,22 @@
 # Postgres
 
-Auto-generated documentation from TypeORM entities.
-
-Entities are located in `../packages/backend-common/src/entities`.
+Generated from the TypeORM entities in `packages/backend-common/src/entities`. Do not edit this page by hand: after changing an entity, run `pnpm --filter kleinkram-docs run gen:entities` and commit the result.
 
 <h2 id="accessgroupentity-access_group">AccessGroupEntity (access_group)</h2>
 
 Defined in: `auth/access-group.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                |
+| :---------------------------------------------------------------------------------------------- |
+| `@Index('unique_access_group_name', ['name'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
 | Column             | Type                                                               | Constraints  | Description                                                                                                                                                                         |
 | :----------------- | :----------------------------------------------------------------- | :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`             | `string`                                                           | Not Null     |                                                                                                                                                                                     |
+| `name`             | `varchar`                                                          | Not Null     |                                                                                                                                                                                     |
 | `memberships`      | [GroupMembershipEntity](#groupmembershipentity-group_membership)[] | OneToMany    |                                                                                                                                                                                     |
 | `project_accesses` | [ProjectAccessEntity](#projectaccessentity-project_access)[]       | OneToMany    |                                                                                                                                                                                     |
 | `mission_accesses` | [MissionAccessEntity](#missionaccessentity-mission_access)[]       | OneToMany    |                                                                                                                                                                                     |
@@ -22,17 +26,79 @@ Defined in: `auth/access-group.entity.ts`
 
 ---
 
+<h2 id="accessgroupevententity-access_group_event">AccessGroupEventEntity (access_group_event)</h2>
+
+Defined in: `auth/access-group-event.entity.ts`
+
+### Indices
+
+| Index Definition                 |
+| :------------------------------- |
+| Column `accessGroup`: `@Index()` |
+
+### Columns
+
+| Column        | Type                                                 | Constraints  | Description                                                                                                                                |
+| :------------ | :--------------------------------------------------- | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`        | `uuid`                                               | PK, Not Null |                                                                                                                                            |
+| `createdAt`   | `timestamptz`                                        | Not Null     |                                                                                                                                            |
+| `type`        | `enum`                                               | Not Null     |                                                                                                                                            |
+| `details`     | `jsonb`                                              | Not Null     | JSON payload for specific details. e.g. { projectUuid: "...", rights: 10 } Only store UUIDs here, names are resolved when the log is read. |
+| `actor`       | [UserEntity](#userentity-user)                       | FK, Nullable |                                                                                                                                            |
+| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Not Null |                                                                                                                                            |
+
+---
+
 <h2 id="accountentity-account">AccountEntity (account)</h2>
 
 Defined in: `auth/account.entity.ts`
+
+Account entity class that represents the account of a user.
+The account is used to authenticate the user.
 
 ### Columns
 
 | Column     | Type                           | Constraints | Description |
 | :--------- | :----------------------------- | :---------- | :---------- |
 | `provider` | `enum`                         | Not Null    |             |
-| `user`     | [UserEntity](#userentity-user) | Nullable    |             |
-| `oauthID`  | `string`                       | Not Null    |             |
+| `user`     | [UserEntity](#userentity-user) | OneToOne    |             |
+| `oauthID`  | `varchar`                      | Not Null    |             |
+
+---
+
+<h2 id="actiondiagnosticentity-action_diagnostic">ActionDiagnosticEntity (action_diagnostic)</h2>
+
+Defined in: `action/action-diagnostic.entity.ts`
+
+A single message an action container reported about itself while running,
+through `klein action warn` / `klein action fail`.
+
+Diagnostics are how an action says something without having to encode it in
+its exit code. They are recorded as they arrive rather than at exit, so a
+container that is later OOM-killed still leaves behind everything it found
+before it died.
+
+### Indices
+
+| Index Definition                                                                       |
+| :------------------------------------------------------------------------------------- |
+| `@Index('idx_action_diagnostic_dedup', [ 'actionUuid', 'severity', 'code', 'file', ])` |
+| Column `action`: `@Index()`                                                            |
+
+### Columns
+
+| Column       | Type                                 | Constraints  | Description                                                                                                                                                                                                                                    |
+| :----------- | :----------------------------------- | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`       | `uuid`                               | PK, Not Null |                                                                                                                                                                                                                                                |
+| `createdAt`  | `timestamptz`                        | Not Null     |                                                                                                                                                                                                                                                |
+| `severity`   | `enum`                               | Not Null     |                                                                                                                                                                                                                                                |
+| `message`    | `varchar(500)`                       | Not Null     |                                                                                                                                                                                                                                                |
+| `code`       | `varchar(64)`                        | Nullable     | Stable identifier the action author chooses, used to group repeated findings (`MISSING_TF`, `SHORT_RECORDING`). Optional: a one-off warning does not need one.                                                                                 |
+| `file`       | `varchar(1024)`                      | Nullable     | Free-text locator for whatever the diagnostic is about, usually a filename. Deliberately not a foreign key: actions warn about paths inside the container, topics and time ranges as often as they warn about files that exist in the mission. |
+| `count`      | `integer`                            | Not Null     | How many times this diagnostic was reported. Identical diagnostics are folded into one row with a count rather than stored repeatedly, so a loop over ten thousand files cannot flood the table.                                               |
+| `details`    | `jsonb`                              | Nullable     |                                                                                                                                                                                                                                                |
+| `action`     | [ActionEntity](#actionentity-action) | FK, Not Null |                                                                                                                                                                                                                                                |
+| `actionUuid` | `uuid`                               | Not Null     |                                                                                                                                                                                                                                                |
 
 ---
 
@@ -42,41 +108,54 @@ Defined in: `action/action.entity.ts`
 
 ### Indices
 
-| Index Definition           |
-| :------------------------- |
-| Column `state`: `@Index()` |
+| Index Definition                   |
+| :--------------------------------- |
+| Column `state`: `@Index()`         |
+| Column `severity`: `@Index()`      |
+| Column `failureOrigin`: `@Index()` |
 
 ### Columns
 
-| Column                     | Type                                                          | Constraints  | Description |
-| :------------------------- | :------------------------------------------------------------ | :----------- | :---------- |
-| `state`                    | `enum`                                                        | Not Null     |             |
-| `container`                | `Container`                                                   | Nullable     |             |
-| `creator`                  | [UserEntity](#userentity-user)                                | FK, Nullable |             |
-| `state_cause`              | `string`                                                      | Nullable     |             |
-| `executionStartedAt`       | `Date`                                                        | Nullable     |             |
-| `executionEndedAt`         | `Date`                                                        | Nullable     |             |
-| `actionContainerStartedAt` | `Date`                                                        | Nullable     |             |
-| `actionContainerExitedAt`  | `Date`                                                        | Nullable     |             |
-| `mission`                  | [MissionEntity](#missionentity-mission)                       | FK, Nullable |             |
-| `auditLogs`                | `unknown[]`                                                   | Nullable     |             |
-| `exit_code`                | `number`                                                      | Nullable     |             |
-| `artifact_path`            | `string`                                                      | Nullable     |             |
-| `artifacts`                | `enum`                                                        | Not Null     |             |
-| `artifact_size`            | `number`                                                      | Nullable     |             |
-| `artifact_files`           | `string[]`                                                    | Nullable     |             |
-| `key`                      | [ApiKeyEntity](#apikeyentity-apikey)                          | Nullable     |             |
-| `template`                 | [ActionTemplateEntity](#actiontemplateentity-action_template) | FK, Nullable |             |
-| `image`                    | `Image`                                                       | Nullable     |             |
-| `worker`                   | [WorkerEntity](#workerentity-worker)                          | FK, Nullable |             |
-| `triggerSource`            | `enum`                                                        | Not Null     |             |
-| `trigger`                  | [ActionTriggerEntity](#actiontriggerentity-action_trigger)    | FK, Nullable |             |
-| `triggerUuid`              | `string`                                                      | Nullable     |             |
-| `errorHint`                | `enum`                                                        | Nullable     |             |
-| `resourceUsage`            | `ResourceUsage`                                               | Nullable     |             |
-| `maxMemoryBytes`           | `bigint`                                                      | Nullable     |             |
-| `avgCpuPercent`            | `number`                                                      | Nullable     |             |
-| `efficiencyScore`          | `number`                                                      | Nullable     |             |
+| Column                     | Type                                                                                  | Constraints  | Description                                                                                                                                                                                                                                                                                                                       |
+| :------------------------- | :------------------------------------------------------------------------------------ | :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`                    | `enum`                                                                                | Not Null     |                                                                                                                                                                                                                                                                                                                                   |
+| `severity`                 | `enum`                                                                                | Not Null     | The verdict of the run, orthogonal to `state`. `state` says whether the container reached the end; `severity` says what it found. It is raised by diagnostics reported during the run and by an exit code of 75, and never lowered.                                                                                               |
+| `failureOrigin`            | `enum`                                                                                | Nullable     | Who is responsible for a failure. Null unless `state` is `FAILED`, and null for actions that ran before this was recorded.                                                                                                                                                                                                        |
+| `diagnostics`              | [ActionDiagnosticEntity](#actiondiagnosticentity-action_diagnostic)[]                 | OneToMany    |                                                                                                                                                                                                                                                                                                                                   |
+| `stateTransitions`         | [ActionStateTransitionEntity](#actionstatetransitionentity-action_state_transition)[] | OneToMany    |                                                                                                                                                                                                                                                                                                                                   |
+| `diagnosticCount`          | `integer`                                                                             | Not Null     | Number of distinct diagnostics stored for this action. Denormalised so that the action list can show "3 warnings" without joining the diagnostics table for every row.                                                                                                                                                            |
+| `diagnosticsTruncated`     | `boolean`                                                                             | Not Null     | True when the action reported more distinct diagnostics than are kept and later ones were dropped.                                                                                                                                                                                                                                |
+| `container`                | `json`                                                                                | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `creator`                  | [UserEntity](#userentity-user)                                                        | FK, Not Null |                                                                                                                                                                                                                                                                                                                                   |
+| `state_cause`              | `varchar`                                                                             | Nullable     | The cause as text: the description at write time, or the raw message of an external error. Kept for search and for clients that predate `state_cause_code`.                                                                                                                                                                       |
+| `state_cause_code`         | `varchar(64)`                                                                         | Nullable     | Why the action is in its current state: an `ActionStateCause`, kept as text (see there). Mirrors the latest row of `stateTransitions`.                                                                                                                                                                                            |
+| `state_cause_params`       | `jsonb`                                                                               | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `executionStartedAt`       | `timestamp`                                                                           | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `executionEndedAt`         | `timestamp`                                                                           | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `actionContainerStartedAt` | `timestamp`                                                                           | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `actionContainerExitedAt`  | `timestamp`                                                                           | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `mission`                  | [MissionEntity](#missionentity-mission)                                               | FK, Not Null |                                                                                                                                                                                                                                                                                                                                   |
+| `auditLogs`                | `json`                                                                                | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `exit_code`                | `integer`                                                                             | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `artifact_path`            | `varchar`                                                                             | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `artifacts`                | `enum`                                                                                | Not Null     |                                                                                                                                                                                                                                                                                                                                   |
+| `artifact_size`            | `integer`                                                                             | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `artifact_files`           | `json`                                                                                | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `artifactExpirationDate`   | `timestamp`                                                                           | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `key`                      | [ApiKeyEntity](#apikeyentity-apikey)                                                  | FK, Nullable |                                                                                                                                                                                                                                                                                                                                   |
+| `template`                 | [ActionTemplateEntity](#actiontemplateentity-action_template)                         | FK, Not Null |                                                                                                                                                                                                                                                                                                                                   |
+| `image`                    | `json`                                                                                | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `scriptObject`             | `varchar`                                                                             | Nullable     | Object key of the single-file Python script this action runs, inside the scripts bucket. Null for ordinary actions, which carry their code in their image. When set, the runner hands the container a presigned URL for this object through `KLEINKRAM_SCRIPT_URL`, and the shared `script-runner` image fetches and executes it. |
+| `maxRuntimeHours`          | `double precision`                                                                    | Nullable     | Per-run runtime budget in hours, overriding the template's. Null means "use the template's `maxRuntime`". It can only lower the budget, never raise it, so a caller cannot use it to buy more runtime than the template allows.                                                                                                   |
+| `worker`                   | [WorkerEntity](#workerentity-worker)                                                  | FK, Nullable |                                                                                                                                                                                                                                                                                                                                   |
+| `triggerSource`            | `enum`                                                                                | Not Null     |                                                                                                                                                                                                                                                                                                                                   |
+| `trigger`                  | [ActionTriggerEntity](#actiontriggerentity-action_trigger)                            | FK, Nullable |                                                                                                                                                                                                                                                                                                                                   |
+| `triggerUuid`              | `varchar`                                                                             | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `errorHint`                | `enum`                                                                                | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `resourceUsage`            | `json`                                                                                | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `maxMemoryBytes`           | `bigint`                                                                              | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `avgCpuPercent`            | `double precision`                                                                    | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
+| `efficiencyScore`          | `double precision`                                                                    | Nullable     |                                                                                                                                                                                                                                                                                                                                   |
 
 ---
 
@@ -86,13 +165,46 @@ Defined in: `action/action-runner.entity.ts`
 
 ### Columns
 
-| Column       | Type     | Constraints | Description |
-| :----------- | :------- | :---------- | :---------- |
-| `hostname`   | `string` | Not Null    |             |
-| `version`    | `string` | Not Null    |             |
-| `gitHash`    | `string` | Not Null    |             |
-| `startedAt`  | `Date`   | Not Null    |             |
-| `lastSeenAt` | `Date`   | Not Null    |             |
+| Column       | Type        | Constraints | Description |
+| :----------- | :---------- | :---------- | :---------- |
+| `hostname`   | `varchar`   | Not Null    |             |
+| `version`    | `varchar`   | Not Null    |             |
+| `gitHash`    | `varchar`   | Not Null    |             |
+| `startedAt`  | `timestamp` | Not Null    |             |
+| `lastSeenAt` | `timestamp` | Not Null    |             |
+
+---
+
+<h2 id="actionstatetransitionentity-action_state_transition">ActionStateTransitionEntity (action_state_transition)</h2>
+
+Defined in: `action/action-state-transition.entity.ts`
+
+One change of an action's state, and why it happened.
+
+Rows are only ever appended, by `transitionAction`; together they are the
+timeline shown on the action page. The action itself keeps a copy of the
+latest state and cause so that lists can filter without a join.
+
+### Indices
+
+| Index Definition                                                            |
+| :-------------------------------------------------------------------------- |
+| `@Index('idx_action_state_transition_action', ['actionUuid', 'createdAt'])` |
+
+### Columns
+
+| Column        | Type                                   | Constraints  | Description                                                                                                                     |
+| :------------ | :------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| `uuid`        | `uuid`                                 | PK, Not Null |                                                                                                                                 |
+| `createdAt`   | `timestamptz`                          | Not Null     |                                                                                                                                 |
+| `state`       | `enum`                                 | Not Null     |                                                                                                                                 |
+| `causeCode`   | `varchar(64)`                          | Nullable     | An `ActionStateCause`, kept as text: a newer service may write a code this one does not know yet.                               |
+| `causeParams` | `jsonb`                                | Nullable     |                                                                                                                                 |
+| `message`     | `text`                                 | Nullable     | The raw message if there is one, otherwise the text at write time. Shown only for codes the reader does not know; never parsed. |
+| `action`      | [ActionEntity](#actionentity-action)   | FK, Not Null |                                                                                                                                 |
+| `actionUuid`  | `uuid`                                 | Not Null     |                                                                                                                                 |
+| `actor`       | [UserEntity](#userentity-user) \| null | FK, Nullable | Who caused the change, e.g. who cancelled. Kept when the user is not.                                                           |
+| `actorUuid`   | `uuid`                                 | Nullable     |                                                                                                                                 |
 
 ---
 
@@ -100,24 +212,31 @@ Defined in: `action/action-runner.entity.ts`
 
 Defined in: `action/action-template.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                               |
+| :------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_versioned_action_name', ['name', 'version'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
-| Column         | Type                                   | Constraints  | Description |
-| :------------- | :------------------------------------- | :----------- | :---------- |
-| `image_name`   | `string`                               | Not Null     |             |
-| `name`         | `string`                               | Not Null     |             |
-| `description`  | `string`                               | Not Null     |             |
-| `creator`      | [UserEntity](#userentity-user)         | FK, Not Null |             |
-| `command`      | `string`                               | Nullable     |             |
-| `actions`      | [ActionEntity](#actionentity-action)[] | OneToMany    |             |
-| `version`      | `number`                               | Not Null     |             |
-| `isArchived`   | `boolean`                              | Not Null     |             |
-| `cpuCores`     | `number`                               | Not Null     |             |
-| `cpuMemory`    | `number`                               | Not Null     |             |
-| `gpuMemory`    | `number`                               | Not Null     |             |
-| `maxRuntime`   | `number`                               | Not Null     |             |
-| `entrypoint`   | `string`                               | Nullable     |             |
-| `accessRights` | `enum`                                 | Not Null     |             |
+| Column         | Type                                   | Constraints  | Description                                                                                                                                                                                                                                                                                                                         |
+| :------------- | :------------------------------------- | :----------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `image_name`   | `varchar`                              | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `name`         | `varchar`                              | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `description`  | `varchar`                              | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `creator`      | [UserEntity](#userentity-user)         | FK, Nullable |                                                                                                                                                                                                                                                                                                                                     |
+| `command`      | `varchar`                              | Nullable     |                                                                                                                                                                                                                                                                                                                                     |
+| `actions`      | [ActionEntity](#actionentity-action)[] | OneToMany    |                                                                                                                                                                                                                                                                                                                                     |
+| `version`      | `integer`                              | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `isArchived`   | `boolean`                              | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `isSystem`     | `boolean`                              | Not Null     | True for templates the platform owns rather than a user. The `script-runner` template is infrastructure: every `run-script` execution points at it, so letting one person edit or delete it would break the feature for the whole deployment. System templates are seeded by migration and rejected by the update and delete paths. |
+| `cpuCores`     | `double precision`                     | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `cpuMemory`    | `double precision`                     | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `gpuMemory`    | `double precision`                     | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `maxRuntime`   | `double precision`                     | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
+| `entrypoint`   | `varchar`                              | Nullable     |                                                                                                                                                                                                                                                                                                                                     |
+| `accessRights` | `enum`                                 | Not Null     |                                                                                                                                                                                                                                                                                                                                     |
 
 ---
 
@@ -129,16 +248,16 @@ Defined in: `action/action-trigger.entity.ts`
 
 | Column         | Type                                                          | Constraints  | Description |
 | :------------- | :------------------------------------------------------------ | :----------- | :---------- |
-| `name`         | `string`                                                      | Not Null     |             |
-| `description`  | `string`                                                      | Not Null     |             |
+| `name`         | `varchar`                                                     | Not Null     |             |
+| `description`  | `varchar`                                                     | Not Null     |             |
 | `template`     | [ActionTemplateEntity](#actiontemplateentity-action_template) | FK, Not Null |             |
-| `templateUuid` | `string`                                                      | Not Null     |             |
+| `templateUuid` | `varchar`                                                     | Not Null     |             |
 | `mission`      | [MissionEntity](#missionentity-mission)                       | FK, Not Null |             |
-| `missionUuid`  | `string`                                                      | Not Null     |             |
+| `missionUuid`  | `varchar`                                                     | Not Null     |             |
 | `type`         | `enum`                                                        | Not Null     |             |
-| `config`       | `TriggerConfig`                                               | Not Null     |             |
+| `config`       | `json`                                                        | Not Null     |             |
 | `creator`      | [UserEntity](#userentity-user)                                | FK, Not Null |             |
-| `creatorUuid`  | `string`                                                      | Not Null     |             |
+| `creatorUuid`  | `varchar`                                                     | Not Null     |             |
 
 ---
 
@@ -146,14 +265,20 @@ Defined in: `action/action-trigger.entity.ts`
 
 Defined in: `auth/api-key.entity.ts`
 
+### Indices
+
+| Index Definition                                                                              |
+| :-------------------------------------------------------------------------------------------- |
+| `@Index('unique_apikey_active', ['apikey'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
 | Column     | Type                                    | Constraints  | Description |
 | :--------- | :-------------------------------------- | :----------- | :---------- |
-| `apikey`   | `string`                                | Not Null     |             |
+| `apikey`   | `uuid`                                  | Not Null     |             |
 | `key_type` | `enum`                                  | Not Null     |             |
-| `mission`  | [MissionEntity](#missionentity-mission) | FK, Not Null |             |
-| `action`   | [ActionEntity](#actionentity-action)    | Nullable     |             |
+| `mission`  | [MissionEntity](#missionentity-mission) | FK, Nullable |             |
+| `action`   | [ActionEntity](#actionentity-action)    | OneToOne     |             |
 | `user`     | [UserEntity](#userentity-user)          | FK, Nullable |             |
 | `rights`   | `enum`                                  | Not Null     |             |
 
@@ -163,6 +288,9 @@ Defined in: `auth/api-key.entity.ts`
 
 Defined in: `base-entity.entity.ts`
 
+Base entities class that others inherit from.
+Includes unique UUID, as well as creation/modification/deletion timestamps
+
 ### Indices
 
 | Index Definition               |
@@ -171,12 +299,12 @@ Defined in: `base-entity.entity.ts`
 
 ### Columns
 
-| Column      | Type        | Constraints | Description                                                                           |
-| :---------- | :---------- | :---------- | :------------------------------------------------------------------------------------ |
-| `uuid`      | `uuid (PK)` | Not Null    | Unique UUID for the entity                                                            |
-| `createdAt` | `timestamp` | Not Null    | Timestamp of when the entity was created                                              |
-| `updatedAt` | `timestamp` | Not Null    | Timestamp of when the entity was last updated                                         |
-| `deletedAt` | `Date`      | Nullable    | Timestamp of when the entity was deleted. This field is used to soft-delete entities. |
+| Column      | Type        | Constraints  | Description                                                                           |
+| :---------- | :---------- | :----------- | :------------------------------------------------------------------------------------ |
+| `uuid`      | `uuid`      | PK, Not Null | Unique UUID for the entity                                                            |
+| `createdAt` | `timestamp` | Not Null     | Timestamp of when the entity was created                                              |
+| `updatedAt` | `timestamp` | Not Null     | Timestamp of when the entity was last updated                                         |
+| `deletedAt` | `timestamp` | Nullable     | Timestamp of when the entity was deleted. This field is used to soft-delete entities. |
 
 ---
 
@@ -184,41 +312,47 @@ Defined in: `base-entity.entity.ts`
 
 Defined in: `category/category.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                                   |
+| :----------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_category_name_per_project', ['name', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
-| Column    | Type                                    | Constraints  | Description |
-| :-------- | :-------------------------------------- | :----------- | :---------- |
-| `name`    | `string`                                | Not Null     |             |
-| `project` | [ProjectEntity](#projectentity-project) | FK, Nullable |             |
-| `files`   | [FileEntity](#fileentity-file_entity)[] | ManyToMany   |             |
-| `creator` | [UserEntity](#userentity-user)          | FK, Nullable |             |
+| Column        | Type                                    | Constraints  | Description                                                                                                         |
+| :------------ | :-------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------ |
+| `name`        | `varchar`                               | Not Null     |                                                                                                                     |
+| `description` | `varchar`                               | Not Null     | Optional, human readable explanation of what the category is used for. Empty string if no description was provided. |
+| `project`     | [ProjectEntity](#projectentity-project) | FK, Nullable |                                                                                                                     |
+| `files`       | [FileEntity](#fileentity-fileentity)[]  | ManyToMany   |                                                                                                                     |
+| `creator`     | [UserEntity](#userentity-user)          | FK, Nullable |                                                                                                                     |
 
 ---
 
-<h2 id="fileentity-file_entity">FileEntity (file_entity)</h2>
+<h2 id="fileentity-fileentity">FileEntity (FileEntity)</h2>
 
 Defined in: `file/file.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                                   |
+| :----------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_file_name_per_mission', ['filename', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
-| Column                    | Type                                         | Constraints  | Description                                                                                                         |
-| :------------------------ | :------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------ |
-| `mission`                 | [MissionEntity](#missionentity-mission)      | FK, Nullable |                                                                                                                     |
-| `date`                    | `Date`                                       | Not Null     | The date the file is sorted and filtered by. Mirrors `recordingStartDate` once known, otherwise the upload time.    |
-| `recordingStartDate`      | `timestamp`                                  | Nullable     | Timestamp of the first message in the recording. Null while unknown.                                                |
-| `recordingEndDate`        | `timestamp`                                  | Nullable     | Timestamp of the last message in the recording. Null while unknown.                                                 |
-| `recordingTimesCheckedAt` | `timestamp`                                  | Nullable     | When the recording window of this file was last looked for, whether or not one was found.                           |
-| `topics`                  | [TopicEntity](#topicentity-topic)[]          | OneToMany    |                                                                                                                     |
-| `filename`                | `string`                                     | Not Null     |                                                                                                                     |
-| `size`                    | `bigint`                                     | Nullable     |                                                                                                                     |
-| `creator`                 | [UserEntity](#userentity-user)               | FK, Nullable | The user who uploaded the file.                                                                                     |
-| `type`                    | `enum`                                       | Not Null     |                                                                                                                     |
-| `state`                   | `enum`                                       | Not Null     |                                                                                                                     |
-| `hash`                    | `string`                                     | Nullable     |                                                                                                                     |
-| `categories`              | [CategoryEntity](#categoryentity-category)[] | ManyToMany   |                                                                                                                     |
-| `parent`                  | [FileEntity](#fileentity-file_entity)        | FK, Nullable | The parent file this file was derived from. e.g., If this is a .mcap converted from a .bag, the .bag is the parent. |
-| `derivedFiles`            | [FileEntity](#fileentity-file_entity)[]      | OneToMany    | Files derived from this file.                                                                                       |
-| `origin`                  | `enum`                                       | Nullable     |                                                                                                                     |
+| Column              | Type                                                                | Constraints  | Description                                                                                                                                                                                                                                                                          |
+| :------------------ | :------------------------------------------------------------------ | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mission`           | [MissionEntity](#missionentity-mission)                             | FK, Not Null | The mission the file belongs to.                                                                                                                                                                                                                                                     |
+| `filename`          | `varchar`                                                           | Not Null     |                                                                                                                                                                                                                                                                                      |
+| `creator`           | [UserEntity](#userentity-user)                                      | FK, Not Null | The user who created the file entry.                                                                                                                                                                                                                                                 |
+| `activeVersion`     | [FileVersionEntity](#fileversionentity-file_version_entity) \| null | FK, Nullable | The version the file currently resolves to: what it is listed, previewed and downloaded as. A version that is still being uploaded is not active; it takes over once its upload is confirmed. The constraint is deferred because the two rows point at each other, see `insertFile`. |
+| `activeVersionUuid` | `uuid`                                                              | Nullable     |                                                                                                                                                                                                                                                                                      |
+| `versions`          | [FileVersionEntity](#fileversionentity-file_version_entity)[]       | OneToMany    | All versions belonging to this file.                                                                                                                                                                                                                                                 |
+| `categories`        | [CategoryEntity](#categoryentity-category)[]                        | ManyToMany   |                                                                                                                                                                                                                                                                                      |
+| `parent`            | [FileEntity](#fileentity-fileentity)                                | FK, Nullable | The parent file this file was derived from. e.g., If this is a .mcap converted from a .bag, the .bag is the parent.                                                                                                                                                                  |
+| `derivedFiles`      | [FileEntity](#fileentity-fileentity)[]                              | OneToMany    | Files derived from this file.                                                                                                                                                                                                                                                        |
 
 ---
 
@@ -236,15 +370,47 @@ Defined in: `file/file-event.entity.ts`
 
 | Column             | Type                                    | Constraints  | Description                                                                                                         |
 | :----------------- | :-------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------ |
-| `uuid`             | `string`                                | Not Null     |                                                                                                                     |
-| `createdAt`        | `timestamp`                             | Not Null     |                                                                                                                     |
+| `uuid`             | `uuid`                                  | PK, Not Null |                                                                                                                     |
+| `createdAt`        | `timestamptz`                           | Not Null     |                                                                                                                     |
 | `type`             | `enum`                                  | Not Null     |                                                                                                                     |
 | `details`          | `jsonb`                                 | Not Null     | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" } |
-| `filenameSnapshot` | `string`                                | Not Null     | Snapshot of the filename at the time of the event. Useful if the FileEntity is deleted later.                       |
+| `filenameSnapshot` | `varchar`                               | Not Null     | Snapshot of the filename at the time of the event. Useful if the FileEntity is deleted later.                       |
 | `actor`            | [UserEntity](#userentity-user)          | FK, Nullable |                                                                                                                     |
-| `file`             | [FileEntity](#fileentity-file_entity)   | FK, Nullable | Relation to the file. CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.                 |
+| `file`             | [FileEntity](#fileentity-fileentity)    | FK, Nullable | Relation to the file. CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.                 |
 | `mission`          | [MissionEntity](#missionentity-mission) | FK, Nullable | Relation to Mission. Useful for filtering logs by mission even if the file is gone.                                 |
 | `action`           | [ActionEntity](#actionentity-action)    | FK, Nullable |                                                                                                                     |
+
+---
+
+<h2 id="fileversionentity-file_version_entity">FileVersionEntity (file_version_entity)</h2>
+
+Defined in: `file/file-version.entity.ts`
+
+### Indices
+
+| Index Definition                                                                                                       |
+| :--------------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_file_version_number', ['fileUuid', 'versionNumber'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
+### Columns
+
+| Column                    | Type                                 | Constraints  | Description                                                                                                                                                                                                                                                                                                                                                                    |
+| :------------------------ | :----------------------------------- | :----------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file`                    | [FileEntity](#fileentity-fileentity) | FK, Not Null |                                                                                                                                                                                                                                                                                                                                                                                |
+| `fileUuid`                | `uuid`                               | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                |
+| `versionNumber`           | `integer`                            | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                |
+| `date`                    | `timestamp`                          | Not Null     | The date the file version is sorted and filtered by. It mirrors `recordingStartDate` as soon as the recording times are known and falls back to the upload time for files we cannot extract a recording start from (e.g. configs). Use `recordingStartDate` whenever you need to know whether a date really comes from the recorded data, and `createdAt` for the upload time. |
+| `recordingStartDate`      | `timestamp`                          | Nullable     | Timestamp of the first message in the recording. `null` while unknown (not yet extracted, or not a recording at all).                                                                                                                                                                                                                                                          |
+| `recordingEndDate`        | `timestamp`                          | Nullable     | Timestamp of the last message in the recording. Together with `recordingStartDate` this gives the wall-clock length of the recording.                                                                                                                                                                                                                                          |
+| `recordingTimesCheckedAt` | `timestamp`                          | Nullable     | When the recording window of this file was last looked for, whether or not one was found. It is what lets the backfill rotate through its backlog instead of retrying the same unreadable files forever.                                                                                                                                                                       |
+| `topicStatsVersion`       | `integer`                            | Not Null     | Version of the per-topic statistics (first and last seen, chunk count, coverage, frequency) the topics of this file version were computed with. 0 means never. The topic stats backfill recomputes everything below the current version, see `TOPIC_STATS_VERSION`. A file whose index could not be read still gets the version, with the statistics left null.                |
+| `size`                    | `bigint`                             | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                |
+| `type`                    | `enum`                               | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                |
+| `state`                   | `enum`                               | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                |
+| `stateComment`            | `text`                               | Nullable     | Diagnostic message when the state is not OK.                                                                                                                                                                                                                                                                                                                                   |
+| `hash`                    | `varchar`                            | Nullable     |                                                                                                                                                                                                                                                                                                                                                                                |
+| `origin`                  | `enum`                               | Nullable     |                                                                                                                                                                                                                                                                                                                                                                                |
+| `topics`                  | [TopicEntity](#topicentity-topic)[]  | OneToMany    |                                                                                                                                                                                                                                                                                                                                                                                |
 
 ---
 
@@ -258,7 +424,7 @@ Defined in: `auth/group-membership.entity.ts`
 | :--------------- | :--------------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `accessGroup`    | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Nullable |                                                                                                                                                                                                                                                                      |
 | `user`           | [UserEntity](#userentity-user)                       | FK, Nullable |                                                                                                                                                                                                                                                                      |
-| `expirationDate` | `Date`                                               | Nullable     | The expiration date of the group membership. If the expiration data is set, the user will be treated as if they were not part of the group after the expiration date. If the expiration date is not set, the user will be treated as part of the group indefinitely. |
+| `expirationDate` | `timestamp`                                          | Nullable     | The expiration date of the group membership. If the expiration data is set, the user will be treated as if they were not part of the group after the expiration date. If the expiration date is not set, the user will be treated as part of the group indefinitely. |
 | `canEditGroup`   | `boolean`                                            | Not Null     | If the user is a group admin, they can manage the group. Group admins can add and remove users from the group.                                                                                                                                                       |
 
 ---
@@ -271,34 +437,50 @@ Defined in: `file/ingestion-job.entity.ts`
 
 | Column               | Type                                    | Constraints  | Description                                                                                                                                                                 |
 | :------------------- | :-------------------------------------- | :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `identifier`         | `string`                                | Not Null     | The unique identifier of the file. This is the Google Drive ID for files imported from Google Drive or the UUID for file entities created in the system for files uploaded. |
-| `displayName`        | `string`                                | Not Null     | The name of the file as displayed to the user in the queue list                                                                                                             |
+| `identifier`         | `varchar`                               | Not Null     | The unique identifier of the file. This is the Google Drive ID for files imported from Google Drive or the UUID for file entities created in the system for files uploaded. |
+| `displayName`        | `varchar`                               | Not Null     | The name of the file as displayed to the user in the queue list                                                                                                             |
 | `state`              | `enum`                                  | Not Null     |                                                                                                                                                                             |
 | `mission`            | [MissionEntity](#missionentity-mission) | FK, Nullable |                                                                                                                                                                             |
 | `location`           | `enum`                                  | Not Null     |                                                                                                                                                                             |
-| `processingDuration` | `number`                                | Nullable     |                                                                                                                                                                             |
-| `errorMessage`       | `string`                                | Nullable     | Error message if the ingestion failed.                                                                                                                                      |
+| `processingDuration` | `integer`                               | Nullable     |                                                                                                                                                                             |
+| `errorMessage`       | `varchar`                               | Nullable     | Error message if the ingestion failed.                                                                                                                                      |
 | `creator`            | [UserEntity](#userentity-user)          | FK, Nullable |                                                                                                                                                                             |
-| `file`               | [FileEntity](#fileentity-file_entity)   | FK, Nullable | Link to the actual FileEntity once created. This allows us to easily join Queue -> File. CHANGED: onDelete set to CASCADE to delete this job if the file is deleted.        |
+| `file`               | [FileEntity](#fileentity-fileentity)    | FK, Nullable | Link to the actual FileEntity once created. This allows us to easily join Queue -> File. CHANGED: onDelete set to CASCADE to delete this job if the file is deleted.        |
 
 ---
 
-<h2 id="metadataentity-tag">MetadataEntity (tag)</h2>
+<h2 id="metadataentity-metadata">MetadataEntity (metadata)</h2>
 
 Defined in: `metadata/metadata.entity.ts`
 
 ### Columns
 
-| Column           | Type                                     | Constraints  | Description |
-| :--------------- | :--------------------------------------- | :----------- | :---------- |
-| `value_string`   | `string`                                 | Nullable     |             |
-| `value_number`   | `number`                                 | Nullable     |             |
-| `value_boolean`  | `boolean`                                | Nullable     |             |
-| `value_date`     | `Date`                                   | Nullable     |             |
-| `value_location` | `string`                                 | Nullable     |             |
-| `mission`        | [MissionEntity](#missionentity-mission)  | FK, Nullable |             |
-| `tagType`        | [TagTypeEntity](#tagtypeentity-tag_type) | FK, Nullable |             |
-| `creator`        | [UserEntity](#userentity-user)           | FK, Nullable |             |
+| Column           | Type                                                    | Constraints  | Description |
+| :--------------- | :------------------------------------------------------ | :----------- | :---------- |
+| `value_string`   | `varchar`                                               | Nullable     |             |
+| `value_number`   | `double precision`                                      | Nullable     |             |
+| `value_boolean`  | `boolean`                                               | Nullable     |             |
+| `value_date`     | `timestamp`                                             | Nullable     |             |
+| `value_location` | `varchar`                                               | Nullable     |             |
+| `mission`        | [MissionEntity](#missionentity-mission)                 | FK, Nullable |             |
+| `metadataType`   | [MetadataTypeEntity](#metadatatypeentity-metadata_type) | FK, Nullable |             |
+| `creator`        | [UserEntity](#userentity-user)                          | FK, Nullable |             |
+
+---
+
+<h2 id="metadatatypeentity-metadata_type">MetadataTypeEntity (metadata_type)</h2>
+
+Defined in: `metadata/metadata-type.entity.ts`
+
+### Columns
+
+| Column        | Type                                         | Constraints | Description |
+| :------------ | :------------------------------------------- | :---------- | :---------- |
+| `name`        | `varchar`                                    | Not Null    |             |
+| `description` | `varchar`                                    | Nullable    |             |
+| `datatype`    | `enum`                                       | Not Null    |             |
+| `projects`    | [ProjectEntity](#projectentity-project)[]    | ManyToMany  |             |
+| `metadata`    | [MetadataEntity](#metadataentity-metadata)[] | OneToMany   |             |
 
 ---
 
@@ -311,8 +493,8 @@ Defined in: `auth/mission-access.entity.ts`
 | Column        | Type                                                 | Constraints  | Description |
 | :------------ | :--------------------------------------------------- | :----------- | :---------- |
 | `rights`      | `enum`                                               | Not Null     |             |
-| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Nullable |             |
-| `mission`     | [MissionEntity](#missionentity-mission)              | FK, Nullable |             |
+| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Not Null |             |
+| `mission`     | [MissionEntity](#missionentity-mission)              | FK, Not Null |             |
 
 ---
 
@@ -320,19 +502,25 @@ Defined in: `auth/mission-access.entity.ts`
 
 Defined in: `mission/mission.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                                  |
+| :---------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_mission_name_per_project', ['name', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
 | Column             | Type                                                         | Constraints  | Description |
 | :----------------- | :----------------------------------------------------------- | :----------- | :---------- |
-| `name`             | `string`                                                     | Not Null     |             |
-| `project`          | [ProjectEntity](#projectentity-project)                      | FK, Nullable |             |
-| `files`            | [FileEntity](#fileentity-file_entity)[]                      | OneToMany    |             |
+| `name`             | `varchar`                                                    | Not Null     |             |
+| `project`          | [ProjectEntity](#projectentity-project)                      | FK, Not Null |             |
+| `files`            | [FileEntity](#fileentity-fileentity)[]                       | OneToMany    |             |
 | `actions`          | [ActionEntity](#actionentity-action)[]                       | OneToMany    |             |
 | `ingestionJobs`    | [IngestionJobEntity](#ingestionjobentity-ingestion_job)[]    | OneToMany    |             |
-| `creator`          | [UserEntity](#userentity-user)                               | FK, Nullable |             |
+| `creator`          | [UserEntity](#userentity-user)                               | FK, Not Null |             |
 | `api_keys`         | [ApiKeyEntity](#apikeyentity-apikey)[]                       | OneToMany    |             |
 | `mission_accesses` | [MissionAccessEntity](#missionaccessentity-mission_access)[] | OneToMany    |             |
-| `tags`             | [MetadataEntity](#metadataentity-tag)[]                      | OneToMany    |             |
+| `metadata`         | [MetadataEntity](#metadataentity-metadata)[]                 | OneToMany    |             |
 
 ---
 
@@ -345,8 +533,8 @@ Defined in: `auth/project-access.entity.ts`
 | Column        | Type                                                 | Constraints  | Description |
 | :------------ | :--------------------------------------------------- | :----------- | :---------- |
 | `rights`      | `enum`                                               | Not Null     |             |
-| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Nullable |             |
-| `project`     | [ProjectEntity](#projectentity-project)              | FK, Nullable |             |
+| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Not Null |             |
+| `project`     | [ProjectEntity](#projectentity-project)              | FK, Not Null |             |
 
 ---
 
@@ -354,34 +542,115 @@ Defined in: `auth/project-access.entity.ts`
 
 Defined in: `project/project.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                  |
+| :------------------------------------------------------------------------------------------------ |
+| `@Index('unique_project_name_active', ['name'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
-| Column             | Type                                                         | Constraints  | Description                                                                                                   |
-| :----------------- | :----------------------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------ |
-| `name`             | `string`                                                     | Not Null     | The name of the project. This is the name that will be displayed in the UI. The name must be globally unique. |
-| `missions`         | [MissionEntity](#missionentity-mission)[]                    | OneToMany    |                                                                                                               |
-| `project_accesses` | [ProjectAccessEntity](#projectaccessentity-project_access)[] | OneToMany    |                                                                                                               |
-| `description`      | `string`                                                     | Not Null     |                                                                                                               |
-| `creator`          | [UserEntity](#userentity-user)                               | FK, Nullable |                                                                                                               |
-| `requiredTags`     | [TagTypeEntity](#tagtypeentity-tag_type)[]                   | ManyToMany   |                                                                                                               |
-| `categories`       | [CategoryEntity](#categoryentity-category)[]                 | OneToMany    |                                                                                                               |
-| `autoConvert`      | `boolean`                                                    | Nullable     |                                                                                                               |
+| Column                   | Type                                                         | Constraints  | Description                                                                                                                               |
+| :----------------------- | :----------------------------------------------------------- | :----------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                   | `varchar`                                                    | Not Null     | The name of the project. This is the name that will be displayed in the UI. The name must be unique among active (non-deleted) projects.  |
+| `missions`               | [MissionEntity](#missionentity-mission)[]                    | OneToMany    |                                                                                                                                           |
+| `project_accesses`       | [ProjectAccessEntity](#projectaccessentity-project_access)[] | OneToMany    |                                                                                                                                           |
+| `description`            | `varchar`                                                    | Not Null     |                                                                                                                                           |
+| `creator`                | [UserEntity](#userentity-user)                               | FK, Not Null |                                                                                                                                           |
+| `requiredMetadataTypes`  | [MetadataTypeEntity](#metadatatypeentity-metadata_type)[]    | ManyToMany   |                                                                                                                                           |
+| `categories`             | [CategoryEntity](#categoryentity-category)[]                 | OneToMany    |                                                                                                                                           |
+| `autoConvert`            | `boolean`                                                    | Not Null     |                                                                                                                                           |
+| `foxglovePreviewEnabled` | `boolean`                                                    | Not Null     | Whether the Preview tab of the project's missions shows its files in an embedded Foxglove viewer. Signed Foxglove links are not affected. |
+| `stars`                  | [ProjectStarEntity](#projectstarentity-project_star)[]       | OneToMany    |                                                                                                                                           |
 
 ---
 
-<h2 id="tagtypeentity-tag_type">TagTypeEntity (tag_type)</h2>
+<h2 id="projectstarentity-project_star">ProjectStarEntity (project_star)</h2>
 
-Defined in: `tagType/tag-type.entity.ts`
+Defined in: `project/project-star.entity.ts`
+
+A star marks a project as a favorite of a single user.
+
+Stars are a per-user preference, not an access right: starring a project
+neither grants nor requires more than READ access, and the star is only ever
+visible to the user who created it.
+
+Stars are removed for good when a user un-stars a project (there is nothing
+worth restoring), so the uniqueness constraint below only has to consider
+live rows.
+
+### Indices
+
+| Index Definition                                                                                               |
+| :------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_project_star_per_user', ['user', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
 
 ### Columns
 
-| Column        | Type                                      | Constraints | Description |
-| :------------ | :---------------------------------------- | :---------- | :---------- |
-| `name`        | `string`                                  | Not Null    |             |
-| `description` | `string`                                  | Nullable    |             |
-| `datatype`    | `enum`                                    | Not Null    |             |
-| `project`     | [ProjectEntity](#projectentity-project)[] | ManyToMany  |             |
-| `tags`        | [MetadataEntity](#metadataentity-tag)[]   | OneToMany   |             |
+| Column    | Type                                    | Constraints  | Description |
+| :-------- | :-------------------------------------- | :----------- | :---------- |
+| `user`    | [UserEntity](#userentity-user)          | FK, Not Null |             |
+| `project` | [ProjectEntity](#projectentity-project) | FK, Not Null |             |
+
+---
+
+<h2 id="sessionentity-user_session">SessionEntity (user_session)</h2>
+
+Defined in: `auth/session.entity.ts`
+
+One login of a user, in the web app or the CLI.
+
+The refresh token of a session is never stored: it is derived from the
+session, its `generation` and `secret` with an HMAC keyed by the server's
+JWT secret, see `SessionService`. Every refresh increases the generation,
+so a copied old refresh token is detected and ends the session.
+
+Access tokens name their session (`sid`), so revoking a session takes
+effect on the next request.
+
+### Indices
+
+| Index Definition                                             |
+| :----------------------------------------------------------- |
+| `@Index('idx_user_session_user', ['userUuid', 'revokedAt'])` |
+
+### Columns
+
+| Column          | Type                           | Constraints  | Description                                                                                                                                                                                                                                               |
+| :-------------- | :----------------------------- | :----------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`          | `uuid`                         | PK, Not Null |                                                                                                                                                                                                                                                           |
+| `user`          | [UserEntity](#userentity-user) | FK, Not Null |                                                                                                                                                                                                                                                           |
+| `userUuid`      | `uuid`                         | Not Null     |                                                                                                                                                                                                                                                           |
+| `kind`          | `enum`                         | Not Null     |                                                                                                                                                                                                                                                           |
+| `name`          | `varchar(255)`                 | Nullable     | Browser or host name, shown in the list of sessions.                                                                                                                                                                                                      |
+| `platform`      | `varchar(255)`                 | Nullable     | Operating system, shown in the list of sessions.                                                                                                                                                                                                          |
+| `clientVersion` | `varchar(64)`                  | Nullable     | CLI or web app version that started the session.                                                                                                                                                                                                          |
+| `createdAt`     | `timestamptz`                  | Not Null     |                                                                                                                                                                                                                                                           |
+| `lastUsedAt`    | `timestamptz`                  | Not Null     | Last refresh; the idle limit counts from here.                                                                                                                                                                                                            |
+| `expiresAt`     | `timestamptz`                  | Not Null     | Absolute end of the session, no matter how actively it is used.                                                                                                                                                                                           |
+| `revokedAt`     | `timestamptz`                  | Nullable     |                                                                                                                                                                                                                                                           |
+| `revokedReason` | `varchar(32)`                  | Nullable     | Why the session ended early, e.g. `logout`, `user`, `reuse`.                                                                                                                                                                                              |
+| `rotating`      | `boolean`                      | Not Null     | Whether refresh tokens of this session rotate. Set once the client is known to store rotated tokens (web app, CLI 0.67+) and never switched off again, so a caller cannot opt out of rotation (and its reuse detection) by sending an old client version. |
+| `generation`    | `integer`                      | Not Null     | Number of the current refresh token, increased on every rotation.                                                                                                                                                                                         |
+| `rotatedAt`     | `timestamptz`                  | Nullable     | When the current refresh token replaced the previous one.                                                                                                                                                                                                 |
+| `secret`        | `varchar(64)`                  | Not Null     | Per-session input to the refresh token HMAC.                                                                                                                                                                                                              |
+
+---
+
+<h2 id="systemsettingentity-system_setting">SystemSettingEntity (system_setting)</h2>
+
+Defined in: `system/system-setting.entity.ts`
+
+Instance-wide settings that admins change at runtime, one row per key.
+A missing row means the setting has its default value.
+
+### Columns
+
+| Column      | Type          | Constraints  | Description |
+| :---------- | :------------ | :----------- | :---------- |
+| `key`       | `varchar(64)` | PK, Not Null |             |
+| `value`     | `jsonb`       | Not Null     |             |
+| `updatedAt` | `timestamptz` | Not Null     |             |
 
 ---
 
@@ -391,14 +660,19 @@ Defined in: `topic/topic.entity.ts`
 
 ### Columns
 
-| Column            | Type                                  | Constraints  | Description |
-| :---------------- | :------------------------------------ | :----------- | :---------- |
-| `name`            | `string`                              | Not Null     |             |
-| `type`            | `string`                              | Not Null     |             |
-| `nrMessages`      | `bigint`                              | Nullable     |             |
-| `messageEncoding` | `string`                              | Not Null     |             |
-| `frequency`       | `number`                              | Not Null     |             |
-| `file`            | [FileEntity](#fileentity-file_entity) | FK, Nullable |             |
+| Column            | Type                                                        | Constraints  | Description                                                                                                                                                                                                                                                                                                                                                                                                   |
+| :---------------- | :---------------------------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`            | `varchar`                                                   | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `type`            | `varchar`                                                   | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `nrMessages`      | `bigint`                                                    | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `messageEncoding` | `varchar`                                                   | Not Null     |                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `frequency`       | `double precision`                                          | Nullable     | Messages per second between `firstSeen` and `lastSeen`, not over the whole recording. Null when the topic has no rate: a single message, a zero span, no message counts, or a one-shot topic (fewer than five chunks, in a file of at least five). Where the per-topic span is unknown (db3, MCAPs without message indexes, files not yet backfilled) it is still the message count over the whole recording. |
+| `firstSeen`       | `timestamptz`                                               | Nullable     | Start of the first chunk that holds the topic. Accurate to one chunk; null while unknown (see `FileVersionEntity.topicStatsVersion`).                                                                                                                                                                                                                                                                         |
+| `lastSeen`        | `timestamptz`                                               | Nullable     | End of the last chunk that holds the topic, null while unknown.                                                                                                                                                                                                                                                                                                                                               |
+| `chunkCount`      | `integer`                                                   | Nullable     | Chunks with at least one message of the topic, null while unknown.                                                                                                                                                                                                                                                                                                                                            |
+| `coverage`        | `jsonb`                                                     | Nullable     | Where the topic has data, as `[startMs, endMs]` spans in milliseconds since the file's recording start. Null while unknown.                                                                                                                                                                                                                                                                                   |
+| `fileVersion`     | [FileVersionEntity](#fileversionentity-file_version_entity) | FK, Nullable | Topics are extracted from the bytes of one concrete file version, so they hang off `FileVersionEntity` rather than off the logical file. Set `fileVersionUuid` explicitly when creating a topic.                                                                                                                                                                                                              |
+| `fileVersionUuid` | `uuid`                                                      | Nullable     |                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ---
 
@@ -408,25 +682,26 @@ Defined in: `user/user.entity.ts`
 
 ### Columns
 
-| Column             | Type                                                               | Constraints | Description                                                                                                                                                                                                           |
-| :----------------- | :----------------------------------------------------------------- | :---------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`             | `string`                                                           | Not Null    | The name of the user. This is the name that will be displayed in the UI. The name gets automatically extracted from the oauth provider. @example 'John Doe'                                                           |
-| `email`            | `string`                                                           | Nullable    | The email of the user. This is the email that will be displayed in the UI. The email gets automatically extracted from the oauth provider. @example 'john.doe@example.com' The email is unique and cannot be changed. |
-| `role`             | `enum`                                                             | Nullable    | The role of the user. The role determines what the user can do in the application. @example 'USER' @see UserRole                                                                                                      |
-| `hidden`           | `boolean`                                                          | Nullable    | A hidden user is not returned in any search queries. Hidden users may still be accessed by their UUID (e.g., when listing group memberships).                                                                         |
-| `avatarUrl`        | `string`                                                           | Nullable    | The avatar url of the user. This is the url of the avatar that will be displayed in the UI. The avatar url gets automatically extracted from the oauth provider. @example 'https://example.com/avatar.jpg'            |
-| `account`          | [AccountEntity](#accountentity-account)                            | Nullable    |                                                                                                                                                                                                                       |
-| `memberships`      | [GroupMembershipEntity](#groupmembershipentity-group_membership)[] | OneToMany   |                                                                                                                                                                                                                       |
-| `projects`         | [ProjectEntity](#projectentity-project)[]                          | OneToMany   |                                                                                                                                                                                                                       |
-| `missions`         | [MissionEntity](#missionentity-mission)[]                          | OneToMany   |                                                                                                                                                                                                                       |
-| `files`            | [FileEntity](#fileentity-file_entity)[]                            | OneToMany   |                                                                                                                                                                                                                       |
-| `queues`           | [IngestionJobEntity](#ingestionjobentity-ingestion_job)[]          | OneToMany   |                                                                                                                                                                                                                       |
-| `submittedActions` | [ActionEntity](#actionentity-action)[]                             | OneToMany   |                                                                                                                                                                                                                       |
-| `templates`        | [ActionTemplateEntity](#actiontemplateentity-action_template)[]    | OneToMany   |                                                                                                                                                                                                                       |
-| `tags`             | [MetadataEntity](#metadataentity-tag)[]                            | OneToMany   |                                                                                                                                                                                                                       |
-| `api_keys`         | [ApiKeyEntity](#apikeyentity-apikey)[]                             | OneToMany   |                                                                                                                                                                                                                       |
-| `categories`       | [CategoryEntity](#categoryentity-category)[]                       | OneToMany   |                                                                                                                                                                                                                       |
-| `triggers`         | [ActionTriggerEntity](#actiontriggerentity-action_trigger)[]       | OneToMany   |                                                                                                                                                                                                                       |
+| Column             | Type                                                               | Constraints      | Description                                                                                                                                                                                                           |
+| :----------------- | :----------------------------------------------------------------- | :--------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`             | `varchar`                                                          | Not Null         | The name of the user. This is the name that will be displayed in the UI. The name gets automatically extracted from the oauth provider. @example 'John Doe'                                                           |
+| `email`            | `varchar`                                                          | Unique, Not Null | The email of the user. This is the email that will be displayed in the UI. The email gets automatically extracted from the oauth provider. @example 'john.doe@example.com' The email is unique and cannot be changed. |
+| `role`             | `enum`                                                             | Not Null         | The role of the user. The role determines what the user can do in the application. @example 'USER' @see UserRole                                                                                                      |
+| `hidden`           | `boolean`                                                          | Not Null         | A hidden user is not returned in any search queries. Hidden users may still be accessed by their UUID (e.g., when listing group memberships).                                                                         |
+| `avatarUrl`        | `varchar`                                                          | Nullable         | The avatar url of the user. This is the url of the avatar that will be displayed in the UI. The avatar url gets automatically extracted from the oauth provider. @example 'https://example.com/avatar.jpg'            |
+| `account`          | [AccountEntity](#accountentity-account)                            | FK, Nullable     |                                                                                                                                                                                                                       |
+| `memberships`      | [GroupMembershipEntity](#groupmembershipentity-group_membership)[] | OneToMany        |                                                                                                                                                                                                                       |
+| `projects`         | [ProjectEntity](#projectentity-project)[]                          | OneToMany        |                                                                                                                                                                                                                       |
+| `starredProjects`  | [ProjectStarEntity](#projectstarentity-project_star)[]             | OneToMany        |                                                                                                                                                                                                                       |
+| `missions`         | [MissionEntity](#missionentity-mission)[]                          | OneToMany        |                                                                                                                                                                                                                       |
+| `files`            | [FileEntity](#fileentity-fileentity)[]                             | OneToMany        |                                                                                                                                                                                                                       |
+| `queues`           | [IngestionJobEntity](#ingestionjobentity-ingestion_job)[]          | OneToMany        |                                                                                                                                                                                                                       |
+| `submittedActions` | [ActionEntity](#actionentity-action)[]                             | OneToMany        |                                                                                                                                                                                                                       |
+| `templates`        | [ActionTemplateEntity](#actiontemplateentity-action_template)[]    | OneToMany        |                                                                                                                                                                                                                       |
+| `metadata`         | [MetadataEntity](#metadataentity-metadata)[]                       | OneToMany        |                                                                                                                                                                                                                       |
+| `api_keys`         | [ApiKeyEntity](#apikeyentity-apikey)[]                             | OneToMany        |                                                                                                                                                                                                                       |
+| `categories`       | [CategoryEntity](#categoryentity-category)[]                       | OneToMany        |                                                                                                                                                                                                                       |
+| `triggers`         | [ActionTriggerEntity](#actiontriggerentity-action_trigger)[]       | OneToMany        |                                                                                                                                                                                                                       |
 
 ---
 
@@ -434,19 +709,25 @@ Defined in: `user/user.entity.ts`
 
 Defined in: `worker/worker.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                             |
+| :----------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_worker_identifier_active', ['identifier'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
 | Column       | Type                                   | Constraints | Description |
 | :----------- | :------------------------------------- | :---------- | :---------- |
-| `identifier` | `string`                               | Not Null    |             |
-| `hostname`   | `string`                               | Not Null    |             |
-| `cpuMemory`  | `number`                               | Not Null    |             |
-| `gpuModel`   | `string`                               | Nullable    |             |
-| `gpuMemory`  | `number`                               | Not Null    |             |
-| `cpuCores`   | `number`                               | Not Null    |             |
-| `cpuModel`   | `string`                               | Not Null    |             |
-| `storage`    | `number`                               | Not Null    |             |
-| `lastSeen`   | `Date`                                 | Not Null    |             |
+| `identifier` | `varchar`                              | Not Null    |             |
+| `hostname`   | `varchar`                              | Not Null    |             |
+| `cpuMemory`  | `double precision`                     | Not Null    |             |
+| `gpuModel`   | `varchar`                              | Nullable    |             |
+| `gpuMemory`  | `double precision`                     | Not Null    |             |
+| `cpuCores`   | `integer`                              | Not Null    |             |
+| `cpuModel`   | `varchar`                              | Not Null    |             |
+| `storage`    | `integer`                              | Not Null    |             |
+| `lastSeen`   | `timestamp`                            | Not Null    |             |
 | `reachable`  | `boolean`                              | Not Null    |             |
 | `actions`    | [ActionEntity](#actionentity-action)[] | OneToMany   |             |
 
