@@ -202,7 +202,7 @@ def test_cli_changed_file_fails(runner, cli, files, verbose):
     assert result.exit_code == 1, result.output
     assert "1 file(s) were NOT uploaded" in result.stderr
     assert f"  {changed}\n" in result.stderr
-    assert "klein file delete" in result.stderr
+    assert "--new-version" in result.stderr
     assert "could not be compared" in result.stderr
     assert f"  {busy}\n" in result.stderr
 
