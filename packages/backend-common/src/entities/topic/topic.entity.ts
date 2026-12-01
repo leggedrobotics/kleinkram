@@ -1,6 +1,6 @@
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
-import { FileEntity } from '@backend-common/entities/file/file.entity';
-import { Column, Entity, ManyToOne } from 'typeorm';
+import { FileVersionEntity } from '@backend-common/entities/file/file-version.entity';
+import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
 
 @Entity({ name: 'topic' })
 export class TopicEntity extends BaseEntity {
@@ -38,7 +38,7 @@ export class TopicEntity extends BaseEntity {
 
     /**
      * Start of the first chunk that holds the topic. Accurate to one chunk;
-     * null while unknown (see {@link FileEntity.topicStatsVersion}).
+     * null while unknown (see {@link FileVersionEntity.topicStatsVersion}).
      */
     @Column({ type: 'timestamptz', nullable: true })
     firstSeen?: Date | null;
@@ -58,8 +58,31 @@ export class TopicEntity extends BaseEntity {
     @Column({ type: 'jsonb', nullable: true })
     coverage?: [number, number][] | null;
 
-    @ManyToOne(() => FileEntity, (file: FileEntity) => file.topics, {
-        onDelete: 'CASCADE',
+    /**
+     * Topics are extracted from the bytes of one concrete file version, so
+     * they hang off {@link FileVersionEntity} rather than off the logical
+     * file. Set `fileVersionUuid` explicitly when creating a topic.
+     */
+    @ManyToOne(
+        () => FileVersionEntity,
+        (fileVersion: FileVersionEntity) => fileVersion.topics,
+        {
+            onDelete: 'CASCADE',
+        },
+    )
+    @JoinColumn({ name: 'fileVersionUuid' })
+    fileVersion?: FileVersionEntity;
+
+    @Column({ type: 'uuid', nullable: true })
+    fileVersionUuid?: string;
+
+    /** From before versions existed, see the legacy columns of the file. */
+    @Column({
+        type: 'uuid',
+        name: 'fileUuid',
+        nullable: true,
+        select: false,
+        update: false,
     })
-    file?: FileEntity;
+    legacyFileUuid?: string | null;
 }

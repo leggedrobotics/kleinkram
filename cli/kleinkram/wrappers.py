@@ -387,6 +387,7 @@ def upload(
     files: Sequence[PathLike],
     create: bool = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -404,6 +405,7 @@ def upload(
     files: Sequence[PathLike],
     create: Literal[False] = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -420,6 +422,7 @@ def upload(
     files: Sequence[PathLike],
     create: bool = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -439,6 +442,7 @@ def upload(
     files: Sequence[PathLike],
     create: bool = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -454,6 +458,9 @@ def upload(
     `UploadResult.conflicts`: it was NOT uploaded. Files that could not be
     compared (the file in the mission is not processed yet, or the mission
     could not be read) are listed in `UploadResult.unchecked`.
+
+    With `new_version`, such a file is uploaded as a new version of the file in
+    the mission instead. Files with unchanged content are still skipped.
 
     On Ctrl+C, running uploads stop and are cancelled on the server, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
@@ -479,6 +486,7 @@ def upload(
         file_paths=parsed_file_paths,
         create=create,
         fix_filenames=fix_filenames,
+        new_version=new_version,
         metadata=metadata,
         ignore_missing_metadata=ignore_missing_metadata,
         on_overall_progress_cb=on_overall_progress_cb,

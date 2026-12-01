@@ -47,6 +47,30 @@ Only an empty `.log` file is marked as corrupted.
 NovAtel receivers name their logs with an uppercase extension (`.LOG`). File names are stored with a lowercase
 extension: the upload dialog renames such a file to `.log` for you, and `klein upload` does so with `--fix-filenames`.
 
+## File Versions
+
+A mission cannot hold two files with the same name, but a file can have several versions. If a file of that name exists,
+the upload dialog offers **Upload as new version**. With the CLI, use `klein upload --new-version` (see the
+[CLI reference](../python/cli.md#uploading-a-new-version)), with the SDK `new_version=True`.
+
+- The file keeps its UUID, links, name and categories. Everywhere else in Kleinkram it stands for its current version:
+  size, topics, recording times, previews and downloads.
+- A new version becomes current once it is completely uploaded and was read successfully. Until then, nothing changes. If
+  it cannot be read, the previous version stays current.
+- With more than one version, the file page shows a **Versions** tab to download, restore, keep or delete them. They are
+  downloaded as `name.v1.mcap`.
+- **Restore** copies an older version and makes the copy the current one. No other version is removed.
+- **Versions that are not current are deleted after 30 days**, unless you select **Keep forever**. The tab shows how many
+  days are left. Deselecting it starts another 30 days.
+- The current version is never deleted automatically, and cannot be deleted on its own. Deleting a file deletes all of its
+  versions.
+- Every version takes up its own storage space.
+- A moved or renamed file keeps its versions: whoever can read the target mission can read the older ones too. A copy
+  starts with the current version only.
+
+Uploading or restoring a version and keeping one forever need the same rights as renaming the file, deleting one the same
+as deleting the file, see [File access](../access-control/file.md).
+
 ## File States
 
 In the Kleinkram UI the file states are displayed as icons. Hovering over the icon shows the state and, for errors,
@@ -64,6 +88,8 @@ what went wrong.
 The server does not compare the content of a file with what you uploaded. Use `klein verify` to check that the files
 in a mission have the same size and hash as your local files (see the [CLI reference](../python/cli.md#verifying-resources)).
 :::
+
+Once an upload is confirmed, its content is final: the credentials used for the upload can no longer change it.
 
 If an upload is confirmed but its data never reached the file storage (e.g. the transfer was interrupted), the upload
 fails with _File not found in storage. Upload it again._ Upload the file again; the CLI does the same with `klein upload`.
@@ -120,11 +146,7 @@ another project has none.
 The data of a copy is copied in the background. Until then the copy is listed as `UPLOADING` and its name is taken; the
 file table refreshes itself while a listed file is `UPLOADING`. Closing the page or stopping `klein file copy` does not
 stop the copy. If it fails, also after two retries, the copy is marked as failed with a reason: delete it and copy the
-file again. Deleting a copy that is not finished stops it.
-
-A file cannot be deleted while a copy still needs its data, also if the copy belongs to someone else: the request is
-rejected and nothing is deleted. Try again once the copies are finished, or delete the copies as well. Moving or renaming
-the original in the meantime is fine. The audit log entry and the upload
+file again. Deleting a copy that is not finished stops it. The audit log entry and the upload
 [trigger](../actions/triggers.md) follow once the copy is finished.
 
 To share only a subset of a mission with other people, copy the files into a new mission of a project they can access.

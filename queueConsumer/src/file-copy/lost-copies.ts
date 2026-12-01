@@ -1,4 +1,5 @@
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import {
     FileCopyJob,
@@ -8,7 +9,7 @@ import {
 } from '@kleinkram/backend-common/services/file-copy';
 import { FileState } from '@kleinkram/shared';
 import { Queue } from 'bull';
-import { IsNull, LessThanOrEqual, Not, Repository } from 'typeorm';
+import { EntityManager, IsNull, LessThanOrEqual, Not } from 'typeorm';
 
 /** The API queues the jobs after it committed the copies, leave it the time. */
 const LOST_GRACE_PERIOD_MS = 10 * 60 * 1000;
@@ -42,45 +43,55 @@ const hasPendingJob = async (
 };
 
 const requeue = async (
-    fileRepository: Repository<FileEntity>,
+    manager: EntityManager,
     queue: Queue<FileCopyJob>,
-    copy: FileEntity,
+    copy: FileVersionEntity,
 ): Promise<keyof LostCopiesResult | undefined> => {
-    if (!copy.copySourceUuid || !copy.creator) return undefined;
-    if (await hasPendingJob(queue, copy.uuid)) return undefined;
+    // a copy has a single version, with the uuid of the file
+    const { uuid, copySourceVersionUuid, copyRequeues } = copy;
+    // the join leaves out files that are deleted
+    const creator = (copy.file as FileEntity | null)?.creator;
+    if (!copySourceVersionUuid || !creator) return undefined;
+    if (await hasPendingJob(queue, uuid)) return undefined;
 
-    // conditional: the copy may be finished or deleted by now
+    // conditional: the copy may be finished by now
     const stillPending = {
-        uuid: copy.uuid,
+        uuid,
         state: FileState.UPLOADING,
-        copySourceUuid: copy.copySourceUuid,
-        copyRequeues: copy.copyRequeues,
+        copySourceVersionUuid,
+        copyRequeues,
         deletedAt: IsNull(),
     };
-    if (copy.copyRequeues >= MAX_COPY_REQUEUES) {
-        const update = await fileRepository.update(stillPending, {
+    if (copyRequeues >= MAX_COPY_REQUEUES) {
+        const update = await manager.update(FileVersionEntity, stillPending, {
             state: FileState.ERROR,
             stateComment: `The copy was interrupted and queued again ${MAX_COPY_REQUEUES.toString()} times without success`,
-            copySourceUuid: null,
+            copySourceVersionUuid: null,
         });
         return update.affected ? 'failed' : undefined;
     }
 
     // counted first, so that a copy whose job cannot be added is bounded too
-    const update = await fileRepository.update(stillPending, {
-        copyRequeues: copy.copyRequeues + 1,
+    const update = await manager.update(FileVersionEntity, stillPending, {
+        copyRequeues: copyRequeues + 1,
         ...KEEP_UPDATED_AT,
     });
     if (!update.affected) return undefined;
+    const source = await manager.findOne(FileVersionEntity, {
+        where: { uuid: copySourceVersionUuid },
+        select: { uuid: true, fileUuid: true },
+        withDeleted: true,
+    });
     await queue.add(
         {
-            copyUuid: copy.uuid,
-            sourceUuid: copy.copySourceUuid,
+            copyUuid: uuid,
+            sourceUuid: source?.fileUuid ?? copySourceVersionUuid,
+            sourceVersionUuid: copySourceVersionUuid,
             // The source may have been moved since the copy was accepted, so
             // its mission of that time (for the audit log) is not known.
-            actorUuid: copy.creator.uuid,
+            actorUuid: creator.uuid,
         },
-        fileCopyJobOptions(copy.uuid),
+        fileCopyJobOptions(uuid),
     );
     return 'requeued';
 };
@@ -91,31 +102,25 @@ const requeue = async (
  * two jobs.
  */
 export const requeueLostCopies = async (
-    fileRepository: Repository<FileEntity>,
+    manager: EntityManager,
     queue: Queue<FileCopyJob>,
     log: Log,
 ): Promise<LostCopiesResult> => {
     const result: LostCopiesResult = { requeued: 0, failed: 0 };
-    const copies = await fileRepository.find({
-        select: {
-            uuid: true,
-            copySourceUuid: true,
-            copyRequeues: true,
-            creator: { uuid: true },
-        },
+    const copies = await manager.find(FileVersionEntity, {
         where: {
             state: FileState.UPLOADING,
-            copySourceUuid: Not(IsNull()),
+            copySourceVersionUuid: Not(IsNull()),
             createdAt: LessThanOrEqual(
                 new Date(Date.now() - LOST_GRACE_PERIOD_MS),
             ),
         },
-        relations: { creator: true },
+        relations: { file: { creator: true } },
         order: { createdAt: 'ASC' },
     });
     for (const copy of copies) {
         try {
-            const outcome = await requeue(fileRepository, queue, copy);
+            const outcome = await requeue(manager, queue, copy);
             if (outcome) result[outcome] += 1;
         } catch (error: unknown) {
             log.error(

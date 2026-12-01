@@ -1,4 +1,6 @@
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -72,19 +74,21 @@ export abstract class AbstractMetadataService {
                             ? (stats.frequency ?? null)
                             : this.normalizeFrequency(t.frequency),
                         ...topicStatsColumns(stats),
-                        file: targetEntity,
+                        fileVersionUuid: targetEntity.storageUuid,
                     });
                 });
                 await this.topicRepo.save(topicEntities, { chunk: 100 });
             }
 
-            // Update File Entity
+            // The extraction result describes the version that was read, and
+            // writing the file row here would undo a version uploaded while
+            // this job was running.
             applyRecordingTimes(targetEntity, recordingTimes);
             targetEntity.topicStatsVersion = TOPIC_STATS_VERSION;
             targetEntity.state = FileState.OK;
             targetEntity.stateComment = null;
             targetEntity.size = fileSize;
-            await this.fileRepo.save(targetEntity);
+            await saveVersionContent(this.fileRepo.manager, targetEntity);
 
             // Calculate Duration
             const durationMs = Date.now() - startTime;
@@ -128,7 +132,7 @@ export abstract class AbstractMetadataService {
                 'Failed to save the extracted metadata',
                 error,
             );
-            await this.fileRepo.save(targetEntity);
+            await saveVersionContent(this.fileRepo.manager, targetEntity);
             throw error;
         }
     }
@@ -151,7 +155,7 @@ export abstract class AbstractMetadataService {
 export function recordingTimeColumns(
     recordingTimes: RecordingTimes,
 ): Partial<
-    Pick<FileEntity, 'date' | 'recordingStartDate' | 'recordingEndDate'>
+    Pick<FileVersionEntity, 'date' | 'recordingStartDate' | 'recordingEndDate'>
 > {
     return {
         ...(recordingTimes.startDate

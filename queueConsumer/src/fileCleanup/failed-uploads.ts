@@ -1,3 +1,4 @@
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { PENDING_JOB_STATES } from '@kleinkram/backend-common/services/file-copy';
 import { FileState } from '@kleinkram/shared';
@@ -26,10 +27,15 @@ export const failStaleUploads = async (
 ): Promise<FileEntity[]> => {
     const stale = await fileRepository.find({
         where: {
-            state: FileState.UPLOADING,
-            copySourceUuid: IsNull(),
-            updatedAt: LessThanOrEqual(new Date(Date.now() - STALE_UPLOAD_MS)),
+            activeVersion: {
+                state: FileState.UPLOADING,
+                copySourceVersionUuid: IsNull(),
+                updatedAt: LessThanOrEqual(
+                    new Date(Date.now() - STALE_UPLOAD_MS),
+                ),
+            },
         },
+        relations: { mission: true },
     });
 
     const failed: FileEntity[] = [];
@@ -39,10 +45,11 @@ export const failStaleUploads = async (
             log.debug(`File ${file.uuid} is still being copied, skipping`);
             continue;
         }
-        // conditional: the file may be finished or deleted by now
-        const update = await fileRepository.update(
+        // conditional: the upload may be finished or deleted by now
+        const update = await fileRepository.manager.update(
+            FileVersionEntity,
             {
-                uuid: file.uuid,
+                uuid: file.storageUuid,
                 state: FileState.UPLOADING,
                 deletedAt: IsNull(),
             },

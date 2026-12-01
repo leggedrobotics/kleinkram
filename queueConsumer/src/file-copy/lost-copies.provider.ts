@@ -35,7 +35,7 @@ export class LostCopiesProvider implements OnModuleInit {
         await this.redlock
             .using(['lock:requeue-lost-copies'], 10_000, async () => {
                 const result = await requeueLostCopies(
-                    this.fileRepository,
+                    this.fileRepository.manager,
                     this.fileCopyQueue,
                     logger,
                 ).catch((error: unknown) => {

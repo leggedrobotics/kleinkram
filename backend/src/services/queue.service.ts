@@ -1,5 +1,4 @@
 import { addAccessConstraints } from '@/endpoints/auth/auth-helper';
-import { assertNotBeingCopied } from '@/services/pending-copies';
 import {
     CancelProcessingResponseDto,
     DeleteMissionResponseDto,
@@ -7,13 +6,25 @@ import {
 } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { redis } from '@kleinkram/backend-common/consts';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import { findFileOfVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
+    cancelVersion,
+    confirmVersion,
+    failVersion,
+    lockFile,
+} from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
+import {
+    findNewestUpload,
+    findUpload,
+} from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
-import { lockFiles } from '@kleinkram/backend-common/services/file-copy';
 import {
     findFilesMissingRecordingTimes,
     RECORDING_TIMES_BACKFILL_JOB,
@@ -35,16 +46,24 @@ import {
     ConflictException,
     Inject,
     Injectable,
+    NotFoundException,
     OnModuleInit,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import Queue from 'bull';
-import { isUUID } from 'class-validator';
 import * as fs from 'node:fs';
 import { Gauge } from 'prom-client';
-import { FindOptionsWhere, In, IsNull, MoreThan, Repository } from 'typeorm';
+import {
+    EntityManager,
+    FindOptionsWhere,
+    In,
+    IsNull,
+    LessThan,
+    MoreThan,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { TriggerService } from './trigger.service';
 import { UserService } from './user.service';
@@ -86,6 +105,15 @@ export const parseQueueStateFilter = (
     return states;
 };
 
+/**
+ * How long an upload may take. Its credentials expire after four hours, so
+ * nothing can be written to its key anymore long before that.
+ */
+const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const UPLOAD_CLEANUP_BATCH_SIZE = 1000;
+
+const UPLOAD_SUPERSEDED_MESSAGE = 'The upload was started again';
+const UPLOAD_CANCELED_MESSAGE = 'Cannot confirm a canceled upload';
 const UPLOAD_MISSING_MESSAGE = 'File not found in storage. Upload it again.';
 
 @Injectable()
@@ -133,6 +161,7 @@ export class QueueService implements OnModuleInit {
         const { id: fileId, isFolder } = getGoogleDriveInfo(
             driveCreate.driveURL,
         );
+
         if (fileId === null) throw new ConflictException('Invalid Drive URL');
 
         if (
@@ -171,8 +200,8 @@ export class QueueService implements OnModuleInit {
     }> {
         const files = await this.fileRepository.find({
             where: [
-                { hash: IsNull(), state: FileState.OK },
-                { hash: '', state: FileState.OK },
+                { activeVersion: { hash: IsNull(), state: FileState.OK } },
+                { activeVersion: { hash: '', state: FileState.OK } },
             ],
             relations: {
                 mission: {
@@ -231,27 +260,149 @@ export class QueueService implements OnModuleInit {
         return { success: true, fileCount: files.length };
     }
 
+    /**
+     * Moves the object of an upload from the key the uploader can write to
+     * the key its version is served from, and confirms the version. From here
+     * on, its content is final.
+     *
+     * All of it holds the lock of the file, so it cannot overlap with a
+     * cancel, with a retry, or with the confirm of another attempt.
+     */
+    private async sealUpload(
+        upload: UploadEntity,
+        version: FileVersionEntity,
+        md5: string,
+    ): Promise<void> {
+        // Committed on its own: it has to survive a crash right after the move.
+        if (await this.dataStorage.getFileInfo(upload.uuid)) {
+            await this.fileRepository.manager.update(
+                UploadEntity,
+                { uuid: upload.uuid, sealedAt: IsNull() },
+                { sealStartedAt: new Date() },
+            );
+        }
+
+        await this.fileRepository.manager.transaction(async (manager) => {
+            if ((await lockFile(manager, version.fileUuid)) === undefined) {
+                throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+            }
+            const current = await findNewestUpload(manager, version.uuid);
+            if (current?.uuid !== upload.uuid) {
+                throw new ConflictException(UPLOAD_SUPERSEDED_MESSAGE);
+            }
+            // a confirm that is repeated does not change what was recorded
+            if (current.sealedAt) return;
+
+            if (await this.dataStorage.getFileInfo(upload.uuid)) {
+                await this.assertUnconfirmed(manager, version);
+                await this.dataStorage.moveFile(upload.uuid, version.uuid);
+            } else if (!current.sealStartedAt) {
+                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+            }
+            // else: moved by a confirm that failed before recording it
+            const info = await this.dataStorage.getFileInfo(version.uuid);
+            if (!info) throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+
+            await manager.update(
+                UploadEntity,
+                { uuid: upload.uuid },
+                { sealedAt: new Date() },
+            );
+            const confirmed = await confirmVersion(manager, version, {
+                size: info.size,
+                // replaced by the one the content has when it is read
+                hash: md5,
+            });
+            if (!confirmed) {
+                throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+            }
+        });
+    }
+
+    /** The content of a confirmed version is never written again. */
+    private async assertUnconfirmed(
+        manager: EntityManager,
+        { uuid }: FileVersionEntity,
+    ): Promise<void> {
+        const version = await manager.findOneBy(FileVersionEntity, { uuid });
+        if (
+            version?.state !== FileState.UPLOADING &&
+            version?.state !== FileState.ERROR
+        ) {
+            throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+        }
+    }
+
+    /**
+     * Deletes what is left under the keys of old uploads: the ones never
+     * confirmed, and anything written after a confirm.
+     */
+    @Cron(CronExpression.EVERY_DAY_AT_4AM)
+    async cleanupUploads(): Promise<void> {
+        const createdAt = LessThan(new Date(Date.now() - UPLOAD_MAX_AGE_MS));
+        let failed = 0;
+        for (;;) {
+            const uploads = await this.fileRepository.manager.find(
+                UploadEntity,
+                {
+                    where: { createdAt },
+                    order: { createdAt: 'ASC', uuid: 'ASC' },
+                    skip: failed,
+                    take: UPLOAD_CLEANUP_BATCH_SIZE,
+                },
+            );
+            if (uploads.length === 0) return;
+            for (const upload of uploads) {
+                if (!(await this.cleanupUpload(upload))) failed++;
+            }
+        }
+    }
+
+    private async cleanupUpload({
+        uuid,
+        sealedAt,
+    }: UploadEntity): Promise<boolean> {
+        try {
+            if (sealedAt && (await this.dataStorage.getFileInfo(uuid))) {
+                logger.error(
+                    `SECURITY: something was written to the key of upload ${uuid} after it was confirmed, removing it`,
+                );
+            }
+            await this.dataStorage.deleteFile(uuid);
+            await this.fileRepository.manager.delete(UploadEntity, { uuid });
+            return true;
+        } catch (error: unknown) {
+            logger.error(`Cleaning up upload ${uuid} failed: ${String(error)}`);
+            return false;
+        }
+    }
+
     async confirmUpload(
         uuid: string,
         md5: string,
         actor: UserEntity,
         source: FileSource | string = FileSource.WEB_INTERFACE,
     ): Promise<void> {
-        const file = await this.fileRepository.findOneOrFail({
-            where: { uuid },
-            relations: {
-                mission: {
-                    project: true,
-                },
-            },
-        });
+        const manager = this.fileRepository.manager;
+        const upload = await findUpload(manager, uuid);
+        // the file as of the version that was uploaded, current or not
+        const file = await findFileOfVersion(
+            manager,
+            upload?.version?.uuid ?? uuid,
+        );
+        const version = file?.activeVersion;
+        if (!version) throw new NotFoundException('Upload not found');
 
         if (file.state === FileState.CANCELED) {
-            throw new ConflictException('Cannot confirm a canceled upload');
+            throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+        }
+        const newest = await findNewestUpload(manager, version.uuid);
+        if (newest && newest.uuid !== upload?.uuid) {
+            throw new ConflictException(UPLOAD_SUPERSEDED_MESSAGE);
         }
 
         let job = await this.queueRepository.findOne({
-            where: { identifier: uuid },
+            where: { identifier: version.uuid },
             relations: {
                 mission: {
                     project: true,
@@ -261,7 +412,7 @@ export class QueueService implements OnModuleInit {
 
         job ??= await this.queueRepository.save(
             this.queueRepository.create({
-                identifier: file.uuid,
+                identifier: version.uuid,
                 displayName: file.filename,
                 state: QueueState.AWAITING_UPLOAD,
                 location: FileLocation.S3,
@@ -281,29 +432,11 @@ export class QueueService implements OnModuleInit {
             );
         }
 
-        const fileInfo = await this.dataStorage
-            .getFileInfo(file.uuid)
-            .catch((error: unknown): void => {
-                logger.error(
-                    `Error in getFileInfo for ${file.uuid}: ${error instanceof Error ? error.message : String(error)}`,
-                    error,
-                );
-                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
-            });
-
-        // the object never arrived: the client has to upload it again, so
-        // this is a conflict with the file's state, not a server error
-        if (!fileInfo) {
-            logger.warn(
-                `Upload confirmed for ${file.uuid}, but no object found`,
-            );
-            throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+        if (upload) {
+            await this.sealUpload(upload, version, md5);
+        } else {
+            await this.confirmUnsealedUpload(version, md5);
         }
-
-        if (file.state === FileState.UPLOADING) file.state = FileState.OK;
-        file.size = fileInfo.size;
-        file.hash = md5;
-        await this.fileRepository.save(file);
 
         job.state = QueueState.AWAITING_PROCESSING;
         await this.queueRepository.save(job);
@@ -315,6 +448,8 @@ export class QueueService implements OnModuleInit {
 
         logger.debug(`Confirmed upload for ${uuid}, job ${job.uuid} queued.`);
 
+        const versionNumber = version.versionNumber;
+
         await this.auditService.log(
             FileEventType.UPLOAD_COMPLETED,
             {
@@ -323,12 +458,77 @@ export class QueueService implements OnModuleInit {
                 ...(job.mission?.uuid ? { missionUuid: job.mission.uuid } : {}),
                 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 ...(actor ? { actor } : {}),
-                details: { origin: FileOrigin.UPLOAD, source },
+                details: { origin: FileOrigin.UPLOAD, source, versionNumber },
             },
             true,
         );
 
-        await this.triggerService.addFileEvent(file.uuid, TriggerEvent.UPLOAD);
+        // The very first upload is the file being created, not a new version
+        // superseding an earlier one, so only follow-ups are recorded here.
+        if (versionNumber > 1) {
+            await this.auditService.log(
+                FileEventType.VERSION_UPLOADED,
+                {
+                    fileUuid: file.uuid,
+                    filename: file.filename,
+                    ...(job.mission?.uuid
+                        ? { missionUuid: job.mission.uuid }
+                        : {}),
+                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+                    ...(actor ? { actor } : {}),
+                    details: {
+                        source,
+                        versionNumber,
+                        versionUuid: version.uuid,
+                    },
+                },
+                true,
+            );
+        }
+
+        // for a new version, once it became current
+        if (versionNumber === 1) {
+            await this.triggerService.addFileEvent(
+                file.uuid,
+                TriggerEvent.UPLOAD,
+            );
+        }
+    }
+
+    /**
+     * Confirms an upload that was reserved before attempts had a key of their
+     * own: its object was uploaded straight to the key it is served from.
+     */
+    private async confirmUnsealedUpload(
+        version: FileVersionEntity,
+        md5: string,
+    ): Promise<void> {
+        const fileInfo = await this.dataStorage
+            .getFileInfo(version.uuid)
+            .catch((error: unknown): void => {
+                logger.error(
+                    `Error in getFileInfo for ${version.uuid}: ${error instanceof Error ? error.message : String(error)}`,
+                    error,
+                );
+                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+            });
+
+        // the object never arrived: the client has to upload it again, so
+        // this is a conflict with the file's state, not a server error
+        if (!fileInfo) {
+            logger.warn(
+                `Upload confirmed for ${version.uuid}, but no object found`,
+            );
+            throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+        }
+
+        if (version.state === FileState.OK) return;
+        const confirmed = await confirmVersion(
+            this.fileRepository.manager,
+            version,
+            { size: fileInfo.size, hash: md5 },
+        );
+        if (!confirmed) throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
     }
 
     async active(
@@ -402,39 +602,33 @@ export class QueueService implements OnModuleInit {
             throw new ConflictException('Cannot delete file while processing');
         }
 
-        await this.queueRepository.manager.transaction(async (manager) => {
-            // the identifier of a Google Drive import is not a file
-            const isFile = isUUID(queue.identifier);
-            if (isFile) {
-                await lockFiles(
-                    manager,
-                    [queue.identifier],
-                    'pessimistic_write',
-                );
-            }
-            const file = isFile
-                ? await manager.findOne(FileEntity, {
-                      where: {
-                          uuid: queue.identifier,
-                          mission: { uuid: missionUUID },
-                      },
-                  })
-                : null;
-            if (file) await assertNotBeingCopied(manager, [file.uuid]);
+        const waitingJobs = await this.fileQueue.getWaiting();
+        const jobToRemove = waitingJobs.find(
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+            (job) => job.data.queueUuid === queueUUID,
+        );
+        if (jobToRemove) await jobToRemove.remove();
 
-            const waitingJobs = await this.fileQueue.getWaiting();
-            const jobToRemove = waitingJobs.find(
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                (job) => job.data.queueUuid === queueUUID,
+        await this.queueRepository.remove(queue);
+
+        // Only an upload that never finished goes with it. What was confirmed
+        // is deleted through the file, never through its queue entry.
+        const file = await findFileOfVersion(
+            this.fileRepository.manager,
+            queue.identifier,
+        );
+        if (file?.activeVersion && file.mission?.uuid === missionUUID) {
+            await cancelVersion(
+                this.fileRepository.manager,
+                file.activeVersion,
             );
-            if (jobToRemove) await jobToRemove.remove();
-
-            await manager.remove(queue);
-            if (!file) return;
-            const { uuid } = file;
-            await manager.remove(file);
-            await this.dataStorage.deleteFile(uuid).catch(logger.log);
-        });
+            // and one nobody will read anymore is not going to become current
+            await failVersion(
+                this.fileRepository.manager,
+                file.activeVersion,
+                'Processing was canceled',
+            );
+        }
         return { success: true };
     }
 
@@ -464,6 +658,18 @@ export class QueueService implements OnModuleInit {
 
         queue.state = QueueState.CANCELED;
         await this.queueRepository.save(queue);
+
+        const file = await findFileOfVersion(
+            this.fileRepository.manager,
+            queue.identifier,
+        );
+        if (file?.activeVersion) {
+            await failVersion(
+                this.fileRepository.manager,
+                file.activeVersion,
+                'Processing was canceled',
+            );
+        }
 
         return {};
     }

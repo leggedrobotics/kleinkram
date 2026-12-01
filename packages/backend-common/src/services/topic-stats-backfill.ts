@@ -50,9 +50,11 @@ export const findFilesNeedingTopicStats = async (
     fileRepository.find({
         select: { uuid: true },
         where: {
-            state: FileState.OK,
-            type: In(RECORDING_FILE_TYPES),
-            topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
+            activeVersion: {
+                state: FileState.OK,
+                type: In(RECORDING_FILE_TYPES),
+                topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
+            },
         },
         order: { createdAt: 'DESC' },
         take: limit,

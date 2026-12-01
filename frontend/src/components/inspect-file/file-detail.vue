@@ -54,6 +54,22 @@
                         />
                     </div>
                 </q-tab>
+                <q-tab
+                    v-if="hasMultipleVersions"
+                    name="versions"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Versions</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="file.versions?.length"
+                        />
+                    </div>
+                </q-tab>
                 <q-tab name="history" label="File Events" style="color: #222" />
             </q-tabs>
         </template>
@@ -271,6 +287,10 @@
         <FileMetadataRecords :key="file.uuid" :read="preview.readMetadata" />
     </div>
 
+    <div v-if="file && activeTab === 'versions'" class="q-my-lg">
+        <FileVersions :file="file" />
+    </div>
+
     <div v-if="file && activeTab === 'history'" class="q-mb-lg">
         <FileHistory v-if="events !== undefined" :events="events" />
     </div>
@@ -308,6 +328,7 @@ import FileHeader from './file-header.vue';
 import FileHistory from './file-history.vue';
 import FileMetadataRecords from './file-metadata-records.vue';
 import FileTopicTable from './file-topic-table.vue';
+import FileVersions from './file-versions.vue';
 import RecordingFacts from './recording-facts.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
@@ -323,8 +344,13 @@ const { data: events } = useFileEvents(fileUuid);
 
 const preview = useRosmsgPreview();
 
-type FileTab = 'content' | 'attachments' | 'metadata' | 'history';
+type FileTab = 'content' | 'attachments' | 'metadata' | 'versions' | 'history';
 const tab = ref<FileTab>('content');
+
+// Most files only ever have one version: the tab shows up with the second.
+const hasMultipleVersions = computed(
+    () => (file.value?.versions?.length ?? 0) > 1,
+);
 
 const insights = computed(() => preview.insights.value);
 const attachments = computed(() => insights.value?.attachments ?? []);
@@ -366,6 +392,9 @@ const activeTab = computed<FileTab>(() => {
         return 'content';
     }
     if (tab.value === 'metadata' && metadataCount.value === 0) {
+        return 'content';
+    }
+    if (tab.value === 'versions' && !hasMultipleVersions.value) {
         return 'content';
     }
     return tab.value;

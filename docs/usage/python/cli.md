@@ -215,14 +215,27 @@ klein upload --project testProject --mission testMission --dry-run --recursive .
 ```
 
 With `--no-verbose`, the dry run prints one tab-separated line per file instead of the table (`<action>`,
-`<local path>`, `<name in mission>`), with the action being one of `upload`, `skip-same`, `skip-different` or
+`<local path>`, `<name in mission>`), with the action being one of `upload`, `new-version`, `skip-same`, `skip-different` or
 `skip-unchecked`. Backslashes, tabs and line breaks in paths are escaped as `\\`, `\t`, `\n` and `\r`, so every file
 stays on one line.
 
-A file whose name is already used in the mission is always skipped, even if its content changed. The dry run compares
+A file whose name is already used in the mission is skipped, even if its content changed. The dry run compares
 the content and marks those files as `skip, name taken by a different file`. A real upload makes the same comparison
 afterwards: it lists such files as **NOT uploaded** and exits with code 1 (see [Exit Codes](#exit-codes)), so rename
-the local file or delete the file in the mission first.
+the local file or upload it as a new version.
+
+#### Uploading a New Version
+
+With `--new-version`, a file whose content differs from the file of the same name in the mission becomes a
+[new version](../files/files.md#file-versions) of it. Files with unchanged content are still skipped, so running the
+same command again uploads nothing.
+
+```bash
+klein upload --project testProject --mission testMission --new-version data.mcap
+```
+
+The new version becomes the current one once Kleinkram has read it. A run before that still compares with the version
+before. While a new version is uploading, further uploads of the file are refused.
 
 ::: tip Creating Missions on Upload
 To create a mission automatically during upload if it doesn't already exist, use the `--create` flag. Note that the target project must already exist.
@@ -240,6 +253,7 @@ The other options of `upload`:
 | `--metadata <file>`         | A JSON or YAML file with the metadata of the mission, as `name: value` pairs. It is only used together with `--create`, when the mission is created; the metadata of an existing mission is not changed. To change it, use `klein mission update --metadata`. |
 | `--ignore-missing-metadata` | With `--create`: create the mission even if `--metadata` lacks metadata the project requires. Without it, the upload stops before anything is created.                                                                                                        |
 | `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                        |
+| `--new-version`             | Upload files whose content differs from the file of that name in the mission as a [new version](#uploading-a-new-version).                                                                                                                                    |
 | `--skip`, `-s`              | Skip files that cannot be uploaded (unsupported type, bad name, directories) instead of failing, and upload the rest.                                                                                                                                         |
 
 File names follow the [naming rules](../getting-started.md#naming-rules): the part before the extension is 3 to 50
@@ -322,9 +336,6 @@ klein file copy data.bag -p testProject -m testMission --to-project otherProject
 # do not wait until the server copied the data
 klein file copy data.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission --no-wait
 ```
-
-`klein file delete` fails with nothing deleted in a mission if a copy still needs the data of one of the files (see
-[Files](../files/files.md)). The same applies to `klein mission delete`.
 
 `klein file move` and `klein file copy` are all-or-nothing: if a file name is already taken in the target mission, the
 command fails with the conflicting names and nothing is changed. The target mission must exist; create it first with

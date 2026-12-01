@@ -75,6 +75,12 @@ export interface IStorageBucket {
      */
     copyFile(sourceObjectName: string, targetObjectName: string): Promise<void>;
 
+    /**
+     * Moves an object inside the bucket without downloading it. Replaces an
+     * object of the target name.
+     */
+    moveFile(sourceObjectName: string, targetObjectName: string): Promise<void>;
+
     getTags(objectName: string): Promise<Record<string, string>>;
 
     addTags(objectName: string, tags: Record<string, string>): Promise<void>;

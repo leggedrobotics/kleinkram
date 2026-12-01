@@ -6,12 +6,11 @@
         :submit-disabled="running"
         @submit="onOKClick"
     >
-        <template #title>Invalid File Names</template>
+        <template #title>{{ title }}</template>
 
         <template #content>
             <p class="text-secondary">
-                The following files have invalid names. Please rename them to
-                proceed.
+                {{ message }}
             </p>
             <q-form ref="formReference" greedy @submit.prevent>
                 <div v-for="(file, index) in localFiles" :key="index">
@@ -59,7 +58,14 @@ export interface InvalidFile {
     error: string;
 }
 
-const { invalidFiles, action } = defineProps<{
+const {
+    invalidFiles,
+    action,
+    title = 'Invalid File Names',
+    message = 'The following files have invalid names. Please rename them to proceed.',
+} = defineProps<{
+    title?: string;
+    message?: string;
     invalidFiles: InvalidFile[];
     /**
      * Retries the upload with the new names (original name to new name).

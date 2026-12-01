@@ -89,7 +89,7 @@ def _report_existing_files(result: UploadResult) -> None:
         for path in result.conflicts:
             typer.echo(f"  {path}", err=True)
         typer.echo(
-            "Rename the local file(s), or delete the file(s) in the mission (`klein file delete`) and upload again.",
+            "Upload them as new versions with --new-version, or rename the local file(s) and upload again.",
             err=True,
         )
     if result.unchecked:
@@ -133,6 +133,11 @@ def upload(
         help="include all supported files in the given directories and their subdirectories",
     ),
     ignore_missing_metadata: bool = typer.Option(False, help="ignore missing required metadata"),
+    new_version: bool = typer.Option(
+        False,
+        "--new-version",
+        help="upload files that exist with different content as a new version instead of skipping them",
+    ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
@@ -172,6 +177,7 @@ def upload(
             fix_filenames=fix_filenames,
             metadata=load_metadata(Path(metadata)) if metadata else None,
             ignore_missing_metadata=ignore_missing_metadata,
+            new_version=new_version,
         )
         print_upload_plan(plan, pprint=verbose)
         return
@@ -188,6 +194,7 @@ def upload(
                         fix_filenames=fix_filenames,
                         metadata=load_metadata(Path(metadata)) if metadata else None,
                         ignore_missing_metadata=ignore_missing_metadata,
+                        new_version=new_version,
                         on_overall_progress_cb=cbs.on_overall_progress,
                         on_file_start_cb=cbs.on_file_start,
                         on_file_progress_cb=cbs.on_file_progress,
@@ -231,6 +238,7 @@ def upload(
                     fix_filenames=fix_filenames,
                     metadata=load_metadata(Path(metadata)) if metadata else None,
                     ignore_missing_metadata=ignore_missing_metadata,
+                    new_version=new_version,
                     on_message_cb=print_errors_only,
                 )
             )

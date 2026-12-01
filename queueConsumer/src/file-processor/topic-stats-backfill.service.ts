@@ -1,4 +1,5 @@
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -53,17 +54,18 @@ export class TopicStatsBackfillService {
      */
     async backfillFile(fileUuid: string): Promise<TopicStatsBackfillOutcome> {
         const file = await this.fileRepo.findOne({
-            select: { uuid: true, filename: true, type: true },
             where: {
                 uuid: fileUuid,
-                topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
+                activeVersion: {
+                    topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
+                },
             },
         });
         if (!file) return 'skipped';
 
         const topics = await this.topicRepo.find({
             select: { uuid: true, name: true },
-            where: { file: { uuid: file.uuid } },
+            where: { fileVersionUuid: file.storageUuid },
         });
 
         // A bag converted to MCAP keeps its topics on the MCAP, and db3 has no
@@ -96,9 +98,9 @@ export class TopicStatsBackfillService {
                 }
             }
             await manager.update(
-                FileEntity,
+                FileVersionEntity,
                 {
-                    uuid: file.uuid,
+                    uuid: file.storageUuid,
                     topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
                 },
                 { topicStatsVersion: TOPIC_STATS_VERSION, ...KEEP_UPDATED_AT },
@@ -142,7 +144,7 @@ export class TopicStatsBackfillService {
 
     private async presignedUrl(file: FileEntity): Promise<string> {
         return this.dataStorage.getInternalPresignedDownloadUrl(
-            file.uuid,
+            file.storageUuid,
             PRESIGNED_URL_TTL_SECONDS,
         );
     }

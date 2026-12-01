@@ -7,12 +7,14 @@ import {
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
 import { FileQueryService } from '@/services/file-query.service';
 import { FileStorageService } from '@/services/file-storage.service';
+import { FileVersionService } from '@/services/file-version.service';
 import { QueueService } from '@/services/queue.service';
 import { StorageInsightsService } from '@/services/storage-insights.service';
 import {
     QueryBoolean,
     QueryDate,
     QueryOptionalString,
+    QueryOptionalUUID,
     QuerySkip,
     QueryString,
     QueryTake,
@@ -39,9 +41,11 @@ import {
     FileQueueEntriesDto,
     FileQueueEntryDto,
     FilesDto,
+    FileVersionResponseDto,
     FileWithTopicDto,
     FoxgloveLinkResponseDto,
     IsUploadingDto,
+    KeepFileVersionDto,
     MoveFilesResponseDto,
     NoQueryParametersDto,
     RecalculateHashesResponseDto,
@@ -106,6 +110,7 @@ export class FileController {
     constructor(
         private readonly fileQueryService: FileQueryService,
         private readonly fileStorageService: FileStorageService,
+        private readonly fileVersionService: FileVersionService,
         private readonly storageInsightsService: StorageInsightsService,
         private readonly fileLifecycleService: FileLifecycleService,
         private readonly queueService: QueueService,
@@ -177,6 +182,11 @@ export class FileController {
             'Whether the download link is for preview only (true) or full download (false)',
         )
         previewOnly = false,
+        @QueryOptionalUUID(
+            'versionUuid',
+            'UUID of the file version to download, defaults to the active version',
+        )
+        versionUuid: string | undefined,
         @AddUser() auth: AuthHeader,
     ): Promise<DownloadResponseDto> {
         logger.debug(`download ${uuid}: expires=${expires.toString()}`);
@@ -186,6 +196,7 @@ export class FileController {
             previewOnly,
             auth.user,
             auth.apiKey?.action,
+            versionUuid,
         );
         return { url };
     }
@@ -403,6 +414,8 @@ export class FileController {
             auth.apiKey?.action,
             source,
             body.fileSizes,
+            body.newVersion ?? false,
+            auth.apiKey,
         );
     }
 
@@ -453,6 +466,65 @@ export class FileController {
         logger.debug('Recomputing file sizes');
         await this.fileStorageService.recomputeFileSizes();
         logger.debug('Recomputing file sizes done');
+    }
+
+    @Post(':uuid/versions/:versionUuid/restore')
+    @CanWriteFile()
+    @ApiCreatedResponse({
+        description: 'The version is the current one again',
+        type: FileVersionResponseDto,
+    })
+    async restoreVersion(
+        @ParameterUID('uuid') uuid: string,
+        @ParameterUID('versionUuid') versionUuid: string,
+        @AddUser() auth: AuthHeader,
+    ): Promise<FileVersionResponseDto> {
+        await this.fileVersionService.restore(
+            uuid,
+            versionUuid,
+            auth.user,
+            auth.apiKey?.action,
+        );
+        return { success: true };
+    }
+
+    @Put(':uuid/versions/:versionUuid/keep')
+    @CanWriteFile()
+    @ApiOkResponse({
+        description: 'Whether the version is kept forever was changed',
+        type: FileVersionResponseDto,
+    })
+    async keepVersion(
+        @ParameterUID('uuid') uuid: string,
+        @ParameterUID('versionUuid') versionUuid: string,
+        @Body() body: KeepFileVersionDto,
+    ): Promise<FileVersionResponseDto> {
+        await this.fileVersionService.setKeepForever(
+            uuid,
+            versionUuid,
+            body.keepForever,
+        );
+        return { success: true };
+    }
+
+    @Delete(':uuid/versions/:versionUuid')
+    @CanDeleteFile()
+    @ApiOkResponse({
+        description: 'The version is deleted',
+        type: FileVersionResponseDto,
+    })
+    async deleteVersion(
+        @ParameterUID('uuid') uuid: string,
+        @ParameterUID('versionUuid') versionUuid: string,
+        @AddUser() auth: AuthHeader,
+    ): Promise<FileVersionResponseDto> {
+        await this.fileVersionService.delete(
+            uuid,
+            versionUuid,
+            auth.user,
+            auth.apiKey?.action,
+        );
+        return { success: true };
     }
 
     @Get(':uuid/events')

@@ -33,6 +33,12 @@ const captureFindOptions = (): {
     };
 };
 
+/** The recording window belongs to the active version of a file. */
+const versionConditions = (where: unknown): Record<string, unknown>[] =>
+    (where as { activeVersion: Record<string, unknown> }[]).map(
+        (branch) => branch.activeVersion,
+    );
+
 describe('findFilesMissingRecordingTimes', () => {
     const now = new Date('2026-09-12T12:00:00.000Z');
 
@@ -40,7 +46,7 @@ describe('findFilesMissingRecordingTimes', () => {
         const { repository, options } = captureFindOptions();
         await findFilesMissingRecordingTimes(repository, 10, now);
 
-        const where = options().where as Record<string, unknown>[];
+        const where = versionConditions(options().where);
 
         for (const branch of where) {
             expect(branch.state).toBe(FileState.OK);
@@ -63,7 +69,9 @@ describe('findFilesMissingRecordingTimes', () => {
         await findFilesMissingRecordingTimes(repository, 10, now);
 
         expect(options().order).toEqual({
-            recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            activeVersion: {
+                recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            },
         });
     });
 
@@ -71,7 +79,7 @@ describe('findFilesMissingRecordingTimes', () => {
         const { repository, options } = captureFindOptions();
         await findFilesMissingRecordingTimes(repository, 10, now);
 
-        const where = options().where as Record<string, unknown>[];
+        const where = versionConditions(options().where);
         expect(where).toHaveLength(2);
 
         const retryBranch = where.find(

@@ -140,6 +140,20 @@ def test_plan_for_existing_mission(server, files):
         "retry.mcap": UploadAction.UPLOAD,
     }
     assert {e.name: e.remote_state for e in plan.files}["busy.mcap"] == FileState.UPLOADING
+
+
+def test_plan_with_new_version(server, files):
+    plan = kleinkram.core.plan_upload(client=MagicMock(), query=QUERY, file_paths=files, new_version=True)
+
+    assert {e.name: e.action for e in plan.files} == {
+        "new.mcap": UploadAction.UPLOAD,
+        # identical content is not uploaded again, a running upload not replaced
+        "same.mcap": UploadAction.SKIP_SAME,
+        "changed.mcap": UploadAction.NEW_VERSION,
+        "longer.mcap": UploadAction.NEW_VERSION,
+        "busy.mcap": UploadAction.SKIP_UNCHECKED,
+        "retry.mcap": UploadAction.UPLOAD,
+    }
     assert [e.path for e in plan.files] == files
     assert all(e.size == e.path.stat().st_size for e in plan.files)
 

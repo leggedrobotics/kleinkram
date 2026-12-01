@@ -8,6 +8,7 @@ export * from './action-state';
 export * from './adaptive-chunk-optimizer';
 export * from './cron-utilities';
 export * from './enum';
+export * from './file-versions';
 export * from './link-url';
 export * from './log-format';
 export * from './log-levels';

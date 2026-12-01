@@ -52,7 +52,7 @@ const MISSION_FILE_COUNT_SQL = `(SELECT COUNT(file.uuid) FROM file_entity file W
  * Total file size of a mission, same definition as the `fileSize` of
  * {@link addFileStats}.
  */
-const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(file.size), 0) FROM file_entity file WHERE file."missionUuid" = "mission"."uuid")`;
+const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(version.size), 0) FROM file_entity file JOIN file_version_entity version ON version.uuid = file."activeVersionUuid" WHERE file."missionUuid" = "mission"."uuid")`;
 
 /**
  * Number of metadata types required by the project of a mission that are not
@@ -613,7 +613,7 @@ export class MissionService {
             mission.files.map(async (f) => ({
                 filename: f.filename,
                 link: await this.dataStorage.getPresignedDownloadUrl(
-                    f.uuid,
+                    f.storageUuid,
                     4 * 60 * 60,
                     {
                         contentType: OPAQUE_CONTENT_TYPE,

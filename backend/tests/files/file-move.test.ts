@@ -4,6 +4,10 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
     FileEventType,
     FileState,
     FileType,
@@ -27,8 +31,9 @@ async function createFile(
     filename: string,
 ): Promise<FileEntity> {
     const fileRepository = database.getRepository(FileEntity);
-    return fileRepository.save(
-        fileRepository.create({
+    return insertFile(
+        fileRepository.manager,
+        buildFile({
             filename,
             mission: { uuid: missionUuid },
             creator: { uuid: user.uuid },

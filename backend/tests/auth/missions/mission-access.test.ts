@@ -1,4 +1,8 @@
 import { FileEntity, UserEntity } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { AccessGroupRights, DataType, FileType } from '@kleinkram/shared';
 import {
     createMetadataTypeUsingPost,
@@ -19,7 +23,7 @@ async function createTestFile(
     creator: UserEntity,
 ): Promise<FileEntity> {
     const fileRepo = database.getRepository(FileEntity);
-    const file = fileRepo.create({
+    const file = buildFile({
         filename,
         mission: { uuid: missionUuid },
         creator: { uuid: creator.uuid },
@@ -27,7 +31,7 @@ async function createTestFile(
         type: FileType.BAG,
         size: 1024,
     });
-    return await fileRepo.save(file);
+    return await insertFile(fileRepo.manager, file);
 }
 
 /**

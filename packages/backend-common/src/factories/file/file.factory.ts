@@ -47,7 +47,6 @@ setSeederFactory(FileEntity, (context: Partial<FileContext> = {}) => {
     file.state = FileState.OK;
     file.origin = context.origin;
     file.hash = context.hash;
-    file.topics = [];
     if (context.categories) {
         file.categories = context.categories;
     }
