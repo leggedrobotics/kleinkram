@@ -276,10 +276,7 @@ import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-
 import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import type { ProjectDto } from '@kleinkram/api-dto/types/project/base-project.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
-import {
-    isImageInDockerNamespace,
-    normalizeDockerNamespace,
-} from '@kleinkram/validation/frontend';
+import { isImageInDockerNamespace } from '@kleinkram/validation/frontend';
 import ActionSelector from 'components/action-selector.vue';
 import { Notify } from 'quasar';
 import {
@@ -292,6 +289,7 @@ import {
     useMissionsOfProjectMinimal,
     usePermissionsQuery,
 } from 'src/hooks/query-hooks';
+import { getErrorMessage } from 'src/services/error-handling';
 import { accessGroupRightsMap } from 'src/services/generic';
 import { computed, Ref, ref, watch } from 'vue';
 
@@ -302,6 +300,7 @@ import {
     useUpdateTemplateVersion,
 } from 'src/composables/use-action-mutations';
 import { useTemplateList } from 'src/composables/use-actions-queries';
+import { useDockerHubNamespace } from 'src/composables/use-docker-hub-namespace';
 
 // --- Props & Emits ---
 const props = defineProps<{
@@ -336,6 +335,7 @@ const editingTemplate: Ref = ref({
 });
 
 const handler = useHandler();
+const dockerHubNamespace = useDockerHubNamespace();
 
 // --- Computed Helpers ---
 const saveButtonLabel = computed(() => {
@@ -572,18 +572,15 @@ async function submitAnalysis(): Promise<void> {
         return;
     }
 
-    const dockerhubNamespace = normalizeDockerNamespace(
-        import.meta.env.VITE_DOCKER_HUB_NAMESPACE,
-    );
     if (
         !isImageInDockerNamespace(
             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
             editingTemplate.value.imageName,
-            dockerhubNamespace,
+            dockerHubNamespace.value,
         )
     ) {
         Notify.create({
-            message: `Image name must start with "${dockerhubNamespace}/"`,
+            message: `Image name must start with "${dockerHubNamespace.value}/"`,
             color: 'negative',
         });
         return;
@@ -624,11 +621,9 @@ async function submitAnalysis(): Promise<void> {
 
         Notify.create({ message: 'Analysis submitted', color: 'positive' });
         closeDrawer();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (error: any) {
+    } catch (error: unknown) {
         Notify.create({
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            message: `Error: ${error.message ?? error.response?.data?.message ?? 'Unknown'}`,
+            message: `Error: ${getErrorMessage(error)}`,
             color: 'negative',
         });
     }

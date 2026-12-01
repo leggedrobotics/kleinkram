@@ -1,3 +1,5 @@
+import { normalizeDockerNamespace } from '@kleinkram/validation';
+
 /**
  * Ensures extracted environment variable is a string
  *
@@ -237,10 +239,19 @@ export default {
     },
 
     /**
-     * @returns Docker Hub namespace for image validation (optional)
-     * @example rslethz/
+     * The Docker Hub namespace action images must be in. Empty: no restriction.
+     *
+     * `VITE_DOCKER_HUB_NAMESPACE` is the old name. It also counts while the new
+     * one is set but blank, so a deployment that only sets the old name keeps
+     * its restriction.
+     *
+     * @returns Docker Hub namespace for image validation, normalized
+     * @example rslethz
      */
     get DOCKER_HUB_NAMESPACE(): string {
-        return process.env.VITE_DOCKER_HUB_NAMESPACE ?? '';
+        return (
+            normalizeDockerNamespace(process.env.DOCKER_HUB_NAMESPACE) ||
+            normalizeDockerNamespace(process.env.VITE_DOCKER_HUB_NAMESPACE)
+        );
     },
 };

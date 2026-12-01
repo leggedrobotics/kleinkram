@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsBoolean, ValidateIf } from 'class-validator';
+import { IsBoolean, IsString, ValidateIf } from 'class-validator';
 
 /** Instance-wide settings, readable by every signed-in user. */
 export class SystemSettingsDto {
@@ -10,6 +10,14 @@ export class SystemSettingsDto {
     })
     @IsBoolean()
     foxglovePreviewEnabled!: boolean;
+
+    @ApiProperty({
+        description:
+            'The Docker Hub namespace action images must be in, empty if any image is allowed. Set by the operator (`DOCKER_HUB_NAMESPACE`), not changeable through the API.',
+        example: 'rslethz',
+    })
+    @IsString()
+    dockerHubNamespace!: string;
 }
 
 /**

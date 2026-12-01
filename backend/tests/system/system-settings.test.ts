@@ -15,6 +15,7 @@ import { setupDatabaseHooks } from '../utils/test-helpers';
 
 interface Settings {
     foxglovePreviewEnabled: boolean;
+    dockerHubNamespace: string;
 }
 
 const getSettings = async (user: UserEntity): Promise<Response> =>
@@ -48,6 +49,7 @@ describe('System Settings', () => {
         expect(response.status).toBe(200);
         expect((await response.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
+            dockerHubNamespace: '',
         });
     });
 
@@ -73,10 +75,12 @@ describe('System Settings', () => {
         expect(response.status).toBe(200);
         expect((await response.json()) as Settings).toEqual({
             foxglovePreviewEnabled: false,
+            dockerHubNamespace: '',
         });
         const seenByUser = await getSettings(user);
         expect((await seenByUser.json()) as Settings).toEqual({
             foxglovePreviewEnabled: false,
+            dockerHubNamespace: '',
         });
     });
 
@@ -96,6 +100,7 @@ describe('System Settings', () => {
             const after = await getSettings(user);
             expect((await after.json()) as Settings).toEqual({
                 foxglovePreviewEnabled: true,
+                dockerHubNamespace: '',
             });
         },
     );
@@ -114,6 +119,22 @@ describe('System Settings', () => {
         const after = await getSettings(admin);
         expect((await after.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
+            dockerHubNamespace: '',
+        });
+    });
+
+    test('should not let an admin change the Docker Hub namespace', async () => {
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+
+        await putSettings(admin, { dockerHubNamespace: 'evil' });
+
+        const after = await getSettings(admin);
+        expect((await after.json()) as Settings).toEqual({
+            foxglovePreviewEnabled: true,
+            dockerHubNamespace: '',
         });
     });
 
