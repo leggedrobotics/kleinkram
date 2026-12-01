@@ -318,11 +318,19 @@ klein file copy data.bag other.bag -p testProject -m testMission --to-project ot
 
 # resolve a name conflict in the target mission with a new name
 klein file copy data.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission --rename data.bag=data_1.bag
+
+# do not wait until the server copied the data
+klein file copy data.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission --no-wait
 ```
 
 `klein file move` and `klein file copy` are all-or-nothing: if a file name is already taken in the target mission, the
 command fails with the conflicting names and nothing is changed. The target mission must exist; create it first with
 `klein mission create`. A copy keeps the originals and is made on the server, nothing is downloaded.
+
+`klein file copy` waits until the server copied the data and exits with 1 if a copy failed. With `--no-wait` it exits as
+soon as the server accepted the copies. Ctrl+C stops the waiting (exit code 130), not the copy. If the server cannot be
+reached while waiting, the command fails with the ids of the copies; they continue on the server, so check them with
+`klein file info` instead of copying again.
 
 ### Running a Python Script as an Action
 

@@ -268,7 +268,20 @@ kleinkram.move_files(file_ids=["..."], mission_id="...")
 
 # copy files; the originals stay and the ids of the copies are returned
 copies = kleinkram.copy_files(file_ids=["...", "..."], mission_id="...", renames={"<file id>": "data_1.bag"})
+
+# do not wait until the server copied the data
+copies = kleinkram.copy_files(file_ids=["..."], mission_id="...", wait=False)
 ```
+
+The server copies the data in the background. `copy_files` waits for it and returns once every copy is `OK`:
+
+- `kleinkram.FileCopyError` is raised if some copies failed, after all others finished. `file_ids` has the ids of all
+  copies, `failed` maps the ids of the failed ones to the reason.
+- `kleinkram.FileCopyStatusUnknown` is raised if the server cannot be asked for the states. The copies continue on the
+  server; check the files in `file_ids` later instead of copying again.
+- Ctrl+C stops the waiting, not the copies. Their ids are available via `kleinkram.errors.get_transfer_result(exc)`.
+
+With `wait=False` the copies can still be `UPLOADING` when the call returns.
 
 ### Kleinkram Actions
 

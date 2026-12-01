@@ -10,7 +10,7 @@ require a lock.
 
 | When      | Name                     | Location                | Description                                                                                                                                                                                                                                             |
 | --------- | ------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Daily 1AM | Failed Uploads           | Queue Consumer          | If a file is in the state Uploading for more than 12h, it, and its corresponding Queue Entry is considered Failed. See [Multipart Upload Lifecycles](#multipart-upload-lifecycles).                                                                     |
+| Daily 1AM | Failed Uploads           | Queue Consumer          | If a file is in the state Uploading for more than 12h, it, and its corresponding Queue Entry is considered Failed. Copies that are still queued or running are left alone. See [Multipart Upload Lifecycles](#multipart-upload-lifecycles).             |
 | Daily 2AM | Storage Reconciliation   | Queue Consumer          | Compares S3 with the database: rewrites object tags that drifted, marks files without an object as Lost and counts objects without a file. See [Infrastructure](../application-structure/infrastructure.md).                                            |
 | Daily 3AM | Fix File Hashes          | Queue Consumer          | Calculate File Hash for every file that doesn't have one.                                                                                                                                                                                               |
 | Daily 3AM | Delete Ended Sessions    | Backend                 | Deletes login sessions that ended (revoked, expired or idle) more than 30 days ago.                                                                                                                                                                     |
@@ -27,11 +27,17 @@ require a lock.
 The jobs in `packages/backend-common` (API Health Check, Loki Health, Queue Metrics of the action queues) run in every
 service that loads their module.
 
+### Failed Uploads and Copies
+
+A copy (`POST /files/copy`) is `UPLOADING` until the queue consumer copied its data, and a large batch can be queued for
+longer than 12h. The `Failed Uploads` job therefore skips files that have a pending job in the `file-copy` queue. A copy
+without a job, for example because the API died before it queued it, is marked as failed like an upload.
+
 ### Multipart Upload Lifecycles
 
 Note that the `Failed Uploads` job only marks the database entries as failed. The actual file chunks (incomplete
 multipart uploads) residing in S3 are automatically aborted and deleted after 1 day via S3 bucket lifecycle rules that
-are applied on application startup.
+are applied on application startup. The same rule removes the parts of a large copy whose queue consumer died.
 
 ### Topic Stats Backfill
 
