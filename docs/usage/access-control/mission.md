@@ -11,11 +11,14 @@ The valid operations that can be performed on a mission are:
 | move          | Move a Mission                   | <Delete hint="Delete Rights are required on the Project it is removed from, Create where it is added"/> |
 | delete        | Delete a Mission                 | <Delete/>                                                                                               |
 
-The access levels are those on the mission's project: access cannot be granted on a single mission yet.
+- **Delete**: Can delete the mission. Only a mission without files can be deleted, and not while one of its actions is
+  still running. Its triggers are deleted with it; its past action executions are hidden together with the mission.
+
+The access levels are those on the mission's project: access cannot be granted on a single mission.
 
 ### Example
 
-**Scenario**: A specific mission "Field Test 2024-11-14" contains sensitive data, and a visiting student needs access
+**Scenario**: A specific mission `field-test-2024-11-14` contains sensitive data, and a visiting student needs access
 to _only_ this mission.
 
 - **Project Members**: Everyone with access to the project can see the mission.

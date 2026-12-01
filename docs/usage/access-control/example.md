@@ -31,7 +31,7 @@ Also she can add & remove metadata on the mission. Or she could rename the missi
 
 To run compute on the files Marie uploaded to the mission, she can create an Action Template and launch it as an Action on the mission.
 But Marie can also view & use the Action Templates of Hans, as those only require <Any/> rights. The Action Marie launches can
-only be stopped by her as the <Creator/> or by Hans as he has <Delete/> rights on the Project, thus on the mission and thus on the action.
+be stopped by her as the <Creator/>, and by anyone who has the rights needed to launch its template, such as Hans.
 To show Marie how to launch actions, Hans launches the example action template 'roboticscorp/action:simple-latest' on the "_Decaf_" mission.
 Marie can see the action and its results. As she has the rights needed to launch that template, she can also stop it, but she
 cannot delete it, which needs <Delete/>.
