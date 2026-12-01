@@ -316,8 +316,14 @@ export class FileLifecycleService implements OnModuleInit {
         // keep the order of the request
         const byUuid = new Map(loaded.map((file) => [file.uuid, file]));
         const files = uniqueFileUuids
-            .map((uuid) => byUuid.get(uuid))
-            .filter((file): file is FileEntity => !!file)
+            .map((uuid) => {
+                const file = byUuid.get(uuid);
+                // never skip a file silently: the request would report success
+                if (!file) {
+                    throw new NotFoundException(`Files not found: ${uuid}`);
+                }
+                return file;
+            })
             .filter(
                 (file) =>
                     !skipFilesInTarget || file.mission?.uuid !== missionUUID,

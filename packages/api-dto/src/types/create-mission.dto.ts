@@ -1,5 +1,9 @@
 import { IsAtLeastOnePresent } from '@api-dto/metadata/update-mission-metadata.dto';
-import { IsValidName } from '@kleinkram/validation';
+import {
+    IsValidName,
+    NormalizeUuid,
+    NormalizeUuidKeys,
+} from '@kleinkram/validation';
 import {
     IsBoolean,
     IsNotEmpty,
@@ -17,16 +21,19 @@ export class CreateMission {
     name!: string;
 
     @IsUUID()
+    @NormalizeUuid()
     projectUUID!: string;
 
     /** Metadata type uuid to value. */
     @IsOptional()
     @IsObject()
+    @NormalizeUuidKeys()
     metadata?: Record<string, string>;
 
     /** Deprecated alias for `metadata`. Ignored when `metadata` is given. */
     @IsOptional()
     @IsObject()
+    @NormalizeUuidKeys()
     tags?: Record<string, string>;
 
     /** Create the mission even if required metadata is missing. */

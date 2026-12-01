@@ -1,3 +1,4 @@
+import { normalizeUuid } from '@kleinkram/validation';
 import { BadRequestException } from '@nestjs/common';
 import { isUUID } from 'class-validator';
 
@@ -26,5 +27,5 @@ export const readUuidArray = (
     ) {
         throw new BadRequestException(`${key} must be an array of UUIDs`);
     }
-    return value as string[];
+    return value.map((uuid) => normalizeUuid(uuid as string));
 };

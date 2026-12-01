@@ -1,4 +1,8 @@
-import { IsRecordStringString } from '@kleinkram/validation';
+import {
+    IsRecordStringString,
+    NormalizeUuid,
+    NormalizeUuidKeys,
+} from '@kleinkram/validation';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
     ArrayNotEmpty,
@@ -19,10 +23,12 @@ export class TransferFilesDto {
     @IsArray()
     @ArrayNotEmpty()
     @IsUUID('all', { each: true })
+    @NormalizeUuid()
     fileUUIDs!: string[];
 
     @ApiProperty({ description: 'UUID of the target mission' })
     @IsUUID()
+    @NormalizeUuid()
     missionUUID!: string;
 
     @ApiPropertyOptional({
@@ -34,6 +40,7 @@ export class TransferFilesDto {
     })
     @IsOptional()
     @IsRecordStringString()
+    @NormalizeUuidKeys()
     renames?: Record<string, string>;
 }
 
@@ -53,6 +60,7 @@ export class CopyFilesResponseDto {
 export class ExistingFilenamesDto {
     @ApiProperty({ description: 'UUID of the mission to check' })
     @IsUUID()
+    @NormalizeUuid()
     missionUUID!: string;
 
     @ApiProperty({ description: 'Filenames to look up', type: [String] })

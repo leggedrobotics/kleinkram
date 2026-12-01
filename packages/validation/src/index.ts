@@ -11,5 +11,6 @@ export * from './query-transform';
 export * from './record-validation';
 export * from './skip-validation';
 export * from './take-validation';
+export * from './uuid-transform';
 export * from './validation-logic';
 export * from './validation-types';

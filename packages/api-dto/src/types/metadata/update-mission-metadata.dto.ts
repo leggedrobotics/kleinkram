@@ -1,3 +1,4 @@
+import { NormalizeUuidKeys } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     IsBoolean,
@@ -45,6 +46,7 @@ export class UpdateMissionMetadataRequestDto {
     })
     @IsOptional()
     @IsObject()
+    @NormalizeUuidKeys()
     metadata?: Record<string, string>;
 
     @ApiProperty({
@@ -56,6 +58,7 @@ export class UpdateMissionMetadataRequestDto {
     })
     @IsOptional()
     @IsObject()
+    @NormalizeUuidKeys()
     tags?: Record<string, string>;
 }
 

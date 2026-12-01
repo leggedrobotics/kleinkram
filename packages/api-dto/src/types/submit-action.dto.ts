@@ -1,5 +1,5 @@
 import { ActionState } from '@kleinkram/shared';
-import { IsSkip, IsTake } from '@kleinkram/validation';
+import { IsSkip, IsTake, NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -13,9 +13,11 @@ import {
 
 export class SubmitActionMulti {
     @IsString({ each: true })
+    @NormalizeUuid()
     missionUUIDs!: string[];
 
     @IsUUID()
+    @NormalizeUuid()
     templateUUID!: string;
 }
 
@@ -23,11 +25,13 @@ export class ActionQuery {
     @ApiProperty()
     @IsOptional()
     @IsUUID()
+    @NormalizeUuid()
     missionUuid?: string | undefined;
 
     @ApiProperty()
     @IsOptional()
     @IsUUID()
+    @NormalizeUuid()
     projectUuid?: string | undefined;
 
     @ApiProperty()
@@ -89,6 +93,7 @@ export class ActionQuery {
 
 export class ActionDetailsQuery {
     @IsUUID()
+    @NormalizeUuid()
 
     // eslint-disable-next-line @typescript-eslint/naming-convention
     action_uuid!: string;
