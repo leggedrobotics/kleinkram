@@ -56,7 +56,10 @@ describe('Queueing Copies', () => {
                 state: FileState.UPLOADING,
                 deletedAt: IsNull(),
             },
-            expect.objectContaining({ state: FileState.ERROR }),
+            expect.objectContaining({
+                state: FileState.ERROR,
+                copySourceVersionUuid: null,
+            }),
         );
     });
 

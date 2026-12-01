@@ -119,6 +119,29 @@ describe('File version transitions', () => {
         return removed;
     };
 
+    const deleteFiles = async (...uuids: string[]): Promise<void> => {
+        await manager.softDelete(FileEntity, uuids);
+        await schedulePurgeOfFiles(manager, uuids);
+    };
+
+    const createPendingCopy = async (
+        sourceVersionUuid: string,
+    ): Promise<FileEntity> => {
+        const copy = buildFile({
+            filename: `file-${String(files++)}.yaml`,
+            mission,
+            creator: user,
+            date: new Date(),
+            type: FileType.YAML,
+            state: FileState.UPLOADING,
+            ...CONTENT,
+        });
+        if (copy.activeVersion) {
+            copy.activeVersion.copySourceVersionUuid = sourceVersionUuid;
+        }
+        return insertFile(manager, copy);
+    };
+
     /** The current version can be read, now and after every nightly job. */
     const expectReadable = async (file: FileEntity): Promise<void> => {
         const current = await versionOf((await currentOf(file)) ?? '');
@@ -404,5 +427,64 @@ describe('File version transitions', () => {
                 await expectReadable(file);
             }
         });
+    });
+
+    describe('the source of a pending copy', () => {
+        test('should keep its object until the copy ended', async () => {
+            const source = await createFile();
+            const copy = await createPendingCopy(source.storageUuid);
+            await deleteFiles(source.uuid);
+
+            expect(await purge(inDays(1000))).toEqual([]);
+
+            await manager.update(FileVersionEntity, copy.uuid, {
+                state: FileState.OK,
+                copySourceVersionUuid: null,
+            });
+            expect(await purge(inDays(1000))).toEqual([source.uuid]);
+        });
+
+        test('should keep the object of a deleted version', async () => {
+            const source = await createFile();
+            await addVersion(source);
+            await createPendingCopy(source.uuid);
+            await deleteVersion(manager, await versionOf(source.uuid));
+
+            expect(await purge(inDays(1000))).toEqual([]);
+        });
+
+        test('should not be kept for a copy that was deleted', async () => {
+            const source = await createFile();
+            const copy = await createPendingCopy(source.storageUuid);
+            await deleteFiles(source.uuid, copy.uuid);
+
+            expect(await purge(inDays(1000))).toContain(source.uuid);
+        });
+
+        test.each([FileState.OK, FileState.ERROR])(
+            'should not be kept for a copy in state %s that was not cleared',
+            async (state) => {
+                const source = await createFile();
+                const copy = await createPendingCopy(source.storageUuid);
+                await manager.update(FileVersionEntity, copy.uuid, { state });
+                await deleteFiles(source.uuid);
+
+                expect(await purge(inDays(1000))).toEqual([source.uuid]);
+            },
+        );
+    });
+
+    test('should not cancel a pending copy as if it were an upload', async () => {
+        const source = await createFile();
+        const copy = await createPendingCopy(source.storageUuid);
+
+        const canceled = await cancelVersion(
+            manager,
+            await versionOf(copy.uuid),
+        );
+
+        expect(canceled).toBe(false);
+        const version = await versionOf(copy.uuid);
+        expect(version.state).toBe(FileState.UPLOADING);
     });
 });
