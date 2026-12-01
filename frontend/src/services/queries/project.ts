@@ -1,4 +1,5 @@
 import type { DefaultRights } from '@kleinkram/api-dto/types/access-control/default-rights';
+import type { ProjectReadmeDto } from '@kleinkram/api-dto/types/project/project-readme.dto';
 import type { ProjectWithRequiredMetadataTypesDto } from '@kleinkram/api-dto/types/project/project-with-required-metadata-types.dto';
 import type { ProjectsDto } from '@kleinkram/api-dto/types/project/projects.dto';
 import type { ResentProjectsDto } from '@kleinkram/api-dto/types/project/recent-projects.dto';
@@ -50,6 +51,14 @@ export const getProject = async (
         await axios.get<ProjectWithRequiredMetadataTypesDto>(
             `/projects/${uuid}`,
         );
+    return response.data;
+};
+
+export const getProjectReadme = async (
+    uuid: string,
+): Promise<ProjectReadmeDto> => {
+    const response: AxiosResponse<ProjectReadmeDto> =
+        await axios.get<ProjectReadmeDto>(`/projects/${uuid}/readme`);
     return response.data;
 };
 

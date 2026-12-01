@@ -1,9 +1,11 @@
+import { ProjectReadmeService } from '@/services/project-readme.service';
 import { ProjectService } from '@/services/project.service';
 import {
     AccessGroupEntity,
     AccessGroupEventEntity,
     GroupMembershipEntity,
     ProjectEntity,
+    ProjectReadmeEntity,
     ProjectStarEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
@@ -19,6 +21,7 @@ import { ProjectController } from './project.controller';
     imports: [
         TypeOrmModule.forFeature([
             ProjectEntity,
+            ProjectReadmeEntity,
             ProjectStarEntity,
             AccountEntity,
             AccessGroupEntity,
@@ -30,7 +33,7 @@ import { ProjectController } from './project.controller';
         ]),
         AccessModule,
     ],
-    providers: [ProjectService],
+    providers: [ProjectService, ProjectReadmeService],
     exports: [ProjectService],
     controllers: [ProjectController],
 })

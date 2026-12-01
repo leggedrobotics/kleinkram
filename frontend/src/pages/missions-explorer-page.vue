@@ -160,12 +160,33 @@
                     </q-btn>
                 </button-group>
             </template>
+
+            <template #tabs>
+                <q-tabs
+                    v-model="activeTab"
+                    align="left"
+                    active-color="primary"
+                    dense
+                    class="text-grey"
+                >
+                    <q-tab
+                        name="info"
+                        label="Project Info"
+                        :disable="!hasReadme"
+                        :style="hasReadme ? 'color: #222' : undefined"
+                    >
+                        <q-tooltip v-if="!hasReadme && !isReadmePending">
+                            This project has no README
+                        </q-tooltip>
+                    </q-tab>
+                    <q-tab
+                        name="missions"
+                        label="Missions"
+                        style="color: #222"
+                    />
+                </q-tabs>
+            </template>
         </title-section>
-        <ActionConfiguration
-            :open="createAction"
-            :mission-uuids="selectedMissionUuids"
-            @close="onClose"
-        />
         <div>
             <div
                 v-if="isReadOnlyPublicView"
@@ -186,181 +207,90 @@
                 </div>
             </div>
             <div
-                v-if="selectedMissions.length === 0"
-                class="missions-toolbar"
-                :class="$q.screen.xs ? 'q-my-md' : 'q-my-lg'"
+                v-if="!activeTab"
+                class="row justify-center q-mt-xl text-grey-7"
             >
-                <h2 class="text-h4 q-mb-xs missions-toolbar__title">
-                    {{ missionsHeading }}
-                </h2>
-
-                <div class="missions-toolbar__search">
-                    <app-search-bar
-                        v-model="search"
-                        placeholder="Search by Mission Name"
-                    />
-                </div>
-
-                <div class="missions-toolbar__actions">
-                    <app-refresh-button @click="refresh" />
-                    <UploadMissionFolder
-                        v-if="!isReadOnlyPublicView"
-                        :project-uuid="projectUuid"
-                    >
-                        <q-btn
-                            flat
-                            style="height: 100%; min-height: 40px"
-                            color="icon-secondary"
-                            class="button-border"
-                            icon="sym_o_drive_folder_upload"
-                            aria-label="Create Mission from Folder"
-                        >
-                            <q-tooltip>Create Mission from Folder</q-tooltip>
-                        </q-btn>
-                    </UploadMissionFolder>
-                    <create-mission-dialog-opener
-                        v-if="!isReadOnlyPublicView"
-                        :project-uuid="projectUuid"
-                    >
-                        <app-create-button
-                            :label="$q.screen.xs ? 'Create' : 'Create Mission'"
-                            aria-label="Create Mission"
-                        />
-                    </create-mission-dialog-opener>
-                </div>
+                <q-spinner-dots size="2em" />
             </div>
-            <table-selection-bar
+
+            <q-tab-panels
                 v-else
-                noun="mission"
-                class="missions-selection"
-                :count="selectedMissions.length"
-                @clear="deselect"
+                v-model="activeTab"
+                style="background: transparent"
             >
-                <KleinDownloadMissions
-                    :missions="selectedMissions"
-                    class="missions-selection__cli"
-                />
-                <q-btn
-                    flat
-                    dense
-                    padding="6px"
-                    icon="sym_o_analytics"
-                    color="white"
-                    @click="openMultiActions"
-                >
-                    Actions
-                </q-btn>
+                <q-tab-panel name="info" class="q-pa-none">
+                    <ProjectInfo :project-uuid="projectUuid" class="q-mt-lg" />
+                </q-tab-panel>
 
-                <q-btn
-                    v-if="!isReadOnlyPublicView && canDeleteSelectedMissions"
-                    flat
-                    dense
-                    padding="6px"
-                    icon="sym_o_delete"
-                    color="white"
-                    :disable="
-                        selectedMissions.length !== 1 ||
-                        (selectedMissions.length === 1 &&
-                            (selectedMissions[0]?.filesCount ?? 0) > 0)
-                    "
-                    @click="deleteMission"
-                >
-                    Delete
-                    <q-tooltip v-if="selectedMissions.length !== 1">
-                        You can only delete one mission at a time
-                    </q-tooltip>
-
-                    <q-tooltip
-                        v-if="
-                            selectedMissions.length === 1 &&
-                            (selectedMissions[0]?.filesCount ?? 0) > 0
-                        "
-                    >
-                        You cannot delete missions with files
-                    </q-tooltip>
-                </q-btn>
-            </table-selection-bar>
-
-            <div>
-                <Suspense>
-                    <template #fallback>
-                        <div
-                            style="width: 100%; max-width: 550px; height: 67px"
-                        >
-                            <q-skeleton
-                                class="q-mr-md q-mb-sm q-mt-sm"
-                                style="max-width: 300px; height: 20px"
-                            />
-                            <q-skeleton
-                                class="q-mr-md"
-                                style="max-width: 200px; height: 18px"
-                            />
-                        </div>
-                    </template>
-                </Suspense>
-            </div>
-            <div>
-                <Suspense>
-                    <explorer-page-mission-table
-                        v-model:selected="selectedMissions"
-                    />
-                </Suspense>
-            </div>
+                <q-tab-panel name="missions" class="q-pa-none">
+                    <ProjectMissions />
+                </q-tab-panel>
+            </q-tab-panels>
         </div>
     </div>
 </template>
+
 <script setup lang="ts">
-import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
-import { useQueryClient } from '@tanstack/vue-query';
-import ActionConfiguration from 'components/actions/action-configuration.vue';
 import DeleteProjectDialogOpener from 'components/button-wrapper/delete-project-dialog-opener.vue';
 import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-opener-change-project-rights.vue';
 import ConfigureMetadataTypesDialogOpener from 'components/button-wrapper/dialog-opener-configure-metadata-types.vue';
-import CreateMissionDialogOpener from 'components/button-wrapper/dialog-opener-create-mission.vue';
 import EditProjectDialogOpener from 'components/button-wrapper/edit-project-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
-import KleinDownloadMissions from 'components/cli-links/klein-download-missions.vue';
-import AppCreateButton from 'components/common/app-create-button.vue';
-import AppRefreshButton from 'components/common/app-refresh-button.vue';
-import AppSearchBar from 'components/common/app-search-bar.vue';
 import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
-import TableSelectionBar from 'components/common/table-selection-bar.vue';
-import ExplorerPageMissionTable from 'components/explorer-page/explorer-page-mission-table.vue';
+import ProjectInfo from 'components/explorer-page/project-info.vue';
+import ProjectMissions from 'components/explorer-page/project-missions.vue';
 import TitleSection from 'components/title-section.vue';
-import UploadMissionFolder from 'components/upload-mission-folder.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
+import { useProjectReadme } from 'src/composables/use-project-readme';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
-import DeleteMissionDialog from 'src/dialogs/delete-mission-dialog.vue';
 import {
-    canDeleteMission,
     canDeleteProject,
     registerNoPermissionErrorHandler,
-    useHandler,
     usePermissionsQuery,
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
-import { computed, ref, Ref } from 'vue';
+import { computed } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
-const queryClient = useQueryClient();
-const handler = useHandler();
 const $q = useQuasar();
+const $route = useRoute();
+const $router = useRouter();
 const projectUuid = useProjectUUID();
 const { data: project, isLoadingError, error } = useProjectQuery(projectUuid);
-const createAction = ref(false);
 
 registerNoPermissionErrorHandler(isLoadingError, projectUuid, 'project', error);
 
 const { data: permissions } = usePermissionsQuery();
-
-// Deleting a mission needs DELETE rights (CanDeleteMission in the backend).
-const canDeleteSelectedMissions = computed(() =>
-    selectedMissions.value.every((m) =>
-        canDeleteMission(m.uuid, projectUuid.value, permissions.value),
-    ),
-);
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
+
+const { hasReadme, isPending: isReadmePending } = useProjectReadme(projectUuid);
+
+/**
+ * Without a tab in the URL the project opens on its README, or on its
+ * missions when it has none. Until the README is loaded there is no tab to
+ * show, which renders a spinner instead of flashing the missions first.
+ */
+const activeTab = computed({
+    get: (): string => {
+        const requested = $route.params.projectTab as string | undefined;
+        if (requested && requested !== 'info') return requested;
+        // Query parameters only come from the mission list (search, paging,
+        // sorting), so a link carrying them opens on Missions.
+        if (!requested && Object.keys($route.query).length > 0) {
+            return 'missions';
+        }
+        if (isReadmePending.value) return '';
+        return hasReadme.value ? 'info' : 'missions';
+    },
+    set: (value: string) => {
+        void $router.replace({
+            params: { ...$route.params, projectTab: value },
+            query: {},
+        });
+    },
+});
 
 /** Tells the users who manage access that the project is public. */
 const showPublicAccessHint = computed(
@@ -369,158 +299,16 @@ const showPublicAccessHint = computed(
         canDeleteProject(projectUuid.value, permissions.value),
 );
 
-/**
- * Repeating a (potentially long) project name in the section heading wastes
- * the little horizontal space a phone has, the title section right above
- * already shows it.
- */
-const missionsHeading = computed(() =>
-    $q.screen.lt.md
-        ? 'Missions'
-        : `All Missions of ${project.value?.name ?? ''}`,
-);
-
-const onClose = (): void => {
-    createAction.value = false;
-};
-
-const deleteMission = (): void => {
-    const mission = selectedMissions.value[0];
-
-    if (mission === undefined) {
-        $q.notify({
-            type: 'negative',
-            message: 'Please select a mission to delete',
-        });
-        return;
-    }
-
-    $q.dialog({
-        component: DeleteMissionDialog,
-        componentProps: {
-            missionUuid: mission.uuid,
-        },
-    }).onOk(() => {
-        deselect();
-    });
-};
-
-const selectedMissions: Ref<FlatMissionDto[]> = ref([]);
-
-const search = computed({
-    get: () => handler.value.searchParams.name,
-    set: (value: string) => {
-        handler.value.setSearch({ name: value });
-    },
-});
-
-const selectedMissionUuids = computed(() => {
-    return selectedMissions.value.map((mission) => mission.uuid);
-});
-
-async function refresh(): Promise<void> {
-    await queryClient.invalidateQueries({
-        queryKey: ['missions'],
-    });
-}
-
-function deselect(): void {
-    selectedMissions.value = [];
-}
-
-function openMultiActions(): void {
-    createAction.value = true;
-}
-
 const copyProjectUuidToClipboard = async (): Promise<void> => {
     await copyToClipboard(projectUuid.value ?? '');
 };
 </script>
 
 <style scoped>
-/*
- * Desktop keeps the original single row: heading on the left, search and the
- * action buttons on the right.
- */
 .public-project-banner {
     background: #ffffff;
     border: 1px solid #cfe6d6;
     border-left: 4px solid #1b7a3a;
     border-radius: 3px;
-}
-
-.missions-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.missions-toolbar__title {
-    margin-right: auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.missions-toolbar__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.missions-selection__cli {
-    max-width: 400px;
-}
-
-/*
- * Below 1024px the heading, the search field and the buttons each get their
- * own row and the buttons keep comfortable touch targets.
- */
-@media (max-width: 1023px) {
-    .missions-toolbar {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .missions-toolbar__title {
-        flex: 1 0 100%;
-        margin-right: 0;
-
-        /* `text-h4` is far too large on a phone; fall back to a h6 scale */
-        font-size: 1.25rem;
-        font-weight: 500;
-        line-height: 1.75rem;
-        letter-spacing: 0.0125em;
-    }
-
-    .missions-toolbar__search {
-        flex: 1 0 100%;
-        min-width: 0;
-    }
-
-    .missions-toolbar__actions {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .missions-toolbar__actions :deep(.q-btn) {
-        min-height: 40px;
-        min-width: 40px;
-    }
-
-    .missions-toolbar__search :deep(.q-field .q-field__control),
-    .missions-toolbar__search :deep(.q-field .q-field__marginal) {
-        height: 40px;
-        min-height: 40px;
-    }
-
-    /*
-     * The selection bar stacks: the counter above the wrapped actions. The
-     * horizontal inset moves from margin/padding-left to symmetric padding so
-     * a full-width row cannot push the page into horizontal scrolling.
-     */
-    .missions-selection__cli {
-        flex: 1 0 100%;
-        max-width: 100%;
-    }
 }
 </style>
