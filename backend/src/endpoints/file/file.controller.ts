@@ -525,8 +525,13 @@ export class FileController {
     })
     async getEvents(
         @ParameterUID('uuid') uuid: string,
+        @AddUser() auth: AuthHeader,
     ): Promise<FileEventsDto> {
-        return this.fileQueryService.getFileEvents(uuid);
+        return this.fileQueryService.getFileEvents(
+            uuid,
+            auth.user,
+            auth.apiKey,
+        );
     }
 
     @Post('reextractTopics')
