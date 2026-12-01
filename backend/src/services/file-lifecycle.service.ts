@@ -54,6 +54,7 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { updateStorageTags } from './storage-tags';
 
 const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map([
     ['.bag', FileType.BAG],
@@ -65,6 +66,7 @@ const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map([
     ['.db3', FileType.DB3],
     ['.md', FileType.MD],
     ['.csv', FileType.CSV],
+    ['.log', FileType.LOG],
 ]);
 
 @Injectable()
@@ -245,7 +247,8 @@ export class FileLifecycleService implements OnModuleInit {
             );
         }
 
-        await this.dataStorage.addTags(databaseFile.uuid, {
+        // the update is saved: tags are best effort from here on
+        await updateStorageTags(this.dataStorage, databaseFile, {
             // @ts-expect-error
             projectUuid: databaseFile.mission.project.uuid,
             missionUuid: databaseFile.mission.uuid,
@@ -544,6 +547,7 @@ export class FileLifecycleService implements OnModuleInit {
                         recordingEndDate: source.recordingEndDate ?? null,
                         recordingTimesCheckedAt:
                             source.recordingTimesCheckedAt ?? null,
+                        topicStatsVersion: source.topicStatsVersion,
                         size: source.size,
                         type: source.type,
                         // OK only once the data is copied, see below
@@ -565,6 +569,10 @@ export class FileLifecycleService implements OnModuleInit {
                                         : { nrMessages: topic.nrMessages }),
                                     messageEncoding: topic.messageEncoding,
                                     frequency: topic.frequency,
+                                    firstSeen: topic.firstSeen ?? null,
+                                    lastSeen: topic.lastSeen ?? null,
+                                    chunkCount: topic.chunkCount ?? null,
+                                    coverage: topic.coverage ?? null,
                                     file: saved,
                                 }),
                             ),
