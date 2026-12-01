@@ -89,7 +89,7 @@ def _report_existing_files(result: UploadResult) -> None:
         for path in result.conflicts:
             typer.echo(f"  {path}", err=True)
         typer.echo(
-            "Rename the local file(s), or delete the file(s) in the mission (`klein file delete`) and upload again.",
+            "Upload them as new versions with --new-version, or rename the local file(s) and upload again.",
             err=True,
         )
     if result.unchecked:

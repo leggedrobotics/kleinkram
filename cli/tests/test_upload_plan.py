@@ -140,6 +140,20 @@ def test_plan_for_existing_mission(server, files):
         "retry.mcap": UploadAction.UPLOAD,
     }
     assert {e.name: e.remote_state for e in plan.files}["busy.mcap"] == FileState.UPLOADING
+
+
+def test_plan_with_new_version(server, files):
+    plan = kleinkram.core.plan_upload(client=MagicMock(), query=QUERY, file_paths=files, new_version=True)
+
+    assert {e.name: e.action for e in plan.files} == {
+        "new.mcap": UploadAction.UPLOAD,
+        # identical content is not uploaded again, a running upload not replaced
+        "same.mcap": UploadAction.SKIP_SAME,
+        "changed.mcap": UploadAction.NEW_VERSION,
+        "longer.mcap": UploadAction.NEW_VERSION,
+        "busy.mcap": UploadAction.SKIP_UNCHECKED,
+        "retry.mcap": UploadAction.UPLOAD,
+    }
     assert [e.path for e in plan.files] == files
     assert all(e.size == e.path.stat().st_size for e in plan.files)
 
@@ -373,17 +387,3 @@ def test_cli_dry_run_table_shows_brackets_in_paths(runner, cli, tmp_path):
     )
     assert result.exit_code == 0, result.output
     assert "[raw]" in result.stdout
-
-
-def test_planned_action_new_version(files, remote):
-    by_name = {f.name: f for f in remote}
-
-    def action(name: str) -> UploadAction:
-        path = next(p for p in files if p.name == name)
-        return kleinkram.core._planned_action(path, by_name.get(name), new_version=True)
-
-    assert action("changed.mcap") == UploadAction.NEW_VERSION
-    # identical content is never uploaded again, a running upload never replaced
-    assert action("same.mcap") == UploadAction.SKIP_SAME
-    assert action("busy.mcap") == UploadAction.SKIP_UNCHECKED
-    assert action("new.mcap") == UploadAction.UPLOAD
