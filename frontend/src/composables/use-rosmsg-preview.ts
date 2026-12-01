@@ -1,10 +1,23 @@
-import { UniversalHttpReader } from '@kleinkram/shared';
-import { markRaw, reactive, Ref, ref, shallowRef } from 'vue';
-import { DecodingStrategy } from '../services/decoding-strategies';
-import { Db3Strategy } from '../services/decoding-strategies/db3-strategy';
-import { McapStrategy } from '../services/decoding-strategies/mcap-strategy';
-import { RosbagStrategy } from '../services/decoding-strategies/rosbag-strategy';
-import type { ReadOptions } from '../services/decoding-strategies/utilities';
+import {
+    getCurrentScope,
+    markRaw,
+    onScopeDispose,
+    reactive,
+    Ref,
+    ref,
+    shallowRef,
+} from 'vue';
+import type {
+    RecordingInsights,
+    RecordingMetadata,
+} from '../services/decoding-strategies/recording-insights';
+import {
+    type LogMessage,
+    type SampleCostModel,
+    sampleCostOf,
+} from '../services/decoding-strategies/utilities';
+import { PreviewClient } from '../services/preview-worker/client';
+import type { WireReadOptions } from '../services/preview-worker/protocol';
 import { formatPayload } from './rosmsg-utilities.ts';
 
 export interface FetchOptions {
@@ -38,6 +51,19 @@ interface TimedMessage {
  * second the progress counter still moves visibly.
  */
 const FLUSH_INTERVAL_MS = 100;
+
+/**
+ * Seconds of full-rate frames kept behind the playhead. Scrubbing back a
+ * little stays smooth; anything older is dropped, so playing through a long
+ * recording does not accumulate every frame in memory.
+ */
+const WINDOW_KEEP_BEHIND_NS = 2_000_000_000n;
+
+/** Message objects as the previews hold them. */
+interface PreviewMessage extends TimedMessage {
+    /** Filled in around the playhead, not part of the sample. */
+    dense?: boolean;
+}
 
 /**
  * Merges a batch of freshly decoded messages into the ones already loaded,
@@ -169,8 +195,24 @@ export function useRosmsgPreview(): {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     formatPayload: (data: any) => string;
     cancelTopic: (topicName: string) => void;
+    /** Bytes a sampled read of a topic downloads at this stride. */
+    sampleCost: (topicName: string, stride: number) => number | undefined;
+    /**
+     * Load every message of a topic in [from, until), keeping only the full-
+     * rate frames between `playhead` minus a short margin and `until`.
+     */
+    fetchTopicWindow: (
+        topicName: string,
+        from: bigint,
+        until: bigint,
+        playhead: bigint,
+        onFailed?: () => void,
+    ) => Promise<void>;
     reset: () => void;
     dbSchema?: Ref<string | null>;
+    insights: Ref<RecordingInsights | null>;
+    readAttachment: (index: number) => Promise<Uint8Array | undefined>;
+    readMetadata: () => Promise<RecordingMetadata[]>;
 } {
     const isReaderReady = ref(false);
     const readerError = ref<string | null>(null);
@@ -180,11 +222,47 @@ export function useRosmsgPreview(): {
 
     const topicErrors = reactive<Record<string, string | null>>({});
 
-    const strategy = shallowRef<DecodingStrategy | null>(null);
+    // Reading, decompressing and decoding the file all happen in a worker;
+    // this thread only receives decoded messages. Started on the first file.
+    let client: PreviewClient | undefined;
+    const getClient = (): PreviewClient => (client ??= new PreviewClient());
+    if (getCurrentScope()) {
+        onScopeDispose(() => {
+            client?.dispose();
+            client = undefined;
+        });
+    }
+    /** Counts `init` calls, so a slow one cannot replace a newer file. */
+    let generation = 0;
+    let costModels: Record<string, SampleCostModel | null> = {};
+    /** Whether the open file's reader honours `ReadOptions.window`. */
+    let supportsWindow = false;
     const dbSchema = ref<string | null>(null);
+    // Holds bigints and large maps that nothing mutates, so it is not made
+    // deeply reactive.
+    const insights = shallowRef<RecordingInsights | null>(null);
     const abortControllers = new Map<string, AbortController>();
+    const windowControllers = new Map<string, AbortController>();
+    const sampleCosts = new Map<string, number | undefined>();
+
+    // Priced here from the model the worker sent when the file opened, so
+    // the topic table can search strides synchronously.
+    function sampleCost(topicName: string, stride: number): number | undefined {
+        if (!isReaderReady.value) return undefined;
+        const model = costModels[topicName];
+        if (!model) return undefined;
+        const key = `${topicName}\u0000${String(stride)}`;
+        let cost = sampleCosts.get(key);
+        if (cost === undefined) {
+            cost = sampleCostOf(model, stride);
+            sampleCosts.set(key, cost);
+        }
+        return cost;
+    }
 
     function cancelTopic(topicName: string): void {
+        windowControllers.get(topicName)?.abort();
+        windowControllers.delete(topicName);
         const controller = abortControllers.get(topicName);
         if (controller) {
             controller.abort();
@@ -194,15 +272,28 @@ export function useRosmsgPreview(): {
     }
 
     function reset(): void {
+        // Whatever file is still opening is not wanted any more
+        generation++;
         // Readiness belongs to the file that was loaded, so it has to clear
         // too: callers use it to decide whether a preview still needs loading.
         isReaderReady.value = false;
         readerError.value = null;
         dbSchema.value = null;
-        for (const controller of abortControllers.values()) {
+        insights.value = null;
+        costModels = {};
+        supportsWindow = false;
+        // The worker would otherwise keep the old file's index and caches
+        // until the next file opens, or forever if none does.
+        client?.close();
+        for (const controller of [
+            ...abortControllers.values(),
+            ...windowControllers.values(),
+        ]) {
             controller.abort();
         }
         abortControllers.clear();
+        windowControllers.clear();
+        sampleCosts.clear();
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         for (const k of Object.keys(topicPreviews)) delete topicPreviews[k];
 
@@ -221,29 +312,20 @@ export function useRosmsgPreview(): {
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         for (const k of Object.keys(topicErrors)) delete topicErrors[k];
 
+        const current = ++generation;
         try {
-            const httpReader = new UniversalHttpReader(url);
-            await httpReader.init();
-
-            let impl: DecodingStrategy;
-            if (type === 'mcap') impl = new McapStrategy();
-            else if (type === 'db3') {
-                impl = new Db3Strategy();
-                await impl.init(httpReader);
-                dbSchema.value = impl.getSchema();
-            } else impl = new RosbagStrategy();
-
-            if (type !== 'db3') {
-                await impl.init(httpReader);
-            }
-
-            strategy.value = impl;
+            const opened = await getClient().open({ url, kind: type });
+            if (current !== generation) return;
+            if (type === 'db3') dbSchema.value = opened.schema;
+            costModels = opened.sampleCostModels;
+            supportsWindow = opened.supportsWindow;
+            insights.value = opened.insights;
             isReaderReady.value = true;
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        } catch (error: any) {
+        } catch (error: unknown) {
+            if (current !== generation) return;
             console.error('Preview init failed:', error);
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            readerError.value = error.message;
+            readerError.value =
+                error instanceof Error ? error.message : String(error);
         }
     }
 
@@ -255,7 +337,7 @@ export function useRosmsgPreview(): {
         topicName: string,
         options?: FetchOptions,
     ): Promise<void> {
-        if (!strategy.value) return;
+        if (!client || !isReaderReady.value) return;
 
         // Cancel any existing request for this topic
         cancelTopic(topicName);
@@ -271,7 +353,7 @@ export function useRosmsgPreview(): {
         const stride = options?.stride ?? 1;
         const progressive = options?.progressive ?? false;
         const merge = options?.merge ?? false;
-        const readOptions: ReadOptions = { stride, progressive };
+        const readOptions: WireReadOptions = { stride, progressive };
         if (options?.totalMessages !== undefined) {
             readOptions.totalMessages = options.totalMessages;
         }
@@ -294,14 +376,12 @@ export function useRosmsgPreview(): {
         }
 
         // When merging, do not decode messages that are already loaded
-        const loadedTimes = merge
-            ? new Set<bigint>(
-                  (topicPreviews[topicName] ?? []).map(
-                      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
-                      (message) => message.logTime,
-                  ),
-              )
-            : undefined;
+        if (merge) {
+            readOptions.skipTimes = BigInt64Array.from(
+                (topicPreviews[topicName] ?? []) as TimedMessage[],
+                (message) => message.logTime,
+            );
+        }
 
         const batcher = createMessageBatcher(
             (batch) => {
@@ -316,24 +396,25 @@ export function useRosmsgPreview(): {
         );
 
         try {
-            // We ignore the return value (full array) because we populate
-            // the reactive array via the callback for immediate UI feedback.
-            await strategy.value.getMessages(
-                topicName,
-                limit,
-                (message) => {
+            // Messages arrive in batches and populate the reactive array as
+            // they come, for immediate UI feedback.
+            await client.read(
+                startTime === undefined
+                    ? { topic: topicName, limit, options: readOptions }
+                    : {
+                          topic: topicName,
+                          limit,
+                          startTime,
+                          options: readOptions,
+                      },
+                (messages) => {
                     if (controller.signal.aborted) return;
                     // Use markRaw to prevent deep reactivity overhead
-                    batcher.add(markRaw(message));
+                    for (const message of messages) {
+                        batcher.add(markRaw(message));
+                    }
                 },
                 controller.signal,
-                startTime,
-                loadedTimes
-                    ? {
-                          ...readOptions,
-                          skip: (logTime): boolean => loadedTimes.has(logTime),
-                      }
-                    : readOptions,
             );
         } catch (error: unknown) {
             if (controller.signal.aborted) return; // Ignore abort errors
@@ -356,6 +437,79 @@ export function useRosmsgPreview(): {
         }
     }
 
+    async function fetchTopicWindow(
+        topicName: string,
+        from: bigint,
+        until: bigint,
+        playhead: bigint,
+        onFailed?: () => void,
+    ): Promise<void> {
+        // Formats without windowed reads would read the whole topic each time
+        if (!client || !isReaderReady.value || !supportsWindow) return;
+        windowControllers.get(topicName)?.abort();
+        const controller = new AbortController();
+        windowControllers.set(topicName, controller);
+
+        // Drop full-rate frames the playhead has left behind; the sample
+        // across the recording stays
+        const keepFrom = playhead - WINDOW_KEEP_BEHIND_NS;
+        const current = (topicPreviews[topicName] ?? []) as PreviewMessage[];
+        const kept = current.filter(
+            (message) =>
+                !message.dense ||
+                (message.logTime >= keepFrom && message.logTime < until),
+        );
+        if (kept.length !== current.length) topicPreviews[topicName] = kept;
+
+        const batcher = createMessageBatcher(
+            (batch) => {
+                topicPreviews[topicName] = mergeBatch(
+                    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+                    topicPreviews[topicName] ?? [],
+                    batch,
+                    true,
+                );
+            },
+            () => controller.signal.aborted,
+        );
+
+        try {
+            await client.read(
+                {
+                    topic: topicName,
+                    limit: Number.MAX_SAFE_INTEGER,
+                    options: {
+                        window: { start: from, end: until },
+                        skipTimes: BigInt64Array.from(
+                            kept,
+                            (message) => message.logTime,
+                        ),
+                    },
+                },
+                (messages: LogMessage[]) => {
+                    if (controller.signal.aborted) return;
+                    for (const message of messages) {
+                        batcher.add(markRaw({ ...message, dense: true }));
+                    }
+                },
+                controller.signal,
+            );
+        } catch (error: unknown) {
+            // The sample stays usable, playback just shows fewer frames
+            if (!controller.signal.aborted) {
+                console.warn(`Error reading ${topicName} ahead`, error);
+                onFailed?.();
+            }
+        } finally {
+            if (controller.signal.aborted) {
+                batcher.cancel();
+            } else {
+                batcher.flush();
+                windowControllers.delete(topicName);
+            }
+        }
+    }
+
     return {
         isReaderReady,
         readerError,
@@ -363,10 +517,17 @@ export function useRosmsgPreview(): {
         topicLoadingState,
         topicErrors,
         dbSchema,
+        insights,
+        readAttachment: (index: number): Promise<Uint8Array | undefined> =>
+            client?.readAttachment(index) ?? Promise.resolve(undefined),
+        readMetadata: (): Promise<RecordingMetadata[]> =>
+            client?.readMetadata() ?? Promise.resolve([]),
         init,
         fetchTopicMessages,
         formatPayload,
         cancelTopic,
+        sampleCost,
+        fetchTopicWindow,
         reset,
     };
 }
