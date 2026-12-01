@@ -146,7 +146,14 @@ export class AddFileVersions1796200000000 implements MigrationInterface {
         await this.createInvariantTriggers(queryRunner);
     }
 
-    /** Copy what the previous release writes to where this one reads. */
+    /**
+     * Copy what the previous release writes to where this one reads.
+     *
+     * Always to the first version, even if another one is current: the columns
+     * and the object the previous release works with, the one named after the
+     * file, are those of the first version. A size, hash or state it writes
+     * describes those bytes and not the ones of the current version.
+     */
     private async createCompatibilityTriggers(
         queryRunner: QueryRunner,
     ): Promise<void> {
