@@ -18,7 +18,10 @@ import os
 import re
 import tarfile
 import tempfile
+import warnings
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 from typing import Collection
 from typing import Dict
 from typing import List
@@ -33,6 +36,7 @@ import httpx
 from tqdm import tqdm
 
 import kleinkram.api.file_transfer
+import kleinkram.api.mcap_summary
 import kleinkram.api.routes
 import kleinkram.errors
 from kleinkram.api.client import AuthenticatedClient
@@ -49,27 +53,42 @@ from kleinkram.api.query import check_mission_query_is_creatable
 from kleinkram.errors import InvalidFileQuery
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import TemplateNotFound
+from kleinkram.errors import transfer_interrupted
 from kleinkram.models import ArtifactState
+from kleinkram.models import Diagnostic
 from kleinkram.models import FileConfig
 from kleinkram.models import FileState
 from kleinkram.models import FileVerificationStatus
 from kleinkram.models import MetadataPayloadValue
 from kleinkram.models import MetadataValue
 from kleinkram.models import MetadataValueType
+from kleinkram.models import PlannedUpload
 from kleinkram.models import TimeConfig
 from kleinkram.models import TriggerConfig
 from kleinkram.models import TriggerType
+from kleinkram.models import UploadAction
+from kleinkram.models import UploadPlan
 from kleinkram.models import WebhookConfig
+from kleinkram.naming import (  # noqa: F401 (part of the public interface of core)
+    NAME_MAX_LENGTH,
+)
+from kleinkram.naming import NAME_MIN_LENGTH  # noqa: F401
+from kleinkram.naming import NAME_REGEX  # noqa: F401
+from kleinkram.naming import SCRIPT_FILENAME_PATTERN
+from kleinkram.naming import get_name_validation_error
+from kleinkram.naming import suggest_name  # noqa: F401
 from kleinkram.utils import b64_md5
 from kleinkram.utils import check_file_paths
 from kleinkram.utils import file_paths_from_files
 from kleinkram.utils import get_filename_map
+from kleinkram.utils import get_verify_filename_map
 from kleinkram.utils import is_valid_uuid4
 from kleinkram.utils import split_args
 
-NAME_REGEX = re.compile(r"^[\w\-_]{3,50}$")
+# naming rules (projects, missions, templates, triggers, files): see `kleinkram/naming.py`
 DOCKER_IMAGE_REGEX = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._\-/]*(?::[a-zA-Z0-9._\-]+)?(?:@sha256:[a-fA-F0-9]{64})?$")
 DOCKER_IMAGE_MAX_LENGTH = 256
+DOCKER_HUB_NAMESPACE_REGEX = re.compile(r"^[a-z0-9]+(?:[_-]+[a-z0-9]+)*$")
 ALLOWED_ACCESS_RIGHTS = {0, 10, 20, 30}  # READ  # CREATE  # WRITE  # DELETE
 
 
@@ -176,6 +195,7 @@ def download(
     allow_corrupt_files: bool = False,
     nested: bool = False,
     overwrite: bool = False,
+    mcap_slice: Optional[kleinkram.api.file_transfer.McapSlice] = None,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -184,6 +204,10 @@ def download(
     """\
     downloads files, asserts that the destination dir exists
     returns a DownloadResult with counts and metrics
+
+    if `mcap_slice` is given, `.mcap` files are fetched partially, using their
+    index to transfer only the chunks holding the selected messages; files of
+    any other type are skipped
     """
 
     if not base_dir.exists():
@@ -204,11 +228,28 @@ def download(
         allow_corrupt_files=allow_corrupt_files,
         overwrite=overwrite,
         create_parents=nested,
+        mcap_slice=mcap_slice,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,
         on_file_progress_cb=on_file_progress_cb,
         on_message_cb=on_message_cb,
     )
+
+
+def inspect_file(
+    *,
+    client: AuthenticatedClient,
+    file: kleinkram.models.File,
+    metadata: bool = False,
+) -> kleinkram.api.mcap_summary.McapInfo:
+    """\
+    reads the header and summary section of a remote `.mcap` through range
+    requests: topics, message counts, time range, schemas, attachments and how
+    the chunks are stored; the messages themselves are not transferred
+
+    `metadata` also reads the metadata records, one request each
+    """
+    return kleinkram.api.file_transfer.read_mcap_info(client, file=file, metadata=metadata)
 
 
 def upload(
@@ -217,6 +258,7 @@ def upload(
     query: MissionQuery,
     file_paths: Sequence[Path],
     create: bool = False,
+    fix_filenames: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -229,9 +271,14 @@ def upload(
 
     create a mission if it does not exist if `create` is True
     in that case you can also specify `metadata` and `ignore_missing_metadata`
+
+    if `fix_filenames` is True, badly named files are accepted and uploaded
+    under a sanitized name instead of raising, see `get_filename`
     """
     # check that file paths are for valid files and have valid suffixes
-    check_file_paths(file_paths)
+    check_file_paths(file_paths, check_filename=not fix_filenames)
+    # fail on clashing upload names before touching the server
+    filename_map = get_filename_map(file_paths)
 
     try:
         mission = kleinkram.api.routes.get_mission(client, query=query)
@@ -244,22 +291,21 @@ def upload(
         # check if project exists and get its id at the same time
         project = kleinkram.api.routes.get_project(client, query=query.project_query, exact_match=True)
         project_id = project.id
-        project_required_tags = project.required_tags
+        project_required_metadata_types = project.required_metadata_types
         mission_name = check_mission_query_is_creatable(query)
         create_mission(
             client,
             project_id,
             mission_name,
             metadata=metadata or {},
-            ignore_missing_tags=ignore_missing_metadata,
-            required_tags=project_required_tags,
+            ignore_missing_metadata=ignore_missing_metadata,
+            required_metadata_types=project_required_metadata_types,
         )
         mission = kleinkram.api.routes.get_mission(client, query)
 
     assert mission is not None, "unreachable"
 
-    filename_map = get_filename_map(file_paths)
-    return kleinkram.api.file_transfer.upload_files(
+    result = kleinkram.api.file_transfer.upload_files(
         client,
         filename_map,
         mission.id,
@@ -267,6 +313,151 @@ def upload(
         on_file_start_cb=on_file_start_cb,
         on_file_progress_cb=on_file_progress_cb,
         on_message_cb=on_message_cb,
+    )
+    try:
+        _check_existing_files(
+            client, mission_id=mission.id, filename_map=filename_map, result=result, on_message_cb=on_message_cb
+        )
+    except KeyboardInterrupt:
+        # the uploads are done: keep their result, like a Ctrl+C during the transfer
+        raise transfer_interrupted(result) from None
+    return result
+
+
+def _check_existing_files(
+    client: AuthenticatedClient,
+    *,
+    mission_id: UUID,
+    filename_map: Mapping[str, Path],
+    result: kleinkram.api.file_transfer.UploadResult,
+    on_message_cb: Optional[OnMessageCb] = None,
+) -> None:
+    """\
+    the server refuses a file whose name is taken in the mission without
+    looking at the content; compare the refused files with the files in the
+    mission and record the ones that differ in `result.conflicts`, so a
+    changed local file is not reported as "already uploaded"
+    """
+    if not result.existing:
+        return
+
+    names = {path: name for name, path in filename_map.items()}
+    file_query = FileQuery(mission_query=MissionQuery(ids=[mission_id]))
+    try:
+        remote_files = {f.name: f for f in kleinkram.api.routes.get_files(client, file_query=file_query)}
+    except Exception as e:  # the uploads are done, never lose their result over this check
+        # report them as not compared, also when nobody listens to messages
+        result.unchecked.extend(result.existing)
+        if on_message_cb is not None:
+            on_message_cb(f"could not compare skipped files with the mission: {e}", True)
+        return
+
+    for path in result.existing:
+        try:
+            action = _planned_action(path, remote_files.get(names[path]))
+        except OSError as e:  # e.g. the local file vanished or became unreadable while hashing
+            result.unchecked.append(path)
+            if on_message_cb is not None:
+                on_message_cb(f"could not compare {path} with the mission: {e}", True)
+            continue
+
+        if action == UploadAction.SKIP_DIFFERENT:
+            result.conflicts.append(path)
+            if on_message_cb is not None:
+                on_message_cb(f"NOT uploaded {path}: a different file named {names[path]} is in the mission", True)
+        elif action in (UploadAction.SKIP_UNCHECKED, UploadAction.UPLOAD):
+            # UPLOAD: the file that blocked the name is gone (deleted or its
+            # upload canceled) since the server refused ours; nothing uploads
+            # it now, so it is not in the mission and must not pass silently
+            result.unchecked.append(path)
+
+
+def _check_required_metadata(required_metadata_types: Optional[List[str]], metadata: Mapping[str, Any]) -> None:
+    if required_metadata_types and not set(required_metadata_types).issubset(metadata.keys()):
+        raise kleinkram.errors.InvalidMissionMetadata(
+            f"Mission metadata `{required_metadata_types}` is required but missing from metadata: {metadata}"
+        )
+
+
+def _planned_action(path: Path, remote_file: Optional[kleinkram.models.File]) -> UploadAction:
+    """\
+    mirrors the server: a name that exists in the mission (unless the earlier
+    upload was canceled) is refused without looking at the content; the
+    content is compared only to tell the user whether that is fine
+    """
+    if remote_file is None or remote_file.state == FileState.CANCELED:
+        return UploadAction.UPLOAD
+    if remote_file.state != FileState.OK or not remote_file.hash:
+        return UploadAction.SKIP_UNCHECKED
+    if remote_file.size != path.stat().st_size:
+        return UploadAction.SKIP_DIFFERENT
+    if remote_file.hash != b64_md5(path):
+        return UploadAction.SKIP_DIFFERENT
+    return UploadAction.SKIP_SAME
+
+
+def plan_upload(
+    *,
+    client: AuthenticatedClient,
+    query: MissionQuery,
+    file_paths: Sequence[Path],
+    create: bool = False,
+    fix_filenames: bool = False,
+    metadata: Optional[Dict[str, str]] = None,
+    ignore_missing_metadata: bool = False,
+) -> UploadPlan:
+    """\
+    what `upload` with the same arguments would do, without changing anything
+
+    runs the same local checks and raises the same errors as `upload` (bad
+    files, clashing names, missing mission without `create`, invalid
+    mission name or metadata), but only reads from the server
+    """
+    check_file_paths(file_paths, check_filename=not fix_filenames)
+    filename_map = get_filename_map(file_paths)
+
+    try:
+        mission = kleinkram.api.routes.get_mission(client, query=query)
+    except MissionNotFound:
+        if not create:
+            raise
+        project = kleinkram.api.routes.get_project(client, query=query.project_query, exact_match=True)
+        mission_name = check_mission_query_is_creatable(query)
+        _validate_mission_name(client, project.id, mission_name)
+        if not ignore_missing_metadata:
+            _check_required_metadata(project.required_metadata_types, metadata or {})
+        _get_metadata_map(client, metadata or {})
+        return UploadPlan(
+            project_name=project.name,
+            mission_name=mission_name,
+            mission_id=None,
+            files=[
+                PlannedUpload(path=path, name=name, size=path.stat().st_size, action=UploadAction.UPLOAD)
+                for name, path in filename_map.items()
+            ],
+        )
+
+    file_query = FileQuery(mission_query=MissionQuery(ids=[mission.id]))
+    remote_files = {f.name: f for f in kleinkram.api.routes.get_files(client, file_query=file_query)}
+
+    planned = []
+    for name, path in filename_map.items():
+        remote_file = remote_files.get(name)
+        planned.append(
+            PlannedUpload(
+                path=path,
+                name=name,
+                size=path.stat().st_size,
+                action=_planned_action(path, remote_file),
+                remote_state=remote_file.state if remote_file is not None else None,
+            )
+        )
+
+    return UploadPlan(
+        project_name=mission.project_name,
+        mission_name=mission.name,
+        mission_id=mission.id,
+        files=planned,
     )
 
 
@@ -281,22 +472,25 @@ def verify(
     verbose: bool = False,
 ) -> Dict[Path, FileVerificationStatus]:
 
-    # add deprecated warning for skip_hash
     if skip_hash is not None:
-        print(
-            "Warning: --skip-hash is deprecated and will be removed in a future version. "
-            "Use --check-file-hash=False instead.",
+        warnings.warn(
+            "verify(..., skip_hash=...) is deprecated and will be removed in kleinkram 1.0.0, use check_file_hash instead.",
+            DeprecationWarning,
+            stacklevel=3,  # the caller of `kleinkram.verify`
         )
         check_file_hash = not skip_hash
 
-    # check that file paths are for valid files and have valid suffixes
-    check_file_paths(file_paths)
+    # check that file paths are for valid files and have valid suffixes; the
+    # naming rule for new files is not checked, verify only looks files up
+    check_file_paths(file_paths, check_filename=False)
+    # raises on name clashes before any request is made
+    get_filename_map(file_paths)
 
     # check that the mission exists
     _ = kleinkram.api.routes.get_mission(client, query)
 
     remote_files = {f.name: f for f in kleinkram.api.routes.get_files(client, file_query=FileQuery(mission_query=query))}
-    filename_map = get_filename_map(file_paths)
+    filename_map = get_verify_filename_map(file_paths, remote_files)
 
     # verify files
     file_status: Dict[Path, FileVerificationStatus] = {}
@@ -359,12 +553,36 @@ def list_templates(client: AuthenticatedClient, *, latest_only: bool = True) -> 
     return latest_templates
 
 
-def update_file(*, client: AuthenticatedClient, file_id: UUID) -> None:
+def update_file(
+    *,
+    client: AuthenticatedClient,
+    file_id: UUID,
+    new_name: Optional[str] = None,
+    date: Optional[datetime] = None,
+) -> None:
     """\
-    TODO: what should this even do
+    rename a file or change its recording date
+
+    fields that are not passed keep their current value. A new name has to keep
+    the file's extension (e.g. a `.bag` stays a `.bag`); the API rejects it
+    otherwise. To move files to another mission, use `move_files`.
     """
-    _ = client, file_id
-    raise NotImplementedError("if you have an idea what this should do, open an issue")
+    if new_name is None and date is None:
+        raise ValueError("at least one of new_name or date must be provided")
+
+    # the endpoint expects the full name and date, fill in what the caller left out
+    try:
+        file = kleinkram.api.routes.get_file_by_id(client, file_id)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 403:
+            raise kleinkram.errors.AccessDenied(f"cannot read file: {file_id}") from e
+        raise
+    kleinkram.api.routes._update_file(
+        client,
+        file_id,
+        filename=new_name if new_name is not None else file.name,
+        date=date if date is not None else file.date,
+    )
 
 
 def _metadata_value_to_payload(value: MetadataValue) -> MetadataPayloadValue:
@@ -396,7 +614,7 @@ def _merge_mission_metadata(
     mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_id]))
 
     # names are only resolved for the entries the caller actually supplied
-    merged: Dict[UUID, MetadataPayloadValue] = dict(_get_tags_map(client, metadata))
+    merged: Dict[UUID, MetadataPayloadValue] = dict(_get_metadata_map(client, metadata))
 
     for name, value in mission.metadata.items():
         type_id = value.type_id
@@ -426,8 +644,8 @@ def update_mission(*, client: AuthenticatedClient, mission_id: UUID, metadata: D
     through would delete everything it does not mention — including metadata
     the project requires.
     """
-    tags = _merge_mission_metadata(client, mission_id, metadata)
-    kleinkram.api.routes._update_mission(client, mission_id, tags=tags)
+    merged = _merge_mission_metadata(client, mission_id, metadata)
+    kleinkram.api.routes._update_mission(client, mission_id, metadata=merged)
 
 
 def update_project(
@@ -437,6 +655,11 @@ def update_project(
     description: Optional[str] = None,
     new_name: Optional[str] = None,
 ) -> None:
+    if new_name is not None:
+        error = get_name_validation_error(new_name, "Project name")
+        if error:
+            raise kleinkram.errors.ProjectValidationError(error)
+
     # TODO: this function should do more in the future
     kleinkram.api.routes._update_project(client, project_id, description=description, new_name=new_name)
 
@@ -472,8 +695,13 @@ def update_trigger(
     if mission_uuid is None:
         mission_uuid = trigger.mission_uuid
 
-    if trigger_name is not None:
-        _validate_trigger_name(client, trigger_name, mission_uuid, trigger_uuid)
+    # like the server: an unchanged name is kept even if it predates the naming rules,
+    # but it must still be unique in the mission the trigger ends up in
+    new_name = trigger.name if trigger_name is None else trigger_name
+    if new_name != trigger.name:
+        _validate_trigger_name(client, new_name, mission_uuid, trigger_uuid)
+    elif mission_uuid != trigger.mission_uuid:
+        _raise_if_trigger_name_taken(client, new_name, mission_uuid, trigger_uuid)
 
     if template_uuid is not None:
         try:
@@ -530,6 +758,42 @@ def delete_files(*, client: AuthenticatedClient, file_ids: Collection[UUID]) -> 
 
     for mission_id, ids_ in missions_to_files.items():
         kleinkram.api.routes._delete_files(client, file_ids=ids_, mission_id=mission_id)
+
+
+def move_files(
+    *,
+    client: AuthenticatedClient,
+    file_ids: Collection[UUID],
+    mission_id: UUID,
+    renames: Optional[Mapping[UUID, str]] = None,
+) -> None:
+    """\
+    moves files into another mission, which may belong to another project
+
+    `renames` gives files a new name in the target mission. the move is
+    all-or-nothing: on a name conflict the API refuses it and no file moves
+    """
+    if not file_ids:
+        return
+    kleinkram.api.routes._move_files(client, list(file_ids), mission_id, renames or {})
+
+
+def copy_files(
+    *,
+    client: AuthenticatedClient,
+    file_ids: Collection[UUID],
+    mission_id: UUID,
+    renames: Optional[Mapping[UUID, str]] = None,
+) -> List[UUID]:
+    """\
+    copies files into another mission, the originals stay where they are
+
+    the data is copied on the server. returns the ids of the copies in the
+    order of `file_ids`
+    """
+    if not file_ids:
+        return []
+    return kleinkram.api.routes._copy_files(client, list(file_ids), mission_id, renames or {})
 
 
 def delete_mission(*, client: AuthenticatedClient, mission_id: UUID) -> None:
@@ -596,6 +860,35 @@ def delete_execution(*, client: AuthenticatedClient, execution_id: UUID) -> None
     kleinkram.api.routes._delete_execution(client, execution_id)
 
 
+def report_diagnostic(
+    *,
+    client: AuthenticatedClient,
+    execution_id: UUID,
+    severity: str,
+    message: str,
+    code: Optional[str] = None,
+    file: Optional[str] = None,
+    details: Optional[Dict[str, Any]] = None,
+) -> None:
+    if not is_valid_uuid4(str(execution_id)):
+        raise kleinkram.errors.ExecutionValidationError("Invalid UUID")
+    kleinkram.api.routes._report_diagnostic(
+        client,
+        execution_id,
+        severity=severity,
+        message=message,
+        code=code,
+        file=file,
+        details=details,
+    )
+
+
+def get_diagnostics(*, client: AuthenticatedClient, execution_id: UUID) -> Tuple[List[Diagnostic], bool]:
+    if not is_valid_uuid4(str(execution_id)):
+        raise kleinkram.errors.ExecutionValidationError("Invalid UUID")
+    return kleinkram.api.routes._get_diagnostics(client, execution_id)
+
+
 def cancel_execution(*, client: AuthenticatedClient, execution_id: UUID) -> None:
     if not is_valid_uuid4(str(execution_id)):
         raise kleinkram.errors.ExecutionValidationError("Invalid UUID")
@@ -606,6 +899,23 @@ def delete_trigger(*, client: AuthenticatedClient, trigger_uuid: UUID) -> None:
     if not is_valid_uuid4(str(trigger_uuid)):
         raise kleinkram.errors.TriggerValidationError("Invalid UUID")
     kleinkram.api.routes._delete_trigger(client, trigger_uuid)
+
+
+def resolve_template(client: AuthenticatedClient, template: Union[str, UUID]) -> UUID:
+    """\
+    resolve a template given by UUID or by name (latest version) to its UUID
+    """
+    template_str = str(template)
+    if is_valid_uuid4(template_str):
+        template_uuid = UUID(template_str)
+        _ = kleinkram.api.routes.get_template(client, template_uuid)  # check if template exists
+        return template_uuid
+
+    templates = kleinkram.api.routes.get_templates(client)
+    found_template = next((t for t in templates if t.name == template_str), None)
+    if not found_template:
+        raise TemplateNotFound(f"Template '{template_str}' not found.")
+    return found_template.uuid
 
 
 def launch_execution(
@@ -621,21 +931,74 @@ def launch_execution(
     mission_uuid = mission_obj.id
 
     # 2. Resolve Template to UUID
-    template_str = str(template)
-    if is_valid_uuid4(template_str):
-        template_uuid = UUID(template_str)
-        _ = kleinkram.api.routes.get_template(client, template_uuid)  # check if template exists
-    else:
-        templates = kleinkram.api.routes.get_templates(client)
-        found_template = next((t for t in templates if t.name == template_str), None)
-
-        if not found_template:
-            raise TemplateNotFound(f"Template '{template_str}' not found.")
-        template_uuid = found_template.uuid
+    template_uuid = resolve_template(client, template)
 
     # 3. Launch Execution via API Route
     execution_id = kleinkram.api.routes._launch_execution(client, mission_uuid, template_uuid)
     return execution_id
+
+
+MAX_SCRIPT_BYTES = 1024 * 1024
+
+
+def run_script(
+    client: AuthenticatedClient,
+    mission_query: MissionQuery,
+    script_path: Path,
+    *,
+    max_runtime_hours: Optional[float] = None,
+) -> UUID:
+    """
+    business logic to resolve a mission and submit a single Python file as an action.
+    """
+    script = _read_script(script_path)
+
+    mission_obj = kleinkram.api.routes.get_mission(client, mission_query)
+
+    return kleinkram.api.routes._submit_script_action(
+        client,
+        mission_obj.id,
+        script=script,
+        filename=script_path.name,
+        max_runtime_hours=max_runtime_hours,
+    )
+
+
+def _read_script(script_path: Path) -> str:
+    """
+    Reads a script and rejects what the API would reject anyway, so that an
+    obvious mistake fails locally instead of after a round trip.
+    """
+    if script_path.suffix != ".py":
+        raise kleinkram.errors.ExecutionValidationError(f"`{script_path}` is not a Python file (expected a `.py` suffix).")
+
+    if not SCRIPT_FILENAME_PATTERN.fullmatch(script_path.name):
+        raise kleinkram.errors.ExecutionValidationError(
+            f"`{script_path.name}` is not a usable script name; use letters, digits, `.`, `-` and `_` only."
+        )
+
+    raw = script_path.read_bytes()
+    if not raw:
+        raise kleinkram.errors.ExecutionValidationError(f"`{script_path}` is empty.")
+
+    if len(raw) > MAX_SCRIPT_BYTES:
+        raise kleinkram.errors.ExecutionValidationError(
+            f"`{script_path}` is {len(raw)} bytes, the limit is {MAX_SCRIPT_BYTES} bytes. "
+            "Build a Docker action for anything larger."
+        )
+
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise kleinkram.errors.ExecutionValidationError(f"`{script_path}` is not valid UTF-8 text.") from e
+
+
+def _warn_deprecated_kwarg(old: str, new: str) -> None:
+    warnings.warn(
+        f"create_mission(..., {old}=...) is deprecated and will be removed in kleinkram 1.0.0, use {new} instead.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def create_mission(
@@ -644,26 +1007,37 @@ def create_mission(
     mission_name: str,
     *,
     metadata: Optional[Dict[str, str]] = None,
-    ignore_missing_tags: bool = False,
+    ignore_missing_metadata: bool = False,
+    required_metadata_types: Optional[List[str]] = None,
+    ignore_missing_tags: Optional[bool] = None,
     required_tags: Optional[List[str]] = None,
 ) -> UUID:
+    """\
+    `ignore_missing_tags` and `required_tags` are deprecated aliases of
+    `ignore_missing_metadata` and `required_metadata_types`, removed in 1.0.0
+    """
+    if ignore_missing_tags is not None:
+        _warn_deprecated_kwarg("ignore_missing_tags", "ignore_missing_metadata")
+        ignore_missing_metadata = ignore_missing_tags
+    if required_tags is not None:
+        _warn_deprecated_kwarg("required_tags", "required_metadata_types")
+        if required_metadata_types is None:
+            required_metadata_types = required_tags
+
     if metadata is None:
         metadata = {}
 
     _validate_mission_name(client, project_id, mission_name)
+    if not ignore_missing_metadata:
+        _check_required_metadata(required_metadata_types, metadata)
 
-    if required_tags and not set(required_tags).issubset(metadata.keys()):
-        raise kleinkram.errors.InvalidMissionMetadata(
-            f"Mission tags `{required_tags}` are required but missing from metadata: {metadata}"
-        )
-
-    tags = _get_tags_map(client, metadata)
+    metadata_map = _get_metadata_map(client, metadata)
     mission_id = kleinkram.api.routes._create_mission(
         client,
         project_id,
         mission_name,
-        tags=tags,
-        ignore_missing_tags=ignore_missing_tags,
+        metadata=metadata_map,
+        ignore_missing_metadata=ignore_missing_metadata,
     )
     _validate_mission_created(client, str(project_id), mission_name)
     return mission_id
@@ -822,16 +1196,12 @@ def _mission_name_is_available(client: AuthenticatedClient, mission_name: str, p
 
 
 def _validate_mission_name(client: AuthenticatedClient, project_id: UUID, mission_name: str) -> None:
-    if not NAME_REGEX.match(mission_name):
-        raise ValueError(
-            "Mission name must be between 3 and 50 characters and contain only letters, numbers, dashes, and underscores."
-        )
+    error = get_name_validation_error(mission_name, "Mission name")
+    if error:
+        raise ValueError(error)
 
     if not _mission_name_is_available(client, mission_name, project_id):
         raise kleinkram.errors.MissionExists(f"Mission with name: `{mission_name}` already exists in project: {project_id}")
-
-    if is_valid_uuid4(mission_name):
-        raise ValueError(f"Mission name: `{mission_name}` is a valid UUIDv4, mission names must not be valid UUIDv4's")
 
 
 def _project_name_is_available(client: AuthenticatedClient, project_name: str) -> bool:
@@ -844,10 +1214,9 @@ def _project_name_is_available(client: AuthenticatedClient, project_name: str) -
 
 
 def _validate_project_name(client: AuthenticatedClient, project_name: str, description: str) -> None:
-    if not NAME_REGEX.match(project_name):
-        raise kleinkram.errors.ProjectValidationError(
-            "Project name must be between 3 and 50 characters and contain only letters, numbers, dashes, and underscores."
-        )
+    error = get_name_validation_error(project_name, "Project name")
+    if error:
+        raise kleinkram.errors.ProjectValidationError(error)
 
     if not _project_name_is_available(client, project_name):
         raise kleinkram.errors.ProjectExists(f"Project with name: `{project_name}` already exists")
@@ -868,9 +1237,19 @@ def _validate_docker_image(image_name: str) -> None:
 
 
 def _validate_docker_namespace(image_name: str) -> None:
-    namespace = os.environ.get("VITE_DOCKER_HUB_NAMESPACE")
-    if namespace and not image_name.startswith(namespace):
-        raise kleinkram.errors.TemplateValidationError(f"Image name must start with '{namespace}'")
+    # keep in sync with isImageInDockerNamespace in packages/validation
+    # `VITE_DOCKER_HUB_NAMESPACE` is the old name
+    namespace = ""
+    for variable in ("DOCKER_HUB_NAMESPACE", "VITE_DOCKER_HUB_NAMESPACE"):
+        namespace = namespace or os.environ.get(variable, "").strip().rstrip("/")
+    if not namespace:
+        return
+    if not DOCKER_HUB_NAMESPACE_REGEX.match(namespace) or namespace == "localhost":
+        raise kleinkram.errors.TemplateValidationError(
+            f"Invalid DOCKER_HUB_NAMESPACE '{namespace}': must be a single Docker Hub namespace."
+        )
+    if not image_name.startswith(f"{namespace}/"):
+        raise kleinkram.errors.TemplateValidationError(f"Image name must start with '{namespace}/'")
 
 
 def _validate_access_rights(access_rights: int) -> None:
@@ -904,18 +1283,9 @@ def _template_name_is_available(client: AuthenticatedClient, template_name: str)
 
 
 def _validate_template_name(client: AuthenticatedClient, template_name: str, description: str) -> None:
-    if not template_name:
-        raise kleinkram.errors.TemplateValidationError("Template name is required")
-
-    if template_name.endswith(" "):
-        raise kleinkram.errors.TemplateValidationError(
-            f"Template name must not end with a tailing whitespace: `{template_name}`"
-        )
-
-    if not NAME_REGEX.match(template_name):
-        raise kleinkram.errors.TemplateValidationError(
-            "Template name must be between 3 and 50 characters and contain only letters, numbers, dashes, and underscores."
-        )
+    error = get_name_validation_error(template_name, "Template name")
+    if error:
+        raise kleinkram.errors.TemplateValidationError(error)
 
     if not _template_name_is_available(client, template_name):
         raise kleinkram.errors.TemplateExists(f"Template with name: `{template_name}` already exists")
@@ -943,17 +1313,16 @@ def _validate_trigger_type_and_config(type_: TriggerType, config: TriggerConfig)
 def _validate_trigger_name(
     client: AuthenticatedClient, trigger_name: str, mission_uuid: UUID, update_trigger_uuid: Optional[UUID] = None
 ) -> None:
-    if not trigger_name:
-        raise kleinkram.errors.TriggerValidationError("Trigger name is required")
+    error = get_name_validation_error(trigger_name, "Trigger name")
+    if error:
+        raise kleinkram.errors.TriggerValidationError(error)
 
-    if trigger_name.endswith(" "):
-        raise kleinkram.errors.TriggerValidationError(f"Trigger name must not end with a tailing whitespace: `{trigger_name}`")
+    _raise_if_trigger_name_taken(client, trigger_name, mission_uuid, update_trigger_uuid)
 
-    if not NAME_REGEX.match(trigger_name):
-        raise kleinkram.errors.TriggerValidationError(
-            "Trigger name must be between 3 and 50 characters and contain only" " letters, numbers, dashes, and underscores."
-        )
 
+def _raise_if_trigger_name_taken(
+    client: AuthenticatedClient, trigger_name: str, mission_uuid: UUID, update_trigger_uuid: Optional[UUID] = None
+) -> None:
     if not _trigger_name_is_available(client, trigger_name, mission_uuid, update_trigger_uuid):
         raise kleinkram.errors.TriggerValidationError(
             f"Trigger with name: `{trigger_name}` already exists in mission: "
@@ -1012,17 +1381,17 @@ def _validate_mission_created(client: AuthenticatedClient, project_id: str, miss
             tmp_path.unlink()
 
 
-def _validate_tag_value(tag_value, tag_datatype) -> None:
-    if tag_datatype == "NUMBER":
-        if isinstance(tag_value, bool) or not isinstance(tag_value, (int, float)):
+def _validate_metadata_value(value, datatype) -> None:
+    if datatype == "NUMBER":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
             try:
-                float(tag_value)
+                float(value)
             except (TypeError, ValueError):
-                raise kleinkram.errors.InvalidMissionMetadata(f"Value '{tag_value}' is not a valid NUMBER")
-    elif tag_datatype == "BOOLEAN":
-        if not isinstance(tag_value, bool) and str(tag_value).lower() not in {"true", "false"}:
+                raise kleinkram.errors.InvalidMissionMetadata(f"Value '{value}' is not a valid NUMBER")
+    elif datatype == "BOOLEAN":
+        if not isinstance(value, bool) and str(value).lower() not in {"true", "false"}:
             raise kleinkram.errors.InvalidMissionMetadata(
-                f"Value '{tag_value}' is not a valid BOOLEAN (expected 'true' or 'false')"
+                f"Value '{value}' is not a valid BOOLEAN (expected 'true' or 'false')"
             )
     else:
         pass
@@ -1031,7 +1400,7 @@ def _validate_tag_value(tag_value, tag_datatype) -> None:
 METADATA_TYPE_LOOKUP_TAKE = 1000
 
 
-def _get_metadata_type_id_by_name(client: AuthenticatedClient, tag_name: str) -> Tuple[Optional[UUID], str]:
+def _get_metadata_type_id_by_name(client: AuthenticatedClient, metadata_type_name: str) -> Tuple[Optional[UUID], str]:
     """\
     resolve a metadata type name to its uuid
 
@@ -1040,8 +1409,8 @@ def _get_metadata_type_id_by_name(client: AuthenticatedClient, tag_name: str) ->
     before anything is picked: asking for `cpu` also returns `cpu_cores`.
     """
     resp = client.get(
-        "/metadata-types/filtered",
-        params={"name": tag_name, "take": METADATA_TYPE_LOOKUP_TAKE},
+        kleinkram.api.routes.METADATA_TYPE_BY_NAME,
+        params={"name": metadata_type_name, "take": METADATA_TYPE_LOOKUP_TAKE},
     )
 
     if resp.status_code in (403, 404):
@@ -1054,22 +1423,22 @@ def _get_metadata_type_id_by_name(client: AuthenticatedClient, tag_name: str) ->
     # match (the server's own name comparison is case-insensitive), but never a
     # mere substring match
     truncated = body.get("count", len(candidates)) > len(candidates)
-    exact = [entry for entry in candidates if entry.get("name") == tag_name]
+    exact = [entry for entry in candidates if entry.get("name") == metadata_type_name]
     if not exact:
         if truncated:
             # the exact match could be on a page we did not fetch, so neither
             # "does not exist" nor a case-insensitive pick would be safe
             raise kleinkram.errors.InvalidMissionMetadata(
-                f"metadata field: {tag_name} matches too many metadata types to resolve unambiguously"
+                f"metadata field: {metadata_type_name} matches too many metadata types to resolve unambiguously"
             )
-        exact = [entry for entry in candidates if str(entry.get("name", "")).lower() == tag_name.lower()]
+        exact = [entry for entry in candidates if str(entry.get("name", "")).lower() == metadata_type_name.lower()]
 
     if not exact:
         return None, ""
 
     if len(exact) > 1:
         raise kleinkram.errors.InvalidMissionMetadata(
-            f"metadata field: {tag_name} is ambiguous, "
+            f"metadata field: {metadata_type_name} is ambiguous, "
             f"{len(exact)} metadata types share this name: "
             f"{', '.join(str(entry.get('uuid')) for entry in exact)}"
         )
@@ -1078,14 +1447,14 @@ def _get_metadata_type_id_by_name(client: AuthenticatedClient, tag_name: str) ->
     return UUID(data["uuid"], version=4), data["datatype"]
 
 
-def _get_tags_map(
+def _get_metadata_map(
     client: AuthenticatedClient, metadata: Mapping[str, MetadataPayloadValue]
 ) -> Dict[UUID, MetadataPayloadValue]:
     ret = {}
     for key, val in metadata.items():
-        metadata_type_id, tag_datatype = _get_metadata_type_id_by_name(client, key)
+        metadata_type_id, metadata_datatype = _get_metadata_type_id_by_name(client, key)
         if metadata_type_id is None:
             raise kleinkram.errors.InvalidMissionMetadata(f"metadata field: {key} does not exist")
-        _validate_tag_value(val, tag_datatype)
+        _validate_metadata_value(val, metadata_datatype)
         ret[metadata_type_id] = val
     return ret

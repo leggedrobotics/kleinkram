@@ -10,9 +10,9 @@ import typer
 from kleinkram.config import get_shared_state
 from kleinkram.errors import DatatypeNotSupported
 from kleinkram.errors import FileNameNotSupported
-from kleinkram.utils import EXPERIMENTAL_FILE_TYPES
+from kleinkram.naming import get_file_name_validation_error
 from kleinkram.utils import SUPPORT_FILE_TYPES
-from kleinkram.utils import check_filename_is_sanatized
+from kleinkram.utils import file_extension
 
 
 @dataclass
@@ -20,7 +20,10 @@ class FileValidator:
     """Encapsulates all file validation logic based on CLI flags."""
 
     skip: bool
-    experimental_datatypes: bool
+    fix_filenames: bool = False
+    # `klein verify` only looks files up, so the naming rule for new files does
+    # not apply: a file uploaded under an older rule must still be verifiable
+    check_filename: bool = True
 
     # Stores (file, reason) for skipped files
     skipped_files: List[tuple[Path, str]] = field(default_factory=list)
@@ -64,22 +67,18 @@ class FileValidator:
         if file.is_dir():
             raise IsADirectoryError(f"{file} is a directory")
 
-        file_suffix = file.suffix.lower()
-        is_experimental = file_suffix in EXPERIMENTAL_FILE_TYPES
-        is_standard = file_suffix in SUPPORT_FILE_TYPES
-
-        # 2. Check if the datatype is known at all
-        if not is_standard and not is_experimental:
+        # 2. Check if the datatype is supported
+        file_suffix = file_extension(file)
+        if file_suffix not in SUPPORT_FILE_TYPES:
             raise DatatypeNotSupported(f"Unsupported file type '{file_suffix}' on file {file}")
 
-        # 3. Check if an experimental datatype is allowed
-        if is_experimental and not self.experimental_datatypes:
-            raise DatatypeNotSupported(f"Experimental datatype '{file_suffix}' not enabled for file {file}")
+        # 3. Check filename, unless it gets sanitized on upload anyway
+        if self.fix_filenames or not self.check_filename:
+            return
 
-        # 4. Check filename
-        is_bad_name = not check_filename_is_sanatized(file.stem)
-        if is_bad_name:
-            raise FileNameNotSupported(f"Badly formed filename for file {file}")
+        error = get_file_name_validation_error(file.name)
+        if error is not None:
+            raise FileNameNotSupported(f"{file}: {error}")
 
     def _raise_with_skip_hint(self, e: Exception) -> None:
         """Re-raises a validation error with a hint to use --skip."""
@@ -87,19 +86,16 @@ class FileValidator:
         hint = "Use --skip to ignore."
 
         if isinstance(e, IsADirectoryError):
-            hint = "Use --skip to ignore directories."
-        elif isinstance(e, DatatypeNotSupported):
-            if "Experimental" in base_message:
-                hint = "Use --experimental-datatypes to allow or --skip to ignore."
+            hint = "Use --recursive to include the files inside, or --skip to ignore directories."
         elif isinstance(e, FileNameNotSupported):
-            hint = "Use --skip to ignore."  # No --fix-filenames hint here
+            hint = "Use --fix-filenames to upload under a sanitized name or --skip to ignore."
 
         # Raise a new exception to the same type to preserve the error type
         raise type(e)(f"{base_message}. {hint}")
 
 
 def _report_skipped_files(skipped_files: List[tuple[Path, str]]) -> None:
-    """Prints a formatted report of all skipped files."""
+    """Prints a formatted report of all skipped files to stderr, keeping stdout for script output."""
     if skipped_files:
         debug = get_shared_state().debug
 
@@ -109,17 +105,19 @@ def _report_skipped_files(skipped_files: List[tuple[Path, str]]) -> None:
                 typer.style(
                     f"--- Skipped {len(skipped_files)} path(s) ---",
                     fg=typer.colors.YELLOW,
-                )
+                ),
+                err=True,
             )
             for file, reason in skipped_files:
-                typer.echo(f"Skipped: {file} (Reason: {reason})")
-            typer.echo("---------------------------\n")
+                typer.echo(f"Skipped: {file} (Reason: {reason})", err=True)
+            typer.echo("---------------------------\n", err=True)
         else:
             # Summary report
             typer.echo(
                 typer.style(
                     f"Skipped {len(skipped_files)} path(s) due to errors. Use `klein --debug [...]` for details.",
                     fg=typer.colors.YELLOW,
-                )
+                ),
+                err=True,
             )
-            typer.echo("")
+            typer.echo("", err=True)

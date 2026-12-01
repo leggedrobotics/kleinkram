@@ -8,12 +8,17 @@ import {
     ConflictException,
     ExceptionFilter,
     ForbiddenException,
+    ServiceUnavailableException,
     UnauthorizedException,
 } from '@nestjs/common';
 import { HttpException } from '@nestjs/common/exceptions/http.exception';
 import { Response } from 'express';
-import { EntityNotFoundError } from 'typeorm';
+import { EntityNotFoundError, QueryFailedError } from 'typeorm';
 import logger from '../../logger';
+import { mapDatabaseError } from './database-error-mapping';
+
+/** Fallback for 503s that don't carry an explicit retry hint. */
+const DEFAULT_RETRY_AFTER_SECONDS = 15;
 
 /**
  * A global error filter that catches all errors and logs them.
@@ -107,6 +112,24 @@ export class GlobalErrorFilter implements ExceptionFilter {
             return;
         }
 
+        // Validation failures that list each invalid field (e.g. metadata
+        // values): the client needs `errors` to mark the fields
+        if (exception instanceof HttpException) {
+            const resp: unknown = exception.getResponse();
+            if (
+                typeof resp === 'object' &&
+                resp !== null &&
+                'errors' in resp &&
+                Array.isArray(resp.errors)
+            ) {
+                response.status(exception.getStatus()).json({
+                    statusCode: exception.getStatus(),
+                    ...resp,
+                });
+                return;
+            }
+        }
+
         //////////////////////////////
         // Errors that get logged
         //////////////////////////////
@@ -134,6 +157,39 @@ export class GlobalErrorFilter implements ExceptionFilter {
                 ...(typeof resp === 'object' && resp !== null
                     ? resp
                     : { message: exception.message }),
+            });
+            return;
+        }
+
+        if (exception instanceof ServiceUnavailableException) {
+            this.respondServiceUnavailable(exception, request, response);
+            return;
+        }
+
+        // a unique name constraint, e.g. renaming a file onto a name its
+        // mission already has: a conflict the user can fix, not a server error
+        const duplicateMessage = getDuplicateMessage(exception);
+        if (duplicateMessage !== undefined) {
+            response.status(409).json({
+                statusCode: 409,
+                message: duplicateMessage,
+            });
+            logger.warn(
+                `Duplicate name: endpoint="${request.method} ${request.url}" reason=${duplicateMessage}`,
+            );
+            return;
+        }
+
+        // any other database error the request caused: a generic 4xx
+        const databaseError = mapDatabaseError(exception);
+        if (databaseError) {
+            // caused by the request, not a server fault: no stack trace
+            logger.warn(
+                `DatabaseError: endpoint="${request.method} ${request.url}" status=${databaseError.status.toString()} detail=${JSON.stringify(databaseError.logDetail)}`,
+            );
+            response.status(databaseError.status).json({
+                statusCode: databaseError.status,
+                message: databaseError.message,
             });
             return;
         }
@@ -169,17 +225,6 @@ export class GlobalErrorFilter implements ExceptionFilter {
             return;
         }
 
-        if (
-            exception.name === 'QueryFailedError' &&
-            exception.message.includes('invalid input syntax for type uuid')
-        ) {
-            response.status(400).json({
-                statusCode: 400,
-                message: 'Invalid UUID',
-            });
-            return;
-        }
-
         const route: { url: string } = host.getArgByIndex(0);
         logger.error(`An error occurred on route ${route.url}!`);
 
@@ -192,4 +237,68 @@ export class GlobalErrorFilter implements ExceptionFilter {
             message: 'Internal server error',
         });
     }
+
+    /**
+     * A backing service being unavailable is an expected operational state,
+     * not a bug, so it is logged as a warning rather than an error with a
+     * stack trace. The response repeats whatever the exception carried (the
+     * explanation the client needs) and adds `Retry-After` so clients know
+     * this is worth retrying.
+     */
+    private respondServiceUnavailable(
+        exception: ServiceUnavailableException,
+        request: Request,
+        response: Response,
+    ): void {
+        const resp: unknown = exception.getResponse();
+        const retryAfterSeconds =
+            typeof resp === 'object' &&
+            resp !== null &&
+            'retryAfterSeconds' in resp &&
+            typeof resp.retryAfterSeconds === 'number'
+                ? resp.retryAfterSeconds
+                : DEFAULT_RETRY_AFTER_SECONDS;
+
+        logger.warn(
+            `ServiceUnavailable: endpoint="${request.method} ${request.url}" reason="${exception.message}"`,
+        );
+
+        response.header('Retry-After', retryAfterSeconds.toString());
+        response.header(
+            'Access-Control-Expose-Headers',
+            'kleinkram-version, Retry-After',
+        );
+        response.status(503).json({
+            statusCode: 503,
+            ...(typeof resp === 'object' && resp !== null
+                ? resp
+                : { message: exception.message }),
+        });
+    }
 }
+
+/** Messages for the unique constraints a user can run into by naming things */
+/* eslint-disable @typescript-eslint/naming-convention -- keys are Postgres constraint names */
+const DUPLICATE_MESSAGES: Record<string, string> = {
+    unique_file_name_per_mission:
+        'A file with this name already exists in this mission.',
+    unique_mission_name_per_project:
+        'A mission with this name already exists in this project.',
+    unique_project_name_active: 'A project with this name already exists.',
+    unique_category_name_per_project:
+        'A category with this name already exists in this project.',
+    unique_access_group_name: 'An access group with this name already exists.',
+};
+/* eslint-enable @typescript-eslint/naming-convention */
+
+/**
+ * The message for a violated unique constraint (Postgres code 23505) that
+ * guards a user-chosen name, or undefined for any other error.
+ */
+const getDuplicateMessage = (exception: Error): string | undefined => {
+    if (!(exception instanceof QueryFailedError)) return undefined;
+    const driverError = exception.driverError as
+        { code?: string; constraint?: string } | undefined;
+    if (driverError?.code !== '23505') return undefined;
+    return DUPLICATE_MESSAGES[driverError.constraint ?? ''];
+};

@@ -1,4 +1,5 @@
 import { TriggerType } from '@kleinkram/shared';
+import { IsValidName, NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     IsEnum,
@@ -12,6 +13,7 @@ import type { TriggerConfig } from './action-trigger.dto';
 export class CreateActionTriggerDto {
     @ApiProperty()
     @IsString()
+    @IsValidName('Trigger name')
     name!: string;
 
     @ApiProperty()
@@ -20,10 +22,12 @@ export class CreateActionTriggerDto {
 
     @ApiProperty()
     @IsUUID()
+    @NormalizeUuid()
     templateUuid!: string;
 
     @ApiProperty()
     @IsUUID()
+    @NormalizeUuid()
     missionUuid!: string;
 
     @ApiProperty({ enum: TriggerType })
@@ -37,5 +41,6 @@ export class CreateActionTriggerDto {
     @ApiProperty({ required: false })
     @IsOptional()
     @IsUUID()
+    @NormalizeUuid()
     uuid?: string;
 }

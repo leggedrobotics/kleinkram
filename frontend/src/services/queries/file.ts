@@ -5,7 +5,10 @@ import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FilesDto } from '@kleinkram/api-dto/types/file/files.dto';
 import type { FoxgloveLinkResponseDto } from '@kleinkram/api-dto/types/file/foxglove-link-response.dto';
 import type { IsUploadingDto } from '@kleinkram/api-dto/types/file/is-uploading.dto';
+import type { ExistingFilenamesResponseDto } from '@kleinkram/api-dto/types/file/transfer-files.dto';
+import type { StorageInsightsDto } from '@kleinkram/api-dto/types/storage-insights.dto';
 import type { StorageOverviewDto } from '@kleinkram/api-dto/types/storage-overview.dto';
+import type { StorageUploadersDto } from '@kleinkram/api-dto/types/storage-uploaders.dto';
 import { FileState, FileType, HealthStatus } from '@kleinkram/shared';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
@@ -21,7 +24,7 @@ export interface FilteredFilesConfig {
     categories?: string[] | undefined;
     matchAllTopics?: boolean | undefined;
     fileTypes?: FileType[] | undefined;
-    tag?: Record<string, unknown> | undefined;
+    metadataByTypeUuid?: Record<string, unknown> | undefined;
     take?: number | undefined;
     skip?: number | undefined;
     sort?: string | undefined;
@@ -46,7 +49,7 @@ export const fetchFilteredFiles = async (
         categories,
         matchAllTopics,
         fileTypes,
-        tag,
+        metadataByTypeUuid,
         take,
         skip,
         sort,
@@ -71,7 +74,8 @@ export const fetchFilteredFiles = async (
         if (matchAllTopics !== undefined)
             parameters.matchAllTopics = matchAllTopics.toString();
         if (fileTypes !== undefined) parameters.fileTypes = fileTypes.join(',');
-        if (tag) parameters.tags = JSON.stringify(tag);
+        if (metadataByTypeUuid)
+            parameters.metadataByTypeUuid = JSON.stringify(metadataByTypeUuid);
         if (take) parameters.take = take.toString();
         if (skip) parameters.skip = skip.toString();
         if (sort) parameters.sort = sort;
@@ -145,15 +149,12 @@ export const filesOfMission = async (
     includeStates?: FileState[],
     excludeStates?: FileState[],
 ): Promise<FilesDto> => {
-    const tag: Record<string, unknown> = {};
-
     return fetchFilteredFiles({
         filename: filename ?? '',
         missionUUID,
         categories,
         matchAllTopics,
         fileTypes,
-        tag: Object.keys(tag).length > 0 ? tag : undefined,
         take,
         skip,
         sort,
@@ -185,6 +186,22 @@ export const findOneByNameAndMission = async (
 export const getStorage = async (): Promise<StorageOverviewDto> => {
     const response: AxiosResponse<StorageOverviewDto> =
         await axios.get<StorageOverviewDto>('files/storage');
+    return response.data;
+};
+
+/** Stored data by month, project, file type and mission */
+export const getStorageInsights = async (): Promise<StorageInsightsDto> => {
+    const response: AxiosResponse<StorageInsightsDto> =
+        await axios.get<StorageInsightsDto>('files/storage/insights');
+    return response.data;
+};
+
+/** Stored data per user who uploaded it; admins only (403 otherwise) */
+export const getStorageUploaders = async (): Promise<StorageUploadersDto> => {
+    const response: AxiosResponse<StorageUploadersDto> =
+        await axios.get<StorageUploadersDto>(
+            'files/storage/insights/uploaders',
+        );
     return response.data;
 };
 
@@ -225,3 +242,18 @@ export async function getFoxgloveLink(fileUuid: string): Promise<string> {
     );
     return response.data.url;
 }
+
+/**
+ * Returns which of the filenames already exist in the mission.
+ */
+export const existingFilenames = async (
+    missionUUID: string,
+    filenames: string[],
+): Promise<string[]> => {
+    if (filenames.length === 0) return [];
+    const response = await axios.post<ExistingFilenamesResponseDto>(
+        '/files/existingNames',
+        { missionUUID, filenames },
+    );
+    return response.data.filenames;
+};

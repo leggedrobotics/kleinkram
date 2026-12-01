@@ -103,9 +103,7 @@ describe('StorageAuthService - STS Security Enforcement (Integration)', () => {
                 /Access ?Denied|Forbidden/i,
             );
 
-            // 5b. Negative Test: The policy names one key exactly, so a key
-            //     that merely starts with it is denied too. Without this, the
-            //     credentials for one upload could write objects next to it.
+            // 5b. Negative Test: so should a key that only starts with it
             const putSiblingCommand = new PutObjectCommand({
                 Bucket: bucket,
                 Key: `${filename}-sibling.txt`,

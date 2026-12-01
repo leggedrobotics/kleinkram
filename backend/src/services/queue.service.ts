@@ -8,6 +8,11 @@ import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.ser
 import { redis } from '@kleinkram/backend-common/consts';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
+import {
+    findNewestUpload,
+    resolveUploadedFileUuid,
+} from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
@@ -42,7 +47,15 @@ import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import Queue from 'bull';
 import * as fs from 'node:fs';
 import { Gauge } from 'prom-client';
-import { FindOptionsWhere, In, IsNull, MoreThan, Repository } from 'typeorm';
+import {
+    FindOptionsWhere,
+    In,
+    IsNull,
+    LessThan,
+    MoreThan,
+    Not,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { TriggerService } from './trigger.service';
 import { UserService } from './user.service';
@@ -53,12 +66,46 @@ import { UserService } from './user.service';
  */
 const RECORDING_TIMES_BACKFILL_BATCH_SIZE = 2000;
 
+const QUEUE_STATES = new Set<number>(
+    Object.values(QueueState).filter(
+        (value): value is number => typeof value === 'number',
+    ),
+);
+
 /**
- * How long a staged upload may sit around before it is treated as abandoned.
- * Comfortably longer than the longest upload credential, so an upload that is
- * still in flight can never be collected.
+ * Parses the `stateFilter` of `GET /files/queue`: a comma-separated list of
+ * numeric queue states, e.g. `10,20`.
+ *
+ * @returns the states, or `undefined` if no filter was given
  */
-const STAGED_UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const parseQueueStateFilter = (
+    stateFilter: string | undefined,
+): number[] | undefined => {
+    if (!stateFilter) return undefined;
+
+    const entries = stateFilter.split(',').map((state) => state.trim());
+    // `Number('')` is 0, a valid state: an empty entry (`10,`) must not
+    // silently select waiting uploads
+    const states = entries.map((state) => (state === '' ? NaN : Number(state)));
+    if (!states.every((state) => QUEUE_STATES.has(state))) {
+        throw new BadRequestException(
+            `stateFilter must be a comma-separated list of queue states: ${[
+                ...QUEUE_STATES,
+            ].join(', ')}`,
+        );
+    }
+    return states;
+};
+
+/**
+ * How long an upload may take. Its credentials expire after four hours, so
+ * nothing can be written to its key anymore long before that.
+ */
+const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const UPLOAD_CLEANUP_BATCH_SIZE = 5000;
+
+const UPLOAD_CANCELED_MESSAGE = 'Cannot confirm a canceled upload';
+const UPLOAD_MISSING_MESSAGE = 'File not found in storage. Upload it again.';
 
 @Injectable()
 export class QueueService implements OnModuleInit {
@@ -204,81 +251,65 @@ export class QueueService implements OnModuleInit {
     }
 
     /**
-     * Moves a confirmed upload off the key the uploader has credentials for
-     * and onto the key the file is served from.
-     *
-     * The credentials handed to a client allow `PutObject` on the staging key
-     * for as long as they are valid, and SeaweedFS issues them as stateless
-     * JWTs that cannot be revoked. Promoting the object is therefore what ends
-     * the client's write access: everything downstream - the hash stored here,
-     * the magic number check and the metadata extracted by the queue consumer
-     * - describes bytes that can no longer change.
-     *
-     * @param file - the file whose upload was confirmed
+     * Moves the object of an upload from the key the uploader can write to
+     * the key the file is served from. From here on, its content is final.
      */
-    private async promoteUpload(file: FileEntity): Promise<void> {
-        const storageKey = file.storageUuid;
-        const staged = await this.dataStorage.getStagedFileInfo(storageKey);
+    private async sealUpload(
+        uploadUuid: string,
+        storageKey: string,
+    ): Promise<void> {
+        await this.fileRepository.manager.transaction(async (manager) => {
+            const upload = await manager.findOne(UploadEntity, {
+                where: { uuid: uploadUuid },
+                lock: { mode: 'pessimistic_write' },
+            });
+            if (!upload || upload.sealedAt) return;
 
-        if (!staged) {
-            // Nothing staged: either this confirm is a retry of one that
-            // already promoted the object, or the upload came from a client
-            // old enough to write straight to the served key.
-            return;
-        }
-
-        const alreadyPromoted = await this.dataStorage.getFileInfo(storageKey);
-        if (alreadyPromoted) {
-            // The object was promoted by an earlier confirm, so these bytes
-            // were written to the staging key afterwards - which is exactly
-            // the overwrite the promotion exists to prevent. They are
-            // discarded, and loudly: a client has no reason to do this.
-            logger.error(
-                `SECURITY: discarding ${staged.size.toString()} bytes written to the staging key ` +
-                    `of ${storageKey} after its upload was already confirmed`,
+            const received = await this.dataStorage.getFileInfo(uploadUuid);
+            if (received) {
+                await this.dataStorage.moveFile(uploadUuid, storageKey);
+            } else if (!(await this.dataStorage.getFileInfo(storageKey))) {
+                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
+            }
+            // else: moved by a confirm that failed before it was recorded
+            await manager.update(
+                UploadEntity,
+                { uuid: uploadUuid },
+                { sealedAt: new Date() },
             );
-            await this.dataStorage
-                .deleteStagedFile(storageKey)
-                .catch(logger.log);
-            return;
-        }
-
-        await this.dataStorage.promoteStagedFile(storageKey);
-        logger.debug(`Promoted upload ${storageKey} out of the staging prefix`);
+        });
     }
 
     /**
-     * Deletes uploads that were staged but never confirmed.
-     *
-     * Upload credentials live for at most four hours, so anything that has
-     * sat in the staging prefix for a day belongs to an upload that can no
-     * longer be completed - either abandoned, or written by a client trying
-     * to replace a file that was already promoted.
+     * Deletes what is left under the keys of old uploads: the ones never
+     * confirmed, and anything written after a confirm.
      */
     @Cron(CronExpression.EVERY_DAY_AT_4AM)
-    async cleanupStagedUploads(): Promise<void> {
-        const cutoff = new Date(Date.now() - STAGED_UPLOAD_MAX_AGE_MS);
-        const abandoned = await this.dataStorage
-            .listStagedFiles(cutoff)
-            .catch((error: unknown) => {
-                logger.error(`Failed to list staged uploads: ${String(error)}`);
-                return [];
-            });
-
-        for (const storageKey of abandoned) {
-            await this.dataStorage
-                .deleteStagedFile(storageKey)
-                .catch((error: unknown) => {
+    async cleanupUploads(): Promise<void> {
+        const uploads = await this.fileRepository.manager.find(UploadEntity, {
+            where: {
+                createdAt: LessThan(new Date(Date.now() - UPLOAD_MAX_AGE_MS)),
+            },
+            order: { createdAt: 'ASC' },
+            take: UPLOAD_CLEANUP_BATCH_SIZE,
+        });
+        for (const { uuid, sealedAt } of uploads) {
+            try {
+                if (sealedAt && (await this.dataStorage.getFileInfo(uuid))) {
                     logger.error(
-                        `Failed to delete staged upload ${storageKey}: ${String(error)}`,
+                        `SECURITY: something was written to the key of upload ${uuid} after it was confirmed, removing it`,
                     );
+                }
+                await this.dataStorage.deleteFile(uuid);
+                await this.fileRepository.manager.delete(UploadEntity, {
+                    uuid,
                 });
+            } catch (error: unknown) {
+                logger.error(
+                    `Cleaning up upload ${uuid} failed: ${String(error)}`,
+                );
+            }
         }
-
-        if (abandoned.length > 0)
-            logger.debug(
-                `Removed ${abandoned.length.toString()} abandoned staged upload(s)`,
-            );
     }
 
     async confirmUpload(
@@ -287,8 +318,10 @@ export class QueueService implements OnModuleInit {
         actor: UserEntity,
         source: FileSource | string = FileSource.WEB_INTERFACE,
     ): Promise<void> {
+        const manager = this.fileRepository.manager;
+        const upload = await manager.findOneBy(UploadEntity, { uuid });
         const file = await this.fileRepository.findOneOrFail({
-            where: { uuid },
+            where: { uuid: await resolveUploadedFileUuid(manager, uuid) },
             relations: {
                 mission: {
                     project: true,
@@ -297,11 +330,15 @@ export class QueueService implements OnModuleInit {
         });
 
         if (file.state === FileState.CANCELED) {
-            throw new ConflictException('Cannot confirm a canceled upload');
+            throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+        }
+        const newest = await findNewestUpload(manager, file.uuid);
+        if (newest && newest.uuid !== upload?.uuid) {
+            throw new ConflictException('The upload was started again');
         }
 
         let job = await this.queueRepository.findOne({
-            where: { identifier: uuid },
+            where: { identifier: file.uuid },
             relations: {
                 mission: {
                     project: true,
@@ -331,27 +368,39 @@ export class QueueService implements OnModuleInit {
             );
         }
 
-        await this.promoteUpload(file);
+        // uploads from before attempts had a key of their own have none
+        if (upload) await this.sealUpload(upload.uuid, file.uuid);
 
         const fileInfo = await this.dataStorage
-            .getFileInfo(file.storageUuid)
+            .getFileInfo(file.uuid)
             .catch((error: unknown): void => {
                 logger.error(
                     `Error in getFileInfo for ${file.uuid}: ${error instanceof Error ? error.message : String(error)}`,
                     error,
                 );
-                throw new ConflictException('File not found in storage');
+                throw new ConflictException(UPLOAD_MISSING_MESSAGE);
             });
 
+        // the object never arrived: the client has to upload it again, so
+        // this is a conflict with the file's state, not a server error
         if (!fileInfo) {
-            logger.error(`getFileInfo returned undefined for ${file.uuid}`);
-            throw new Error('File not found in storage');
+            logger.warn(
+                `Upload confirmed for ${file.uuid}, but no object found`,
+            );
+            throw new ConflictException(UPLOAD_MISSING_MESSAGE);
         }
 
         if (file.state === FileState.UPLOADING) file.state = FileState.OK;
         file.size = fileInfo.size;
         file.hash = md5;
-        await this.fileRepository.save(file);
+        // in one statement, so that it cannot overlap with a cancel
+        const confirmed = await this.fileRepository.update(
+            { uuid: file.uuid, state: Not(FileState.CANCELED) },
+            { state: file.state, size: file.size, hash: file.hash },
+        );
+        if (confirmed.affected === 0) {
+            throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
+        }
 
         job.state = QueueState.AWAITING_PROCESSING;
         await this.queueRepository.save(job);
@@ -392,13 +441,10 @@ export class QueueService implements OnModuleInit {
             updatedAt: MoreThan(startDate),
         };
 
+        const states = parseQueueStateFilter(stateFilter);
+
         if (user.role === UserRole.ADMIN) {
-            if (stateFilter) {
-                const filter = stateFilter
-                    .split(',')
-                    .map((state) => Number.parseInt(state));
-                where.state = In(filter);
-            }
+            if (states) where.state = In(states);
             return await this.queueRepository.find({
                 where,
                 relations: {
@@ -427,11 +473,8 @@ export class QueueService implements OnModuleInit {
             .take(take)
             .orderBy('ingestion_job.createdAt', 'DESC');
 
-        if (stateFilter) {
-            const filter = stateFilter
-                .split(',')
-                .map((state) => Number.parseInt(state));
-            query.andWhere('ingestion_job.state IN (:...filter)', { filter });
+        if (states) {
+            query.andWhere('ingestion_job.state IN (:...states)', { states });
         }
         return (await query.getMany()) as IngestionJobEntity[];
     }
@@ -470,15 +513,7 @@ export class QueueService implements OnModuleInit {
         });
 
         if (file) {
-            await this.dataStorage
-                .deleteFile(file.storageUuid)
-                .catch(logger.log);
-            // An upload that was never confirmed still sits in the staging
-            // prefix; the nightly cleanup would collect it eventually, but a
-            // deleted file should not keep occupying space until then.
-            await this.dataStorage
-                .deleteStagedFile(file.storageUuid)
-                .catch(logger.log);
+            await this.dataStorage.deleteFile(file.uuid).catch(logger.log);
             await this.fileRepository.remove(file);
 
             if (file.type === FileType.BAG) {

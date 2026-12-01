@@ -19,6 +19,9 @@ export class GoogleDriveStrategy implements FileSourceStrategy {
             if (env.GOOGLE_KEY_FILE && fs.existsSync(env.GOOGLE_KEY_FILE)) {
                 if (fs.statSync(env.GOOGLE_KEY_FILE).isFile()) {
                     auth = new google.auth.GoogleAuth({
+                        // `keyFile` is deprecated for credentials from untrusted sources;
+                        // GOOGLE_KEY_FILE is set by the operator.
+                        // eslint-disable-next-line @typescript-eslint/no-deprecated
                         keyFile: env.GOOGLE_KEY_FILE,
                         scopes: [
                             'https://www.googleapis.com/auth/drive.readonly',

@@ -1,4 +1,8 @@
-import { metadataApplier, UUIDValidate } from '@kleinkram/validation';
+import {
+    metadataApplier,
+    normalizeUuid,
+    UUIDValidate,
+} from '@kleinkram/validation';
 import {
     BadRequestException,
     createParamDecorator,
@@ -25,7 +29,7 @@ export const ParameterUuid = (
             });
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-            return value;
+            return normalizeUuid(value);
         },
         metadataApplier(
             parameterName,

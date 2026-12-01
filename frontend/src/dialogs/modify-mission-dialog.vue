@@ -1,91 +1,129 @@
 <template>
-    <base-dialog ref="dialogRef">
-        <template #title> Edit Mission </template>
+    <base-dialog
+        ref="dialogRef"
+        v-model:error="errorMessage"
+        :busy="saving"
+        :dirty="dirty"
+        :submit-disabled="saving"
+        @submit="saveMissionName"
+    >
+        <template #title>Edit Mission</template>
 
         <template #content>
-            <q-input
-                ref="missionNameInput"
-                v-model="missionName"
-                name="missionName"
-                outlined
-                autofocus
-                style="padding-bottom: 30px"
-                :error="!isNameValid"
-                :error-message="nameErrorMessage"
-                placeholder="Name..."
-            />
+            <q-form ref="formReference" greedy @submit.prevent>
+                <label :for="nameId">
+                    Name<span class="text-error">*</span>
+                </label>
+                <NameField
+                    :id="nameId"
+                    v-model="missionName"
+                    label="Mission name"
+                    autofocus
+                    :accepted="mission.name"
+                    :server-error="serverErrorMessage"
+                    @edit="onMissionNameUpdate"
+                />
+            </q-form>
         </template>
 
         <template #actions>
             <q-btn
                 flat
+                no-caps
                 label="Save Mission"
                 class="bg-button-primary"
+                :loading="saving"
                 @click="saveMissionName"
             />
         </template>
     </base-dialog>
 </template>
+
 <script setup lang="ts">
 import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import { useQueryClient } from '@tanstack/vue-query';
-import { QInput, useDialogPluginComponent, useQuasar } from 'quasar';
+import NameField from 'components/common/name-field.vue';
+import { QForm, useDialogPluginComponent, useQuasar } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getErrorMessage, getErrorStatus } from 'src/services/error-handling';
+import {
+    focusField,
+    getDialogErrorMessage,
+    getErrorMessage,
+    isNameError,
+} from 'src/services/error-handling';
 import { updateMissionName } from 'src/services/mutations/mission';
-import { ref } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 const DEFAULT_NAME_ERROR = 'Please enter a valid mission name';
 
 const { dialogRef } = useDialogPluginComponent();
 const $q = useQuasar();
 const queryClient = useQueryClient();
-const isNameValid = ref(true);
-const nameErrorMessage = ref(DEFAULT_NAME_ERROR);
+// error returned by the server for a rejected name
+const serverErrorMessage = ref('');
 
 const properties = defineProps<{
     mission: MissionWithFilesDto;
 }>();
 
 const missionName = ref(properties.mission.name);
+const formReference = ref<QForm>();
 
-const saveMissionName = async () => {
-    isNameValid.value = true;
-    await updateMissionName(properties.mission.uuid, missionName.value)
-        .then(async () => {
-            $q.notify({
-                message: 'Mission name updated',
-                color: 'positive',
-            });
+const onMissionNameUpdate = (): void => {
+    serverErrorMessage.value = '';
+};
 
-            // clear mission and missions cache
-            // to force a refetch of the missions
-            await queryClient.invalidateQueries({
-                queryKey: ['project', properties.mission.project.uuid],
-            });
-            await queryClient.invalidateQueries({
-                queryKey: ['missions'],
-            });
-            await queryClient.invalidateQueries({
-                queryKey: ['mission', properties.mission.uuid],
-            });
-            dialogRef.value?.hide();
-        })
-        .catch((error: unknown) => {
-            // only a rejected name is reported on the input itself, every other
-            // failure (missing rights, name already taken, ...) is shown as a
-            // notification to not mislabel it as an invalid name
-            if (getErrorStatus(error) !== 400) {
-                $q.notify({
-                    message: `Failed to update mission name: ${getErrorMessage(error)}`,
-                    color: 'negative',
-                });
-                return;
-            }
+const nameId = `edit-mission-name-${useId()}`;
+const saving = ref(false);
+// a failure that is not about the name itself
+const errorMessage = ref('');
+const dirty = computed(() => missionName.value !== properties.mission.name);
 
-            nameErrorMessage.value = getErrorMessage(error, DEFAULT_NAME_ERROR);
-            isNameValid.value = false;
-        });
+const saveMissionName = async (): Promise<void> => {
+    if (saving.value) return;
+    if (!(await formReference.value?.validate(true))) return;
+    // nothing changed: nothing to save
+    if (!dirty.value) {
+        dialogRef.value?.hide();
+        return;
+    }
+    serverErrorMessage.value = '';
+    errorMessage.value = '';
+    saving.value = true;
+    try {
+        await updateMissionName(properties.mission.uuid, missionName.value);
+    } catch (error: unknown) {
+        // a rejected or taken name is shown on the name field, every other
+        // failure (missing rights, no connection, ...) in the error strip
+        if (isNameError(error)) {
+            serverErrorMessage.value = getErrorMessage(
+                error,
+                DEFAULT_NAME_ERROR,
+            );
+            focusField(nameId);
+        } else {
+            errorMessage.value = getDialogErrorMessage(error);
+        }
+        return;
+    } finally {
+        saving.value = false;
+    }
+
+    $q.notify({
+        message: 'Mission name updated',
+        color: 'positive',
+    });
+    dialogRef.value?.hide();
+
+    // clear mission and missions cache to force a refetch of the missions
+    await queryClient.invalidateQueries({
+        queryKey: ['project', properties.mission.project.uuid],
+    });
+    await queryClient.invalidateQueries({
+        queryKey: ['missions'],
+    });
+    await queryClient.invalidateQueries({
+        queryKey: ['mission', properties.mission.uuid],
+    });
 };
 </script>
-<style scoped></style>

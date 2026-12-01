@@ -4,6 +4,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -51,9 +52,9 @@ def test_upload_verify_update_download_mission(project, tmp_path, api):
     mission_name = secrets.token_hex(8)
     upload = f"{CLI} upload -p {project.name} -m {mission_name} --create {DATA_PATH.absolute()}/*.bag"
     verify = f"{CLI} verify -p {project.name} -m {mission_name} {DATA_PATH.absolute()}/*.bag"
-    # update = f"{CLI} mission update -p {project.name} -m {mission_name} --metadata {DATA_PATH.absolute()}/metadata.yaml"
+    # update = f"{CLI} mission update {mission_name} -p {project.name} --metadata {DATA_PATH.absolute()}/metadata.yaml"
     download = f"{CLI} download -p {project.name} -m {mission_name} --dest {tmp_path.absolute()}"
-    delete_file = f"{CLI} file delete -p {project.name} -m {mission_name} -f {file_names[0].name} -y"
+    delete_file = f"{CLI} file delete {file_names[0].name} -p {project.name} -m {mission_name} -y"
 
     assert run_cmd(upload) == 0
     assert run_cmd(verify) == 0
@@ -139,8 +140,7 @@ def test_trigger_cli_operations(empty_mission, action_template, api):
 
     trigger_name = f"trig-cli-{secrets.token_hex(6)}"
     create_cmd = (
-        f"{CLI} triggers create "
-        f"--name {trigger_name} "
+        f"{CLI} trigger create {trigger_name} "
         f"--template {action_template.uuid} "
         f"--mission {empty_mission.id} "
         f"--type FILE "
@@ -149,12 +149,11 @@ def test_trigger_cli_operations(empty_mission, action_template, api):
     )
     assert run_cmd(create_cmd) == 0
 
-    list_cmd = f"{CLI} triggers list --mission {empty_mission.id}"
+    list_cmd = f"{CLI} trigger list --mission {empty_mission.id}"
     assert run_cmd(list_cmd) == 0
 
     fail_cmd = (
-        f"{CLI} triggers create "
-        f"--name {trigger_name}-fail "
+        f"{CLI} trigger create {trigger_name}-fail "
         f"--template {action_template.uuid} "
         f"--mission {empty_mission.id} "
         f"--type FILE"
@@ -165,13 +164,13 @@ def test_trigger_cli_operations(empty_mission, action_template, api):
     assert len(triggers) == 1
     trigger_uuid = triggers[0].uuid
 
-    info_cmd = f"{CLI} triggers info {trigger_uuid}"
+    info_cmd = f"{CLI} trigger info {trigger_uuid}"
     assert run_cmd(info_cmd) == 0
 
-    update_cmd = f"{CLI} triggers update {trigger_uuid} --description 'updated via E2E CLI'"
+    update_cmd = f"{CLI} trigger update {trigger_uuid} --description 'updated via E2E CLI'"
     assert run_cmd(update_cmd) == 0
 
-    delete_cmd = f"{CLI} triggers delete {trigger_uuid}"
+    delete_cmd = f"{CLI} trigger delete {trigger_uuid} --yes"
     assert run_cmd(delete_cmd) == 0
 
 
@@ -199,7 +198,7 @@ def test_cancel_execution(api, project, empty_mission):
 
     from kleinkram.api.client import AuthenticatedClient
 
-    launch_cmd = f"{CLI} executions launch {template_name} {empty_mission.id}"
+    launch_cmd = f"{CLI} execution launch {template_name} -m {empty_mission.id}"
     res = subprocess.run(launch_cmd, shell=True, capture_output=True, text=True)
     assert res.returncode == 0, f"Launch failed: {res.stderr}"
 
@@ -210,7 +209,7 @@ def test_cancel_execution(api, project, empty_mission):
     execution_uuid = match.group(1)
 
     # Cancel the action execution using the CLI cancel command.
-    cancel_cmd = f"{CLI} executions cancel {execution_uuid}"
+    cancel_cmd = f"{CLI} execution cancel {execution_uuid}"
     res_cancel = subprocess.run(cancel_cmd, shell=True, capture_output=True, text=True)
     assert res_cancel.returncode == 0, f"Cancel failed: {res_cancel.stderr}"
     assert "cancellation requested" in res_cancel.stdout.lower()
@@ -228,3 +227,206 @@ def test_cancel_execution(api, project, empty_mission):
         time.sleep(0.5)
 
     assert cancelled, f"Execution was not cancelled in 10s. Current state: {execution_obj.state}"
+
+
+def _nested_tree(root: Path) -> list[str]:
+    """\
+    a recording tree with the bags at several depths, plus files the
+    recursive upload must ignore; returns the names that must be uploaded
+    """
+    layout = {
+        "top.bag": "10_KB.bag",
+        "run1/run1_a.bag": "10_KB.bag",
+        "run1/deep/run1_deep.bag": "50_KB.bag",
+        "run2/run2_a.bag": "10_KB.bag",
+    }
+    for rel, source in layout.items():
+        dest = root / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(DATA_PATH / source, dest)
+    (root / "notes.txt").write_text("unsupported suffix")
+    (root / "run2" / ".hidden.bag").write_bytes((DATA_PATH / "10_KB.bag").read_bytes())
+    return sorted(Path(rel).name for rel in layout)
+
+
+def _remote_file_names(project, mission_name: str) -> list[str]:
+    files = kleinkram.wrappers.list_files(project_ids=[project.id], mission_names=[mission_name])
+    return sorted(f.name for f in files)
+
+
+@pytest.mark.slow
+def test_upload_and_verify_recursive_directory(project, tmp_path, api):
+    assert api
+    expected = _nested_tree(tmp_path / "tree")
+
+    mission_name = secrets.token_hex(8)
+    assert run_cmd(f"{CLI} upload -p {project.name} -m {mission_name} --create -r {tmp_path / 'tree'}") == 0
+    assert _remote_file_names(project, mission_name) == expected
+
+    assert run_cmd(f"{CLI} verify -p {project.name} -m {mission_name} -r {tmp_path / 'tree'}") == 0
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("shell", ["sh", "bash", "zsh"])
+def test_upload_quoted_recursive_glob(project, tmp_path, api, shell):
+    """the CLI expands a quoted `**` pattern itself, whatever the shell"""
+    assert api
+    if shutil.which(shell) is None:
+        pytest.skip(f"{shell} is not installed")
+    tree = tmp_path / "tree"
+    expected = _nested_tree(tree)
+
+    mission_name = secrets.token_hex(8)
+    command = f"cd {tree} && {CLI} upload -p {project.name} -m {mission_name} --create '**/*.bag'"
+    res = subprocess.run([shell, "-c", command], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    assert _remote_file_names(project, mission_name) == expected
+
+
+@pytest.mark.slow
+def test_upload_recursive_name_clash_creates_nothing(project, tmp_path, api):
+    """clashing names are refused before the mission is created"""
+    assert api
+    for run in ("run1", "run2"):
+        (tmp_path / run).mkdir()
+        shutil.copy(DATA_PATH / "10_KB.bag", tmp_path / run / "data.bag")
+
+    mission_name = secrets.token_hex(8)
+    res = subprocess.run(
+        [CLI, "upload", "-p", project.name, "-m", mission_name, "--create", "-r", str(tmp_path)],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode != 0
+    assert "same name" in res.stderr + res.stdout
+    assert kleinkram.wrappers.list_missions(project_ids=[project.id], mission_names=[mission_name]) == []
+
+
+@pytest.mark.slow
+def test_upload_dry_run_changes_nothing(project, tmp_path, api):
+    assert api
+    tree = tmp_path / "tree"
+    expected = _nested_tree(tree)
+
+    mission_name = secrets.token_hex(8)
+    base = [CLI, "--no-verbose", "upload", "-p", project.name, "-m", mission_name]
+
+    # the mission does not exist yet: nothing is created
+    res = subprocess.run([*base, "--create", "--dry-run", "-r", str(tree)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    assert "would be created" in res.stderr
+    planned = [line.split("\t") for line in res.stdout.splitlines()]
+    assert sorted(name for _, _, name in planned) == expected
+    assert {action for action, _, _ in planned} == {"upload"}
+    assert kleinkram.wrappers.list_missions(project_ids=[project.id], mission_names=[mission_name]) == []
+
+    # upload for real, then change one file locally and add one
+    assert run_cmd(f"{CLI} upload -p {project.name} -m {mission_name} --create -r {tree}") == 0
+    with open(tree / "top.bag", "ab") as f:
+        f.write(b"changed")
+    shutil.copy(DATA_PATH / "10_KB.bag", tree / "run2" / "run2_b.bag")
+
+    res = subprocess.run([*base, "--dry-run", "-r", str(tree)], capture_output=True, text=True)
+    assert res.returncode == 0, res.stderr
+    actions = {name: action for action, _, name in (line.split("\t") for line in res.stdout.splitlines())}
+    assert actions == {
+        "top.bag": "skip-different",
+        "run1_a.bag": "skip-same",
+        "run1_deep.bag": "skip-same",
+        "run2_a.bag": "skip-same",
+        "run2_b.bag": "upload",
+    }
+    assert "different file with the same name" in res.stderr
+    assert _remote_file_names(project, mission_name) == expected
+
+
+@pytest.mark.slow
+def test_upload_changed_file_with_taken_name_fails(project, tmp_path, api):
+    assert api
+    tree = tmp_path / "tree"
+    _nested_tree(tree)
+    mission_name = secrets.token_hex(8)
+    assert run_cmd(f"{CLI} upload -p {project.name} -m {mission_name} --create -r {tree}") == 0
+
+    # uploading the same files again is fine
+    res = subprocess.run(
+        [CLI, "upload", "-p", project.name, "-m", mission_name, "-r", str(tree)], capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr
+    assert "NOT uploaded" not in res.stderr
+
+    with open(tree / "top.bag", "ab") as f:
+        f.write(b"changed")
+    res = subprocess.run(
+        [CLI, "upload", "-p", project.name, "-m", mission_name, "-r", str(tree)], capture_output=True, text=True
+    )
+    assert res.returncode == 1
+    assert "1 file(s) were NOT uploaded" in res.stderr
+    assert str(tree / "top.bag") in res.stderr
+
+
+@pytest.mark.slow
+def test_file_name_rules_match_the_server(project, tmp_path, api):
+    """\
+    the CLI refuses what the server would refuse, before anything is created,
+    and every name --fix-filenames produces is accepted by the server
+    """
+    assert api
+    local = tmp_path / "local"
+    local.mkdir()
+    names = ["a.bag", "REC.MCAP", "-dash.bag", "log(1).bag", "run.2024-05-14.bag"]
+    for name in names:
+        shutil.copy(DATA_PATH / "10_KB.bag", local / name)
+
+    mission_name = secrets.token_hex(8)
+    scope = ["-p", project.name, "-m", mission_name, "--create"]
+    res = subprocess.run([CLI, "upload", *scope, str(local / "a.bag")], capture_output=True, text=True)
+    assert res.returncode != 0
+    assert "at least 3 characters" in res.stderr + res.stdout
+    assert kleinkram.wrappers.list_missions(project_ids=[project.id], mission_names=[mission_name]) == []
+
+    res = subprocess.run(
+        [CLI, "upload", *scope, "--fix-filenames", "--", *(str(local / name) for name in names)],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    assert _remote_file_names(project, mission_name) == sorted(
+        ["a_1fef.bag", "REC.mcap", "_dash.bag", "log_1_.bag", "run.2024-05-14.bag"]
+    )
+
+
+@pytest.mark.slow
+def test_exit_codes_for_verify_and_download(project, tmp_path, api):
+    """exit 0 only if every requested file was handled, in both output modes (the server rejects one-letter names)"""
+    assert api
+    local = tmp_path / "local"
+    local.mkdir()
+    shutil.copy(DATA_PATH / "10_KB.bag", local / "rec_a.bag")
+    shutil.copy(DATA_PATH / "50_KB.bag", local / "rec_b.bag")
+    mission_name = secrets.token_hex(8)
+    scope = ["-p", project.name, "-m", mission_name]
+    assert run_cmd(f"{CLI} upload -p {project.name} -m {mission_name} --create {local / 'rec_a.bag'}") == 0
+
+    for mode in ("--verbose", "--no-verbose"):
+        # b.bag was never uploaded
+        res = subprocess.run(
+            [CLI, mode, "verify", *scope, str(local / "rec_a.bag"), str(local / "rec_b.bag")], capture_output=True, text=True
+        )
+        assert res.returncode == 1, res.stderr
+        assert "1 of 2 file(s) could not be verified." in res.stderr
+        res = subprocess.run([CLI, mode, "verify", *scope, str(local / "rec_a.bag")], capture_output=True, text=True)
+        assert res.returncode == 0, res.stderr
+
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    (dest / "rec_a.bag").write_bytes(b"a different local file")
+    for mode in ("--verbose", "--no-verbose"):
+        res = subprocess.run([CLI, mode, "download", *scope, "--dest", str(dest)], capture_output=True, text=True)
+        assert res.returncode == 1, res.stderr
+        assert "exists with file size mismatch" in res.stderr  # named in both modes
+    res = subprocess.run(
+        [CLI, "--no-verbose", "download", *scope, "--dest", str(dest), "--overwrite"], capture_output=True, text=True
+    )
+    assert res.returncode == 0, res.stderr
+    assert (dest / "rec_a.bag").read_bytes() == (local / "rec_a.bag").read_bytes()

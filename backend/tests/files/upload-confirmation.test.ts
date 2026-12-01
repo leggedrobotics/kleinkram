@@ -33,12 +33,6 @@ import {
 // Mock dependencies
 const mockDataStorage = {
     getFileInfo: jest.fn().mockResolvedValue({ size: 1024 }),
-    // Nothing staged, so confirming behaves like a client that uploaded
-    // straight to the served key; promotion is covered in
-    // upload-promotion.test.ts.
-    getStagedFileInfo: jest.fn().mockResolvedValue(undefined),
-    promoteStagedFile: jest.fn().mockResolvedValue(undefined),
-    deleteStagedFile: jest.fn().mockResolvedValue(undefined),
 };
 
 const mockFileAuditService = {

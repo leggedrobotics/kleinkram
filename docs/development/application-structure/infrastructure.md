@@ -12,11 +12,17 @@ SeaweedFS is a high-performance distributed storage system for blobs, objects, f
 
 - `data`: Stores all mission files.
     - Files are named using their UUID (matching the database entry).
-    - Metadata (filename, missionUuid, projectUuid) is stored as object tags.
+    - Metadata (filename, missionUuid, projectUuid) is stored as object tags. The tags are a copy of the database,
+      which stays the source of truth. They are written after a change is saved and a failure doesn't undo the
+      change, so they can drift. Every night at 2:00 the queue consumer compares the bucket with the database:
+      it rewrites tags that drifted, marks files whose object is missing as _Lost_ (unless implausibly many look
+      lost, which points at the storage instead) and counts objects without a database entry without deleting them.
+      Look for `Storage reconciliation` in the queue consumer logs. Admins can also rewrite all tags from the admin
+      settings.
 - `artifacts`: Stores Kleinkram action artifacts.
     - Files are named using the action UUID.
-- `dbdump`: Stores scheduled PostgreSQL database dumps.
-    - Filenames follow the pattern `backup-<timestamp>.sql`.
+- `dbdumps`: Stores PostgreSQL database dumps written by the deployment's backup job (see [Database Backups](#database-backups)).
+    - Kleinkram itself never writes to this bucket.
 
 The API server should never download or upload files directly to avoid performance bottlenecks. Instead, it issues presigned URLs or temporary credentials for clients to interact with SeaweedFS directly.
 
@@ -32,16 +38,70 @@ The default provided `docker-compose.prod.yml` runs SeaweedFS with a single `ser
 In production deployments, you should typically run these components separately instead of using our default configuration. This provides better fault isolation and horizontal scaling. For more information, please see the [official SeaweedFS Components Documentation](https://github.com/seaweedfs/seaweedfs/wiki/Components).
 :::
 
+### Database Backups
+
+Kleinkram does not back up its own database. The production images are distroless and contain neither a shell nor
+`pg_dump`, so backups are the job of the deployment, not of the API server.
+
+The `docker-compose` files in this repository do not include a backup job. For a production deployment, add one that
+runs `pg_dump` with the same major version as the database server and uploads the result to the `dbdumps` bucket
+(`S3_DB_BUCKET_NAME`). SeaweedFS deletes objects in that bucket after 30 days, a TTL that
+`docker/seaweedfs-entrypoint.sh` sets when the container starts. Keep older copies by backing up the SeaweedFS data
+directory or by copying the dumps somewhere else.
+
+The backup job of the RSL deployment, for example, runs two services next to the stack:
+
+- `db-backup` (image `postgres:17`): every 6 h it writes `pg_dump -Fc` to a shared directory as
+  `<database>_<UTC timestamp>.dump`, then checks that `pg_restore --list` can read the file.
+- `db-backup-upload` (image `rclone/rclone`): moves finished dumps into the `dbdumps` bucket and deletes the local
+  copy only after the upload succeeds.
+
+Both log one line per run (`db-backup ok: …` or `db-backup FAILED: …`). Alert on a missing `ok` line, not on an error
+line: a job that stopped running logs nothing.
+
+**Restoring a dump:**
+
+```bash
+# download the dump, e.g. with the AWS CLI or rclone
+aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://dbdumps/grandtour_2026-11-11T060000Z.dump .
+
+# restore into an empty database (here a throwaway container)
+docker run -d --name restore-test -e POSTGRES_PASSWORD=test postgres:17
+until docker exec restore-test pg_isready -U postgres -q; do sleep 1; done
+docker cp grandtour_2026-11-11T060000Z.dump restore-test:/tmp/
+docker exec restore-test createdb -U postgres grandtour
+docker exec restore-test pg_restore -U postgres -d grandtour --no-owner /tmp/grandtour_2026-11-11T060000Z.dump
+
+# check that the newest migration matches the deployed version
+docker exec restore-test psql -U postgres -d grandtour -c 'select name from migrations order by id desc limit 1'
+```
+
 ### Redis (Queue & Cache)
 
 Redis is an in-memory key-value store used primarily for managing the job queue.
 
 - **Queue Management**: The API pushes tasks to the queue.
 - **Processing**: The Queue Processor service consumes tasks from the Redis queue.
+- **Logins**: started OAuth logins (`state`, PKCE verifier, for 10 minutes, see
+  [How a Login is Bound to the Browser](../access-control/base-concepts.md#how-a-login-is-bound-to-the-browser)) and
+  CLI device logins.
 
 ### Loki (Logging)
 
 Loki is a log aggregation system. It collects logs from all actions and stores them in a time series database.
+
+Because action logs are only readable through Loki, the API refuses to dispatch an action while Loki is unavailable;
+such a run would execute with no retrievable logs. The rejection is a `503` with a `Retry-After` header, since it says
+nothing about the submitted action itself.
+
+Loki reports `/ready` as `503` for roughly 15 seconds after startup (ring join, WAL replay, `min_ready_duration`). The
+local, development and testing compose files (`docker-compose.yml`, `docker-compose.dev.yml`,
+`docker-compose.testing.yml`) therefore gate `api-server` and `queue-consumer` on a one-shot `loki-ready` container
+rather than on `loki` itself, so a freshly started stack never accepts submissions it is going to reject.
+`docker-compose.prod.yml` has no `loki-ready`: there, a dispatch during Loki's startup is rejected and can be retried.
+
+`LOKI_URL` points the services at Loki and defaults to `http://loki:3100`, the address inside the compose network. When
+running the API on the host (`pnpm dev`), set `LOKI_URL=http://localhost:3100` in your `.env`.
 
 ## Monitoring & Observability
 

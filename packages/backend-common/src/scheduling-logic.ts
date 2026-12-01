@@ -1,7 +1,12 @@
-import { ActionState } from '@kleinkram/shared';
+import {
+    ActionSeverity,
+    ActionState,
+    ActionStateCause,
+} from '@kleinkram/shared';
 import { MoreThanOrEqual, Repository } from 'typeorm';
 import { ActionEntity } from './entities/action/action.entity';
 import { WorkerEntity } from './entities/worker/worker.entity';
+import { transitionAction } from './services/action-state-transition';
 import { RuntimeDescription } from './types';
 
 export async function findWorkerForAction(
@@ -71,11 +76,16 @@ export async function addActionQueue(
         logger,
     );
     if (!worker) {
-        action.state = ActionState.UNPROCESSABLE;
-        action.state_cause =
-            'No worker available with the required hardware capabilities';
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-        await actionRepository.save(action);
+        await transitionAction(
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
+            actionRepository.manager,
+            action.uuid,
+            {
+                state: ActionState.UNPROCESSABLE,
+                cause: { code: ActionStateCause.NO_WORKER_AVAILABLE },
+                set: { severity: ActionSeverity.ERROR },
+            },
+        );
         return;
     }
     // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access

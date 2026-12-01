@@ -18,7 +18,9 @@ import logger from '../../logger';
 
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { TOPIC_STATS_VERSION } from '@kleinkram/backend-common/services/topic-stats-backfill';
 import { calculateFileHash } from '../helper/hash-helper';
+import { toStateComment } from '../helper/state-comment';
 import { FileHandler, FileProcessingContext } from './file-handler.interface';
 import { McapMetadataService } from './mcap-metadata.service';
 import { RosBagConverter } from './rosbag-converter';
@@ -62,7 +64,12 @@ export class RosBagHandler implements FileHandler {
                     '.bag',
                     '.mcap',
                 );
-                const mcapOutputPath = path.join(workDirectory, mcapFilename);
+                // The file name is user-controlled (Drive allows separators),
+                // so keep the output inside the workspace.
+                const mcapOutputPath = path.join(
+                    workDirectory,
+                    path.basename(mcapFilename),
+                );
 
                 await RosBagConverter.convert(filePath, mcapOutputPath);
 
@@ -79,6 +86,10 @@ export class RosBagHandler implements FileHandler {
             } catch (error: unknown) {
                 logger.error(`RosBag Conversion failed: ${String(error)}`);
                 primaryFile.state = FileState.CONVERSION_ERROR;
+                primaryFile.stateComment = toStateComment(
+                    'Failed to convert the bag to MCAP',
+                    error,
+                );
                 await this.fileRepo.save(primaryFile);
                 throw error;
             }
@@ -89,6 +100,10 @@ export class RosBagHandler implements FileHandler {
             } catch (error: unknown) {
                 logger.error(`RosBag Extraction failed: ${String(error)}`);
                 primaryFile.state = FileState.CORRUPTED;
+                primaryFile.stateComment = toStateComment(
+                    'Failed to read the bag file',
+                    error,
+                );
                 await this.fileRepo.save(primaryFile);
                 throw error;
             }
@@ -164,7 +179,10 @@ export class RosBagHandler implements FileHandler {
             primaryFile.date = savedMcapEntity.date;
             primaryFile.recordingStartDate = savedMcapEntity.recordingStartDate;
             primaryFile.recordingEndDate = savedMcapEntity.recordingEndDate;
+            // The topics, and their statistics, live on the converted MCAP.
+            primaryFile.topicStatsVersion = TOPIC_STATS_VERSION;
             primaryFile.state = FileState.OK;
+            primaryFile.stateComment = null;
             await this.fileRepo.save(primaryFile);
 
             // Cleanup local converted file
@@ -198,6 +216,10 @@ export class RosBagHandler implements FileHandler {
             );
         } catch (error: unknown) {
             savedMcapEntity.state = FileState.CONVERSION_ERROR;
+            savedMcapEntity.stateComment = toStateComment(
+                'Failed to store the converted MCAP file',
+                error,
+            );
             await this.fileRepo.save(savedMcapEntity);
 
             // Ensure cleanup on failure

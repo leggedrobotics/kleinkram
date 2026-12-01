@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections import Counter
 from dataclasses import asdict
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from enum import Enum
 from pathlib import Path
@@ -29,11 +31,14 @@ from rich.text import Text
 
 import kleinkram
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.mcap_summary import McapInfo
+from kleinkram.api.mcap_summary import McapTopic
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
 from kleinkram.core import FileVerificationStatus
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
+from kleinkram.models import Diagnostic
 from kleinkram.models import Execution
 from kleinkram.models import File
 from kleinkram.models import FileConfig
@@ -45,6 +50,8 @@ from kleinkram.models import Mission
 from kleinkram.models import Project
 from kleinkram.models import TimeConfig
 from kleinkram.models import TriggerType
+from kleinkram.models import UploadAction
+from kleinkram.models import UploadPlan
 from kleinkram.models import WebhookConfig
 
 FILE_STATE_COLOR = {
@@ -250,6 +257,8 @@ def file_info_table(file: File) -> Table:
     table.add_row("updated", str(file.updated_at))
     table.add_row("size", format_bytes(file.size))
     table.add_row("state", file_state_to_text(file.state))
+    if file.state_comment:
+        table.add_row("state comment", Text(file.state_comment, style="dim"))
     table.add_row("categories", ", ".join(file.categories))
     table.add_row("topics", ", ".join(file.topics))
     table.add_row("hash", file.hash)
@@ -257,6 +266,175 @@ def file_info_table(file: File) -> Table:
     table.add_row("date", str(file.date))
 
     return table
+
+
+def format_log_time(nanoseconds: int) -> str:
+    """An MCAP log time as ISO 8601, which `klein download --start-time` takes back."""
+    seconds, fraction = divmod(nanoseconds, 1_000_000_000)
+    moment = datetime.fromtimestamp(seconds, tz=timezone.utc)
+    return f"{moment:%Y-%m-%dT%H:%M:%S}.{fraction:09d}Z"
+
+
+def _mcap_chunks_text(info: McapInfo) -> str:
+    if info.chunk_count == 0:
+        return "none indexed"
+
+    names = ", ".join("uncompressed" if name == "none" else name for name in sorted(info.compression))
+    text = f"{info.chunk_count}, {names}"
+    if not info.message_indexed:
+        text += ", no message index"
+    if info.compressed_size != info.uncompressed_size and info.compressed_size > 0:
+        ratio = info.uncompressed_size / info.compressed_size
+        return f"{text} ({format_bytes(info.compressed_size)}, {ratio:.1f}x)"
+    return f"{text} ({format_bytes(info.uncompressed_size)})"
+
+
+def mcap_info_table(info: McapInfo, *, name: str) -> Table:
+    table = Table("k", "v", title=f"mcap summary: {name}", show_header=False)
+
+    table.add_row("profile", info.profile)
+    table.add_row("written by", info.library)
+    table.add_row("messages", f"{info.message_count:,}" if info.message_count is not None else "unknown")
+    if info.start_time is not None and info.end_time is not None and info.duration is not None:
+        table.add_row("start", format_log_time(info.start_time))
+        table.add_row("end", format_log_time(info.end_time))
+        table.add_row("duration", f"{timedelta(seconds=round(info.duration))} ({info.duration:.2f} s)")
+    table.add_row("chunks", _mcap_chunks_text(info))
+    table.add_row("attachments", str(len(info.attachments)))
+    table.add_row("metadata records", str(len(info.latest_metadata)))
+    return table
+
+
+COVERAGE_CELLS = 20
+
+
+def _format_frequency(topic: McapTopic) -> str:
+    if topic.frequency is not None:
+        return f"{topic.frequency:.1f}" if topic.frequency >= 10 else f"{topic.frequency:.2f}"
+    # Known to have no rate: a one-shot topic, or a single message.
+    if topic.message_count is not None and topic.chunk_count:
+        return "—"
+    return ""
+
+
+def _format_offset(seconds: float) -> str:
+    minutes, secs = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def coverage_strip(coverage: List[Tuple[int, int]], start: int, end: int, cells: int = COVERAGE_CELLS) -> str:
+    """`cells` characters across [start, end]: full where the topic has data."""
+    width = (end - start) / cells
+    strip = []
+    for cell in range(cells):
+        cell_start = start + cell * width
+        cell_end = start + (cell + 1) * width
+        # Cells are half open, except the last, which holds the final message.
+        last = cell == cells - 1
+        hit = any(hi >= cell_start and (lo < cell_end or last) for lo, hi in coverage)
+        strip.append("█" if hit else "░")
+    return "".join(strip)
+
+
+def mcap_topics_table(info: McapInfo) -> Table:
+    # Unknown when any chunk lacks a message index; then no topic has coverage.
+    span: Optional[Tuple[int, int]] = None
+    if info.start_time is not None and info.end_time is not None and info.end_time > info.start_time:
+        if any(topic.coverage is not None for topic in info.topics):
+            span = (info.start_time, info.end_time)
+
+    table = Table(title="topics", expand=True)
+    table.add_column("topic", overflow="fold")
+    table.add_column("type", overflow="fold")
+    table.add_column("encoding")
+    table.add_column("messages", justify="right")
+    table.add_column("mean Hz", justify="right")
+    if span is not None:
+        table.add_column(f"coverage  0:00 ─── {_format_offset((span[1] - span[0]) / 1e9)}", no_wrap=True)
+
+    max_table_size = get_shared_state().max_table_size
+    for topic in info.topics[:max_table_size]:
+        row = [
+            topic.name,
+            topic.message_type,
+            topic.message_encoding,
+            f"{topic.message_count:,}" if topic.message_count is not None else "",
+            _format_frequency(topic),
+        ]
+        if span is not None:
+            row.append(coverage_strip(topic.coverage, *span) if topic.coverage is not None else "")
+        table.add_row(*row)
+
+    if len(info.topics) > max_table_size:
+        _add_placeholder_row(table, skipped=len(info.topics) - max_table_size)
+    return table
+
+
+def mcap_attachments_table(info: McapInfo) -> Table:
+    table = Table(title="attachments", expand=True)
+    table.add_column("name", overflow="fold")
+    table.add_column("media type")
+    table.add_column("size", justify="right")
+    table.add_column("log time")
+
+    for attachment in info.attachments:
+        table.add_row(
+            attachment.name,
+            attachment.media_type,
+            format_bytes(attachment.size),
+            format_log_time(attachment.log_time),
+        )
+    return table
+
+
+def mcap_metadata_table(info: McapInfo) -> Table:
+    table = Table(title="metadata records", expand=True)
+    table.add_column("name", overflow="fold")
+    table.add_column("values", overflow="fold")
+
+    written = Counter(record.name for record in info.metadata)
+    for name, record in info.latest_metadata.items():
+        label = Text(name)
+        if written[name] > 1:
+            # Appended rather than updated: only the last one is current.
+            label.append(f"\nlast of {written[name]} records", style="dim")
+
+        if record.values is None:
+            values = Text("pass --metadata to read", style="dim")
+        else:
+            values = Text("\n".join(f"{key}: {value}" for key, value in record.values.items()))
+        table.add_row(label, values)
+    return table
+
+
+def print_mcap_info(info: McapInfo, *, file: File, schemas: bool, pprint: bool) -> None:
+    """\
+    prints the summary of an mcap to stdout
+    either using pprint or as json for piping
+    """
+    if not pprint:
+        payload = {
+            "id": file.id,
+            "name": file.name,
+            **asdict(info),
+            "duration": info.duration,
+            "per_message_access": info._per_message_access,
+        }
+        print(json.dumps(payload, default=kleinkram_json_default))
+        return
+
+    console = Console()
+    console.print(mcap_info_table(info, name=file.name))
+    console.print(mcap_topics_table(info))
+    if info.attachments:
+        console.print(mcap_attachments_table(info))
+    if info.metadata:
+        console.print(mcap_metadata_table(info))
+    if schemas:
+        for schema in info.schemas:
+            body = Text(schema.definition) if schema.definition is not None else Text("binary schema", style="dim")
+            console.print(Panel(body, title=f"{schema.name} ({schema.encoding})", title_align="left"))
 
 
 def mission_info_table(mission: Mission, print_metadata: bool = True) -> Tuple[Table, ...]:
@@ -292,7 +470,7 @@ def project_info_table(project: Project) -> Table:
     table.add_row("description", project.description)
     table.add_row("created", str(project.created_at))
     table.add_row("updated", str(project.updated_at))
-    table.add_row("required tags", ", ".join(project.required_tags))
+    table.add_row("required metadata types", ", ".join(project.required_metadata_types))
 
     return table
 
@@ -317,9 +495,104 @@ def print_file_verification_status(file_status: Mapping[Path, FileVerificationSt
         table = file_verification_status_table(file_status)
         Console().print(table)
     else:
+        # verified paths on stdout for piping, every problem with its reason on stderr
         for path, status in file_status.items():
-            stream = sys.stdout if status == FileVerificationStatus.UPLOADED else sys.stderr
-            print(path, file=stream, flush=True)
+            if status == FileVerificationStatus.UPLOADED:
+                print(path, file=sys.stdout, flush=True)
+            else:
+                print(f"{status.value}: {path}", file=sys.stderr, flush=True)
+
+
+UPLOAD_ACTION_STYLES = {
+    UploadAction.UPLOAD: "green",
+    UploadAction.SKIP_SAME: "dim",
+    UploadAction.SKIP_DIFFERENT: "bold red",
+    UploadAction.SKIP_UNCHECKED: "yellow",
+}
+
+
+def upload_action_token(action: UploadAction) -> str:
+    """stable, machine readable name of an action, e.g. `skip-different`"""
+    return action.name.lower().replace("_", "-")
+
+
+def upload_plan_table(plan: UploadPlan) -> Table:
+    table = Table("local path", "name in mission", "size", "action", title="dry run")
+    # like the other tables, show at most --max-lines rows; the summary below
+    # the table and the script output (--no-verbose) always cover every file
+    max_table_size = get_shared_state().max_table_size
+    for entry in plan.files[:max_table_size]:
+        action = entry.action.value
+        if entry.action == UploadAction.SKIP_UNCHECKED and entry.remote_state is not None:
+            action = f"{action}, remote state {entry.remote_state.value}"
+        table.add_row(
+            Text(str(entry.path)),  # Text, not str: rich would read `[raw]` in a path as markup
+            Text(entry.name),
+            format_bytes(entry.size),
+            Text(action, style=UPLOAD_ACTION_STYLES[entry.action]),
+        )
+    if len(plan.files) > max_table_size:
+        _add_placeholder_row(table, skipped=len(plan.files) - max_table_size)
+    return table
+
+
+TSV_ESCAPES = str.maketrans({"\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r"})
+
+
+def tsv_field(value: object) -> str:
+    """\
+    one field of a tab separated line: backslash, tab, newline and carriage
+    return are escaped as `\\\\`, `\\t`, `\\n` and `\\r`, so every value stays
+    one field on one line (directory names may contain them)
+    """
+    return str(value).translate(TSV_ESCAPES)
+
+
+def print_upload_plan(plan: UploadPlan, *, pprint: bool) -> None:
+    """\
+    prints what `klein upload` would do
+
+    with `pprint` a table for humans, otherwise one tab separated line
+    `<action>\t<local path>\t<name in mission>` per file on stdout for
+    scripts (fields escaped with `tsv_field`); the summary goes to stderr then
+    """
+    mission = f"{plan.project_name}/{plan.mission_name}"
+    to_upload = [e for e in plan.files if e.action == UploadAction.UPLOAD]
+    different = [e for e in plan.files if e.action == UploadAction.SKIP_DIFFERENT]
+    unchecked = [e for e in plan.files if e.action == UploadAction.SKIP_UNCHECKED]
+    n_skipped = len(plan.files) - len(to_upload)
+
+    lines = ["Dry run: nothing was uploaded or created."]
+    lines.append(f"Mission {mission} would be created." if plan.creates_mission else f"Mission {mission} exists.")
+    summary = f"Would upload {len(to_upload)} file(s) ({format_bytes(sum(e.size for e in to_upload))}), skip {n_skipped}."
+
+    warnings = []
+    if different:
+        warnings.append(
+            f"{len(different)} file(s) would be skipped although a different file with the same name is in the "
+            "mission. Rename them, or delete the file in the mission first."
+        )
+    if unchecked:
+        warnings.append(
+            f"{len(unchecked)} file(s) would be skipped because a file with the same name is in the mission, "
+            "but its content could not be compared (it is not in state OK yet)."
+        )
+
+    if pprint:
+        console = Console()
+        for line in lines:
+            console.print(line)
+        console.print(upload_plan_table(plan))
+        console.print(summary)
+        for warning in warnings:
+            console.print(warning, style="bold red")
+        return
+
+    for entry in plan.files:
+        fields = (upload_action_token(entry.action), entry.path, entry.name)
+        print("\t".join(tsv_field(field) for field in fields), flush=True)
+    for line in [*lines, summary, *warnings]:
+        print(line, file=sys.stderr, flush=True)
 
 
 def print_files(files: Sequence[File], *, pprint: bool) -> None:
@@ -393,7 +666,27 @@ def print_project_info(project: Project, *, pprint: bool) -> None:
     if pprint:
         Console().print(project_info_table(project))
     else:
-        print(json.dumps(asdict(project), default=kleinkram_json_default))
+        project_dict = asdict(project)
+        # deprecated key, kept so that scripts parsing this output keep working until kleinkram 1.0.0
+        project_dict["required_tags"] = project_dict["required_metadata_types"]
+        print(json.dumps(project_dict, default=kleinkram_json_default))
+
+
+def _execution_status_text(execution: Execution) -> Text:
+    """
+    The status as a reader should see it: the lifecycle state, plus the verdict
+    when the verdict says something the state does not.
+    """
+    if execution.severity == "WARNING":
+        label = execution.state
+        if execution.diagnostic_count:
+            label = f"{execution.state} ({execution.diagnostic_count} warnings)"
+        return Text(label, style="yellow")
+    if execution.severity == "ERROR" or execution.state in ("FAILED", "UNPROCESSABLE"):
+        if execution.failure_origin == "SYSTEM":
+            return Text(f"{execution.state} (system)", style="red")
+        return Text(execution.state, style="red")
+    return Text(execution.state)
 
 
 def executions_to_table(executions: Sequence[Execution]) -> Table:
@@ -416,7 +709,7 @@ def executions_to_table(executions: Sequence[Execution]) -> Table:
             execution.mission_name,
             execution.template_name,
             Text(str(execution.uuid), style="green"),
-            execution.state,
+            _execution_status_text(execution),
             execution.created_at.strftime("%Y-%m-%d %H:%M"),
         )
 
@@ -430,7 +723,13 @@ def execution_info_table(execution: Execution) -> Table:
 
     table.add_row("uuid", Text(str(execution.uuid), style="green"))
     table.add_row("template", execution.template_name)
-    table.add_row("status", execution.state)
+    table.add_row("status", _execution_status_text(execution))
+    if execution.state_cause:
+        table.add_row("cause", execution.state_cause)
+    if execution.failure_origin is not None:
+        table.add_row("failed by", execution.failure_origin.lower())
+    if execution.diagnostic_count:
+        table.add_row("diagnostics", str(execution.diagnostic_count))
     table.add_row("project", execution.project_name)
     table.add_row("mission", execution.mission_name)
     table.add_row("created", str(execution.created_at))
@@ -463,6 +762,50 @@ def print_execution_info(execution: Execution, *, pprint: bool) -> None:
         Console().print(execution_info_table(execution))
     else:
         print(json.dumps(asdict(execution), default=kleinkram_json_default))
+
+
+def diagnostics_to_table(diagnostics: Sequence[Diagnostic], *, truncated: bool) -> Table:
+    table = Table(title="diagnostics", expand=True)
+    table.add_column("severity")
+    table.add_column("code", overflow="fold")
+    table.add_column("file", overflow="fold")
+    table.add_column("message", overflow="fold")
+    table.add_column("count", justify="right")
+
+    styles = {"ERROR": "red", "WARNING": "yellow", "INFO": "cyan"}
+    for diagnostic in diagnostics:
+        table.add_row(
+            Text(diagnostic.severity, style=styles.get(diagnostic.severity, "")),
+            diagnostic.code or "",
+            diagnostic.file or "",
+            diagnostic.message,
+            str(diagnostic.count),
+        )
+
+    if truncated:
+        table.add_row(*["..." for _ in range(len(table.columns))])
+    return table
+
+
+def print_diagnostics(diagnostics: Sequence[Diagnostic], *, truncated: bool, pprint: bool) -> None:
+    """
+    Prints the diagnostics an execution reported, either as a table or as JSON
+    for piping.
+    """
+    if pprint:
+        Console().print(diagnostics_to_table(diagnostics, truncated=truncated))
+        if truncated:
+            print(
+                "this action reported more diagnostics than are kept; the list is truncated",
+                file=sys.stderr,
+            )
+    else:
+        print(
+            json.dumps(
+                [asdict(diagnostic) for diagnostic in diagnostics],
+                default=kleinkram_json_default,
+            )
+        )
 
 
 def triggers_to_table(triggers: Sequence[ActionTrigger]) -> Table:

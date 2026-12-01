@@ -1,4 +1,5 @@
 import { TriggerType } from '@kleinkram/shared';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
     IsEnum,
@@ -10,6 +11,10 @@ import {
 import type { TriggerConfig } from './action-trigger.dto';
 
 export class UpdateActionTriggerDto {
+    /**
+     * A changed name follows the naming rules, see `TriggerService.update`;
+     * triggers created before the rules keep their name when other fields change.
+     */
     @ApiPropertyOptional()
     @IsOptional()
     @IsString()
@@ -23,11 +28,13 @@ export class UpdateActionTriggerDto {
     @ApiPropertyOptional()
     @IsOptional()
     @IsUUID()
+    @NormalizeUuid()
     templateUuid?: string;
 
     @ApiPropertyOptional()
     @IsOptional()
     @IsUUID()
+    @NormalizeUuid()
     missionUuid?: string;
 
     @ApiPropertyOptional({ enum: TriggerType })

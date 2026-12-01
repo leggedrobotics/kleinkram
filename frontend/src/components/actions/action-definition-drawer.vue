@@ -54,7 +54,7 @@
                             v-model="localTemplate.name"
                             outlined
                             dense
-                            placeholder="e.g. Lidar Validation"
+                            placeholder="e.g. lidar-validation"
                             :readonly="isEditing"
                             :hint="
                                 isEditing
@@ -64,6 +64,13 @@
                             lazy-rules
                             :rules="[
                                 (val) => !!val || 'Name is required',
+                                (val) =>
+                                    isEditing ||
+                                    (getNameValidationError(
+                                        val,
+                                        'Action name',
+                                    ) ??
+                                        true),
                                 () =>
                                     isNameAvailable ||
                                     'This name is already taken',
@@ -220,7 +227,11 @@ import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-
 import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';
 import type { UpdateTemplateDto } from '@kleinkram/api-dto/types/actions/update-template.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
-import { isValidDockerImageName } from '@kleinkram/validation/frontend';
+import {
+    getNameValidationError,
+    isImageInDockerNamespace,
+    isValidDockerImageName,
+} from '@kleinkram/validation/frontend';
 import ComputeResourcesSelector from 'components/actions/compute-resources-selector.vue';
 import { debounce, Notify, QForm } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
@@ -228,7 +239,9 @@ import {
     useCreateTemplate,
     useUpdateTemplateVersion,
 } from 'src/composables/use-action-mutations';
+import { useDockerHubNamespace } from 'src/composables/use-docker-hub-namespace';
 import { ActionDrawerMode } from 'src/router/enums';
+import { getErrorMessage } from 'src/services/error-handling';
 import { accessGroupRightsMap } from 'src/services/generic';
 import { computed, nextTick, ref, watch } from 'vue';
 
@@ -242,6 +255,7 @@ const emits = defineEmits(['close', 'saved']);
 
 const _open = ref(false);
 const isSaving = ref(false);
+const dockerHubNamespace = useDockerHubNamespace();
 const actionForm = ref<QForm | null>();
 
 // Name Validation State
@@ -393,13 +407,14 @@ async function saveTemplate(): Promise<void> {
         };
 
         // 2. Validate Namespace
-        const dockerhubNamespace = import.meta.env.VITE_DOCKER_HUB_NAMESPACE;
         if (
-            dockerhubNamespace &&
-            !basePayload.dockerImage.startsWith(dockerhubNamespace)
+            !isImageInDockerNamespace(
+                basePayload.dockerImage,
+                dockerHubNamespace.value,
+            )
         ) {
             throw new Error(
-                `Image name must start with "${dockerhubNamespace}/"`,
+                `Image name must start with "${dockerHubNamespace.value}/"`,
             );
         }
 
@@ -427,11 +442,9 @@ async function saveTemplate(): Promise<void> {
 
         emits('saved');
         closeDrawer();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (error: any) {
+    } catch (error: unknown) {
         Notify.create({
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            message: error.message ?? 'Error saving template',
+            message: getErrorMessage(error, 'Error saving template'),
             color: 'negative',
         });
     } finally {

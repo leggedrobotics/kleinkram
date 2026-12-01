@@ -1,11 +1,18 @@
 import { ActionEntity, environment } from '@kleinkram/backend-common';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
-import { ActionState, ImageSource } from '@kleinkram/shared';
-import { Injectable } from '@nestjs/common';
+import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
+import {
+    ActionSeverity,
+    ActionState,
+    ActionStateCause,
+    ImageSource,
+} from '@kleinkram/shared';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import Dockerode from 'dockerode';
 import si from 'systeminformation';
-import { In, Not, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import logger from '../../logger';
 import {
     ContainerEnvironment,
@@ -25,6 +32,11 @@ export const LABEL_EXPIRES_AT = `${LABEL_PREFIX}.expires_at`;
 // How long before a runner is considered inactive (5 minutes)
 const RUNNER_INACTIVE_THRESHOLD_MS = 5 * 60 * 1000;
 
+// How long the presigned script URL handed to a container stays valid. The
+// container only needs it once, at startup, but the image may still have to be
+// pulled first, so this is generous rather than tight.
+const SCRIPT_URL_EXPIRY_SECONDS = 60 * 60;
+
 /**
  * Service for managing container lifecycle with Docker Labels.
  * Implements the "Safe Janitor" reconciliation loop to prevent friendly fire.
@@ -37,6 +49,8 @@ export class ContainerLifecycleService {
         private actionRunnerRepository: Repository<ActionRunnerEntity>,
         @InjectRepository(ActionEntity)
         private actionRepository: Repository<ActionEntity>,
+        @Inject('ScriptStorageBucket')
+        private readonly scriptStorage: IStorageBucket,
     ) {}
 
     /**
@@ -75,6 +89,34 @@ export class ContainerLifecycleService {
             KLEINKRAM_S3_ENDPOINT: `https://${environment.S3_ENDPOINT}${environment.DEV ? ':9000' : ''}`,
         };
 
+        // Single-file script actions carry their code in the scripts bucket
+        // rather than in their image; the shared runner image fetches it from
+        // this URL on startup.
+        //
+        // The URL is signed for the *external* endpoint: action containers run
+        // on the `bridge` network (see `NetworkMode`) and reach storage the
+        // same way the artifact uploader does, through `S3_ENDPOINT`. An
+        // internally signed URL would name a host they cannot resolve.
+        //
+        // A truthiness check, not `!== undefined`: TypeORM loads an unset
+        // nullable column as `null`, and presigning a null key throws, which
+        // would fail every ordinary action before its container starts.
+        if (action.scriptObject) {
+            environmentVariables.KLEINKRAM_SCRIPT_URL =
+                await this.scriptStorage.getPresignedDownloadUrl(
+                    action.scriptObject,
+                    SCRIPT_URL_EXPIRY_SECONDS,
+                );
+        }
+
+        // A run may ask for less runtime than the template allows, never more;
+        // the API rejects anything larger before the action is queued.
+        const maxRuntimeMs =
+            (action.maxRuntimeHours ?? action.template.maxRuntime) *
+            60 *
+            60 *
+            1000;
+
         const labels: Record<string, string> = {
             [LABEL_RUNNER_ID]: runnerId,
             [LABEL_ACTION_UUID]: action.uuid,
@@ -89,7 +131,7 @@ export class ContainerLifecycleService {
             name: `${runnerId}-${action.uuid}`,
             limits: {
                 // eslint-disable-next-line @typescript-eslint/naming-convention
-                max_runtime: action.template.maxRuntime * 60 * 60 * 1000,
+                max_runtime: maxRuntimeMs,
                 // eslint-disable-next-line @typescript-eslint/naming-convention
                 n_cpu: action.template.cpuCores || 1,
                 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -104,14 +146,9 @@ export class ContainerLifecycleService {
             entrypoint: action.template.entrypoint ?? '',
             labels: {
                 ...labels,
-                [LABEL_MAX_RUNTIME]: (
-                    action.template.maxRuntime *
-                    60 *
-                    60 *
-                    1000
-                ).toString(),
+                [LABEL_MAX_RUNTIME]: maxRuntimeMs.toString(),
                 [LABEL_EXPIRES_AT]: new Date(
-                    Date.now() + action.template.maxRuntime * 60 * 60 * 1000,
+                    Date.now() + maxRuntimeMs,
                 ).toISOString(),
             },
         };
@@ -200,7 +237,7 @@ export class ContainerLifecycleService {
                         );
                         await this.markActionAsFailed(
                             containerActionUuid,
-                            'Time limit exceeded',
+                            ActionStateCause.TIME_LIMIT_EXCEEDED,
                             143, // SIGTERM equivalent or custom exit code for timeout
                         );
                         continue;
@@ -210,21 +247,14 @@ export class ContainerLifecycleService {
                 if (!activeActionUuids.has(containerActionUuid)) {
                     // Re-check atomically by attempting to mark as FAILED only if NOT in an active state.
                     // This prevents killing a container for an action that just started or moved to processing.
-                    const affected = await this.markActionAsFailed(
+                    const failed = await this.markActionAsFailed(
                         containerActionUuid,
-                        'Container killed by Janitor: action no longer active',
+                        ActionStateCause.ORPHANED_CONTAINER_KILLED,
                         undefined,
-                        {
-                            state: Not(
-                                In([
-                                    ActionState.PROCESSING,
-                                    ActionState.STARTING,
-                                ]),
-                            ),
-                        },
+                        [ActionState.PROCESSING, ActionState.STARTING],
                     );
 
-                    if (affected > 0) {
+                    if (failed) {
                         logger.info(
                             `[Janitor] Killing zombie container ${containerInfo.Id} (action ${containerActionUuid} confirmed not active)`,
                         );
@@ -256,7 +286,7 @@ export class ContainerLifecycleService {
                     );
                     await this.markActionAsFailed(
                         containerActionUuid,
-                        'Interrupted by new Runner Instance (old runner inactive)',
+                        ActionStateCause.RUNNER_REPLACED,
                         137,
                     );
                 } else {
@@ -292,7 +322,7 @@ export class ContainerLifecycleService {
                 );
                 await this.markActionAsFailed(
                     action.uuid,
-                    'Container crashed, no container found',
+                    ActionStateCause.CONTAINER_LOST,
                 );
             }
         }
@@ -325,26 +355,33 @@ export class ContainerLifecycleService {
 
     /**
      * Mark an action as failed in the database.
+     *
+     * @param cause why. The janitor is the only component that knows whether
+     * it killed a container because we restarted the runner or because the
+     * action outstayed its own limits, so it has to record that verdict here
+     * rather than leave it to be guessed from the exit code later. Who is to
+     * blame follows from the cause.
+     * @param unlessIn leave the action alone when it is in one of these states
+     * @returns whether the action was marked as failed
      */
     private async markActionAsFailed(
         actionUuid: string,
-        cause: string,
+        cause: ActionStateCause,
         exitCode?: number,
-        extraCriteria: object = {},
-    ): Promise<number> {
-        const result = await this.actionRepository.update(
-            { uuid: actionUuid, ...extraCriteria },
-            {
-                state: ActionState.FAILED,
-                // eslint-disable-next-line @typescript-eslint/naming-convention
-                state_cause: cause,
+        unlessIn?: readonly ActionState[],
+    ): Promise<boolean> {
+        return transitionAction(this.actionRepository.manager, actionUuid, {
+            state: ActionState.FAILED,
+            cause: { code: cause },
+            unlessIn,
+            set: {
+                severity: ActionSeverity.ERROR,
                 ...(exitCode !== undefined && {
                     // eslint-disable-next-line @typescript-eslint/naming-convention
                     exit_code: exitCode,
                 }),
             },
-        );
-        return result.affected ?? 0;
+        });
     }
 
     /**

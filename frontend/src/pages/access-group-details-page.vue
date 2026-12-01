@@ -101,11 +101,19 @@
                     />
                     <app-refresh-button @click="refetchOnClick" />
                     <app-create-button
+                        v-if="canAddProject"
                         label="Add Project"
                         @click="openAddProject"
                     />
                 </button-group>
             </div>
+
+            <!-- TODO: bulk actions go in the default slot as they arrive -->
+            <table-selection-bar
+                noun="project"
+                :count="selectedProjects.length"
+                @clear="deselectProjects"
+            />
 
             <q-table
                 ref="tableRef"
@@ -250,6 +258,7 @@
                                 yet.
                             </div>
                             <app-create-button
+                                v-if="canAddProject"
                                 class="q-mt-md"
                                 label="Assign Project"
                                 @click="openAddProject"
@@ -341,45 +350,24 @@
                     </DialogOpenerAddUser>
                 </button-group>
             </div>
-            <div
+            <table-selection-bar
                 v-else
-                class="q-py-lg selection-banner"
-                style="background: #0f62fe"
+                noun="user"
+                :count="selectedUsers.length"
+                @clear="deselectUsers"
             >
-                <ButtonGroupOverlay>
-                    <template #start>
-                        <div style="margin: 0; font-size: 14pt; color: white">
-                            {{ selectedUsers.length }}
-                            {{ selectedUsers.length === 1 ? 'user' : 'users' }}
-                            selected
-                        </div>
-                    </template>
-                    <template #end>
-                        <q-btn
-                            flat
-                            dense
-                            padding="6px"
-                            icon="sym_o_delete"
-                            color="white"
-                            :disable="!currentUserCanEdit"
-                            @click="deleteSelectedUsers"
-                        >
-                            Delete
-                            <q-tooltip v-if="!currentUserCanEdit">
-                                You cannot edit this group
-                            </q-tooltip>
-                        </q-btn>
-                        <q-btn
-                            flat
-                            dense
-                            padding="6px"
-                            icon="sym_o_close"
-                            color="white"
-                            @click="deselectUsers"
-                        />
-                    </template>
-                </ButtonGroupOverlay>
-            </div>
+                <q-btn
+                    v-if="currentUserCanEdit"
+                    flat
+                    dense
+                    padding="6px"
+                    icon="sym_o_delete"
+                    color="white"
+                    @click="deleteSelectedUsers"
+                >
+                    Delete
+                </q-btn>
+            </table-selection-bar>
             <q-table
                 v-model:pagination="pagination2"
                 v-model:selected="selectedUsers"
@@ -423,10 +411,14 @@
                                         <div
                                             class="text-caption text-grey-7 ellipsis"
                                         >
-                                            {{ props.row.user.email ?? 'N/A' }}
+                                            {{
+                                                props.row.user.email ??
+                                                'Email hidden'
+                                            }}
                                         </div>
                                     </div>
                                     <q-btn
+                                        v-if="currentUserCanEdit"
                                         flat
                                         round
                                         dense
@@ -442,9 +434,6 @@
                                                 <q-item
                                                     v-ripple
                                                     clickable
-                                                    :disable="
-                                                        !currentUserCanEdit
-                                                    "
                                                     @click="
                                                         () =>
                                                             toggleUserRole(
@@ -464,9 +453,6 @@
                                                 <q-item
                                                     v-ripple
                                                     clickable
-                                                    :disable="
-                                                        !currentUserCanEdit
-                                                    "
                                                     @click="
                                                         () =>
                                                             removeSingleUser(
@@ -565,6 +551,27 @@
                         class="checkbox-with-hitbox"
                     />
                 </template>
+                <template #body-cell-email="props">
+                    <q-td :props="props">
+                        <span v-if="props.row.user.email">
+                            {{ props.row.user.email }}
+                        </span>
+                        <span
+                            v-else
+                            class="row inline items-center no-wrap text-grey-7"
+                        >
+                            <q-icon
+                                name="sym_o_visibility_off"
+                                size="16px"
+                                class="q-mr-xs"
+                            />
+                            Hidden
+                            <q-tooltip>
+                                Only group editors can see email addresses
+                            </q-tooltip>
+                        </span>
+                    </q-td>
+                </template>
                 <template #body-cell-status="props">
                     <q-td :props="props">
                         <app-status-chip
@@ -654,9 +661,9 @@
                                         </q-tooltip>
                                     </q-item>
                                     <q-item
+                                        v-if="currentUserCanEdit"
                                         v-ripple
                                         clickable
-                                        :disable="!currentUserCanEdit"
                                         @click="() => toggleUserRole(props.row)"
                                     >
                                         <q-item-section>
@@ -666,14 +673,11 @@
                                                     : 'Promote to Owner'
                                             }}
                                         </q-item-section>
-                                        <q-tooltip v-if="!currentUserCanEdit">
-                                            You can't edit a user!
-                                        </q-tooltip>
                                     </q-item>
                                     <q-item
+                                        v-if="currentUserCanEdit"
                                         v-ripple
                                         clickable
-                                        :disable="!currentUserCanEdit"
                                         @click="
                                             () =>
                                                 removeSingleUser(
@@ -909,25 +913,31 @@
 </template>
 <script setup lang="ts">
 import type { GroupMembershipDto } from '@kleinkram/api-dto/types/access-control/group-membership.dto';
-import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    AccessGroupType,
+    UserRole,
+} from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import DialogOpenerAddUser from 'components/button-wrapper/dialog-opener-add-user.vue';
 import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-opener-change-project-rights.vue';
 import RemoveProjectDialogOpener from 'components/button-wrapper/remove-project-dialog-opener.vue';
-import ButtonGroupOverlay from 'components/buttons/button-group-overlay.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
+import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
 import { Notify, QTable, useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
 import AddProjectToAccessGroupDialog from 'src/dialogs/add-project-access-group-dialog.vue';
 import SetAccessGroupExpirationDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import {
+    hasProjectRightsAnywhere,
     useAccessGroup,
     useAccessGroupAuditLogs,
+    usePermissionsQuery,
     useUser,
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
@@ -947,6 +957,10 @@ const uuid: ComputedRef<string> = computed(
     () => router.currentRoute.value.params.uuid,
 ) as ComputedRef<string>;
 const selectedProjects = ref([]);
+
+function deselectProjects(): void {
+    selectedProjects.value = [];
+}
 const selectedUsers = ref<GroupMembershipDto[]>([]);
 
 const search = ref('');
@@ -1087,7 +1101,7 @@ const dropColumns = (cols: any[], label: string) => {
     return cols.filter((col) => col.label !== label);
 };
 
-const { mutate: setAccessGroup } = useMutation({
+const { mutateAsync: setAccessGroup } = useMutation({
     mutationFn: (data: {
         uuid: string;
         userUuid: string;
@@ -1116,13 +1130,7 @@ const { mutate: setAccessGroup } = useMutation({
             position: 'bottom',
         });
     },
-    onError: () => {
-        Notify.create({
-            message: 'Error setting expiration date',
-            color: 'negative',
-            position: 'bottom',
-        });
-    },
+    // a failure is shown in the dialog, which stays open
 });
 
 const openSetExpirationDialog = (agu: GroupMembershipDto): void => {
@@ -1130,13 +1138,13 @@ const openSetExpirationDialog = (agu: GroupMembershipDto): void => {
         component: SetAccessGroupExpirationDialog,
         componentProps: {
             agu: agu,
+            action: (expirationDate: Date | null) =>
+                setAccessGroup({
+                    uuid: accessGroup.value?.uuid ?? '',
+                    userUuid: agu.user.uuid,
+                    expirationDate,
+                }),
         },
-    }).onOk((expirationDate: Date | null) => {
-        setAccessGroup({
-            uuid: accessGroup.value?.uuid ?? '',
-            userUuid: agu.user.uuid,
-            expirationDate,
-        });
     });
 };
 
@@ -1162,13 +1170,22 @@ const projectCols = computed(() => {
     }
 });
 
+// Admins may edit any group (canEditAccessGroupByGroupUuid in the backend).
 const currentUserCanEdit = computed(() => {
+    if (user.data.value?.role === UserRole.ADMIN) return true;
     return (
         accessGroup.value?.memberships.some(
             (m) => m.user.uuid === user.data.value?.uuid && m.canEditGroup,
         ) ?? false
     );
 });
+
+// Adding a project to a group needs WRITE on that project
+// (CanWriteProject in the backend).
+const { data: permissions } = usePermissionsQuery();
+const canAddProject = computed(() =>
+    hasProjectRightsAnywhere(AccessGroupRights.WRITE, permissions.value),
+);
 
 const auditLogsQueryEnabled = computed(
     () => !personal.value && currentUserCanEdit.value,
@@ -1316,16 +1333,6 @@ const activeAuditLogCols = computed(() =>
     .ag-toolbar :deep(.q-btn) {
         min-height: 40px;
         min-width: 40px;
-    }
-}
-
-@media (max-width: 599px) {
-    .selection-banner :deep(.q-ml-lg) {
-        margin-left: 12px;
-    }
-
-    .selection-banner :deep(.q-pr-lg) {
-        padding-right: 12px;
     }
 }
 </style>

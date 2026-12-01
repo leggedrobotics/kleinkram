@@ -39,8 +39,19 @@
                             v-model="localTrigger.name"
                             outlined
                             dense
-                            placeholder="e.g. Nightly Build"
-                            :rules="[(val) => !!val || 'Name is required']"
+                            placeholder="e.g. nightly-build"
+                            :rules="[
+                                (val) => !!val || 'Name is required',
+                                (val) =>
+                                    // an unchanged name is kept even if it predates the naming rules
+                                    (isEditing &&
+                                        val === props.triggerToEdit?.name) ||
+                                    (getNameValidationError(
+                                        val,
+                                        'Trigger name',
+                                    ) ??
+                                        true),
+                            ]"
                         />
                     </div>
 
@@ -257,6 +268,7 @@
                                     use-input
                                     use-chips
                                     multiple
+                                    color="button-primary"
                                     hide-dropdown-icon
                                     input-debounce="0"
                                     outlined
@@ -306,11 +318,13 @@ import type { ActionTriggerDto } from '@kleinkram/api-dto/types/actions/action-t
 import type { CreateActionTriggerDto } from '@kleinkram/api-dto/types/actions/create-action-trigger.dto';
 import type { UpdateActionTriggerDto } from '@kleinkram/api-dto/types/actions/update-action-trigger.dto';
 import { cronToHuman, isValidCron, TriggerType } from '@kleinkram/shared';
+import { getNameValidationError } from '@kleinkram/validation/frontend';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import { QForm, useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import ENV from 'src/environment';
 import { useHandler } from 'src/hooks/query-hooks';
+import { getErrorMessage } from 'src/services/error-handling';
 import { getMission } from 'src/services/queries/mission';
 import { computed, ref, toRaw, watch } from 'vue';
 
@@ -525,8 +539,11 @@ const saveTrigger = async () => {
         }
         emit('saved');
         closeDrawer();
-    } catch {
-        $q.notify({ type: 'negative', message: 'Failed to save trigger' });
+    } catch (error: unknown) {
+        $q.notify({
+            type: 'negative',
+            message: getErrorMessage(error, 'Failed to save trigger'),
+        });
     } finally {
         isSaving.value = false;
     }
