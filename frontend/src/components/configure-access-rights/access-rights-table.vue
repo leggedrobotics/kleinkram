@@ -6,9 +6,15 @@
             class="row-grid__row"
         >
             <div v-if="index > 0" class="row-grid__separator" />
-            <div class="row-grid__name">
-                <div class="row-grid__label">{{ group.name }}</div>
-                <div class="row-grid__type">{{ typeLine(group) }}</div>
+            <div class="row-grid__who">
+                <AccessGroupAvatar
+                    :type="group.type"
+                    :avatar-url="group.avatarUrl"
+                />
+                <div class="row-grid__name">
+                    <div class="row-grid__label">{{ group.name }}</div>
+                    <div class="row-grid__type">{{ typeLine(group) }}</div>
+                </div>
             </div>
 
             <div class="row-grid__setting">
@@ -70,25 +76,29 @@
 <script setup lang="ts">
 import type { DefaultRightDto } from '@kleinkram/api-dto/types/access-control/default-right.dto';
 import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
+import AccessGroupAvatar from 'components/configure-access-rights/access-group-avatar.vue';
 import { accessGroupRightsList } from 'src/enums/access-group-rights-list';
 import { getAccessRightDescription } from 'src/services/generic';
 import { computed } from 'vue';
 
+/** An entry of the list; `avatarUrl` comes with the project's access list */
+type AccessRightRow = DefaultRightDto & { avatarUrl?: string | null };
+
 const properties = defineProps<{
-    accessRights: DefaultRightDto[];
+    accessRights: AccessRightRow[];
 }>();
 
 const emit = defineEmits<{
     (
         event: 'update-rights',
-        group: DefaultRightDto,
+        group: AccessRightRow,
         right: AccessGroupRights,
     ): void;
-    (event: 'remove', group: DefaultRightDto): void;
+    (event: 'remove', group: AccessRightRow): void;
 }>();
 
 /** "USER" for a user's own group, "GROUP · 12" for other groups */
-const typeLine = (group: DefaultRightDto): string =>
+const typeLine = (group: AccessRightRow): string =>
     group.type === AccessGroupType.PRIMARY
         ? 'User'
         : `Group · ${String(group.memberCount)}`;
@@ -109,7 +119,7 @@ const deleteGroupCount = computed(() => {
 
 //Prevent downgrading the last group with DELETE rights
 const isDisabledRightOption = (
-    group: DefaultRightDto,
+    group: AccessRightRow,
     rightOption: AccessGroupRights,
 ): boolean => {
     // If they are trying to select a right lower than DELETE...
@@ -124,7 +134,7 @@ const isDisabledRightOption = (
 };
 
 const rightOptions = (
-    group: DefaultRightDto,
+    group: AccessRightRow,
 ): { label: string; value: AccessGroupRights; disable: boolean }[] =>
     accessGroupRightsList.map((option) => ({
         label: getAccessRightDescription(option),
@@ -133,7 +143,7 @@ const rightOptions = (
     }));
 
 //Prevent removing the last group with DELETE rights
-const isDeleteDisabled = (group: DefaultRightDto): boolean => {
+const isDeleteDisabled = (group: AccessRightRow): boolean => {
     if (group.rights === AccessGroupRights.DELETE) {
         return deleteGroupCount.value <= 1;
     }
@@ -159,6 +169,13 @@ const isDeleteDisabled = (group: DefaultRightDto): boolean => {
     grid-column: 1 / -1;
     height: 1px;
     background: #e0e0e0;
+}
+
+/* picture or icon, then name and type */
+.row-grid__who {
+    display: flex;
+    align-items: center;
+    min-width: 0;
 }
 
 .row-grid__name {
@@ -201,7 +218,7 @@ const isDeleteDisabled = (group: DefaultRightDto): boolean => {
         grid-template-columns: minmax(0, 1fr) 32px;
     }
 
-    .row-grid__name {
+    .row-grid__who {
         grid-column: 1 / -1;
         margin-top: 8px;
     }
