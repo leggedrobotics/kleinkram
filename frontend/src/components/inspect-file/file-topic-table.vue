@@ -36,7 +36,53 @@
             flat
             bordered
             :pagination="{ rowsPerPage: 15 }"
+            :sort-method="sortTopics"
         >
+            <template #header-cell-coverage="props">
+                <q-th :props="props">
+                    Coverage
+                    <q-icon
+                        name="sym_o_info"
+                        size="14px"
+                        class="q-ml-xs cursor-help"
+                    >
+                        <q-tooltip max-width="320px">
+                            Where the topic has data, in 20 slices of the
+                            recording. Hatched: the recorder paused.
+                        </q-tooltip>
+                    </q-icon>
+                    <div
+                        v-if="stats"
+                        class="row justify-between text-caption text-grey-7 coverage-axis"
+                    >
+                        <span>{{ clockTime(stats.startTime, 0) }}</span>
+                        <span>
+                            {{
+                                clockTime(
+                                    stats.startTime,
+                                    stats.durationSeconds,
+                                )
+                            }}
+                        </span>
+                    </div>
+                </q-th>
+            </template>
+
+            <template #header-cell-freq="props">
+                <q-th :props="props">
+                    mean Hz
+                    <q-icon
+                        name="sym_o_info"
+                        size="14px"
+                        class="q-ml-xs cursor-help"
+                    >
+                        <q-tooltip max-width="320px">
+                            {{ meanHzHint }}
+                        </q-tooltip>
+                    </q-icon>
+                </q-th>
+            </template>
+
             <template #body="props">
                 <q-tr
                     :props="props"
@@ -78,6 +124,17 @@
                             </div>
                         </template>
 
+                        <template v-else-if="col.name === 'coverage'">
+                            <TopicCoverageStrip
+                                v-if="
+                                    stats?.topics[props.row.name]?.covered
+                                        .length
+                                "
+                                :stats="stats"
+                                :topic="props.row.name"
+                            />
+                        </template>
+
                         <template v-else>
                             {{ col.value }}
                         </template>
@@ -87,9 +144,33 @@
                 <q-tr v-if="props.expand" :props="props">
                     <q-td colspan="100%" class="q-pa-none">
                         <div class="q-pa-md topic-expanded">
+                            <q-btn-toggle
+                                v-if="definitionOf(props.row.name)"
+                                :model-value="viewOf(props.row.name)"
+                                :options="EXPANDED_VIEWS"
+                                unelevated
+                                no-caps
+                                dense
+                                padding="2px 12px"
+                                toggle-color="dark"
+                                class="q-mb-sm topic-expanded__toggle"
+                                @update:model-value="
+                                    (view: ExpandedView) =>
+                                        (expandedView[props.row.name] = view)
+                                "
+                            />
+                            <!-- eslint-disable vue/no-v-html -- the highlighter escapes its input -->
+                            <pre
+                                v-if="viewOf(props.row.name) === 'definition'"
+                                class="topic-definition bg-white q-pa-md q-ma-none rounded-borders"
+                                v-html="definitionHtml(props.row.name)"
+                            ></pre>
+                            <!-- eslint-enable vue/no-v-html -->
                             <MessageViewer
+                                v-show="viewOf(props.row.name) === 'preview'"
                                 :topic-name="props.row.name"
                                 :message-type="props.row.type"
+                                :topic-message-count="props.row.nrMessages"
                                 :total-count="
                                     expectedCount(
                                         props.row,
@@ -97,7 +178,7 @@
                                         loadingState[props.row.name] || false,
                                     )
                                 "
-                                :sample-stride="getSmartLoad(props.row).stride"
+                                :sample-stride="sampleStrideOf(props.row)"
                                 :can-refine="canRefineImage(props.row)"
                                 :messages="previews[props.row.name] || []"
                                 :is-loading="
@@ -108,6 +189,22 @@
                                 :protocol="props.row.protocol"
                                 @load-required="() => loadSmart(props.row)"
                                 @load-more="() => loadMore(props.row.name)"
+                                @load-window="
+                                    (
+                                        from: bigint,
+                                        until: bigint,
+                                        playhead: bigint,
+                                        onFailed: () => void,
+                                    ) =>
+                                        emit(
+                                            'load-window',
+                                            props.row.name,
+                                            from,
+                                            until,
+                                            playhead,
+                                            onFailed,
+                                        )
+                                "
                                 @pause-preview="
                                     () => emit('pause-preview', props.row.name)
                                 "
@@ -121,12 +218,21 @@
 </template>
 
 <script setup lang="ts">
+import type { FileTopicStats } from '@kleinkram/shared';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import type { QTableColumn } from 'quasar';
 import { useQuasar } from 'quasar';
+import type { RecordingInsights } from 'src/services/decoding-strategies/recording-insights';
+import { clockTime } from 'src/services/decoding-strategies/recording-insights';
+import {
+    escapeDefinition,
+    highlightRosMessage,
+    isRosMessageEncoding,
+} from 'src/services/highlight-rosmsg';
 import { computed, ref } from 'vue';
 import { detectPreviewType, PreviewType } from '../../services/message-factory';
 import MessageViewer from './message-viewer.vue';
+import TopicCoverageStrip from './topic-coverage-strip.vue';
 
 export interface TopicRow {
     name: string;
@@ -134,6 +240,8 @@ export interface TopicRow {
     nrMessages: number;
     size?: number;
     protocol?: string;
+    /** Messages ÷ recording duration, stored with the topic. */
+    frequency?: number | null;
     expand?: boolean;
 }
 
@@ -144,9 +252,23 @@ const properties = defineProps<{
     loadingState: Record<string, boolean>;
     topicErrors: Record<string, string | null>;
     isLoading: boolean;
+    /** What the file's index says about the recording; MCAP only for now. */
+    insights?: RecordingInsights | null;
+    /** Span, rate and coverage per topic, stored or read live. */
+    stats?: FileTopicStats | undefined;
+    /**
+     * Bytes a sampled read of a topic downloads at a given stride, when the
+     * file format makes that differ from the messages' own size.
+     */
+    sampleCost?: (topic: string, stride: number) => number | undefined;
 }>();
 
-const emit = defineEmits(['load-preview', 'pause-preview', 'resume-preview']);
+const emit = defineEmits([
+    'load-preview',
+    'pause-preview',
+    'resume-preview',
+    'load-window',
+]);
 const $q = useQuasar();
 const search = ref('');
 
@@ -159,6 +281,52 @@ const filteredTopics = computed(() => {
             t.type.toLowerCase().includes(s),
     );
 });
+
+const stats = computed(() => properties.stats);
+
+// Topics without per-topic statistics (db3 files, and bags until they are
+// indexed) fall back to the rate stored with the topic. A single message has
+// no rate.
+const meanHzOf = (row: TopicRow): number | undefined => {
+    const topicStats = stats.value?.topics[row.name];
+    if (topicStats) return topicStats.meanHz;
+    if (row.nrMessages <= 1 || !row.frequency) return undefined;
+    return row.frequency;
+};
+
+// Files without per-topic statistics only have the whole-recording rate.
+const meanHzHint = computed(() =>
+    stats.value
+        ? 'Messages ÷ time from first to last seen. — for one-shot topics.'
+        : 'Messages ÷ duration of the whole recording. — for single messages.',
+);
+
+const formatHz = (hz: number | undefined): string => {
+    if (hz === undefined) return '—';
+    return hz >= 10 ? hz.toFixed(1) : hz.toPrecision(2);
+};
+
+type ExpandedView = 'preview' | 'definition';
+const EXPANDED_VIEWS: { label: string; value: ExpandedView }[] = [
+    { label: 'Preview', value: 'preview' },
+    { label: 'Definition', value: 'definition' },
+];
+const expandedView = ref<Record<string, ExpandedView>>({});
+// The choice is kept per topic name, and a cached file can reuse this table
+// for a recording whose topic of the same name has no text definition.
+const viewOf = (topic: string): ExpandedView =>
+    properties.insights?.schemasByTopic[topic]?.definition
+        ? (expandedView.value[topic] ?? 'preview')
+        : 'preview';
+const definitionOf = (topic: string): string | undefined =>
+    properties.insights?.schemasByTopic[topic]?.definition;
+const definitionHtml = (topic: string): string => {
+    const schema = properties.insights?.schemasByTopic[topic];
+    if (schema?.definition === undefined) return '';
+    return isRosMessageEncoding(schema.encoding)
+        ? highlightRosMessage(schema.definition)
+        : escapeDefinition(schema.definition);
+};
 
 const allColumns: QTableColumn[] = [
     {
@@ -183,20 +351,68 @@ const allColumns: QTableColumn[] = [
         sortable: true,
     },
     {
+        name: 'coverage',
+        label: 'Coverage',
+        field: 'name',
+        align: 'left',
+        sortable: false,
+        headerStyle: 'width: 30%',
+    },
+    {
         name: 'count',
         label: 'Messages',
         field: 'nrMessages',
         align: 'right',
+        classes: 'kk-num',
+        headerClasses: 'kk-num',
         sortable: true,
     },
     {
         name: 'freq',
-        label: 'Freq (Hz)',
-        field: 'frequency',
-        format: (v: number): string => (v ? v.toFixed(1) : '-'),
+        label: 'mean Hz',
+        field: (row: TopicRow) => meanHzOf(row),
+        format: (hz: number | undefined): string => formatHz(hz),
+        sortable: true,
         align: 'right',
+        classes: 'kk-num',
+        headerClasses: 'kk-num',
     },
 ];
+
+const valueOf = (column: QTableColumn, row: TopicRow): unknown =>
+    typeof column.field === 'function'
+        ? column.field(row)
+        : (row as unknown as Record<string, unknown>)[column.field];
+
+const compareValues = (a: unknown, b: unknown): number => {
+    if (typeof a === 'string' && typeof b === 'string') {
+        return a.localeCompare(b);
+    }
+    return Number(a) - Number(b);
+};
+
+/**
+ * Sorts like QTable, except that rows without a value (a topic without a
+ * rate) stay at the bottom in both directions. QTable's own sort puts them
+ * first when ascending and reverses every comparison when descending.
+ */
+const sortTopics = (
+    rows: readonly TopicRow[],
+    sortBy: string,
+    descending: boolean,
+): readonly TopicRow[] => {
+    const column = allColumns.find((each) => each.name === sortBy);
+    if (!column) return rows;
+    const direction = descending ? -1 : 1;
+    return rows.toSorted((rowA, rowB) => {
+        const a = valueOf(column, rowA);
+        const b = valueOf(column, rowB);
+        const aMissing = a === undefined || a === null;
+        const bMissing = b === undefined || b === null;
+        if (aMissing || bMissing) return Number(aMissing) - Number(bMissing);
+        return compareValues(a, b) * direction;
+    });
+};
 
 /**
  * Phones only have room for the topic and the message count; the datatype
@@ -204,12 +420,17 @@ const allColumns: QTableColumn[] = [
  */
 const HIDDEN_COLUMNS_ON_PHONES = new Set(['type', 'freq']);
 
+/**
+ * The coverage strip needs room to be readable, and only exists for files
+ * whose index could be read, so the column comes and goes with both.
+ */
 const columns = computed<QTableColumn[]>(() =>
-    $q.screen.xs
-        ? allColumns.filter(
-              (column) => !HIDDEN_COLUMNS_ON_PHONES.has(column.name),
-          )
-        : allColumns,
+    allColumns.filter((column) => {
+        if (column.name === 'coverage') {
+            return stats.value !== undefined && $q.screen.gt.sm;
+        }
+        return !($q.screen.xs && HIDDEN_COLUMNS_ON_PHONES.has(column.name));
+    }),
 );
 
 interface LoadPlan {
@@ -219,6 +440,13 @@ interface LoadPlan {
     stride: number;
     /** Whether the plan covers the whole topic (possibly sampled) */
     full: boolean;
+    /**
+     * Read the file coarse-to-fine instead of front-to-back. Wanted for
+     * plots and image sequences, where a partial load should already span
+     * the whole recording; unwanted for logs, which read top to bottom.
+     * Defaults to `full`.
+     */
+    progressive?: boolean;
 }
 
 /**
@@ -228,6 +456,27 @@ interface LoadPlan {
  * exhaust browser memory.
  */
 const MAX_PLOT_MESSAGES = 5000;
+
+/**
+ * Upper bound of log messages loaded in one go. Log payloads are small, so
+ * this is about keeping the rendered list and the decode time bounded rather
+ * than about memory; beyond it the viewer offers "Load more".
+ */
+const MAX_LOG_MESSAGES = 20_000;
+
+/**
+ * Upper bound of DiagnosticArray messages loaded in one go. Diagnostics are
+ * published at ~1 Hz, so this covers over half an hour of recording; each
+ * array carries every node's key/values, which makes them heavier than logs.
+ */
+const MAX_DIAGNOSTICS_MESSAGES = 2000;
+
+/** Messages added per "Load more" click, per viewer kind. */
+const LOAD_MORE_STEP = 20;
+const LOAD_MORE_STEPS: Partial<Record<PreviewType, number>> = {
+    [PreviewType.ROS_LOG]: 2000,
+    [PreviewType.DIAGNOSTICS]: 1000,
+};
 
 /**
  * Image streams are shown as a sampled sequence covering the whole
@@ -241,6 +490,13 @@ const IMAGE_BYTE_BUDGET = 400 * 1024 * 1024;
 
 /** Refinement level per image topic: each level halves the stride. */
 const imageRefinement = ref<Record<string, number>>({});
+
+/**
+ * Stride of the frames actually requested per image topic. The plan is
+ * recomputed as the frame size becomes known, so it can differ from what
+ * was loaded; the viewer and the refinement go by what was loaded.
+ */
+const loadedImageStride = ref<Record<string, number>>({});
 
 const PLOT_TYPES = new Set<PreviewType>([
     PreviewType.TWIST,
@@ -282,19 +538,72 @@ const bytesPerImageFrame = (row: TopicRow): number => {
     return counted > 0 ? bytes / counted : 0;
 };
 
+/**
+ * Smallest stride whose sampled read fits the byte budget, measured by what
+ * it downloads rather than by the frames' own size: a frame stored in a
+ * compressed chunk costs the whole chunk, which in a recording with large
+ * chunks is many frames' worth. Undefined when the format addresses frames
+ * individually, so their size is the cost.
+ */
+const strideWithinFetchBudget = (row: TopicRow): number | undefined => {
+    const cost = properties.sampleCost;
+    if (!cost || row.nrMessages <= 0) return undefined;
+    const fullCost = cost(row.name, 1);
+    if (fullCost === undefined) return undefined;
+
+    let low = Math.max(1, Math.ceil(row.nrMessages / MAX_IMAGE_FRAMES));
+    let high = row.nrMessages;
+    // The cost falls (almost) monotonically with the stride
+    while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if ((cost(row.name, mid) ?? 0) <= IMAGE_BYTE_BUDGET) high = mid;
+        else low = mid + 1;
+    }
+    return low;
+};
+
 const imageStrideForLevel = (row: TopicRow, level: number): number => {
+    const fetchStride = strideWithinFetchBudget(row);
     const bytesPerFrame = bytesPerImageFrame(row);
+
+    if (fetchStride !== undefined) {
+        // What is downloaded and what is kept in memory are separate limits:
+        // raw frames in compressed chunks can take far more memory than
+        // they cost to fetch. A compressed image is about as large as it was
+        // to download, so it needs no guess before its size is known.
+        const isCompressed = row.type.includes('CompressedImage');
+        if (bytesPerFrame <= 0 && isCompressed) return fetchStride;
+        return Math.max(fetchStride, memoryStride(row, level, bytesPerFrame));
+    }
+    return memoryStride(row, level, bytesPerFrame);
+};
+
+/** Stride that keeps the loaded frames within the memory budget. */
+const memoryStride = (
+    row: TopicRow,
+    level: number,
+    bytesPerFrame: number,
+): number => {
     const framesWithinBudget =
         bytesPerFrame > 0
             ? Math.floor(IMAGE_BYTE_BUDGET / bytesPerFrame)
             : MAX_IMAGE_FRAMES;
+
+    // Once the frame size is known, what the data actually costs decides the
+    // stride rather than a fixed starting count: a compressed stream of a few
+    // hundred frames fits the budget many times over and is shown whole, while
+    // a raw stream of multi-megabyte frames is still sampled.
+    //
+    // Before the first frame arrives the size is unknown, and guessing
+    // generously there could mean asking for gigabytes, so that pass stays
+    // deliberately small and the next one widens on real numbers.
+    const sizeKnown = bytesPerFrame > 0;
+    const affordable = Math.min(MAX_IMAGE_FRAMES, framesWithinBudget);
     const targetFrames = Math.max(
         1,
-        Math.min(
-            MAX_IMAGE_FRAMES,
-            framesWithinBudget,
-            INITIAL_IMAGE_FRAMES * 2 ** level,
-        ),
+        sizeKnown
+            ? affordable
+            : Math.min(affordable, INITIAL_IMAGE_FRAMES * 2 ** level),
     );
     return Math.max(1, Math.ceil(row.nrMessages / targetFrames));
 };
@@ -310,10 +619,14 @@ const getImageLoad = (row: TopicRow): LoadPlan => {
 /** Whether an image topic can still be refined with a smaller stride. */
 const canRefineImage = (row: TopicRow): boolean => {
     const level = imageRefinement.value[row.name] ?? 0;
-    return (
-        imageStrideForLevel(row, level + 1) < imageStrideForLevel(row, level)
-    );
+    const loaded =
+        loadedImageStride.value[row.name] ?? imageStrideForLevel(row, level);
+    return imageStrideForLevel(row, level + 1) < loaded;
 };
+
+/** Every n-th message the viewer holds (1 = all of them). */
+const sampleStrideOf = (row: TopicRow): number =>
+    loadedImageStride.value[row.name] ?? getSmartLoad(row).stride;
 
 const getSmartLoad = (row: TopicRow): LoadPlan => {
     const type = detectPreviewType(row.type);
@@ -340,8 +653,35 @@ const getSmartLoad = (row: TopicRow): LoadPlan => {
         };
     }
 
-    // 2. Medium Load (Logs)
-    if (type === PreviewType.ROS_LOG || type === PreviewType.STRING) {
+    // 2. Whole topic, unsampled (ROS logs)
+    // The log viewer filters client-side, so a partial load would silently
+    // hide matches. Log messages are small, so the whole topic fits; very
+    // long streams stop at the cap and are extended with "Load more".
+    if (type === PreviewType.ROS_LOG) {
+        const limit = Math.min(row.nrMessages, MAX_LOG_MESSAGES);
+        return {
+            limit,
+            stride: 1,
+            full: limit === row.nrMessages,
+            progressive: false,
+        };
+    }
+
+    // 2. Whole topic, unsampled (diagnostics)
+    // Health and transitions are replayed message by message, so sampling
+    // would drop status changes. Read in order, capped like the logs.
+    if (type === PreviewType.DIAGNOSTICS) {
+        const limit = Math.min(row.nrMessages, MAX_DIAGNOSTICS_MESSAGES);
+        return {
+            limit,
+            stride: 1,
+            full: limit === row.nrMessages,
+            progressive: false,
+        };
+    }
+
+    // 3. Medium Load (Strings)
+    if (type === PreviewType.STRING) {
         return { limit: 100, stride: 1, full: false };
     }
 
@@ -411,9 +751,19 @@ const loadData = (
 
 const loadSmart = (row: TopicRow): void => {
     const plan = getSmartLoad(row);
+    if (detectPreviewType(row.type) === PreviewType.IMAGE) {
+        loadedImageStride.value[row.name] = plan.stride;
+    }
     // Plot viewers show the whole recording: load it coarse-to-fine so the
-    // full time range is visible early and refines as data streams in.
-    loadData(row.name, plan.limit, false, plan.stride, plan.full);
+    // full time range is visible early and refines as data streams in. Logs
+    // opt out of that and stream in reading order instead.
+    loadData(
+        row.name,
+        plan.limit,
+        false,
+        plan.stride,
+        plan.progressive ?? plan.full,
+    );
 };
 
 // Incremental Load (Load More button)
@@ -428,6 +778,7 @@ const loadMore = (topicName: string): void => {
         imageRefinement.value[row.name] =
             (imageRefinement.value[row.name] ?? 0) + 1;
         const plan = getImageLoad(row);
+        loadedImageStride.value[row.name] = plan.stride;
         emit('load-preview', row.name, {
             limit: plan.limit,
             append: false,
@@ -439,7 +790,7 @@ const loadMore = (topicName: string): void => {
         return;
     }
 
-    loadData(topicName, 20, true);
+    loadData(topicName, LOAD_MORE_STEPS[type] ?? LOAD_MORE_STEP, true);
 };
 </script>
 
@@ -451,6 +802,54 @@ const loadMore = (topicName: string): void => {
 /* Long topic names wrap instead of widening the table */
 .topic-name {
     overflow-wrap: anywhere;
+}
+
+/* QTable keeps every cell on one line (its `wrap-cells` prop is off). The
+   expanded viewer is a cell too, so without this its long values — the
+   NavSatFix service list, for instance — run past the card instead of
+   wrapping. Viewers that need unwrapped text set it on their own elements. */
+.topic-expanded {
+    white-space: normal;
+}
+
+.topic-expanded__toggle {
+    border: 1px solid #ddd;
+}
+
+.topic-definition {
+    max-height: 420px;
+    overflow: auto;
+    font-family: monospace;
+    font-size: 13px;
+    white-space: pre;
+    border: 1px solid #e0e0e0;
+}
+
+/* Same muted palette as the action script viewer. */
+.topic-definition :deep(.tok-comment) {
+    color: #8a8a8a;
+    font-style: italic;
+}
+.topic-definition :deep(.tok-string) {
+    color: #0a7c4a;
+}
+.topic-definition :deep(.tok-keyword) {
+    color: #0b5fa5;
+    font-weight: 600;
+}
+.topic-definition :deep(.tok-builtin) {
+    color: #7b4fb5;
+}
+.topic-definition :deep(.tok-number) {
+    color: #b35c00;
+}
+.topic-definition :deep(.tok-def) {
+    color: #a1237a;
+    font-weight: 600;
+}
+
+.coverage-axis {
+    font-weight: 400;
 }
 
 @media (max-width: 599px) {

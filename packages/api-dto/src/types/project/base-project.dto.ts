@@ -40,7 +40,19 @@ export class ProjectDto {
     @Expose()
     autoConvert!: boolean;
 
-    @ApiProperty({ required: false })
+    @ApiProperty({
+        description:
+            'Whether the Foxglove preview tab is shown in the missions of this project',
+    })
+    @IsBoolean()
+    @Expose()
+    foxglovePreviewEnabled!: boolean;
+
+    @ApiProperty({
+        required: false,
+        description:
+            'Whether files that ingestion finds corrupted are recovered automatically',
+    })
     @IsBoolean()
     @IsOptional()
     @Expose()

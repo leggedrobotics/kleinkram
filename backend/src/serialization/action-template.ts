@@ -5,11 +5,13 @@ import { userEntityToDto } from './index';
 export const actionTemplateEntityToDto = (
     actionTemplate: ActionTemplateEntity,
     executionCount = 0,
+    triggerCount = 0,
 ): ActionTemplateDto => {
     return {
         uuid: actionTemplate.uuid,
         description: actionTemplate.description,
         archived: actionTemplate.isArchived,
+        isSystem: actionTemplate.isSystem,
         accessRights: actionTemplate.accessRights,
         command: actionTemplate.command ?? '',
         cpuCores: actionTemplate.cpuCores,
@@ -29,5 +31,6 @@ export const actionTemplateEntityToDto = (
             : undefined,
 
         executionCount: executionCount,
+        triggerCount: triggerCount,
     };
 };

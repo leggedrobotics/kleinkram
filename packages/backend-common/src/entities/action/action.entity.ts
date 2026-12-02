@@ -1,3 +1,5 @@
+import { ActionDiagnosticEntity } from '@backend-common/entities/action/action-diagnostic.entity';
+import { ActionStateTransitionEntity } from '@backend-common/entities/action/action-state-transition.entity';
 import { ActionTemplateEntity } from '@backend-common/entities/action/action-template.entity';
 import { ActionTriggerEntity } from '@backend-common/entities/action/action-trigger.entity';
 import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
@@ -9,12 +11,15 @@ import { WorkerEntity } from '@backend-common/entities/worker/worker.entity';
 import { RuntimeDescription } from '@backend-common/types';
 import {
     ActionErrorHint,
+    ActionFailureOrigin,
+    ActionSeverity,
     ActionState,
     ActionTriggerSource,
     ArtifactState,
     ImageSource,
     LogType,
     ResourceUsage,
+    StateCauseParams,
 } from '@kleinkram/shared';
 import {
     Column,
@@ -22,6 +27,7 @@ import {
     Index,
     JoinColumn,
     ManyToOne,
+    OneToMany,
     OneToOne,
 } from 'typeorm';
 
@@ -59,6 +65,55 @@ export class ActionEntity extends BaseEntity {
     @Column({ type: 'enum', enum: ActionState })
     state!: ActionState;
 
+    /**
+     * The verdict of the run, orthogonal to {@link state}.
+     *
+     * `state` says whether the container reached the end; `severity` says what
+     * it found. It is raised by diagnostics reported during the run and by an
+     * exit code of 75, and never lowered.
+     */
+    @Index()
+    @Column({
+        type: 'enum',
+        enum: ActionSeverity,
+        nullable: false,
+        default: ActionSeverity.OK,
+    })
+    severity!: ActionSeverity;
+
+    /**
+     * Who is responsible for a failure. Null unless {@link state} is `FAILED`,
+     * and null for actions that ran before this was recorded.
+     */
+    @Index()
+    @Column({ type: 'enum', enum: ActionFailureOrigin, nullable: true })
+    failureOrigin?: ActionFailureOrigin;
+
+    @OneToMany(() => ActionDiagnosticEntity, (diagnostic) => diagnostic.action)
+    diagnostics?: ActionDiagnosticEntity[];
+
+    @OneToMany(
+        () => ActionStateTransitionEntity,
+        (transition) => transition.action,
+    )
+    stateTransitions?: ActionStateTransitionEntity[];
+
+    /**
+     * Number of distinct diagnostics stored for this action.
+     *
+     * Denormalised so that the action list can show "3 warnings" without
+     * joining the diagnostics table for every row.
+     */
+    @Column({ type: 'int', nullable: false, default: 0 })
+    diagnosticCount!: number;
+
+    /**
+     * True when the action reported more distinct diagnostics than are kept
+     * and later ones were dropped.
+     */
+    @Column({ type: 'boolean', nullable: false, default: false })
+    diagnosticsTruncated!: boolean;
+
     @Column({ type: 'json', nullable: true })
     container?: Container;
 
@@ -67,9 +122,26 @@ export class ActionEntity extends BaseEntity {
     })
     creator?: UserEntity;
 
+    /**
+     * The cause as text: the description at write time, or the raw message of
+     * an external error. Kept for search and for clients that predate
+     * {@link state_cause_code}.
+     */
     @Column({ nullable: true })
     // eslint-disable-next-line @typescript-eslint/naming-convention
     state_cause?: string;
+
+    /**
+     * Why the action is in its current state: an `ActionStateCause`, kept as
+     * text (see there). Mirrors the latest row of {@link stateTransitions}.
+     */
+    @Column({ type: 'varchar', length: 64, nullable: true })
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    state_cause_code?: string | null;
+
+    @Column({ type: 'jsonb', nullable: true })
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    state_cause_params?: StateCauseParams | null;
 
     @Column({ nullable: true })
     executionStartedAt?: Date;
@@ -88,10 +160,6 @@ export class ActionEntity extends BaseEntity {
         nullable: false,
     })
     mission?: MissionEntity;
-
-    @Column({ type: 'json', nullable: true, default: [] })
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    container_logs?: ContainerLog[];
 
     @Column({ type: 'json', nullable: true, default: [] })
     auditLogs?: unknown[];
@@ -136,6 +204,28 @@ export class ActionEntity extends BaseEntity {
 
     @Column({ type: 'json', nullable: true })
     image?: Image;
+
+    /**
+     * Object key of the single-file Python script this action runs, inside the
+     * scripts bucket.
+     *
+     * Null for ordinary actions, which carry their code in their image. When
+     * set, the runner hands the container a presigned URL for this object
+     * through `KLEINKRAM_SCRIPT_URL`, and the shared `script-runner` image
+     * fetches and executes it.
+     */
+    @Column({ nullable: true })
+    scriptObject?: string;
+
+    /**
+     * Per-run runtime budget in hours, overriding the template's.
+     *
+     * Null means "use the template's `maxRuntime`". It can only lower the
+     * budget, never raise it, so a caller cannot use it to buy more runtime
+     * than the template allows.
+     */
+    @Column({ type: 'float', nullable: true })
+    maxRuntimeHours?: number;
 
     @ManyToOne(() => WorkerEntity, (worker) => worker.actions, {
         nullable: true,

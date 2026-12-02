@@ -123,12 +123,8 @@ export class TriggerQueueProcessorProvider {
             await this.dispatchAction(
                 trigger,
                 file.mission,
-                {
-                    fileUuid: file.uuid,
-                    filename: file.filename,
-                    event,
-                },
                 ActionTriggerSource.FILE_EVENT,
+                file,
             );
         }
     }
@@ -150,6 +146,9 @@ export class TriggerQueueProcessorProvider {
         });
 
         for (const trigger of triggers) {
+            // project triggers have no mission, and neither has a trigger
+            // whose mission was deleted before triggers were deleted with it
+            if (!trigger.mission) continue;
             const config = trigger.config as { cron: string };
             if (!config.cron || !isValidCron(config.cron)) {
                 continue;
@@ -175,17 +174,11 @@ export class TriggerQueueProcessorProvider {
                     this.logger.log(
                         `Trigger ${trigger.name} matched cron time ${previousDate.toISOString()}`,
                     );
-                    if (trigger.mission) {
-                        await this.dispatchAction(
-                            trigger,
-                            trigger.mission,
-                            {
-                                scheduledTime: previousDate.toISOString(),
-                                triggerTime: timestamp.toISOString(),
-                            },
-                            ActionTriggerSource.CRON,
-                        );
-                    }
+                    await this.dispatchAction(
+                        trigger,
+                        trigger.mission,
+                        ActionTriggerSource.CRON,
+                    );
                 }
             } catch (error) {
                 this.logger.error(
@@ -198,46 +191,37 @@ export class TriggerQueueProcessorProvider {
     private async dispatchAction(
         trigger: ActionTriggerEntity,
         targetMission: MissionEntity,
-        payload: Record<string, unknown>,
         triggerSource: ActionTriggerSource,
+        file?: FileEntity,
     ): Promise<void> {
         try {
+            // project triggers run in the mission of the file
             const mission = trigger.mission ?? targetMission;
             const actionUuid = await this.actionDispatcher.dispatch(
                 trigger.template.uuid,
                 mission,
                 trigger.creator,
-                payload,
                 triggerSource,
                 trigger.uuid,
+                file ? { fileUuid: file.uuid } : {},
             );
 
-            if (
-                payload.fileUuid &&
-                trigger.type === TriggerType.CORRUPTED_FILE
-            ) {
-                const file = await this.fileRepository.findOne({
-                    where: { uuid: payload.fileUuid as string },
-                });
-                const filenameSnapshot =
-                    file?.filename ??
-                    (typeof payload.filename === 'string'
-                        ? payload.filename
-                        : 'UNKNOWN');
-                const event = this.fileEventRepository.create({
-                    type: FileEventType.RECOVERY_TRIGGERED,
-                    file: file ?? undefined,
-                    mission,
-                    filenameSnapshot,
-                    details: {
-                        triggeredBy: 'AUTOMATIC',
-                        triggerUuid: trigger.uuid,
-                        triggerName: trigger.name,
-                        actionUuid,
-                    },
-                    action: { uuid: actionUuid } as ActionEntity,
-                });
-                await this.fileEventRepository.save(event);
+            if (file && trigger.type === TriggerType.CORRUPTED_FILE) {
+                await this.fileEventRepository.save(
+                    this.fileEventRepository.create({
+                        type: FileEventType.RECOVERY_TRIGGERED,
+                        file,
+                        mission,
+                        filenameSnapshot: file.filename,
+                        details: {
+                            triggeredBy: 'AUTOMATIC',
+                            triggerUuid: trigger.uuid,
+                            triggerName: trigger.name,
+                            actionUuid,
+                        },
+                        action: { uuid: actionUuid } as ActionEntity,
+                    }),
+                );
             }
         } catch (error) {
             this.logger.error(

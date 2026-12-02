@@ -39,10 +39,10 @@
                     class="file-error-state__recovery q-mt-md"
                 >
                     <p class="text-body2 text-grey-8 q-mb-sm">
-                        Kleinkram can try to rebuild this recording with
-                        <code>mcap doctor</code> and <code>mcap recover</code>,
-                        which walk the chunk structure and write out the
-                        messages that are still readable as a new file.
+                        Kleinkram can run <code>mcap recover</code> on this
+                        recording and upload the messages that are still
+                        readable as a new version of this file. The corrupted
+                        version stays in the version history.
                     </p>
                     <div class="row items-center q-gutter-sm">
                         <!--
@@ -80,17 +80,6 @@
                         />
                     </div>
                 </div>
-
-                <div v-if="recoveredFileUuid" class="q-mt-md">
-                    <q-btn
-                        outline
-                        no-caps
-                        color="primary"
-                        icon="sym_o_task_alt"
-                        label="Open recovered file"
-                        :to="recoveredFileRoute"
-                    />
-                </div>
             </div>
         </div>
     </section>
@@ -103,7 +92,6 @@ import { useQuasar } from 'quasar';
 import { recoverMcapFile } from 'src/services/mutations/file';
 import { getFileEvents } from 'src/services/queries/file';
 import { computed, onMounted, ref } from 'vue';
-import { useRoute } from 'vue-router';
 
 interface ErrorPresentation {
     tone: 'negative' | 'warning' | 'neutral';
@@ -117,7 +105,6 @@ const properties = defineProps<{
 }>();
 
 const $q = useQuasar();
-const route = useRoute();
 const recovering = ref(false);
 const recoveryActionUuid = ref<string | undefined>(undefined);
 
@@ -176,16 +163,13 @@ const state = computed<ErrorPresentation>(() => {
 
 /** Only a failure has a cause; a missing preview is not one. */
 const cause = computed(() =>
-    state.value.tone === 'neutral' ? undefined : properties.file.state_cause,
+    state.value.tone === 'neutral' ? undefined : properties.file.stateComment,
 );
-
-const recoveredFileUuid = computed(() => properties.file.relatedFileUuid);
 
 const showRecovery = computed(
     () =>
         properties.file.state === FileState.CORRUPTED &&
-        fileExtension.value === 'mcap' &&
-        !recoveredFileUuid.value,
+        fileExtension.value === 'mcap',
 );
 
 const hasRecoveryAction = computed(
@@ -195,15 +179,6 @@ const hasRecoveryAction = computed(
 const actionLink = computed(() => ({
     name: 'AnalysisDetailsPage',
     params: { id: recoveryActionUuid.value },
-}));
-
-const recoveredFileRoute = computed(() => ({
-    name: 'FilePage',
-    params: {
-        ...route.params,
-        // eslint-disable-next-line @typescript-eslint/naming-convention
-        file_uuid: recoveredFileUuid.value,
-    },
 }));
 
 onMounted(async () => {

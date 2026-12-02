@@ -75,6 +75,18 @@ export enum AccessGroupType {
      *
      */
     CUSTOM = 'CUSTOM',
+
+    /**
+     * The single system group that stands for every user. Granting it
+     * access to a project makes the project public: every user who can
+     * log in can read it, including users who sign up later.
+     *
+     * Membership is implicit, the group has no membership rows. It is
+     * created by the system (see `PUBLIC_ACCESS_GROUP`), is hidden
+     * from searches, and can only ever be granted READ rights.
+     *
+     */
+    PUBLIC = 'PUBLIC',
 }
 
 export enum AccessGroupEventType {
@@ -100,8 +112,52 @@ export enum ActionState {
     CANCELLED = 'CANCELLED',
 }
 
+/**
+ * The verdict an action reached, orthogonal to its lifecycle {@link ActionState}.
+ *
+ * `state` answers whether the run reached the end, `severity` answers what it
+ * found on the way. A run that completes and reports warnings is `DONE` with
+ * severity `WARNING`; it is not a failure and must not be rendered as one.
+ */
+export enum ActionSeverity {
+    OK = 'OK',
+    WARNING = 'WARNING',
+    ERROR = 'ERROR',
+}
+
+/**
+ * Who is responsible for a failed action.
+ *
+ * `USER` failures are fixable by whoever wrote the action or its template
+ * (bad image, crashed script, exceeded the quota they configured). `SYSTEM`
+ * failures are ours (runner restarts, image pulls, storage) and are the ones
+ * that are safe to retry automatically.
+ */
+export enum ActionFailureOrigin {
+    USER = 'USER',
+    SYSTEM = 'SYSTEM',
+}
+
+/**
+ * The severity of a single diagnostic reported by a running action container.
+ *
+ * Unlike {@link ActionSeverity} there is no `OK`: a diagnostic always says
+ * something. `INFO` records a note without colouring the action's verdict.
+ */
+export enum DiagnosticSeverity {
+    INFO = 'INFO',
+    WARNING = 'WARNING',
+    ERROR = 'ERROR',
+}
+
 export enum KeyTypes {
     ACTION = 'ACTION',
+}
+
+/** Where a login session was started: the web app or the CLI. */
+export enum SessionKind {
+    WEB = 'WEB',
+    CLI = 'CLI',
 }
 
 export enum CookieNames {
@@ -117,6 +173,9 @@ export enum FileType {
     SVO2 = 'SVO2',
     TUM = 'TUM',
     DB3 = 'DB3',
+    MD = 'MD',
+    CSV = 'CSV',
+    LOG = 'LOG',
     ALL = 'ALL',
 }
 
@@ -171,6 +230,21 @@ export enum AccessGroupRights {
     _ADMIN = 100,
 }
 
+/**
+ * The rights that can be granted on a project. `_ADMIN` is excluded: it only
+ * stands for system admins in the frontend and must never be stored on a
+ * project access entry, where it would rank above DELETE.
+ */
+export const GRANTABLE_ACCESS_GROUP_RIGHTS: readonly AccessGroupRights[] = [
+    AccessGroupRights.READ,
+    AccessGroupRights.CREATE,
+    AccessGroupRights.WRITE,
+    AccessGroupRights.DELETE,
+];
+
+export const isGrantableAccessGroupRight = (rights: unknown): boolean =>
+    (GRANTABLE_ACCESS_GROUP_RIGHTS as readonly unknown[]).includes(rights);
+
 export enum FileEventType {
     // Lifecycle
     CREATED = 'CREATED',
@@ -195,6 +269,12 @@ export enum FileEventType {
      * file resolves to. The previous versions stay downloadable.
      */
     VERSION_UPLOADED = 'VERSION_UPLOADED',
+
+    /** An older version became the content of the file again. */
+    VERSION_RESTORED = 'VERSION_RESTORED',
+
+    /** A version was deleted, by a user or because its retention was over. */
+    VERSION_DELETED = 'VERSION_DELETED',
 }
 
 export enum FileSource {
@@ -227,6 +307,11 @@ export enum TriggerEvent {
     RENAME = 'RENAME',
     MOVE = 'MOVE',
     DELETE = 'DELETE',
+
+    /** A new version of the file became the current one. */
+    NEW_VERSION = 'NEW_VERSION',
+
+    /** Ingestion found the file's current version corrupted. */
     CORRUPTED = 'CORRUPTED',
 }
 

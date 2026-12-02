@@ -1,3 +1,5 @@
+import { addAccessConstraintsToTriggerQuery } from '@/endpoints/auth/auth-helper';
+import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import {
     ActionTriggerDto,
     CreateActionTriggerDto,
@@ -6,19 +8,25 @@ import {
 import {
     ActionTemplateEntity,
     ActionTriggerEntity,
+    ApiKeyEntity,
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { redis } from '@kleinkram/backend-common/consts';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
+    AccessGroupRights,
     ActionTriggerSource,
     isValidCron,
     TriggerEvent,
     TriggerType,
+    UserRole,
 } from '@kleinkram/shared';
+import { getNameValidationError } from '@kleinkram/validation';
 import {
     BadRequestException,
+    ConflictException,
+    ForbiddenException,
     Injectable,
     NotFoundException,
     OnModuleInit,
@@ -27,7 +35,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import Queue from 'bull';
-import { Repository } from 'typeorm';
+import { EntityManager, Not, Repository } from 'typeorm';
 
 const MAX_WEBHOOK_PAYLOAD_SIZE = 100 * 1024; // 100KB
 
@@ -40,26 +48,71 @@ export class TriggerService implements OnModuleInit {
         private triggerRepository: Repository<ActionTriggerEntity>,
         @InjectRepository(ActionTemplateEntity)
         private templateRepository: Repository<ActionTemplateEntity>,
-        @InjectRepository(MissionEntity)
-        private missionRepository: Repository<MissionEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
+        private readonly missionGuardService: MissionGuardService,
     ) {}
 
     onModuleInit(): void {
         this.triggerQueue = new Queue('trigger-queue', { redis });
     }
 
-    async findAll(missionUuid?: string): Promise<ActionTriggerDto[]> {
+    async findAll(
+        user: UserEntity,
+        missionUuid?: string,
+        apiKey?: ApiKeyEntity,
+    ): Promise<ActionTriggerDto[]> {
+        if (missionUuid && user.role !== UserRole.ADMIN) {
+            const hasAccess = apiKey
+                ? this.missionGuardService.canKeyAccessMission(
+                      apiKey,
+                      missionUuid,
+                      AccessGroupRights.READ,
+                  )
+                : await this.missionGuardService.canAccessMission(
+                      user,
+                      missionUuid,
+                      AccessGroupRights.READ,
+                  );
+            if (!hasAccess) {
+                throw new ForbiddenException('Forbidden resource');
+            }
+        }
+
         const query = this.triggerRepository
             .createQueryBuilder('trigger')
             .leftJoinAndSelect('trigger.template', 'template')
-            .leftJoinAndSelect('trigger.creator', 'creator');
+            .leftJoinAndSelect('trigger.creator', 'creator')
+            // inner join: triggers of deleted missions are hidden with them
+            .innerJoin('trigger.mission', 'mission')
+            .leftJoin('mission.project', 'project');
 
         if (missionUuid) {
-            query.where('trigger.missionUuid = :missionUuid', { missionUuid });
+            query.andWhere('trigger.missionUuid = :missionUuid', {
+                missionUuid,
+            });
         }
+
+        // API keys are scoped to their mission (verified above); skip user-level
+        // access constraints for them. Session users get SQL-level filtering.
+        if (user.role !== UserRole.ADMIN && !apiKey) {
+            addAccessConstraintsToTriggerQuery(query, user.uuid);
+        }
+
         const entities = await query.getMany();
         return entities.map((entity) => this.toDto(entity));
+    }
+
+    async findOne(uuid: string): Promise<ActionTriggerDto> {
+        const trigger = await this.triggerRepository.findOne({
+            where: { uuid },
+            relations: { template: true, creator: true },
+        });
+
+        if (!trigger) {
+            throw new NotFoundException('Trigger not found');
+        }
+
+        return this.toDto(trigger);
     }
 
     async create(
@@ -75,84 +128,157 @@ export class TriggerService implements OnModuleInit {
             throw new NotFoundException('Template not found');
         }
 
-        const mission = await this.missionRepository.findOneBy({
-            uuid: dto.missionUuid,
-        });
-        if (!mission) {
-            throw new NotFoundException('Mission not found');
-        }
+        return this.triggerRepository.manager.transaction(async (manager) => {
+            const mission = await this.lockMission(manager, dto.missionUuid);
+            await this.assertNameIsFree(manager, dto.name, mission.uuid);
 
-        const entity = this.triggerRepository.create({
-            name: dto.name,
-            description: dto.description,
-            type: dto.type,
-            config: dto.config,
-            template,
-            mission,
-            creator,
+            const saved = await manager.save(
+                manager.create(ActionTriggerEntity, {
+                    name: dto.name,
+                    description: dto.description,
+                    type: dto.type,
+                    config: dto.config,
+                    template,
+                    mission,
+                    creator,
+                }),
+            );
+            return this.toDto(saved);
         });
-
-        const saved = await this.triggerRepository.save(entity);
-        return this.toDto(saved);
     }
 
     async update(
         uuid: string,
         dto: UpdateActionTriggerDto,
     ): Promise<ActionTriggerDto> {
-        const trigger = await this.triggerRepository.findOne({
-            where: { uuid },
-            relations: { template: true, mission: true, creator: true },
-        });
-
-        if (!trigger) {
+        // The mission the trigger ends up in is locked before the trigger, the
+        // same order as when a mission is deleted with its triggers.
+        const current = await this.triggerRepository.findOneBy({ uuid });
+        // project triggers are managed through the project settings
+        if (!current?.missionUuid) {
             throw new NotFoundException('Trigger not found');
         }
+        const currentMissionUuid = current.missionUuid;
 
-        if (dto.type || dto.config) {
-            const type = dto.type ?? trigger.type;
-            const config = (dto.config ?? trigger.config) as Record<
-                string,
-                unknown
-            >;
-            this.validateConfig(type, config);
-        }
+        return this.triggerRepository.manager.transaction(async (manager) => {
+            const missionUuid = dto.missionUuid ?? currentMissionUuid;
+            const mission = await this.lockMission(manager, missionUuid);
+            const trigger = await this.lockTrigger(manager, uuid);
 
-        if (dto.templateUuid) {
-            const template = await this.templateRepository.findOneBy({
-                uuid: dto.templateUuid,
-            });
-            if (!template) {
-                throw new NotFoundException('Template not found');
+            const isMoved = missionUuid !== trigger.missionUuid;
+            if (isMoved && !dto.missionUuid) {
+                throw new ConflictException(
+                    'The trigger was moved in the meantime, please try again',
+                );
             }
-            trigger.template = template;
-        }
 
-        if (dto.missionUuid) {
-            const mission = await this.missionRepository.findOneBy({
-                uuid: dto.missionUuid,
-            });
-            if (!mission) {
-                throw new NotFoundException('Mission not found');
+            if (dto.type || dto.config) {
+                const type = dto.type ?? trigger.type;
+                const config = (dto.config ?? trigger.config) as Record<
+                    string,
+                    unknown
+                >;
+                this.validateConfig(type, config);
             }
+
+            if (dto.templateUuid) {
+                const template = await manager.findOneBy(ActionTemplateEntity, {
+                    uuid: dto.templateUuid,
+                });
+                if (!template) {
+                    throw new NotFoundException('Template not found');
+                }
+                trigger.template = template;
+            }
+
+            // Partial update of matching fields. A changed name follows the
+            // naming rules; an unchanged one is kept even if it predates them.
+            const name = dto.name ?? trigger.name;
+            const isRenamed = name !== trigger.name;
+            if (isRenamed) {
+                const error = getNameValidationError(name, 'Trigger name');
+                if (error !== undefined) throw new BadRequestException(error);
+            }
+            // Triggers from before names had to be unique in their mission
+            // can still be edited: only a new name or mission is checked.
+            if (isRenamed || isMoved) {
+                await this.assertNameIsFree(manager, name, missionUuid, uuid);
+            }
+
+            trigger.name = name;
             trigger.mission = mission;
-        }
+            if (dto.description !== undefined)
+                trigger.description = dto.description;
+            if (dto.type !== undefined) trigger.type = dto.type;
+            if (dto.config !== undefined) trigger.config = dto.config;
 
-        // Partial update of matching fields
-        if (dto.name !== undefined) trigger.name = dto.name;
-        if (dto.description !== undefined)
-            trigger.description = dto.description;
-        if (dto.type !== undefined) trigger.type = dto.type;
-        if (dto.config !== undefined) trigger.config = dto.config;
-
-        const saved = await this.triggerRepository.save(trigger);
-        return this.toDto(saved);
+            return this.toDto(await manager.save(trigger));
+        });
     }
 
     async delete(uuid: string): Promise<void> {
         const result = await this.triggerRepository.delete({ uuid });
         if (result.affected === 0) {
             throw new NotFoundException('Trigger not found');
+        }
+    }
+
+    /**
+     * Locks the mission, so two requests can't give the same name to two of
+     * its triggers at the same time.
+     */
+    private async lockMission(
+        manager: EntityManager,
+        uuid: string,
+    ): Promise<MissionEntity> {
+        const mission = await manager.findOne(MissionEntity, {
+            where: { uuid },
+            lock: { mode: 'pessimistic_write' },
+        });
+        if (!mission) {
+            throw new NotFoundException('Mission not found');
+        }
+        return mission;
+    }
+
+    /** Locks the trigger and loads its state as of now. */
+    private async lockTrigger(
+        manager: EntityManager,
+        uuid: string,
+    ): Promise<ActionTriggerEntity> {
+        // locked without its relations: Postgres can't lock outer joins
+        await manager.findOne(ActionTriggerEntity, {
+            where: { uuid },
+            select: { uuid: true },
+            lock: { mode: 'pessimistic_write' },
+        });
+        const trigger = await manager.findOne(ActionTriggerEntity, {
+            where: { uuid },
+            relations: { template: true, mission: true, creator: true },
+        });
+        if (!trigger) {
+            throw new NotFoundException('Trigger not found');
+        }
+        return trigger;
+    }
+
+    private async assertNameIsFree(
+        manager: EntityManager,
+        name: string,
+        missionUuid: string,
+        ownUuid?: string,
+    ): Promise<void> {
+        const isTaken = await manager.exists(ActionTriggerEntity, {
+            where: {
+                name,
+                missionUuid,
+                ...(ownUuid === undefined ? {} : { uuid: Not(ownUuid) }),
+            },
+        });
+        if (isTaken) {
+            throw new ConflictException(
+                `A trigger named "${name}" already exists in this mission`,
+            );
         }
     }
 
@@ -168,6 +294,8 @@ export class TriggerService implements OnModuleInit {
             config: entity.config,
             creatorUuid: entity.creatorUuid,
             creatorName: entity.creator.name,
+            createdAt: entity.createdAt,
+            updatedAt: entity.updatedAt,
         };
     }
 
@@ -201,7 +329,9 @@ export class TriggerService implements OnModuleInit {
             },
         });
 
-        if (!trigger) {
+        // a trigger whose mission was deleted can't run any more (newer
+        // deletions remove the trigger with the mission)
+        if (!trigger?.mission) {
             throw new NotFoundException('Trigger not found');
         }
 
@@ -209,17 +339,10 @@ export class TriggerService implements OnModuleInit {
             throw new BadRequestException('Trigger is not a webhook trigger');
         }
 
-        if (!trigger.mission) {
-            throw new BadRequestException(
-                'Trigger does not have an associated mission',
-            );
-        }
-
         const actionUuid = await this.actionDispatcher.dispatch(
             trigger.template.uuid,
             trigger.mission,
             trigger.creator,
-            payload,
             ActionTriggerSource.WEBHOOK,
             trigger.uuid,
         );

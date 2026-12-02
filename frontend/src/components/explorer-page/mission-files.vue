@@ -97,29 +97,18 @@
                 </q-slide-transition>
             </div>
         </div>
-        <div
-            v-else-if="$q.screen.xs"
-            class="selection-bar selection-bar--phone"
-            style="background: #0f62fe"
+        <table-selection-bar
+            v-else
+            noun="file"
+            :count="selectedFiles.length"
+            @clear="deselect"
         >
-            <div class="row items-center justify-between no-wrap">
-                <div class="text-white text-subtitle1 text-weight-medium">
-                    {{ selectedFiles.length }}
-                    {{ selectedFiles.length === 1 ? 'file' : 'files' }}
-                    selected
-                </div>
-                <q-btn
-                    flat
-                    round
-                    icon="sym_o_close"
-                    color="white"
-                    aria-label="Clear selection"
-                    @click="deselect"
-                >
-                    <q-tooltip>Clear selection</q-tooltip>
-                </q-btn>
-            </div>
-            <div v-if="missionData" class="selection-bar__actions">
+            <template v-if="missionData">
+                <klein-download-files
+                    v-if="$q.screen.gt.xs"
+                    :files="selectedFiles"
+                    class="files-selection__cli"
+                />
                 <OpenMultCategoryAdd
                     :mission="missionData"
                     :files="selectedFiles"
@@ -129,78 +118,40 @@
                     :files="selectedFiles"
                 />
                 <q-btn
+                    v-if="isPreviewEnabled && previewableFiles.length > 0"
                     flat
-                    no-caps
-                    icon="sym_o_download"
-                    label="Download"
+                    dense
+                    padding="6px"
+                    icon="sym_o_monitor_heart"
                     color="white"
-                    @click="downloadCallback"
-                />
+                    @click="previewCallback"
+                >
+                    Preview
+                </q-btn>
                 <q-btn
                     flat
-                    no-caps
+                    dense
+                    padding="6px"
+                    icon="sym_o_download"
+                    color="white"
+                    @click="downloadCallback"
+                >
+                    Download
+                </q-btn>
+                <q-btn
+                    v-if="canDeleteFiles"
+                    flat
+                    dense
+                    padding="6px"
                     icon="sym_o_delete"
-                    label="Delete"
                     color="white"
                     @click="deleteFilesCallback"
-                />
-            </div>
-        </div>
-        <div v-else class="selection-bar q-py-lg" style="background: #0f62fe">
-            <ButtonGroupOverlay>
-                <template #start>
-                    <div style="margin: 0; font-size: 14pt; color: white">
-                        {{ selectedFiles.length }}
-                        {{ selectedFiles.length === 1 ? 'file' : 'files' }}
-                        selected
-                    </div>
-                </template>
-                <template v-if="missionData" #end>
-                    <klein-download-files
-                        v-if="$q.screen.gt.xs"
-                        :files="selectedFiles"
-                        style="max-width: 300px"
-                    />
-                    <OpenMultCategoryAdd
-                        :mission="missionData"
-                        :files="selectedFiles"
-                    />
-                    <OpenMultiFileMoveDialog
-                        :mission="missionData"
-                        :files="selectedFiles"
-                    />
+                >
+                    Delete
+                </q-btn>
+            </template>
+        </table-selection-bar>
 
-                    <q-btn
-                        flat
-                        dense
-                        padding="6px"
-                        icon="sym_o_download"
-                        color="white"
-                        @click="downloadCallback"
-                    >
-                        Download
-                    </q-btn>
-                    <q-btn
-                        flat
-                        dense
-                        padding="6px"
-                        icon="sym_o_delete"
-                        color="white"
-                        @click="deleteFilesCallback"
-                    >
-                        Delete
-                    </q-btn>
-                    <q-btn
-                        flat
-                        dense
-                        padding="6px"
-                        icon="sym_o_close"
-                        color="white"
-                        @click="deselect"
-                    />
-                </template>
-            </ButtonGroupOverlay>
-        </div>
         <div>
             <Suspense>
                 <explorer-page-files-table
@@ -233,20 +184,21 @@
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
-import { FileType } from '@kleinkram/shared';
+import { AccessGroupRights, FileType } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
-import ButtonGroupOverlay from 'components/buttons/button-group-overlay.vue';
 import OpenMultCategoryAdd from 'components/buttons/open-mult-category-add-dialog-button.vue';
 import OpenMultiFileMoveDialog from 'components/buttons/open-multi-file-move-dialog-button.vue';
 import KleinDownloadFiles from 'components/cli-links/klein-download-files.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
+import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import ExplorerPageFilesTable from 'components/explorer-page/explorer-page-files-table.vue';
 import ExplorerPageTableHeader from 'components/explorer-page/explorer-page-table-header.vue';
 import { Notify, useQuasar } from 'quasar';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
 import { KEYWORDS, useFilterParser } from 'src/composables/use-filter-parser';
+import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import {
     DEFAULT_MISSION_STATE,
     useMissionFileFilter,
@@ -256,14 +208,19 @@ import ConfirmDeleteDialog from 'src/dialogs/confirm-delete-dialog.vue';
 import ConfirmDeleteFileDialog from 'src/dialogs/confirm-delete-file-dialog.vue';
 import CreateFileDialog from 'src/dialogs/create-file-dialog.vue';
 import {
+    canCreateInMission,
+    canModifyFiles,
     registerNoPermissionErrorHandler,
     useHandler,
     useMission,
+    usePermissionsQuery,
+    useUser,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { _downloadFiles } from 'src/services/generic';
 import { deleteFiles } from 'src/services/mutations/file';
 import { computed, inject, onMounted, Ref, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 const uploads = inject<Ref<FileUploadDto[]>>('uploads');
 
@@ -273,6 +230,23 @@ const $q = useQuasar();
 
 const projectUuid = useProjectUUID();
 const missionUuid = useMissionUUID();
+
+const { data: permissions } = usePermissionsQuery();
+// Deleting files needs DELETE on the mission, uploading needs CREATE.
+const { data: user } = useUser();
+const canDeleteFiles = computed(() =>
+    canModifyFiles(
+        selectedFiles.value,
+        missionUuid.value,
+        projectUuid.value,
+        AccessGroupRights.DELETE,
+        user.value?.uuid,
+        permissions.value,
+    ),
+);
+const canUploadFiles = computed(() =>
+    canCreateInMission(missionUuid.value, projectUuid.value, permissions.value),
+);
 
 /**
  * Below 1024px the search panel is stacked under the section title and the
@@ -435,7 +409,7 @@ watch(
         () => state.selectedTopics,
         () => state.selectedDatatypes,
         () => state.matchAllTopics,
-        () => state.tagFilter,
+        () => state.metadataFilter,
     ],
     () => {
         refresh();
@@ -444,6 +418,9 @@ watch(
 );
 
 // --- Selection Logic ---
+const $router = useRouter();
+const $route = useRoute();
+
 const selectedFiles: Ref<FileWithTopicDto[]> = ref([]);
 
 watch(
@@ -461,7 +438,7 @@ watch(
     { deep: true },
 );
 
-const { mutate: _deleteFiles } = useMutation({
+const { mutateAsync: _deleteFiles } = useMutation({
     mutationFn: (update: { fileUUIDs: string[]; missionUUID: string }) =>
         deleteFiles(update.fileUUIDs, update.missionUUID),
     onSuccess: async () => {
@@ -475,57 +452,54 @@ const { mutate: _deleteFiles } = useMutation({
         selectedFiles.value = [];
         await Promise.resolve();
     },
-    onError: (error: unknown) => {
-        const errorMessage =
-            (
-                error as {
-                    response?: { data?: { message?: string } };
-                }
-            ).response?.data?.message ?? '';
-
-        Notify.create({
-            message: `Error deleting files: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    },
 });
 
 const deleteFilesCallback = (): void => {
-    if (selectedFiles.value.length === 1) {
-        $q.dialog({
-            component: ConfirmDeleteFileDialog,
-            componentProps: {
-                filename: selectedFiles.value.map((file) => file.filename)[0],
-            },
-        }).onOk(() => {
-            const fileUUIDs = selectedFiles.value.map((file) => file.uuid);
-            _deleteFiles({
-                fileUUIDs,
-                missionUUID: missionUuid.value ?? '',
-            });
-            deselect();
+    const files = [...selectedFiles.value];
+    // the dialog runs the delete and shows a failure itself, staying open
+    const action = (): Promise<unknown> =>
+        _deleteFiles({
+            fileUUIDs: files.map((file) => file.uuid),
+            missionUUID: missionUuid.value ?? '',
         });
-    } else {
-        $q.dialog({
-            component: ConfirmDeleteDialog,
-            componentProps: {
-                filenames: selectedFiles.value.map((file) => file.filename),
-            },
-        }).onOk(() => {
-            const fileUUIDs = selectedFiles.value.map((file) => file.uuid);
-            _deleteFiles({
-                fileUUIDs,
-                missionUUID: missionUuid.value ?? '',
-            });
-            deselect();
-        });
-    }
+    $q.dialog(
+        files.length === 1
+            ? {
+                  component: ConfirmDeleteFileDialog,
+                  componentProps: { filename: files[0]?.filename, action },
+              }
+            : {
+                  component: ConfirmDeleteDialog,
+                  componentProps: {
+                      filenames: files.map((file) => file.filename),
+                      action,
+                  },
+              },
+    ).onOk(() => {
+        deselect();
+    });
 };
 
 const deselect = (): void => {
     selectedFiles.value = [];
+};
+
+const { isEnabled: isPreviewEnabled } =
+    useFoxglovePreviewEnabled(useMissionUUID());
+
+const previewableFiles = computed(() =>
+    selectedFiles.value.filter(
+        (file) => file.type === FileType.MCAP || file.type === FileType.BAG,
+    ),
+);
+
+const previewCallback = (): void => {
+    void $router.push({
+        params: { ...$route.params, tab: 'preview' },
+        query: {
+            files: previewableFiles.value.map((file) => file.uuid).join(','),
+        },
+    });
 };
 
 const downloadCallback = async (): Promise<void> => {
@@ -555,6 +529,7 @@ const downloadCallback = async (): Promise<void> => {
 const isDragging = ref(false);
 
 const onDragOver = () => {
+    if (!canUploadFiles.value) return;
     isDragging.value = true;
 };
 
@@ -575,6 +550,7 @@ const onDragLeave = (event: DragEvent) => {
 
 const onDrop = (event: DragEvent) => {
     isDragging.value = false;
+    if (!canUploadFiles.value) return;
     const dt = event.dataTransfer;
     if (dt?.files && dt.files.length > 0) {
         const droppedFiles = [...dt.files];
@@ -647,6 +623,18 @@ const openUploadDialogWithFiles = (files: File[]) => {
     gap: 8px;
 }
 
+.files-selection__cli {
+    max-width: 300px;
+}
+
+/* Below 1024px the actions wrap: the CLI command gets a row of its own */
+@media (max-width: 1023px) {
+    .files-selection__cli {
+        flex: 1 0 100%;
+        max-width: 100%;
+    }
+}
+
 /* Mobile: search input on its own row, the buttons on a second one */
 .search-row--stacked {
     flex-direction: column;
@@ -674,31 +662,6 @@ const openUploadDialogWithFiles = (files: File[]) => {
         width: 100%;
         height: auto;
     }
-}
-
-/* Phone layout of the bulk-action bar: a header row with the count and the
-   close button, then the actions as a two-column grid of equal buttons */
-.selection-bar--phone {
-    padding: 8px 8px 8px 16px;
-}
-
-.selection-bar__actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 8px;
-    margin: 4px 8px 0 0;
-}
-
-.selection-bar__actions :deep(.q-btn) {
-    width: 100%;
-    min-height: 44px;
-    justify-content: flex-start;
-    text-transform: none;
-}
-
-.selection-bar__actions :deep(.q-btn .q-btn__content) {
-    justify-content: flex-start;
-    flex-wrap: nowrap;
 }
 
 .drop-overlay {

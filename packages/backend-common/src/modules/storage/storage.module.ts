@@ -50,13 +50,13 @@ import { StorageService } from './storage.service';
             inject: ['S3_CLIENTS', StorageAuthService],
         },
         {
-            provide: 'DbDumpStorageBucket',
+            provide: 'ScriptStorageBucket',
             useFactory: (
                 clients: S3ClientContainer,
                 auth: StorageAuthService,
             ) =>
                 new S3StorageBucket(
-                    environment.S3_DB_BUCKET_NAME,
+                    environment.S3_SCRIPTS_BUCKET_NAME,
                     clients,
                     auth,
                 ),
@@ -67,7 +67,7 @@ import { StorageService } from './storage.service';
         FileAuditService,
         'DataStorageBucket',
         'ArtifactStorageBucket',
-        'DbDumpStorageBucket',
+        'ScriptStorageBucket',
         StorageService,
     ],
 })

@@ -5,10 +5,13 @@ import {
     DefaultRights,
     ProjectDto,
     ProjectsDto,
-    ProjectWithRequiredTagsDto,
+    ProjectStarDto,
+    ProjectWithRequiredMetadataTypesDto,
     ResentProjectDto,
     SortOrder,
+    UpdateProject,
 } from '@kleinkram/api-dto';
+import { getNameValidationError } from '@kleinkram/validation';
 import {
     BadRequestException,
     ConflictException,
@@ -21,9 +24,14 @@ import {
     EntityManager,
     ILike,
     Not,
+    QueryFailedError,
     Repository,
     SelectQueryBuilder,
 } from 'typeorm';
+import {
+    assertGrantableAccessRights,
+    assertValidPublicAccessRights,
+} from './public-access';
 import { UserService } from './user.service';
 
 import {
@@ -35,25 +43,28 @@ import {
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
     projectEntityToDto,
-    projectEntityToDtoWithMissionCountAndTags,
-    projectEntityToDtoWithRequiredTags,
+    projectEntityToDtoWithMissionCountAndMetadataTypes,
+    projectEntityToDtoWithRequiredMetadataTypes,
 } from '@/serialization';
 import {
     AccessGroupEntity,
     ActionTemplateEntity,
     ActionTriggerEntity,
     CategoryEntity,
+    MetadataTypeEntity,
     MissionEntity,
     ProjectAccessEntity,
     ProjectAccessViewEntity,
     ProjectEntity,
-    TagTypeEntity,
+    ProjectStarEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import {
     AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
+    RECOVER_MCAP_TEMPLATE_UUID,
+    RECOVER_MCAP_TRIGGER_NAME,
     TriggerType,
     UserRole,
 } from '@kleinkram/shared';
@@ -96,10 +107,12 @@ export class ProjectService {
         private userService: UserService,
         @InjectRepository(ProjectAccessEntity)
         private projectAccessRepository: Repository<ProjectAccessEntity>,
-        @InjectRepository(TagTypeEntity)
-        private tagTypeRepository: Repository<TagTypeEntity>,
+        @InjectRepository(MetadataTypeEntity)
+        private metadataTypeRepository: Repository<MetadataTypeEntity>,
         @InjectRepository(AccessGroupEntity)
         private accessGroupRepository: Repository<AccessGroupEntity>,
+        @InjectRepository(ProjectStarEntity)
+        private projectStarRepository: Repository<ProjectStarEntity>,
         private configService: ConfigService,
         private readonly dataSource: DataSource,
     ) {
@@ -182,6 +195,99 @@ export class ProjectService {
     }
 
     /**
+     * Returns the subset of `projectUuids` that `userUuid` has starred.
+     *
+     * Stars are per user, so they cannot be joined onto the project rows of a
+     * shared query without duplicating them; they are fetched for the rows of
+     * the current page instead, the same way sizes and mission counts are.
+     */
+    private async _getStarredProjectUuids(
+        projectUuids: string[],
+        userUuid: string,
+    ): Promise<Set<string>> {
+        if (projectUuids.length === 0) {
+            return new Set();
+        }
+
+        const stars = await this.projectStarRepository
+            .createQueryBuilder('star')
+            .select('star.projectUuid', 'projectUuid')
+            .where('star.userUuid = :userUuid', { userUuid })
+            .andWhere('star.projectUuid IN (:...projectUuids)', {
+                projectUuids,
+            })
+            .getRawMany<{ projectUuid: string }>();
+
+        return new Set(stars.map((star) => star.projectUuid));
+    }
+
+    /**
+     * Restricts the query to the projects `userUuid` has starred.
+     *
+     * Implemented as a semi-join (`IN (...)`) rather than a join so that the
+     * row count of the outer query — and with it the pagination — is not
+     * affected.
+     */
+    private _addStarredFilter(
+        query: SelectQueryBuilder<ProjectEntity>,
+        userUuid: string,
+    ): SelectQueryBuilder<ProjectEntity> {
+        const starredUuids = this.projectStarRepository
+            .createQueryBuilder('starFilter')
+            .select('starFilter.projectUuid')
+            .where('starFilter.userUuid = :starredByUserUuid');
+
+        return query
+            .andWhere(`project.uuid IN (${starredUuids.getQuery()})`)
+            .setParameter('starredByUserUuid', userUuid);
+    }
+
+    /**
+     * Returns the subset of `projectUuids` that are public, i.e. grant the
+     * public access group access.
+     */
+    private async _getPublicProjectUuids(
+        projectUuids: string[],
+    ): Promise<Set<string>> {
+        if (projectUuids.length === 0) {
+            return new Set();
+        }
+
+        const publicAccesses = await this.projectAccessRepository
+            .createQueryBuilder('access')
+            .innerJoin('access.accessGroup', 'accessGroup')
+            .innerJoin('access.project', 'accessProject')
+            .select('accessProject.uuid', 'projectUuid')
+            .where('accessGroup.type = :publicType', {
+                publicType: AccessGroupType.PUBLIC,
+            })
+            .andWhere('accessProject.uuid IN (:...projectUuids)', {
+                projectUuids,
+            })
+            .getRawMany<{ projectUuid: string }>();
+
+        return new Set(publicAccesses.map((access) => access.projectUuid));
+    }
+
+    /**
+     * Restricts the query to public projects. A semi-join for the same
+     * reason as `_addStarredFilter`.
+     */
+    private _addPublicFilter(
+        query: SelectQueryBuilder<ProjectEntity>,
+    ): SelectQueryBuilder<ProjectEntity> {
+        const publicUuids = this.projectAccessRepository
+            .createQueryBuilder('publicAccess')
+            .innerJoin('publicAccess.accessGroup', 'publicGroup')
+            .select('"publicAccess"."projectUuid"')
+            .where('publicGroup.type = :publicGroupType');
+
+        return query
+            .andWhere(`project.uuid IN (${publicUuids.getQuery()})`)
+            .setParameter('publicGroupType', AccessGroupType.PUBLIC);
+    }
+
+    /**
      * Adds the total size of a project (the summed size of all files of all its
      * non-deleted missions) as a computed column, so that the database can sort
      * by it.
@@ -254,11 +360,16 @@ export class ProjectService {
         creatorUuid: string | undefined,
         userUuid: string,
         exactMatch = false,
+        starredOnly = false,
+        publicOnly = false,
     ): Promise<ProjectsDto> {
         let query = this.projectRepository
             .createQueryBuilder('project')
             .leftJoinAndSelect('project.creator', 'creator')
-            .leftJoinAndSelect('project.requiredTags', 'requiredTags');
+            .leftJoinAndSelect(
+                'project.requiredMetadataTypes',
+                'requiredMetadataTypes',
+            );
 
         query = addAccessConstraintsToProjectQuery(query, userUuid);
 
@@ -269,6 +380,14 @@ export class ProjectService {
             projectPatterns,
             exactMatch,
         );
+
+        if (starredOnly) {
+            query = this._addStarredFilter(query, userUuid);
+        }
+
+        if (publicOnly) {
+            query = this._addPublicFilter(query);
+        }
 
         if (sortBy === 'rights') {
             query = query.leftJoinAndSelect(
@@ -304,16 +423,22 @@ export class ProjectService {
         const [projects, count] = await query.getManyAndCount();
 
         const foundProjectUuids = projects.map((p) => p.uuid);
-        const [sizes, missionCounts] = await Promise.all([
-            this._getProjectSizes(foundProjectUuids),
-            this._getMissionCounts(foundProjectUuids),
-        ]);
+        const [sizes, missionCounts, starredUuids, publicUuids] =
+            await Promise.all([
+                this._getProjectSizes(foundProjectUuids),
+                this._getMissionCounts(foundProjectUuids),
+                this._getStarredProjectUuids(foundProjectUuids, userUuid),
+                this._getPublicProjectUuids(foundProjectUuids),
+            ]);
 
         return {
             data: projects.map((element) => {
-                const dto = projectEntityToDtoWithMissionCountAndTags(element);
+                const dto =
+                    projectEntityToDtoWithMissionCountAndMetadataTypes(element);
                 dto.size = sizes.get(element.uuid) ?? 0;
                 dto.missionCount = missionCounts.get(element.uuid) ?? 0;
+                dto.isStarred = starredUuids.has(element.uuid);
+                dto.isPublic = publicUuids.has(element.uuid);
                 return dto;
             }),
             count,
@@ -322,32 +447,102 @@ export class ProjectService {
         };
     }
 
-    async findOne(uuid: string): Promise<ProjectWithRequiredTagsDto> {
+    async findOne(
+        uuid: string,
+        userUuid?: string,
+    ): Promise<ProjectWithRequiredMetadataTypesDto> {
         const missionPromise = this.projectRepository
             .createQueryBuilder('project')
             .where('project.uuid = :uuid', { uuid })
             .leftJoinAndSelect('project.creator', 'creator')
-            .leftJoinAndSelect('project.requiredTags', 'requiredTags')
+            .leftJoinAndSelect(
+                'project.requiredMetadataTypes',
+                'requiredMetadataTypes',
+            )
             .leftJoinAndSelect('project.project_accesses', 'project_accesses')
             .leftJoinAndSelect('project_accesses.accessGroup', 'accessGroup')
             .leftJoinAndSelect('accessGroup.memberships', 'memberships')
             .leftJoinAndSelect('memberships.user', 'user')
             .getOneOrFail();
 
-        const missionCountPromise = this.projectRepository
-            .createQueryBuilder('project')
-            .leftJoin('project.missions', 'missions')
-            .where('project.uuid = :uuid', { uuid })
-            .getCount();
+        const missionCountPromise = this.projectRepository.manager.count(
+            MissionEntity,
+            { where: { project: { uuid } } },
+        );
 
         const [mission, missionCount] = await Promise.all([
             missionPromise,
             missionCountPromise,
         ]);
-        const sizes = await this._getProjectSizes([uuid]);
-        const dto = projectEntityToDtoWithRequiredTags(mission, missionCount);
+        const [sizes, publicUuids] = await Promise.all([
+            this._getProjectSizes([uuid]),
+            this._getPublicProjectUuids([uuid]),
+        ]);
+        const starredUuids =
+            userUuid === undefined
+                ? new Set<string>()
+                : await this._getStarredProjectUuids([uuid], userUuid);
+
+        const dto = projectEntityToDtoWithRequiredMetadataTypes(
+            mission,
+            missionCount,
+        );
         dto.size = sizes.get(uuid) ?? 0;
+        dto.isStarred = starredUuids.has(uuid);
+        dto.isPublic = publicUuids.has(uuid);
         return dto;
+    }
+
+    /**
+     * Stars a project for a user. Starring an already starred project is a
+     * no-op, so that a client that lost the response of an earlier request can
+     * safely retry.
+     */
+    async starProject(
+        projectUuid: string,
+        userUuid: string,
+    ): Promise<ProjectStarDto> {
+        const project = await this.projectRepository.findOne({
+            where: { uuid: projectUuid },
+        });
+        if (project === null) {
+            throw new NotFoundException('Project not found');
+        }
+
+        // The unique index on (user, project) is what actually rules out
+        // duplicates; two concurrent requests can both pass the check above.
+        await this.projectStarRepository
+            .createQueryBuilder()
+            .insert()
+            .into(ProjectStarEntity)
+            .values({
+                user: { uuid: userUuid },
+                project: { uuid: projectUuid },
+            })
+            .orIgnore()
+            .execute();
+
+        return { projectUuid, isStarred: true };
+    }
+
+    /**
+     * Removes a user's star from a project. Un-starring a project that is not
+     * starred is a no-op, for the same reason as in {@link starProject}.
+     *
+     * The star is deleted for good rather than soft-deleted: it carries no
+     * history worth keeping, and leaving tombstones around would collide with
+     * the partial unique index the next time the project is starred.
+     */
+    async unstarProject(
+        projectUuid: string,
+        userUuid: string,
+    ): Promise<ProjectStarDto> {
+        await this.projectStarRepository.delete({
+            user: { uuid: userUuid },
+            project: { uuid: projectUuid },
+        });
+
+        return { projectUuid, isStarred: false };
     }
 
     async getRecentProjects(
@@ -404,7 +599,7 @@ export class ProjectService {
                     '        "project"."deletedAt" IS NULL\n' +
                     '        )\n' +
                     'ORDER BY\n' +
-                    '    "latestUpdate" DESC\n' +
+                    '    "latestUpdate" DESC NULLS LAST\n' +
                     'LIMIT $1',
                 [take],
             );
@@ -458,9 +653,10 @@ export class ProjectService {
                     '   (\n' +
                     '      "projectAccessView"."rights" >= $1 \n' +
                     '      AND "projectAccessView"."useruuid" = $2 \n' +
+                    '      AND "project"."deletedAt" IS NULL \n' +
                     '   )\n' +
                     'ORDER BY\n' +
-                    '   "latestUpdate" DESC \n' +
+                    '   "latestUpdate" DESC NULLS LAST \n' +
                     'LIMIT $3',
                 [AccessGroupRights.READ, user.uuid, take],
             );
@@ -486,11 +682,6 @@ export class ProjectService {
                         createdAt: project.project_createdAt as Date,
                     };
                 })
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, unicorn/no-array-sort
-                .sort(
-                    (a: ResentProjectDto, b: ResentProjectDto) =>
-                        b.updatedAt.getTime() - a.updatedAt.getTime(),
-                )
         );
     }
 
@@ -506,6 +697,19 @@ export class ProjectService {
                 'Project with that name already exists',
             );
         }
+
+        // checked up front: errors of the access group creation below are
+        // reported as invalid uuids
+        for (const accessGroup of project.accessGroups ?? []) {
+            assertGrantableAccessRights(accessGroup.rights);
+            if ('accessGroupUUID' in accessGroup) {
+                assertValidPublicAccessRights(
+                    accessGroup.accessGroupUUID,
+                    accessGroup.rights,
+                );
+            }
+        }
+
         const creator = await this.userService.findOneByUUID(
             auth.user.uuid,
             {},
@@ -524,11 +728,14 @@ export class ProjectService {
             .map((ag) => ag.accessGroup)
             .filter((ag) => ag !== undefined);
 
-        project.requiredTags ??= [];
-        const tagTypes = await Promise.all(
-            project.requiredTags.map((tag) => {
-                return this.tagTypeRepository.findOneOrFail({
-                    where: { uuid: tag },
+        // `requiredTags` is a deprecated alias kept for old clients; the
+        // canonical field wins when both are given.
+        const requiredMetadataTypeUUIDs =
+            project.requiredMetadataTypes ?? project.requiredTags ?? [];
+        const requiredMetadataTypes = await Promise.all(
+            requiredMetadataTypeUUIDs.map((metadataTypeUUID) => {
+                return this.metadataTypeRepository.findOneOrFail({
+                    where: { uuid: metadataTypeUUID },
                 });
             }),
         );
@@ -536,8 +743,10 @@ export class ProjectService {
             name: project.name,
             description: project.description,
             creator: creator,
-            requiredTags: tagTypes,
-            autoConvert: project.autoConvert ?? false,
+            requiredMetadataTypes,
+            ...(project.foxglovePreviewEnabled === undefined
+                ? {}
+                : { foxglovePreviewEnabled: project.foxglovePreviewEnabled }),
             autoRecoverMcap: project.autoRecoverMcap ?? true,
         });
 
@@ -573,26 +782,13 @@ export class ProjectService {
                     project.removedDefaultGroups,
                 );
 
-                if (newProject.autoRecoverMcap) {
-                    const recoverTemplate = await manager.findOne(
-                        ActionTemplateEntity,
-                        {
-                            where: { name: 'recover-mcap', version: 1 },
-                        },
+                if (savedProject.autoRecoverMcap) {
+                    await this.syncRecoveryTrigger(
+                        manager,
+                        savedProject.uuid,
+                        true,
+                        creator.uuid,
                     );
-                    if (recoverTemplate) {
-                        const trigger = manager.create(ActionTriggerEntity, {
-                            name: 'Auto-recover MCAP',
-                            description:
-                                'Automatically recovers corrupted MCAP files uploaded to this project',
-                            template: recoverTemplate,
-                            project: savedProject,
-                            type: TriggerType.CORRUPTED_FILE,
-                            config: { patterns: ['*.mcap'] },
-                            creator: creator,
-                        });
-                        await manager.save(ActionTriggerEntity, trigger);
-                    }
                 }
 
                 if (project.accessGroups) {
@@ -618,7 +814,61 @@ export class ProjectService {
         return projectEntityToDto(createdProject);
     }
 
-    async update(uuid: string, project: CreateProject): Promise<ProjectDto> {
+    /**
+     * Adds or removes the project's `CORRUPTED_FILE` trigger that runs the
+     * MCAP recovery. A new trigger acts for `creatorUuid`, whose rights the
+     * dispatch checks against the mission of the corrupted file.
+     */
+    private async syncRecoveryTrigger(
+        manager: EntityManager,
+        projectUuid: string,
+        enabled: boolean,
+        creatorUuid: string,
+    ): Promise<void> {
+        const where = {
+            projectUuid,
+            type: TriggerType.CORRUPTED_FILE,
+            templateUuid: RECOVER_MCAP_TEMPLATE_UUID,
+        };
+        if (!enabled) {
+            await manager.delete(ActionTriggerEntity, where);
+            return;
+        }
+        if (await manager.exists(ActionTriggerEntity, { where })) return;
+        // a deployment without the template has nothing to run
+        const hasTemplate = await manager.exists(ActionTemplateEntity, {
+            where: { uuid: RECOVER_MCAP_TEMPLATE_UUID },
+        });
+        if (!hasTemplate) return;
+        await manager.insert(ActionTriggerEntity, {
+            name: RECOVER_MCAP_TRIGGER_NAME,
+            description:
+                'Recovers corrupted MCAP files uploaded to this project',
+            templateUuid: RECOVER_MCAP_TEMPLATE_UUID,
+            projectUuid,
+            type: TriggerType.CORRUPTED_FILE,
+            config: { patterns: ['*.mcap'] },
+            creatorUuid,
+        });
+    }
+
+    async update(
+        uuid: string,
+        project: UpdateProject,
+        userUuid: string,
+    ): Promise<ProjectDto> {
+        // names from before the naming rules are kept until they are changed
+        const current = await this.projectRepository.findOneOrFail({
+            where: { uuid },
+        });
+        if (project.name !== current.name) {
+            const nameError = getNameValidationError(
+                project.name,
+                'Project name',
+            );
+            if (nameError) throw new BadRequestException(nameError);
+        }
+
         const exists = await this.projectRepository.exists({
             where: { name: ILike(project.name), uuid: Not(uuid) },
         });
@@ -628,15 +878,33 @@ export class ProjectService {
             );
         }
 
-        await this.projectRepository.update(uuid, {
-            name: project.name,
-            description: project.description,
-            ...(project.autoConvert === undefined
-                ? {}
-                : { autoConvert: project.autoConvert }),
-            ...(project.autoRecoverMcap === undefined
-                ? {}
-                : { autoRecoverMcap: project.autoRecoverMcap }),
+        await this.dataSource.transaction(async (manager) => {
+            await manager.update(ProjectEntity, uuid, {
+                name: project.name,
+                description: project.description,
+                ...(project.autoConvert === undefined
+                    ? {}
+                    : { autoConvert: project.autoConvert }),
+                ...(project.foxglovePreviewEnabled === undefined
+                    ? {}
+                    : {
+                          foxglovePreviewEnabled:
+                              project.foxglovePreviewEnabled,
+                      }),
+                ...(project.autoRecoverMcap === undefined
+                    ? {}
+                    : { autoRecoverMcap: project.autoRecoverMcap }),
+            });
+            // The trigger is what dispatches, the column only remembers the
+            // choice: both change together.
+            if (project.autoRecoverMcap !== undefined) {
+                await this.syncRecoveryTrigger(
+                    manager,
+                    uuid,
+                    project.autoRecoverMcap,
+                    userUuid,
+                );
+            }
         });
         const updatedProject = await this.projectRepository.findOneOrFail({
             where: { uuid },
@@ -644,42 +912,73 @@ export class ProjectService {
         return projectEntityToDto(updatedProject);
     }
 
-    async addTagType(uuid: string, tagTypeUUID: string): Promise<void> {
-        const project = await this.projectRepository.findOneOrFail({
-            where: { uuid },
+    /**
+     * Adds one required metadata type. Only that row of the join table is
+     * written, so concurrent requests for other types can't undo each other
+     * (saving the whole list from an earlier read could).
+     */
+    async addMetadataType(
+        uuid: string,
+        metadataTypeUUID: string,
+    ): Promise<void> {
+        await this.projectRepository.findOneOrFail({ where: { uuid } });
+        const metadataType = await this.metadataTypeRepository.findOneOrFail({
+            where: { uuid: metadataTypeUUID },
         });
-        const tagType = await this.tagTypeRepository.findOneOrFail({
-            where: { uuid: tagTypeUUID },
-        });
-        project.requiredTags.push(tagType);
-        await this.projectRepository.save(project);
+        try {
+            await this.projectRepository
+                .createQueryBuilder()
+                .relation(ProjectEntity, 'requiredMetadataTypes')
+                .of(uuid)
+                .add(metadataType.uuid);
+        } catch (error) {
+            // already required: adding it again changes nothing
+            if (
+                error instanceof QueryFailedError &&
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+                error.driverError?.code === '23505'
+            ) {
+                return;
+            }
+            throw error;
+        }
     }
 
-    async updateTagTypes(uuid: string, tagTypeUUIDs: string[]): Promise<void> {
+    async updateMetadataTypes(
+        uuid: string,
+        metadataTypeUUIDs: string[],
+    ): Promise<void> {
         const project = await this.projectRepository.findOneOrFail({
             where: { uuid },
             relations: {
-                requiredTags: true,
+                requiredMetadataTypes: true,
             },
         });
-        project.requiredTags = await Promise.all(
-            tagTypeUUIDs.map((tag) => {
-                return this.tagTypeRepository.findOneOrFail({
-                    where: { uuid: tag },
+        project.requiredMetadataTypes = await Promise.all(
+            metadataTypeUUIDs.map((metadataTypeUUID) => {
+                return this.metadataTypeRepository.findOneOrFail({
+                    where: { uuid: metadataTypeUUID },
                 });
             }),
         );
         await this.projectRepository.save(project);
     }
 
-    async removeTagType(uuid: string, tagTypeUUID: string): Promise<void> {
-        const project = await this.projectRepository.findOneOrFail({
-            where: { uuid },
-        });
-        project.requiredTags = project.requiredTags.filter(
-            (tagType) => tagType.uuid !== tagTypeUUID,
-        );
-        await this.projectRepository.save(project);
+    /**
+     * Removes one required metadata type, as a single row of the join table
+     * (see `addMetadataType`). The database compares the uuid, so any
+     * spelling of it matches.
+     */
+    async removeMetadataType(
+        uuid: string,
+        metadataTypeUUID: string,
+    ): Promise<void> {
+        await this.projectRepository.findOneOrFail({ where: { uuid } });
+        await this.projectRepository
+            .createQueryBuilder()
+            .relation(ProjectEntity, 'requiredMetadataTypes')
+            .of(uuid)
+            .remove(metadataTypeUUID);
     }
 
     async deleteProject(uuid: string): Promise<void> {

@@ -1,9 +1,9 @@
+import { FileEntity, UserEntity } from '@kleinkram/backend-common';
 import {
-    FileEntity,
-    FileVersionEntity,
-    UserEntity,
-} from '@kleinkram/backend-common';
-import { AccessGroupRights, FileState, FileType } from '@kleinkram/shared';
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { AccessGroupRights, FileType } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -27,7 +27,7 @@ async function setupProjectWithAccess(
         {
             name: `delete_scope_project_${suffix}`,
             description: 'Delete scope test project',
-            requiredTags: [],
+            requiredMetadataTypes: [],
             accessGroups: [{ userUuid: accessUser.uuid, rights }],
         },
         creator,
@@ -37,8 +37,8 @@ async function setupProjectWithAccess(
         {
             name: `delete_scope_mission_${suffix}`,
             projectUUID: projectUuid,
-            tags: {},
-            ignoreTags: true,
+            metadata: {},
+            ignoreMissingMetadata: true,
         },
         creator,
     );
@@ -52,27 +52,17 @@ async function createTestFile(
     creator: UserEntity,
 ): Promise<FileEntity> {
     const fileRepository = database.getRepository(FileEntity);
-    const versionRepository = database.getRepository(FileVersionEntity);
-    const file = await fileRepository.save(
-        fileRepository.create({
+    return insertFile(
+        fileRepository.manager,
+        buildFile({
             filename,
             mission: { uuid: missionUuid },
             creator: { uuid: creator.uuid },
-        }),
-    );
-    const version = await versionRepository.save(
-        versionRepository.create({
-            file,
-            versionNumber: 1,
             date: new Date(),
             type: FileType.BAG,
             size: 1024,
-            state: FileState.OK,
         }),
     );
-    file.activeVersion = version;
-    file.activeVersionUuid = version.uuid;
-    return fileRepository.save(file);
 }
 
 const jsonHeaders = (user: UserEntity): Record<string, string> => ({

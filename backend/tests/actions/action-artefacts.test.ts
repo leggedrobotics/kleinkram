@@ -15,13 +15,13 @@ describe('Action Artefacts Tests', () => {
 
     test('should generate a presigned download URL for action artifacts', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
-            'artefact-user@kleinkram.dev',
+            'artefact-user@leggedrobotics.com',
             'Artefact User',
         );
 
         const templateUuid = await createActionUsingPost(
             {
-                name: 'Artefact Test Action',
+                name: 'Artefact-Test-Action',
                 description: 'desc',
                 accessRights: AccessGroupRights.READ,
                 dockerImage: 'hello-world',

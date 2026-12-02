@@ -34,6 +34,14 @@ export class ActionTemplateDto {
     @IsBoolean()
     archived!: boolean;
 
+    @ApiProperty({
+        description:
+            'True for templates Kleinkram manages itself. They are seeded by ' +
+            'migration and cannot be edited or deleted.',
+    })
+    @IsBoolean()
+    isSystem!: boolean;
+
     @ApiProperty()
     @IsString()
     imageName!: string;
@@ -79,4 +87,11 @@ export class ActionTemplateDto {
     @ApiProperty()
     @IsNumber()
     executionCount!: number;
+
+    @ApiProperty({
+        description:
+            'Triggers that run this template. A template in use by a trigger cannot be deleted.',
+    })
+    @IsNumber()
+    triggerCount!: number;
 }

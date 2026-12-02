@@ -7,6 +7,10 @@ import {
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 
 import { appVersion } from '@/app-version';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
@@ -49,13 +53,13 @@ describe('Action File Events', () => {
                     {
                         name: 'test_project',
                         description: 'desc',
-                        requiredTags: [],
+                        requiredMetadataTypes: [],
                         accessGroups: [],
                     },
                     user,
                 ),
-                tags: {},
-                ignoreTags: true,
+                metadata: {},
+                ignoreMissingMetadata: true,
             },
             user,
         );
@@ -68,8 +72,9 @@ describe('Action File Events', () => {
             uuid: missionUuid,
         });
 
-        const file = await fileRepo.save(
-            fileRepo.create({
+        const file = await insertFile(
+            fileRepo.manager,
+            buildFile({
                 filename: 'test.bag',
                 mission: mission,
                 // project: mission.project, // project is not a direct property of FileEntity
@@ -84,7 +89,7 @@ describe('Action File Events', () => {
         // 3. Create Action Template
         const createdTemplate = await createActionUsingPost(
             {
-                name: 'Test Action',
+                name: 'Test-Action',
                 description: 'desc',
                 accessRights: AccessGroupRights.WRITE, // Needs write access to update file
                 dockerImage: 'hello-world',
@@ -209,6 +214,6 @@ describe('Action File Events', () => {
         );
         expect(downloadEvent).toBeDefined();
         expect(downloadEvent?.action?.uuid).toBe(actionUUID);
-        expect(downloadEvent?.action?.name).toBe('Test Action');
+        expect(downloadEvent?.action?.name).toBe('Test-Action');
     }, 60_000);
 });

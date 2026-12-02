@@ -1,9 +1,10 @@
-import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { FileState } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { toStateComment } from '../helper/state-comment';
 import { Db3MetadataService } from './db3-metadata.service';
 import { FileHandler, FileProcessingContext } from './file-handler.interface';
 
@@ -28,9 +29,11 @@ export class Db3Handler implements FileHandler {
             );
         } catch (error) {
             primaryFile.state = FileState.CORRUPTED;
-            primaryFile.state_cause =
-                error instanceof Error ? error.message : String(error);
-            await saveActiveVersion(this.fileRepo.manager, primaryFile);
+            primaryFile.stateComment = toStateComment(
+                'Failed to read the DB3 file',
+                error,
+            );
+            await saveVersionContent(this.fileRepo.manager, primaryFile);
             throw error;
         }
     }

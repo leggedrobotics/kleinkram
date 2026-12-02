@@ -5,8 +5,16 @@ import * as fsPromises from 'node:fs/promises';
 import path from 'node:path';
 import { Repository } from 'typeorm';
 
-import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
-import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
+    buildFile,
+    insertFile,
+    saveVersionContent,
+    viewVersion,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
+    reserveVersion,
+    settleVersion,
+} from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import {
@@ -20,7 +28,9 @@ import logger from '../../logger';
 
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { TOPIC_STATS_VERSION } from '@kleinkram/backend-common/services/topic-stats-backfill';
 import { calculateFileHash } from '../helper/hash-helper';
+import { toStateComment } from '../helper/state-comment';
 import { FileHandler, FileProcessingContext } from './file-handler.interface';
 import { McapMetadataService } from './mcap-metadata.service';
 import { RosBagConverter } from './rosbag-converter';
@@ -64,7 +74,12 @@ export class RosBagHandler implements FileHandler {
                     '.bag',
                     '.mcap',
                 );
-                const mcapOutputPath = path.join(workDirectory, mcapFilename);
+                // The file name is user-controlled (Drive allows separators),
+                // so keep the output inside the workspace.
+                const mcapOutputPath = path.join(
+                    workDirectory,
+                    path.basename(mcapFilename),
+                );
 
                 await RosBagConverter.convert(filePath, mcapOutputPath);
 
@@ -81,9 +96,11 @@ export class RosBagHandler implements FileHandler {
             } catch (error: unknown) {
                 logger.error(`RosBag Conversion failed: ${String(error)}`);
                 primaryFile.state = FileState.CONVERSION_ERROR;
-                primaryFile.state_cause =
-                    error instanceof Error ? error.message : String(error);
-                await saveActiveVersion(this.fileRepo.manager, primaryFile);
+                primaryFile.stateComment = toStateComment(
+                    'Failed to convert the bag to MCAP',
+                    error,
+                );
+                await saveVersionContent(this.fileRepo.manager, primaryFile);
                 throw error;
             }
         } else {
@@ -93,9 +110,11 @@ export class RosBagHandler implements FileHandler {
             } catch (error: unknown) {
                 logger.error(`RosBag Extraction failed: ${String(error)}`);
                 primaryFile.state = FileState.CORRUPTED;
-                primaryFile.state_cause =
-                    error instanceof Error ? error.message : String(error);
-                await saveActiveVersion(this.fileRepo.manager, primaryFile);
+                primaryFile.stateComment = toStateComment(
+                    'Failed to read the bag file',
+                    error,
+                );
+                await saveVersionContent(this.fileRepo.manager, primaryFile);
                 throw error;
             }
         }
@@ -120,34 +139,67 @@ export class RosBagHandler implements FileHandler {
         );
     }
 
+    /**
+     * The file the conversion is stored as. Converting a new version of a bag
+     * adds a version to the MCAP of the previous one.
+     */
+    private async reserveConvertedFile(
+        primaryFile: FileEntity,
+        job: IngestionJobEntity,
+        filename: string,
+    ): Promise<FileEntity> {
+        const manager = this.fileRepo.manager;
+        const existing =
+            primaryFile.activeVersion?.versionNumber === 1
+                ? null
+                : await this.fileRepo.findOne({
+                      where: {
+                          filename,
+                          parent: { uuid: primaryFile.uuid },
+                          ...(job.mission
+                              ? { mission: { uuid: job.mission.uuid } }
+                              : {}),
+                      },
+                      relations: { mission: true },
+                  });
+        if (existing) {
+            return viewVersion(
+                existing,
+                await reserveVersion(manager, existing.uuid, {
+                    type: FileType.MCAP,
+                    author: job.creator,
+                    origin: FileOrigin.CONVERTED,
+                    state: FileState.CONVERTING,
+                }),
+            );
+        }
+        return insertFile(
+            manager,
+            buildFile({
+                ...(job.mission ? { mission: job.mission } : {}),
+                filename,
+                ...(job.creator ? { creator: job.creator } : {}),
+                parent: primaryFile,
+                date: new Date(),
+                size: 0,
+                type: FileType.MCAP,
+                state: FileState.CONVERTING,
+                origin: FileOrigin.CONVERTED,
+            }),
+        );
+    }
+
     private async handleAutoConvert(
         primaryFile: FileEntity,
         job: IngestionJobEntity,
         mcapPath: string,
         mcapFilename: string,
     ): Promise<void> {
-        // `create()` only copies mapped columns, so everything that moved to
-        // the version has to be set on a version of its own.
-        const mcapEntity = this.fileRepo.create({
-            mission: job.mission,
-            filename: mcapFilename,
-            creator: job.creator,
-            parent: primaryFile,
-        } as FileEntity);
-
-        mcapEntity.activeVersion = this.fileRepo.manager.create(
-            FileVersionEntity,
-            {
-                versionNumber: 1,
-                date: new Date(),
-                size: 0,
-                type: FileType.MCAP,
-                state: FileState.CONVERTING,
-                origin: FileOrigin.CONVERTED,
-            },
+        const savedMcapEntity = await this.reserveConvertedFile(
+            primaryFile,
+            job,
+            mcapFilename,
         );
-
-        const savedMcapEntity = await this.fileRepo.save(mcapEntity);
 
         try {
             // Extract from the generated MCAP
@@ -157,7 +209,7 @@ export class RosBagHandler implements FileHandler {
             );
 
             savedMcapEntity.hash = await calculateFileHash(mcapPath);
-            await saveActiveVersion(this.fileRepo.manager, savedMcapEntity);
+            await saveVersionContent(this.fileRepo.manager, savedMcapEntity);
 
             job.state = QueueState.UPLOADING;
             await this.jobRepo.save(job);
@@ -177,13 +229,21 @@ export class RosBagHandler implements FileHandler {
                     logger.warn(`Tagging failed: ${String(error)}`),
                 );
 
+            await settleVersion(
+                this.fileRepo.manager,
+                savedMcapEntity.storageUuid,
+            );
+
             // Update Primary Bag File (inherit the recording window from the
             // conversion result, the messages are the same in both files)
             primaryFile.date = savedMcapEntity.date;
             primaryFile.recordingStartDate = savedMcapEntity.recordingStartDate;
             primaryFile.recordingEndDate = savedMcapEntity.recordingEndDate;
+            // The topics, and their statistics, live on the converted MCAP.
+            primaryFile.topicStatsVersion = TOPIC_STATS_VERSION;
             primaryFile.state = FileState.OK;
-            await saveActiveVersion(this.fileRepo.manager, primaryFile);
+            primaryFile.stateComment = null;
+            await saveVersionContent(this.fileRepo.manager, primaryFile);
 
             // Cleanup local converted file
             await fsPromises.unlink(mcapPath);
@@ -216,9 +276,15 @@ export class RosBagHandler implements FileHandler {
             );
         } catch (error: unknown) {
             savedMcapEntity.state = FileState.CONVERSION_ERROR;
-            savedMcapEntity.state_cause =
-                error instanceof Error ? error.message : String(error);
-            await saveActiveVersion(this.fileRepo.manager, savedMcapEntity);
+            savedMcapEntity.stateComment = toStateComment(
+                'Failed to store the converted MCAP file',
+                error,
+            );
+            await saveVersionContent(this.fileRepo.manager, savedMcapEntity);
+            await settleVersion(
+                this.fileRepo.manager,
+                savedMcapEntity.storageUuid,
+            );
 
             // Ensure cleanup on failure
             if (fs.existsSync(mcapPath)) {

@@ -5,7 +5,9 @@
     >
         <q-separator />
 
+        <!-- a trail of only the current page repeats its title: no bar then -->
         <div
+            v-if="hasPath"
             class="height-xl flex column justify-center scroll-x-nowrap"
             style="padding: 0 var(--page-gutter)"
         >
@@ -68,13 +70,20 @@
                 </template>
             </q-breadcrumbs>
         </div>
-        <q-separator v-if="resolvedCrumbs?.length >= 1" />
+        <!--
+            Pages without crumbs (e.g. the dashboard) blend into the header. The
+            dev warning banner sits right below the header though, so keep the
+            separator there: otherwise the content shifts by its height when
+            switching between pages with and without crumbs.
+        -->
+        <q-separator v-if="hasPath || isDevInstance" />
     </div>
 </template>
 
 <script setup lang="ts">
 import { AccessGroupType } from '@kleinkram/shared';
 import { useQuasar } from 'quasar';
+import { isDevInstance } from 'src/components/banner/dev-instance';
 import { useCrumbs } from 'src/hooks/crumbs';
 import {
     useAccessGroup,
@@ -108,7 +117,11 @@ const { data: accessGroup } = useAccessGroup(genericUuid);
 
 const resolvedCrumbs = computed(() => {
     const tab = route.params.tab as string | undefined;
-    const tabName = tab === 'runs' ? 'Executions' : 'Templates';
+    const TAB_NAMES: Record<string, string> = {
+        runs: 'Executions',
+        triggers: 'Triggers',
+    };
+    const tabName = TAB_NAMES[tab ?? ''] ?? 'Templates';
     const accessGroupsTab = route.query.tab === 'users' ? 'Users' : 'Groups';
 
     let _crumbs = crumbs.value.map((crumb: PageBreadCrumb) => {
@@ -176,6 +189,9 @@ const displayCrumbs = computed(() => {
 const isClickable = (crumb: PageBreadCrumb): boolean => {
     return crumb.to !== undefined;
 };
+
+/** whether the trail leads somewhere, i.e. has more than the current page */
+const hasPath = computed(() => resolvedCrumbs.value.length > 1);
 </script>
 
 <style lang="scss" scoped>

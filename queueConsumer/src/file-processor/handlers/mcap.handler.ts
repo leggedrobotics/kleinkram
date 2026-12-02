@@ -1,10 +1,11 @@
-import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { toStateComment } from '../helper/state-comment';
 import { FileHandler, FileProcessingContext } from './file-handler.interface';
 import { McapMetadataService } from './mcap-metadata.service';
 
@@ -37,9 +38,11 @@ export class McapHandler implements FileHandler {
             );
         } catch (error) {
             primaryFile.state = FileState.CORRUPTED;
-            primaryFile.state_cause =
-                error instanceof Error ? error.message : String(error);
-            await saveActiveVersion(this.fileRepo.manager, primaryFile);
+            primaryFile.stateComment = toStateComment(
+                'Failed to read the MCAP file',
+                error,
+            );
+            await saveVersionContent(this.fileRepo.manager, primaryFile);
             throw error;
         }
     }

@@ -2,7 +2,9 @@ import { ApiCreatedResponse, ApiOkResponse, OutputDto } from '@/decorators';
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
 import { FileQueryService } from '@/services/file-query.service';
 import { FileStorageService } from '@/services/file-storage.service';
+import { FileVersionService } from '@/services/file-version.service';
 import { QueueService } from '@/services/queue.service';
+import { StorageInsightsService } from '@/services/storage-insights.service';
 import {
     QueryBoolean,
     QueryDate,
@@ -20,11 +22,14 @@ import {
     CancelProcessingResponseDto,
     CancelUploadResponseDto,
     ConfirmUploadDto,
+    CopyFilesResponseDto,
     DeleteFileResponseDto,
     DeleteMissionResponseDto,
     DownloadResponseDto,
     DriveCreate,
     DriveImportResponseDto,
+    ExistingFilenamesDto,
+    ExistingFilenamesResponseDto,
     FileDto,
     FileEventsDto,
     FileExistsResponseDto,
@@ -32,17 +37,22 @@ import {
     FileQueueEntriesDto,
     FileQueueEntryDto,
     FilesDto,
+    FileVersionResponseDto,
     FileWithTopicDto,
     FoxgloveLinkResponseDto,
     IsUploadingDto,
+    KeepFileVersionDto,
     MoveFilesResponseDto,
     NoQueryParametersDto,
     RecalculateHashesResponseDto,
     ReextractTopicsResponseDto,
     StopJobResponseDto,
+    StorageInsightsDto,
     StorageOverviewDto,
+    StorageUploadersDto,
     TemporaryAccessRequestDto,
     TemporaryFileAccessesDto,
+    TransferFilesDto,
     UpdateFile,
 } from '@kleinkram/api-dto';
 import {
@@ -57,6 +67,7 @@ import {
     Controller,
     Delete,
     Get,
+    NotFoundException,
     Patch,
     Post,
     Put,
@@ -68,6 +79,9 @@ import { ParameterUuid as ParameterUID } from '../../validation/parameter-decora
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     AdminOnly,
+    CanConfirmFileUpload,
+    CanCopyFiles,
+    CanCreate,
     CanCreateInMissionByBody,
     CanDeleteFile,
     CanDeleteMission,
@@ -90,6 +104,8 @@ export class FileController {
     constructor(
         private readonly fileQueryService: FileQueryService,
         private readonly fileStorageService: FileStorageService,
+        private readonly fileVersionService: FileVersionService,
+        private readonly storageInsightsService: StorageInsightsService,
         private readonly fileLifecycleService: FileLifecycleService,
         private readonly queueService: QueueService,
         private readonly foxgloveService: FoxgloveService,
@@ -226,18 +242,52 @@ export class FileController {
         type: MoveFilesResponseDto,
     })
     async moveFiles(
-        @BodyUUIDArray('fileUUIDs', 'List of File UUID to be moved')
-        fileUUIDs: string[],
-        @BodyUUID('missionUUID', 'UUID of target Mission') missionUUID: string,
+        @Body() body: TransferFilesDto,
         @AddUser() auth: AuthHeader,
     ): Promise<MoveFilesResponseDto> {
         await this.fileLifecycleService.moveFiles(
-            fileUUIDs,
-            missionUUID,
+            body.fileUUIDs,
+            body.missionUUID,
             auth.user,
             auth.apiKey?.action,
+            body.renames ?? {},
         );
         return { success: true };
+    }
+
+    @Post('copy')
+    @CanCopyFiles()
+    @ApiCreatedResponse({
+        description: 'UUIDs of the copies',
+        type: CopyFilesResponseDto,
+    })
+    async copyFiles(
+        @Body() body: TransferFilesDto,
+        @AddUser() auth: AuthHeader,
+    ): Promise<CopyFilesResponseDto> {
+        const fileUUIDs = await this.fileLifecycleService.copyFiles(
+            body.fileUUIDs,
+            body.missionUUID,
+            auth.user,
+            body.renames ?? {},
+        );
+        return { fileUUIDs };
+    }
+
+    @Post('existingNames')
+    @CanReadMission(fromBody('missionUUID'))
+    @ApiOkResponse({
+        description: 'The requested filenames that exist in the mission',
+        type: ExistingFilenamesResponseDto,
+    })
+    async existingFilenames(
+        @Body() body: ExistingFilenamesDto,
+    ): Promise<ExistingFilenamesResponseDto> {
+        const filenames = await this.fileLifecycleService.findExistingFilenames(
+            body.missionUUID,
+            body.filenames,
+        );
+        return { filenames };
     }
 
     @Get('oneByName')
@@ -251,6 +301,7 @@ export class FileController {
         @QueryString('filename', 'Filename searched for') name: string,
     ): Promise<FileDto> {
         const file = await this.fileQueryService.findOneByName(uuid, name);
+        if (!file) throw new NotFoundException('File not found');
         return plainToInstance(FileDto, file, {
             excludeExtraneousValues: true,
         });
@@ -292,9 +343,39 @@ export class FileController {
         description: 'Storage information',
         type: StorageOverviewDto,
     })
-    @LoggedIn()
+    // storage usage describes the shared infrastructure: only users who may
+    // create projects (admins and members of an affiliation group) see it
+    @CanCreate()
     async getStorage(): Promise<StorageOverviewDto> {
         return this.fileStorageService.getStorage();
+    }
+
+    @Get('storage/insights')
+    @ApiOkResponse({
+        description:
+            'Stored data by month, project, file type and mission, from the recorded file sizes',
+        type: StorageInsightsDto,
+    })
+    // only users who may create projects (admins and members of an
+    // affiliation group) see it, each limited to what they can read
+    @CanCreate()
+    async getStorageInsights(
+        @AddUser() auth: AuthHeader,
+    ): Promise<StorageInsightsDto> {
+        // non-admins: only the projects and missions they can read
+        return this.storageInsightsService.getInsights(auth.user);
+    }
+
+    @Get('storage/insights/uploaders')
+    @ApiOkResponse({
+        description:
+            'Stored data per user who uploaded it (names only, no email addresses)',
+        type: StorageUploadersDto,
+    })
+    // who stores how much is personal data: admins only
+    @AdminOnly()
+    async getStorageUploaders(): Promise<StorageUploadersDto> {
+        return this.storageInsightsService.getUploaders();
     }
 
     @Get('isUploading')
@@ -342,7 +423,7 @@ export class FileController {
             source,
             body.fileSizes,
             body.newVersion ?? false,
-            body.parentUuid,
+            auth.apiKey,
         );
     }
 
@@ -395,6 +476,65 @@ export class FileController {
         logger.debug('Recomputing file sizes done');
     }
 
+    @Post(':uuid/versions/:versionUuid/restore')
+    @CanWriteFile()
+    @ApiCreatedResponse({
+        description: 'The version is the current one again',
+        type: FileVersionResponseDto,
+    })
+    async restoreVersion(
+        @ParameterUID('uuid') uuid: string,
+        @ParameterUID('versionUuid') versionUuid: string,
+        @AddUser() auth: AuthHeader,
+    ): Promise<FileVersionResponseDto> {
+        await this.fileVersionService.restore(
+            uuid,
+            versionUuid,
+            auth.user,
+            auth.apiKey?.action,
+        );
+        return { success: true };
+    }
+
+    @Put(':uuid/versions/:versionUuid/keep')
+    @CanWriteFile()
+    @ApiOkResponse({
+        description: 'Whether the version is kept forever was changed',
+        type: FileVersionResponseDto,
+    })
+    async keepVersion(
+        @ParameterUID('uuid') uuid: string,
+        @ParameterUID('versionUuid') versionUuid: string,
+        @Body() body: KeepFileVersionDto,
+    ): Promise<FileVersionResponseDto> {
+        await this.fileVersionService.setKeepForever(
+            uuid,
+            versionUuid,
+            body.keepForever,
+        );
+        return { success: true };
+    }
+
+    @Delete(':uuid/versions/:versionUuid')
+    @CanDeleteFile()
+    @ApiOkResponse({
+        description: 'The version is deleted',
+        type: FileVersionResponseDto,
+    })
+    async deleteVersion(
+        @ParameterUID('uuid') uuid: string,
+        @ParameterUID('versionUuid') versionUuid: string,
+        @AddUser() auth: AuthHeader,
+    ): Promise<FileVersionResponseDto> {
+        await this.fileVersionService.delete(
+            uuid,
+            versionUuid,
+            auth.user,
+            auth.apiKey?.action,
+        );
+        return { success: true };
+    }
+
     @Get(':uuid/events')
     @CanReadFile()
     @ApiOkResponse({
@@ -403,8 +543,13 @@ export class FileController {
     })
     async getEvents(
         @ParameterUID('uuid') uuid: string,
+        @AddUser() auth: AuthHeader,
     ): Promise<FileEventsDto> {
-        return this.fileQueryService.getFileEvents(uuid);
+        return this.fileQueryService.getFileEvents(
+            uuid,
+            auth.user,
+            auth.apiKey,
+        );
     }
 
     @Post('reextractTopics')
@@ -452,7 +597,7 @@ export class FileController {
     }
 
     @Post('upload/confirm')
-    @LoggedIn()
+    @CanConfirmFileUpload()
     @ApiCreatedResponse({
         type: ConfirmUploadDto,
     })
@@ -477,7 +622,13 @@ export class FileController {
                     : FileSource.CLI;
             }
         }
-        await this.queueService.confirmUpload(uuid, md5, auth.user, _source);
+        await this.queueService.confirmUpload(
+            uuid,
+            md5,
+            auth.user,
+            _source,
+            auth.apiKey?.action,
+        );
         return {
             success: true,
         };

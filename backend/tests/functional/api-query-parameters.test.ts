@@ -1,15 +1,13 @@
 import {
     ApiKeyEntity,
     FileEntity,
-    FileVersionEntity,
     MissionEntity,
 } from '@kleinkram/backend-common';
 import {
-    AccessGroupRights,
-    FileState,
-    FileType,
-    KeyTypes,
-} from '@kleinkram/shared';
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { AccessGroupRights, FileType, KeyTypes } from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -28,7 +26,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
     test('should support all project query parameters (take, skip, sortBy, sortOrder, projectUuids, projectPatterns, creatorUuid, exactMatch)', async () => {
         const { user, projectUuid } = await setupTestEnvironment(
-            'proj-params@kleinkram.dev',
+            'proj-params@leggedrobotics.com',
             'Project Params User',
         );
 
@@ -37,7 +35,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
             {
                 name: 'another_project_for_sorting',
                 description: 'another desc',
-                requiredTags: [],
+                requiredMetadataTypes: [],
             },
             user,
         );
@@ -135,7 +133,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
     test('should sort projects by size (sortBy=size)', async () => {
         const { user, projectUuid, missionUuid } = await setupTestEnvironment(
-            'proj-size@kleinkram.dev',
+            'proj-size@leggedrobotics.com',
             'Project Size User',
         );
 
@@ -144,7 +142,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
             {
                 name: 'bigger_project',
                 description: 'holds the bigger file',
-                requiredTags: [],
+                requiredMetadataTypes: [],
             },
             user,
         );
@@ -152,55 +150,35 @@ describe('Comprehensive API Query Parameters Tests', () => {
             {
                 name: 'bigger_mission',
                 projectUUID: biggerProjectUuid,
-                tags: {},
-                ignoreTags: true,
+                metadata: {},
+                ignoreMissingMetadata: true,
             },
             user,
         );
 
         const fileRepository = database.getRepository(FileEntity);
-        const versionRepository = database.getRepository(FileVersionEntity);
-        const smallFile = await fileRepository.save(
-            fileRepository.create({
+        await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename: 'small.bag',
                 mission: { uuid: missionUuid },
                 creator: { uuid: user.uuid },
-            }),
-        );
-        const smallVersion = await versionRepository.save(
-            versionRepository.create({
-                file: smallFile,
-                versionNumber: 1,
                 date: new Date(),
                 type: FileType.BAG,
                 size: 1024,
-                state: FileState.OK,
             }),
         );
-        smallFile.activeVersion = smallVersion;
-        smallFile.activeVersionUuid = smallVersion.uuid;
-        await fileRepository.save(smallFile);
-
-        const bigFile = await fileRepository.save(
-            fileRepository.create({
+        await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename: 'big.bag',
                 mission: { uuid: biggerMissionUuid },
                 creator: { uuid: user.uuid },
-            }),
-        );
-        const bigVersion = await versionRepository.save(
-            versionRepository.create({
-                file: bigFile,
-                versionNumber: 1,
                 date: new Date(),
                 type: FileType.BAG,
                 size: 2048,
-                state: FileState.OK,
             }),
         );
-        bigFile.activeVersion = bigVersion;
-        bigFile.activeVersionUuid = bigVersion.uuid;
-        await fileRepository.save(bigFile);
 
         const fetchSorted = async (
             sortOrder: string,
@@ -239,7 +217,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
         // a size of zero: paging has to stay stable despite the tie.
         for (const name of ['empty_project_a', 'empty_project_b']) {
             await createProjectUsingPost(
-                { name, description: 'no files', requiredTags: [] },
+                { name, description: 'no files', requiredMetadataTypes: [] },
                 user,
             );
         }
@@ -256,7 +234,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
     test('should sort projects by mission count (sortBy=nrOfMissions)', async () => {
         // The setup project holds a single mission
         const { user, projectUuid } = await setupTestEnvironment(
-            'proj-missions@kleinkram.dev',
+            'proj-missions@leggedrobotics.com',
             'Project Mission Count User',
         );
 
@@ -265,7 +243,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
             {
                 name: 'busy_project',
                 description: 'holds two missions',
-                requiredTags: [],
+                requiredMetadataTypes: [],
             },
             user,
         );
@@ -274,8 +252,8 @@ describe('Comprehensive API Query Parameters Tests', () => {
                 {
                     name,
                     projectUUID: busyProjectUuid,
-                    tags: {},
-                    ignoreTags: true,
+                    metadata: {},
+                    ignoreMissingMetadata: true,
                 },
                 user,
             );
@@ -322,7 +300,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
         // at a count of zero: paging has to stay stable despite the tie.
         for (const name of ['empty_project_a', 'empty_project_b']) {
             await createProjectUsingPost(
-                { name, description: 'no missions', requiredTags: [] },
+                { name, description: 'no missions', requiredMetadataTypes: [] },
                 user,
             );
         }
@@ -338,7 +316,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
     test('should support all mission query parameters (take, skip, sortBy, sortDirection, projectUuid, uuid, missionUuids, missionPatterns, minimal)', async () => {
         const { user, projectUuid, missionUuid } = await setupTestEnvironment(
-            'mission-params@kleinkram.dev',
+            'mission-params@leggedrobotics.com',
             'Mission Params User',
         );
 
@@ -347,8 +325,8 @@ describe('Comprehensive API Query Parameters Tests', () => {
             {
                 name: 'another_mission_for_sorting',
                 projectUUID: projectUuid,
-                tags: {},
-                ignoreTags: true,
+                metadata: {},
+                ignoreMissingMetadata: true,
             },
             user,
         );
@@ -423,7 +401,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
     test('should support all file query parameters (fileUuids, filePatterns, fileExtensions, topicPatterns, categoryPatterns, fileName, projectUUID, missionUUID, startDate, endDate, sort)', async () => {
         const { user, projectUuid, missionUuid } = await setupTestEnvironment(
-            'file-params@kleinkram.dev',
+            'file-params@leggedrobotics.com',
             'File Params User',
         );
 
@@ -532,7 +510,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
     test('should support file storage/upload/queue endpoints (isUploading, queue, storage)', async () => {
         const { user } = await setupTestEnvironment(
-            'file-endpoints@kleinkram.dev',
+            'file-endpoints@leggedrobotics.com',
             'File Endpoints User',
         );
 
@@ -566,7 +544,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
     test('should support API keys query parameters (take, skip, sortBy, sortOrder)', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
-            'api-keys-params@kleinkram.dev',
+            'api-keys-params@leggedrobotics.com',
             'API Keys Params User',
         );
 

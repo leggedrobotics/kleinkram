@@ -2,7 +2,15 @@ import { ActionTemplateEntity } from '@backend-common/entities/action/action-tem
 import { ActionTriggerEntity } from '@backend-common/entities/action/action-trigger.entity';
 import { ProjectEntity } from '@backend-common/entities/project/project.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { AccessGroupRights, TriggerType } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    RECOVER_MCAP_TEMPLATE_NAME,
+    RECOVER_MCAP_TEMPLATE_UUID,
+    RECOVER_MCAP_TRIGGER_NAME,
+    SCRIPT_RUNNER_TEMPLATE_NAME,
+    SCRIPT_RUNNER_TEMPLATE_UUID,
+    TriggerType,
+} from '@kleinkram/shared';
 import { DataSource } from 'typeorm';
 
 export const seedActionTemplates = async (
@@ -13,11 +21,7 @@ export const seedActionTemplates = async (
     console.log('3. Creating Action Templates...');
     const tag = 'latest';
 
-    const actionTemplates: {
-        name: string;
-        description: string;
-        accessRights?: number;
-    }[] = [
+    const actionTemplates = [
         {
             name: 'validate-data',
             description: 'Validates data integrity',
@@ -39,10 +43,30 @@ export const seedActionTemplates = async (
             description: 'Example action utilizing GPU resources',
         },
         {
-            name: 'recover-mcap',
+            name: SCRIPT_RUNNER_TEMPLATE_NAME,
             description:
-                'Recovers corrupted MCAP files using mcap doctor and mcap recover',
-            accessRights: AccessGroupRights.WRITE,
+                'Runs a single Python file submitted with `klein action run-script`. Managed by Kleinkram.',
+            // Same row SeedScriptRunnerTemplate1790081400000 writes, so a
+            // database built by synchronize + seed matches a migrated one.
+            overrides: {
+                uuid: SCRIPT_RUNNER_TEMPLATE_UUID,
+                isSystem: true,
+                cpuCores: 2,
+                cpuMemory: 4,
+                maxRuntime: 0.25,
+                accessRights: AccessGroupRights.WRITE,
+            },
+        },
+        {
+            name: RECOVER_MCAP_TEMPLATE_NAME,
+            description:
+                'Recovers corrupted MCAP files with mcap doctor and mcap recover. Managed by Kleinkram.',
+            // Same row AutoRecoverMcap1796300000000 writes.
+            overrides: {
+                uuid: RECOVER_MCAP_TEMPLATE_UUID,
+                isSystem: true,
+                accessRights: AccessGroupRights.WRITE,
+            },
         },
     ];
 
@@ -70,40 +94,40 @@ export const seedActionTemplates = async (
                 cpuMemory: 1,
                 gpuMemory: -1,
                 maxRuntime: 1,
-                accessRights: templateDefinition.accessRights ?? 0,
+                accessRights: 0,
+                ...('overrides' in templateDefinition
+                    ? templateDefinition.overrides
+                    : {}),
             });
             await actionTemplateRepo.save(template);
         }
     }
 
-    // Ensure recover-mcap trigger exists for projects with autoRecoverMcap enabled
-    const recoverTemplate = await actionTemplateRepo.findOne({
-        where: { name: 'recover-mcap', version: 1 },
+    // Projects with automatic recovery get its trigger, as a migrated
+    // database does.
+    const projects = await projectRepo.find({
+        where: { autoRecoverMcap: true },
     });
-    if (recoverTemplate) {
-        const projects = await projectRepo.find();
-        for (const project of projects) {
-            if (project.autoRecoverMcap ?? true) {
-                const existingTrigger = await actionTriggerRepo.findOne({
-                    where: {
-                        projectUuid: project.uuid,
-                        type: TriggerType.CORRUPTED_FILE,
-                    },
-                });
-                if (!existingTrigger) {
-                    const trigger = actionTriggerRepo.create({
-                        name: 'Auto-recover MCAP',
-                        description:
-                            'Automatically recovers corrupted MCAP files uploaded to this project',
-                        template: recoverTemplate,
-                        project: project,
-                        type: TriggerType.CORRUPTED_FILE,
-                        config: { patterns: ['*.mcap'] },
-                        creator: adminUser,
-                    });
-                    await actionTriggerRepo.save(trigger);
-                }
-            }
+    for (const project of projects) {
+        const exists = await actionTriggerRepo.exists({
+            where: {
+                projectUuid: project.uuid,
+                type: TriggerType.CORRUPTED_FILE,
+            },
+        });
+        if (!exists) {
+            await actionTriggerRepo.save(
+                actionTriggerRepo.create({
+                    name: RECOVER_MCAP_TRIGGER_NAME,
+                    description:
+                        'Recovers corrupted MCAP files uploaded to this project',
+                    templateUuid: RECOVER_MCAP_TEMPLATE_UUID,
+                    projectUuid: project.uuid,
+                    type: TriggerType.CORRUPTED_FILE,
+                    config: { patterns: ['*.mcap'] },
+                    creator: adminUser,
+                }),
+            );
         }
     }
 };

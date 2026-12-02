@@ -2,8 +2,9 @@ import { ActionTriggerEntity } from '@backend-common/entities/action/action-trig
 import { ProjectAccessEntity } from '@backend-common/entities/auth/project-access.entity';
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { CategoryEntity } from '@backend-common/entities/category/category.entity';
+import { MetadataTypeEntity } from '@backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
-import { TagTypeEntity } from '@backend-common/entities/tagType/tag-type.entity';
+import { ProjectStarEntity } from '@backend-common/entities/project/project-star.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
 import {
     Column,
@@ -50,11 +51,12 @@ export class ProjectEntity extends BaseEntity {
     })
     creator?: UserEntity;
 
-    @ManyToMany(() => TagTypeEntity, (tag: TagTypeEntity) => tag.project, {
-        onDelete: 'CASCADE',
-        nullable: false,
-    })
-    requiredTags!: TagTypeEntity[];
+    @ManyToMany(
+        () => MetadataTypeEntity,
+        (metadataType: MetadataTypeEntity) => metadataType.projects,
+        { onDelete: 'CASCADE', nullable: false },
+    )
+    requiredMetadataTypes!: MetadataTypeEntity[];
 
     @OneToMany(
         () => CategoryEntity,
@@ -65,6 +67,17 @@ export class ProjectEntity extends BaseEntity {
     @Column({ default: false })
     autoConvert?: boolean;
 
+    /**
+     * Whether the Preview tab of the project's missions shows its files in an
+     * embedded Foxglove viewer. Signed Foxglove links are not affected.
+     */
+    @Column({ default: true })
+    foxglovePreviewEnabled!: boolean;
+
+    /**
+     * Whether files that ingestion finds corrupted get the MCAP recovery
+     * action. Kept in sync with the project's `CORRUPTED_FILE` trigger.
+     */
     @Column({ default: true })
     autoRecoverMcap?: boolean;
 
@@ -73,4 +86,10 @@ export class ProjectEntity extends BaseEntity {
         (trigger: ActionTriggerEntity) => trigger.project,
     )
     triggers?: ActionTriggerEntity[];
+
+    @OneToMany(
+        () => ProjectStarEntity,
+        (star: ProjectStarEntity) => star.project,
+    )
+    stars?: ProjectStarEntity[];
 }

@@ -51,6 +51,15 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             generateTemporaryCredential: jest.fn().mockResolvedValue({}),
         } as unknown as jest.Mocked<IStorageBucket>;
 
+        const nestedManager = {
+            create: jest.fn((_entity: unknown, data: object) => data),
+            save: jest.fn((_entity: unknown, data: object) =>
+                Promise.resolve(data),
+            ),
+            transaction: (
+                callback: (m: unknown) => Promise<unknown>,
+            ): Promise<unknown> => callback(nestedManager),
+        };
         mockDataSource = {
             transaction: jest
                 .fn()
@@ -65,16 +74,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
                                         callback2: (
                                             mgr2: unknown,
                                         ) => Promise<unknown>,
-                                    ) =>
-                                        callback2({
-                                            save: jest.fn().mockResolvedValue({
-                                                uuid: 'file-uuid',
-                                                filename: 'test.bag',
-                                            }),
-                                            create: jest
-                                                .fn()
-                                                .mockReturnValue({}),
-                                        }),
+                                    ) => callback2(nestedManager),
                                 ),
                         }),
                 ),

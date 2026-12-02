@@ -28,7 +28,7 @@ and confirm the launch.
 ![Launch Kleinkram Actions](../../assets/launch_action.png)
 
 Actions are executed within the context of a specific mission or project. The action will have access to all files
-within that mission. For your convenience, you can also access files of other missions within the same project.
+within that mission. It has no access to files of other missions, not even of missions in the same project.
 
 Actions are queued and executed on hosted action runners within your Kleinkram instance. You can monitor the progress of
 your actions in the "Executions" tab.
@@ -40,8 +40,15 @@ entrypoint/command. You can create your own custom action templates or use the p
 
 ::: tip How to Create Custom Action Templates
 Please refer to the [Writing Custom Actions](write-actions.md) guide for detailed instructions on creating your own
-action templates. By default, Kleinkram comes with several pre-defined action templates that you can use
-out of the box to try out the functionality of the Kleinkram Actions system.
+action templates. To try out the Kleinkram Actions system, register one of the
+[example action images](examples.md) as a template. Every instance already has the `script-runner` template, which
+runs a single Python file (see [Run a Script](run-script.md)).
+:::
+
+::: info Who Can Launch an Action
+Launching an action counts as a write operation, so you need at least `Write` access to the mission, even for a
+template that only asks for `Read`. A template that asks for more (e.g. `Delete`) needs that level instead. See
+[Access Control for Actions](../access-control/action.md).
 :::
 
 ### Version Control for Action Templates
@@ -49,6 +56,14 @@ out of the box to try out the functionality of the Kleinkram Actions system.
 Action Templates are version-controlled. When you create or modify an action template, a new version is created. This
 allows you to track changes over time and revert to previous versions if needed. Each execution of an action is tied to
 a specific version of the template, ensuring consistency and reproducibility.
+
+Only the creator of a template (the person who saved its first version) and administrators can save new versions of it
+or delete it. If you want to change a template someone else made, save your changes as a new template with its own
+name. See [Access Control for Actions](../access-control/action.md#action-template).
+
+Deleting a template removes it if it never ran. A template with executions is archived instead, so the executions keep
+their template. A template that a [trigger](triggers.md) still runs can't be deleted or archived: delete the trigger or
+change it to another template first.
 
 ::: tip
 We recommend using version tags while specifying Docker images in your action templates. This ensures that your actions
@@ -76,9 +91,26 @@ steps occur behind the scenes:
     - The action's container is started with the defined resource limits (CPU, Memory).
     - The action's entrypoint/command is executed.
 3. Any output files placed in `/out` are saved as artifacts.
-4. The action's status is updated based on the exit code of the
-   container ([-> Action Exit Codes](/usage/actions/write-actions#action-status-exit-codes)).
-5. Logs and artifacts are made available for download.
+4. The action's state is updated based on the exit code of the container, and its severity from the exit code together
+   with anything the action reported while it ran
+   ([-> Action Outcome](/usage/actions/write-actions#action-outcome)).
+5. Logs, findings and artifacts are made available for download.
+
+### Reading the Result
+
+An execution carries a state and a severity, and they answer different questions. The state says whether the run
+reached the end; the severity says what it found on the way.
+
+An action that completes its work but notices something worth flagging shows up in amber as **DONE · 3 findings**, not
+in red. Open the execution to see a **What this action reported** panel listing every finding, grouped by message, with
+the file each one is about.
+
+A failed execution also says who is responsible. **FAILED · system** means Kleinkram could not run the action — a
+runner restart or an infrastructure problem — and is safe to run again. A plain **FAILED** points at the action or its
+template.
+
+Action authors raise these findings with `klein action warn`; see
+[Raising Warnings](/usage/actions/write-actions#raising-warnings).
 
 ### Artifacts and Output Files
 

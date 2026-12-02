@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from typing import Any
+from typing import Optional
+
 LOGIN_MESSAGE = "Please login using `klein login`."
 UPDATE_MESSAGE = "Please update your CLI using `pip install --upgrade kleinkram`."
 
@@ -34,6 +37,9 @@ class FileNotFound(Exception): ...
 class AccessDenied(Exception): ...
 
 
+class NotSupportedByServer(Exception): ...
+
+
 class InvalidCLIVersion(Exception): ...
 
 
@@ -41,6 +47,10 @@ class FileTypeNotSupported(Exception): ...
 
 
 class FileNameNotSupported(Exception): ...
+
+
+class McapSummaryUnavailable(Exception):
+    """The remote file has no readable summary section, or is not an MCAP at all."""
 
 
 class DatatypeNotSupported(Exception): ...
@@ -58,6 +68,20 @@ class ProjectValidationError(Exception): ...
 class NotAuthenticated(Exception):
     def __init__(self) -> None:
         super().__init__(LOGIN_MESSAGE)
+
+
+NO_ENDPOINT_MESSAGE = (
+    "No Kleinkram server configured. Run `klein login <url>` with the address of your "
+    "Kleinkram web app, e.g. `klein login https://datasets.example.org`."
+)
+
+
+class NoEndpointConfigured(Exception):
+    def __init__(self) -> None:
+        super().__init__(NO_ENDPOINT_MESSAGE)
+
+
+class ServerDiscoveryError(Exception): ...
 
 
 class UpdateCLIVersion(Exception):
@@ -90,3 +114,34 @@ class TriggerNotFound(Exception): ...
 
 
 class InsufficientStorageError(Exception): ...
+
+
+class TransferCancelledError(Exception):
+    """Raised inside worker threads when the cancel_event is set."""
+
+    pass
+
+
+TRANSFER_RESULT_ATTR = "transfer_result"
+
+
+def transfer_interrupted(result: Any) -> KeyboardInterrupt:
+    """The exception `upload_files`/`download_files` raise on Ctrl+C, once cleanup is done.
+
+    It is a plain `KeyboardInterrupt`, not a subclass: CPython only exits
+    with 130 (by re-raising SIGINT) for that exact type, and a shell loop
+    around a script only stops when the script died of SIGINT. What finished
+    before the interrupt (an `UploadResult` or `DownloadResult`) is attached
+    as `transfer_result`; read it with `get_transfer_result`.
+    """
+    exc = KeyboardInterrupt("transfer interrupted by user")
+    setattr(exc, TRANSFER_RESULT_ATTR, result)
+    return exc
+
+
+def get_transfer_result(exc: BaseException) -> Optional[Any]:
+    """The partial result attached by `transfer_interrupted`, or None."""
+    return getattr(exc, TRANSFER_RESULT_ATTR, None)
+
+
+class NotInsideAction(Exception): ...

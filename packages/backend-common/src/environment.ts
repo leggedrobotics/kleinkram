@@ -1,3 +1,5 @@
+import { normalizeDockerNamespace } from '@kleinkram/validation';
+
 /**
  * Ensures extracted environment variable is a string
  *
@@ -107,12 +109,34 @@ export default {
     },
 
     /**
-     * @returns glob describing where typeorm entities are found
-     * @example dist/entities/*.entities.js
+     * Whether the API compresses its responses (gzip or Brotli). Defaults to
+     * `true`; set to `false` when a reverse proxy in front of the API already
+     * compresses responses.
+     *
+     * @returns whether response compression is enabled
      */
-    get ENTITIES(): string {
-        return asString('ENTITIES');
+    get API_COMPRESSION_ENABLED(): boolean {
+        if (asOptionalString('API_COMPRESSION_ENABLED') === undefined) {
+            return true;
+        }
+        return asBoolean('API_COMPRESSION_ENABLED');
     },
+
+    /**
+     * Whether the queue consumer runs the hourly backfill of per-topic
+     * statistics (first and last seen, coverage, frequency) for files ingested
+     * before they were stored. Off unless set to `true`, so it can be rolled
+     * out one deployment at a time.
+     *
+     * @returns whether the topic stats backfill cron is enabled
+     */
+    get TOPIC_STATS_BACKFILL(): boolean {
+        if (asOptionalString('TOPIC_STATS_BACKFILL') === undefined) {
+            return false;
+        }
+        return asBoolean('TOPIC_STATS_BACKFILL');
+    },
+
     /**
      * @returns backend port for lambda functions
      */
@@ -131,9 +155,6 @@ export default {
     get S3_DATA_BUCKET_NAME(): string {
         return asString('S3_DATA_BUCKET_NAME');
     },
-    get S3_DB_BUCKET_NAME(): string {
-        return asString('S3_DB_BUCKET_NAME');
-    },
     get S3_ENDPOINT(): string {
         return asString('S3_ENDPOINT');
     },
@@ -146,12 +167,12 @@ export default {
         return asOptionalString('S3_ENDPOINT_INTERNAL');
     },
 
-    get S3_USER(): string {
-        return asString('S3_USER');
-    },
-
-    get S3_PASSWORD(): string {
-        return asString('S3_PASSWORD');
+    /**
+     * SeaweedFS filer, used to move uploads to their final key without copying
+     * them. Optional, see `filerEndpoint`.
+     */
+    get S3_FILER_ENDPOINT(): string | undefined {
+        return asOptionalString('S3_FILER_ENDPOINT');
     },
 
     get GOOGLE_CLIENT_ID(): string | undefined {
@@ -193,19 +214,52 @@ export default {
         return asString('S3_ARTIFACTS_BUCKET_NAME');
     },
 
+    /**
+     * Bucket holding the single-file scripts submitted through
+     * `klein action run-script`.
+     *
+     * Unlike the other three buckets this one falls back to a default instead
+     * of throwing, so that an existing deployment keeps booting after an
+     * upgrade without first adding the variable to its environment.
+     */
+    get S3_SCRIPTS_BUCKET_NAME(): string {
+        return asOptionalString('S3_SCRIPTS_BUCKET_NAME') ?? 'action-scripts';
+    },
+
     get DOCS_URL(): string {
         return asString('DOCS_URL');
+    },
+
+    /**
+     * @returns base URL of the Loki instance storing action logs
+     * @example http://loki:3100
+     */
+    get LOKI_URL(): string {
+        return asOptionalString('LOKI_URL') ?? 'http://loki:3100';
     },
 
     get VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT(): boolean {
         return asBoolean('VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT');
     },
 
+    get ACCESS_CONFIG_PATH(): string | undefined {
+        return asOptionalString('ACCESS_CONFIG_PATH');
+    },
+
     /**
-     * @returns Docker Hub namespace for image validation (optional)
-     * @example rslethz/
+     * The Docker Hub namespace action images must be in. Empty: no restriction.
+     *
+     * `VITE_DOCKER_HUB_NAMESPACE` is the old name. It also counts while the new
+     * one is set but blank, so a deployment that only sets the old name keeps
+     * its restriction.
+     *
+     * @returns Docker Hub namespace for image validation, normalized
+     * @example rslethz
      */
     get DOCKER_HUB_NAMESPACE(): string {
-        return process.env.VITE_DOCKER_HUB_NAMESPACE ?? '';
+        return (
+            normalizeDockerNamespace(process.env.DOCKER_HUB_NAMESPACE) ||
+            normalizeDockerNamespace(process.env.VITE_DOCKER_HUB_NAMESPACE)
+        );
     },
 };

@@ -8,6 +8,9 @@ const SCOPES = ['https://www.googleapis.com/auth/drive.readonly'];
 const KEYFILEPATH = env.GOOGLE_KEY_FILE;
 
 const auth = new google.auth.GoogleAuth({
+    // `keyFile` is deprecated for credentials from untrusted sources;
+    // GOOGLE_KEY_FILE is set by the operator.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     keyFile: KEYFILEPATH,
     scopes: SCOPES,
 });

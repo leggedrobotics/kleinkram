@@ -8,9 +8,29 @@ import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.e
 import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import {
+    buildFile,
+    findFileOfVersion,
+    insertFile,
+    saveVersionContent,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
+    cancelVersion,
+    copyTopic,
+    lockFile,
+    reserveVersion,
+    schedulePurgeOfFiles,
+    VersionConflictError,
+} from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
+import {
+    findNewestUpload,
+    resolveUploadedVersionUuid,
+} from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
+import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
@@ -27,9 +47,15 @@ import {
     FileOrigin,
     FileState,
     FileType,
+    RECOVER_MCAP_TEMPLATE_NAME,
+    RECOVER_MCAP_TEMPLATE_UUID,
     TriggerEvent,
     UserRole,
 } from '@kleinkram/shared';
+import {
+    getFileNameValidationError,
+    splitFileName,
+} from '@kleinkram/validation';
 import {
     BadRequestException,
     ConflictException,
@@ -48,13 +74,13 @@ import {
     DataSource,
     EntityManager,
     In,
-    LessThan,
     MoreThan,
     MoreThanOrEqual,
     QueryFailedError,
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { updateStorageTags } from './storage-tags';
 
 const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map([
     ['.bag', FileType.BAG],
@@ -64,6 +90,9 @@ const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map([
     ['.svo2', FileType.SVO2],
     ['.tum', FileType.TUM],
     ['.db3', FileType.DB3],
+    ['.md', FileType.MD],
+    ['.csv', FileType.CSV],
+    ['.log', FileType.LOG],
 ]);
 
 @Injectable()
@@ -116,6 +145,12 @@ export class FileLifecycleService implements OnModuleInit {
 
         const oldFilename = databaseFile.filename;
         const isRenamed = file.filename !== oldFilename;
+
+        // names from before the naming rules are kept until they are changed
+        if (isRenamed) {
+            const nameError = getFileNameValidationError(file.filename);
+            if (nameError) throw new BadRequestException(nameError);
+        }
 
         // validate file ending
         const validExtensions = [...FILE_EXTENSION_TO_FILE_TYPE_MAP.entries()]
@@ -186,27 +221,56 @@ export class FileLifecycleService implements OnModuleInit {
             });
         }
 
-        if (file.parentUuid !== undefined) {
-            if (file.parentUuid === null) {
-                databaseFile.parent = undefined;
-            } else {
-                const parent = await this.fileRepository.findOne({
-                    where: { uuid: file.parentUuid },
-                });
-                if (parent) {
-                    databaseFile.parent = parent;
-                }
-            }
-        }
-
+        const { mission, categories } = databaseFile;
         await this.dataSource
-            .transaction(async (transactionalEntityManager) => {
-                // [Existing Transaction Logic]
-                await transactionalEntityManager.save(FileEntity, databaseFile);
+            .transaction(async (manager) => {
+                // Only what was edited. Saving the whole file would also write
+                // back what it was loaded with.
+                await manager.update(
+                    FileEntity,
+                    { uuid },
+                    {
+                        filename: file.filename,
+                        mission: { uuid: mission.uuid },
+                    },
+                );
+                await manager.update(
+                    FileVersionEntity,
+                    { uuid: databaseFile.storageUuid },
+                    { date: file.date },
+                );
+                if (categories) {
+                    const relation = manager
+                        .createQueryBuilder()
+                        .relation(FileEntity, 'categories')
+                        .of(uuid);
+                    const before = await relation.loadMany<CategoryEntity>();
+                    await relation.addAndRemove(
+                        categories
+                            .filter(
+                                (category) =>
+                                    !before.some(
+                                        (b) => b.uuid === category.uuid,
+                                    ),
+                            )
+                            .map((category) => category.uuid),
+                        before
+                            .filter(
+                                (b) =>
+                                    !categories.some(
+                                        (category) => category.uuid === b.uuid,
+                                    ),
+                            )
+                            .map((b) => b.uuid),
+                    );
+                }
             })
             .catch((error: unknown) => {
-                // [Existing Error Handling]
-                throw error;
+                // a file of the same name already exists in the mission
+                throw this.toConflictOnDuplicateName(
+                    error,
+                    databaseFile.mission,
+                );
             });
 
         // Log Rename Event
@@ -251,7 +315,8 @@ export class FileLifecycleService implements OnModuleInit {
             );
         }
 
-        await this.dataStorage.addTags(databaseFile.storageUuid, {
+        // the update is saved: tags are best effort from here on
+        await updateStorageTags(this.dataStorage, databaseFile, {
             // @ts-expect-error
             projectUuid: databaseFile.mission.project.uuid,
             missionUuid: databaseFile.mission.uuid,
@@ -267,68 +332,415 @@ export class FileLifecycleService implements OnModuleInit {
         });
     }
 
+    /**
+     * Loads and validates the files and the target mission of a move or copy.
+     *
+     * Every file must exist. `renames` may give a file a new name in the
+     * target mission; the extension must stay the same. No resulting name may
+     * clash with a file of the target mission or with another file of the
+     * request. Nothing is changed here: a failed check throws before any file
+     * is touched.
+     */
+    private async prepareTransfer(
+        fileUUIDs: string[],
+        missionUUID: string,
+        renames: Record<string, string>,
+        { skipFilesInTarget }: { skipFilesInTarget: boolean },
+    ): Promise<{
+        targetMission: MissionEntity;
+        files: FileEntity[];
+        targetNames: Map<string, string>;
+    }> {
+        const uniqueFileUuids = [...new Set(fileUUIDs)];
+
+        const targetMission = await this.missionRepository.findOne({
+            where: { uuid: missionUUID },
+            relations: { project: true },
+        });
+        if (!targetMission) {
+            throw new NotFoundException('Target mission not found');
+        }
+
+        const unknownRenames = Object.keys(renames).filter(
+            (uuid) => !uniqueFileUuids.includes(uuid),
+        );
+        if (unknownRenames.length > 0) {
+            throw new BadRequestException(
+                `Renames name files that are not part of the request: ${unknownRenames.join(', ')}`,
+            );
+        }
+
+        const loaded = await this.fileRepository.find({
+            where: { uuid: In(uniqueFileUuids) },
+            relations: { mission: true },
+        });
+        if (loaded.length !== uniqueFileUuids.length) {
+            const found = new Set(loaded.map((file) => file.uuid));
+            const missing = uniqueFileUuids.filter((uuid) => !found.has(uuid));
+            throw new NotFoundException(
+                `Files not found: ${missing.join(', ')}`,
+            );
+        }
+        // keep the order of the request
+        const byUuid = new Map(loaded.map((file) => [file.uuid, file]));
+        const files = uniqueFileUuids
+            .map((uuid) => {
+                const file = byUuid.get(uuid);
+                // never skip a file silently: the request would report success
+                if (!file) {
+                    throw new NotFoundException(`Files not found: ${uuid}`);
+                }
+                return file;
+            })
+            .filter(
+                (file) =>
+                    !skipFilesInTarget || file.mission?.uuid !== missionUUID,
+            );
+
+        const renameByUuid = new Map(Object.entries(renames));
+        const targetNames = new Map<string, string>();
+        for (const file of files) {
+            const newName = renameByUuid.get(file.uuid);
+            if (newName === undefined || newName === file.filename) {
+                targetNames.set(file.uuid, file.filename);
+                continue;
+            }
+            const nameError = getFileNameValidationError(newName);
+            if (nameError) {
+                throw new BadRequestException(`"${newName}": ${nameError}`);
+            }
+            if (
+                splitFileName(newName).extension.toLowerCase() !==
+                splitFileName(file.filename).extension.toLowerCase()
+            ) {
+                throw new BadRequestException(
+                    `"${newName}" must keep the extension of "${file.filename}"`,
+                );
+            }
+            targetNames.set(file.uuid, newName);
+        }
+
+        const names = [...targetNames.values()];
+        const duplicatesInRequest = names.filter(
+            (name, index) => names.indexOf(name) !== index,
+        );
+        const existingInTarget = await this.findExistingFilenames(
+            missionUUID,
+            names,
+        );
+        // A file that keeps its name in its own mission does not clash with
+        // itself (copy into the source mission needs a rename anyway).
+        const conflicts = [
+            ...new Set([...duplicatesInRequest, ...existingInTarget]),
+        ];
+        conflicts.sort();
+        if (conflicts.length > 0) {
+            throw new ConflictException(
+                `Mission "${targetMission.name}" already contains a file ` +
+                    `named ${conflicts.join(', ')}. Rename or skip the ` +
+                    'conflicting files. No file was changed.',
+            );
+        }
+
+        return { targetMission, files, targetNames };
+    }
+
+    /**
+     * Returns the subset of `filenames` that exist in the mission.
+     */
+    async findExistingFilenames(
+        missionUUID: string,
+        filenames: string[],
+    ): Promise<string[]> {
+        if (filenames.length === 0) return [];
+        const existing = await this.fileRepository.find({
+            select: { uuid: true, filename: true },
+            where: {
+                mission: { uuid: missionUUID },
+                filename: In([...new Set(filenames)]),
+            },
+        });
+        return [...new Set(existing.map((file) => file.filename))];
+    }
+
+    /**
+     * Moves files into another mission, which may belong to another project.
+     *
+     * The move is all-or-nothing, see `prepareTransfer` for the checks.
+     * Files that already live in the target mission stay where they are.
+     */
     async moveFiles(
         fileUUIDs: string[],
         missionUUID: string,
         actor?: UserEntity,
         action?: ActionEntity,
+        renames: Record<string, string> = {},
     ): Promise<void> {
+        const { targetMission, files, targetNames } =
+            await this.prepareTransfer(fileUUIDs, missionUUID, renames, {
+                skipFilesInTarget: true,
+            });
+        if (files.length === 0) return;
+
+        const previous = new Map(
+            files.map((file) => [
+                file.uuid,
+                { missionUuid: file.mission?.uuid, filename: file.filename },
+            ]),
+        );
+
+        try {
+            await this.dataSource.transaction(async (manager) => {
+                for (const file of files) {
+                    file.mission = targetMission;
+                    file.filename = targetNames.get(file.uuid) ?? file.filename;
+                }
+                for (const { uuid, filename } of files) {
+                    // not the whole file, see `update`
+                    await manager.update(
+                        FileEntity,
+                        { uuid },
+                        { filename, mission: { uuid: targetMission.uuid } },
+                    );
+                }
+            });
+        } catch (error: unknown) {
+            throw this.toConflictOnDuplicateName(error, targetMission);
+        }
+
+        // The files are moved. Audit events, triggers and storage tags are
+        // follow-up work: a failure there must not report the move as failed.
         await Promise.all(
-            fileUUIDs.map(async (uuid) => {
+            files.map(async (file) => {
+                const before = previous.get(file.uuid);
                 try {
-                    const file = await this.fileRepository.findOneOrFail({
-                        where: [{ uuid }, { activeVersionUuid: uuid }],
-                        relations: {
-                            mission: true,
-                        },
-                    });
-
-                    const oldMissionUuid = file.mission?.uuid;
-
-                    file.mission = { uuid: missionUUID } as MissionEntity;
-                    await this.fileRepository.save(file);
-
-                    // Log Move Event
                     await this.auditService.log(
                         FileEventType.MOVED,
                         {
-                            fileUuid: uuid,
+                            fileUuid: file.uuid,
                             filename: file.filename,
                             missionUuid: missionUUID,
                             ...(actor ? { actor } : {}),
                             ...(action ? { action } : {}),
                             details: {
-                                fromMission: oldMissionUuid,
+                                fromMission: before?.missionUuid,
                                 toMission: missionUUID,
                             },
                         },
                         true,
                     );
                     await this.triggerService.addFileEvent(
-                        uuid,
+                        file.uuid,
                         TriggerEvent.MOVE,
                     );
-
-                    // ... [Existing Tag Update Logic] ...
-                    const newFile = await this.fileRepository.findOneOrFail({
-                        where: [{ uuid }, { activeVersionUuid: uuid }],
-                        relations: {
-                            mission: {
-                                project: true,
+                    if (before && before.filename !== file.filename) {
+                        await this.auditService.log(
+                            FileEventType.RENAMED,
+                            {
+                                fileUuid: file.uuid,
+                                filename: file.filename,
+                                missionUuid: missionUUID,
+                                ...(actor ? { actor } : {}),
+                                ...(action ? { action } : {}),
+                                details: {
+                                    oldFilename: before.filename,
+                                    newFilename: file.filename,
+                                },
                             },
-                        },
-                    });
+                            true,
+                        );
+                        await this.triggerService.addFileEvent(
+                            file.uuid,
+                            TriggerEvent.RENAME,
+                        );
+                    }
                     await this.dataStorage.addTags(file.storageUuid, {
                         filename: file.filename,
                         missionUuid: missionUUID,
-                        projectUuid: newFile.mission?.project?.uuid ?? '',
+                        projectUuid: targetMission.project?.uuid ?? '',
                     });
                 } catch (error) {
-                    // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-                    logger.error(`Error moving file ${uuid}: ${error}`);
+                    logger.error(
+                        `Moved file ${file.uuid}, but updating its events or ` +
+                            `storage tags failed: ${String(error)}`,
+                    );
                 }
             }),
         );
+    }
+
+    /**
+     * Copies files into another mission, which may belong to another project.
+     * The originals stay where they are. The data is copied inside the storage
+     * bucket; nothing is downloaded.
+     *
+     * A copy is a file of its own with a single version, the active version of
+     * its original. It keeps the name (or the name from `renames`), the dates,
+     * the hash and the topics. Categories belong to a project and are
+     * only kept when the copy stays in the same project.
+     */
+    async copyFiles(
+        fileUUIDs: string[],
+        missionUUID: string,
+        actor: UserEntity,
+        renames: Record<string, string> = {},
+    ): Promise<string[]> {
+        const { targetMission, files, targetNames } =
+            await this.prepareTransfer(fileUUIDs, missionUUID, renames, {
+                skipFilesInTarget: false,
+            });
+
+        const notReady = files.filter((file) => file.state !== FileState.OK);
+        if (notReady.length > 0) {
+            throw new ConflictException(
+                `Only files in state OK can be copied: ${notReady
+                    .map((file) => `${file.filename} (${file.state})`)
+                    .join(', ')}`,
+            );
+        }
+
+        const sources = await this.fileRepository.find({
+            where: { uuid: In(files.map((file) => file.uuid)) },
+            relations: {
+                activeVersion: { topics: true },
+                categories: true,
+                mission: { project: true },
+            },
+        });
+        const sourceByUuid = new Map(sources.map((file) => [file.uuid, file]));
+
+        let copies: FileEntity[];
+        try {
+            copies = await this.dataSource.transaction(async (manager) => {
+                const created: FileEntity[] = [];
+                for (const file of files) {
+                    const source = sourceByUuid.get(file.uuid) ?? file;
+                    const sameProject =
+                        source.mission?.project?.uuid !== undefined &&
+                        source.mission.project.uuid ===
+                            targetMission.project?.uuid;
+
+                    const copy = buildFile({
+                        filename: targetNames.get(file.uuid) ?? file.filename,
+                        mission: targetMission,
+                        creator: actor,
+                        date: source.date,
+                        recordingStartDate: source.recordingStartDate ?? null,
+                        recordingEndDate: source.recordingEndDate ?? null,
+                        recordingTimesCheckedAt:
+                            source.recordingTimesCheckedAt ?? null,
+                        topicStatsVersion: source.topicStatsVersion,
+                        size: source.size,
+                        type: source.type,
+                        // OK only once the data is copied, see below
+                        state: FileState.UPLOADING,
+                        ...(source.hash ? { hash: source.hash } : {}),
+                        ...(source.origin ? { origin: source.origin } : {}),
+                        categories: sameProject ? source.categories : [],
+                    });
+                    const saved = await insertFile(manager, copy);
+                    if (source.topics && source.topics.length > 0) {
+                        await manager.save(
+                            TopicEntity,
+                            source.topics.map((topic) =>
+                                copyTopic(manager, topic, saved.storageUuid),
+                            ),
+                        );
+                    }
+                    created.push(saved);
+                }
+                return created;
+            });
+        } catch (error: unknown) {
+            throw this.toConflictOnDuplicateName(error, targetMission);
+        }
+
+        // Copy the data. A copy that fails is marked as ERROR so it is visible
+        // in the target mission instead of silently missing.
+        const failed: string[] = [];
+        await Promise.all(
+            copies.map(async (copy, index) => {
+                const source = files[index];
+                try {
+                    await this.dataStorage.copyFile(
+                        source.storageUuid,
+                        copy.storageUuid,
+                    );
+                    await this.dataStorage.addTags(copy.storageUuid, {
+                        filename: copy.filename,
+                        missionUuid: missionUUID,
+                        projectUuid: targetMission.project?.uuid ?? '',
+                    });
+                    copy.state = FileState.OK;
+                    await saveVersionContent(this.fileRepository.manager, copy);
+                } catch (error) {
+                    logger.error(
+                        `Copying file ${source.uuid} to ${copy.uuid} failed: ${String(error)}`,
+                    );
+                    failed.push(source.filename);
+                    copy.state = FileState.ERROR;
+                    copy.stateComment = 'Copying the data failed';
+                    await saveVersionContent(this.fileRepository.manager, copy);
+                    return;
+                }
+
+                try {
+                    await this.auditService.log(
+                        FileEventType.CREATED,
+                        {
+                            fileUuid: copy.uuid,
+                            filename: copy.filename,
+                            missionUuid: missionUUID,
+                            actor,
+                            details: {
+                                copiedFrom: source.uuid,
+                                fromMission: source.mission?.uuid,
+                            },
+                        },
+                        true,
+                    );
+                    await this.triggerService.addFileEvent(
+                        copy.uuid,
+                        TriggerEvent.UPLOAD,
+                    );
+                } catch (error) {
+                    logger.error(
+                        `Copied file ${copy.uuid}, but logging its events ` +
+                            `failed: ${String(error)}`,
+                    );
+                }
+            }),
+        );
+
+        if (failed.length > 0) {
+            throw new HttpException(
+                `Copying the data of ${failed.join(', ')} failed. The ` +
+                    'copies are marked as ERROR in the target mission.',
+                HttpStatus.INTERNAL_SERVER_ERROR,
+            );
+        }
+        return copies.map((copy) => copy.uuid);
+    }
+
+    /**
+     * A unique-name violation means a file with the same name was added to the
+     * target mission after `prepareTransfer` checked it.
+     */
+    private toConflictOnDuplicateName(
+        error: unknown,
+        targetMission: MissionEntity | undefined,
+    ): unknown {
+        if (
+            error instanceof QueryFailedError &&
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+            error.driverError.code === '23505'
+        ) {
+            return new ConflictException(
+                `Mission "${targetMission?.name ?? ''}" already contains a ` +
+                    'file with the same name. No file was changed.',
+            );
+        }
+        return error;
     }
 
     async deleteFile(
@@ -341,7 +753,7 @@ export class FileLifecycleService implements OnModuleInit {
         logger.debug(`Deleting file with uuid: ${uuid}`);
 
         const file = await this.fileRepository.findOne({
-            where: [{ uuid }, { activeVersionUuid: uuid }],
+            where: { uuid },
             relations: {
                 mission: true,
             },
@@ -356,7 +768,7 @@ export class FileLifecycleService implements OnModuleInit {
                     missionUuid: file.mission?.uuid ?? '',
                     ...(actor ? { actor } : {}),
                     ...(action ? { action } : {}),
-                    details: { snapshot: 'File deleted from DB and Storage' },
+                    details: { snapshot: 'File deleted' },
                 },
                 true,
             );
@@ -367,26 +779,29 @@ export class FileLifecycleService implements OnModuleInit {
                 // [Existing Deletion Logic]
                 const fileToDelete =
                     await transactionalEntityManager.findOneOrFail(FileEntity, {
-                        where: [{ uuid }, { activeVersionUuid: uuid }],
+                        where: { uuid },
                     });
-                await this.deleteVersionsFromStorage(
-                    transactionalEntityManager,
-                    [fileToDelete],
-                );
-
-                await transactionalEntityManager.softRemove(fileToDelete);
+                await transactionalEntityManager.softDelete(FileEntity, {
+                    uuid: fileToDelete.uuid,
+                });
+                await schedulePurgeOfFiles(transactionalEntityManager, [
+                    fileToDelete.uuid,
+                ]);
             },
         );
 
         logger.debug(`File with uuid ${uuid} deleted`);
     }
 
+    /**
+     * Starts the `recover-mcap` system action on a corrupted MCAP file. The
+     * action uploads what it could rebuild as a new version of the file; the
+     * corrupted version stays in the file's history.
+     */
     async recoverMcap(uuid: string, user: UserEntity): Promise<string> {
         const file = await this.fileRepository.findOneOrFail({
-            where: [{ uuid }, { activeVersionUuid: uuid }],
-            relations: {
-                mission: true,
-            },
+            where: { uuid },
+            relations: { mission: true },
         });
 
         if (!file.mission) {
@@ -395,46 +810,44 @@ export class FileLifecycleService implements OnModuleInit {
             );
         }
 
-        if (file.type !== FileType.MCAP && !file.filename.endsWith('.mcap')) {
+        if (file.type !== FileType.MCAP) {
             throw new BadRequestException(
                 'Recovery is only supported for MCAP files',
             );
         }
 
-        let template = await this.actionTemplateRepository.findOne({
-            where: { name: 'recover-mcap', version: 1 },
-        });
+        if (
+            file.state !== FileState.CORRUPTED &&
+            file.state !== FileState.ERROR
+        ) {
+            throw new BadRequestException(
+                `Only corrupted files can be recovered, this one is ${file.state}`,
+            );
+        }
 
+        // Seeded by a migration. Only the platform-owned row qualifies, not a
+        // same-named template a user made.
+        const template = await this.actionTemplateRepository.findOne({
+            where: { uuid: RECOVER_MCAP_TEMPLATE_UUID, isArchived: false },
+        });
         if (!template) {
-            template = this.actionTemplateRepository.create({
-                uuid: 'b12a87c1-0000-4000-a000-000000000001',
-                name: 'recover-mcap',
-                version: 1,
-                description:
-                    'Automatically recover corrupted MCAP files using mcap doctor and mcap recover',
-                image_name: 'rslethz/action:recover-mcap-latest',
-                accessRights: AccessGroupRights.WRITE,
-                cpuCores: 1,
-                cpuMemory: 1024,
-                gpuMemory: -1,
-                maxRuntime: 1,
-            });
-            await this.actionTemplateRepository.save(template);
+            throw new BadRequestException(
+                `This deployment has no \`${RECOVER_MCAP_TEMPLATE_NAME}\` action template. Ask an administrator to install it.`,
+            );
         }
 
         const actionUUID = await this.actionDispatcher.dispatch(
             template.uuid,
             file.mission,
             user,
-            { fileUuid: file.uuid },
             ActionTriggerSource.MANUAL,
+            undefined,
+            { fileUuid: file.uuid },
         );
 
         const action = await this.dataSource
             .getRepository(ActionEntity)
-            .findOne({
-                where: { uuid: actionUUID },
-            });
+            .findOneBy({ uuid: actionUUID });
 
         await this.auditService.log(
             FileEventType.RECOVERY_TRIGGERED,
@@ -445,7 +858,7 @@ export class FileLifecycleService implements OnModuleInit {
                 actor: user,
                 ...(action ? { action } : {}),
                 details: {
-                    triggeredBy: 'MANUAL',
+                    triggeredBy: ActionTriggerSource.MANUAL,
                     actionUuid: actionUUID,
                     templateName: template.name,
                 },
@@ -460,53 +873,73 @@ export class FileLifecycleService implements OnModuleInit {
         return this.fileRepository
             .findOne({
                 where: {
-                    activeVersion: {
+                    versions: {
                         state: FileState.UPLOADING,
+                        createdAt: MoreThan(
+                            new Date(Date.now() - 12 * 60 * 60 * 1000),
+                        ),
                     },
-                    createdAt: MoreThan(
-                        new Date(Date.now() - 12 * 60 * 60 * 1000),
-                    ),
                     creator: { uuid: userUUID },
                 },
             })
             .then((r) => !!r);
     }
 
-    /**
-     * Starts a new version of an existing file and makes it the active one.
-     *
-     * The version uuid doubles as the storage key, so the bytes of the new
-     * version are uploaded next to - never over - the previous ones and every
-     * earlier version stays downloadable.
-     */
-    private async startNewVersion(
+    /** Reuses the first version of a file whose upload was canceled. */
+    private async retryFirstVersion(
         manager: EntityManager,
         file: FileEntity,
-        fileType: FileType,
-    ): Promise<FileEntity> {
-        const latestVersion = await manager.findOne(FileVersionEntity, {
-            where: { fileUuid: file.uuid },
-            order: { versionNumber: 'DESC' },
-            withDeleted: true,
-        });
-
-        const version = await manager.save(
+        user: UserEntity,
+    ): Promise<FileVersionEntity> {
+        await lockFile(manager, file.uuid);
+        const { affected } = await manager.update(
             FileVersionEntity,
-            manager.create(FileVersionEntity, {
-                file,
-                fileUuid: file.uuid,
-                versionNumber: (latestVersion?.versionNumber ?? 0) + 1,
+            { uuid: file.storageUuid, state: FileState.CANCELED },
+            {
+                state: FileState.UPLOADING,
+                stateComment: null,
                 date: new Date(),
                 size: 0,
-                type: fileType,
-                state: FileState.UPLOADING,
+                hash: '',
                 origin: FileOrigin.UPLOAD,
-            }),
+                author: { uuid: user.uuid },
+            },
         );
+        if (affected !== 1 || !file.activeVersion) {
+            throw new VersionConflictError(
+                'An upload for this file is already in progress',
+            );
+        }
+        await manager.update(
+            FileEntity,
+            { uuid: file.uuid },
+            { creator: { uuid: user.uuid } },
+        );
+        return file.activeVersion;
+    }
 
-        file.activeVersion = version;
-        file.activeVersionUuid = version.uuid;
-        return await manager.save(FileEntity, file);
+    private async canReplaceContent(
+        file: FileEntity,
+        user: UserEntity,
+        apiKey?: ApiKeyEntity,
+    ): Promise<boolean> {
+        const missionUuid = file.mission?.uuid;
+        if (missionUuid === undefined) return false;
+        if (apiKey) {
+            return this.missionGuardService.canKeyAccessMission(
+                apiKey,
+                missionUuid,
+                AccessGroupRights.WRITE,
+            );
+        }
+        return (
+            file.creator?.uuid === user.uuid ||
+            (await this.missionGuardService.canAccessMission(
+                user,
+                missionUuid,
+                AccessGroupRights.WRITE,
+            ))
+        );
     }
 
     async getTemporaryAccess(
@@ -517,7 +950,7 @@ export class FileLifecycleService implements OnModuleInit {
         uploadSource = 'Web Interface',
         fileSizes?: number[],
         asNewVersion = false,
-        parentUuid?: string,
+        apiKey?: ApiKeyEntity,
     ): Promise<TemporaryFileAccessesDto> {
         const mission = await this.missionRepository.findOneOrFail({
             where: { uuid: missionUUID },
@@ -548,7 +981,11 @@ export class FileLifecycleService implements OnModuleInit {
             }
         }
 
-        return await this.dataSource.transaction(async (manager) => {
+        // Only DB rows are created inside the transaction. Credentials are
+        // issued after commit, so a rollback never leaves valid credentials
+        // behind and the STS calls don't hold a DB connection.
+        const reservedVersions: FileVersionEntity[] = [];
+        const entries = await this.dataSource.transaction(async (manager) => {
             // Deduplicate filenames to avoid self-collisions
             const uniqueFilenames = [...new Set(filenames)];
             const credentials: {
@@ -569,6 +1006,7 @@ export class FileLifecycleService implements OnModuleInit {
                         uuid: missionUUID,
                     },
                 },
+                relations: { mission: true, creator: true },
             });
 
             for (const filename of uniqueFilenames) {
@@ -625,15 +1063,15 @@ export class FileLifecycleService implements OnModuleInit {
                 const wantsNewVersion =
                     asNewVersion && existingFile !== undefined && !isRetry;
 
+                // Adding files takes CREATE, changing what an existing file
+                // contains takes the same rights as renaming it.
                 if (
                     wantsNewVersion &&
-                    existingFile.state === FileState.UPLOADING
+                    !(await this.canReplaceContent(existingFile, user, apiKey))
                 ) {
-                    invalidFiles.push({
-                        filename,
-                        error: 'An upload for this file is already in progress',
-                    });
-                    continue;
+                    throw new ForbiddenException(
+                        `You do not have permission to upload a new version of ${filename}`,
+                    );
                 }
 
                 if (existingFile && !isRetry && !wantsNewVersion) {
@@ -647,60 +1085,42 @@ export class FileLifecycleService implements OnModuleInit {
                 try {
                     // Use a nested transaction (savepoint) for each file
                     await manager.transaction(async (nestedManager) => {
-                        let parentFile: FileEntity | undefined;
-                        if (parentUuid) {
-                            parentFile =
-                                (await nestedManager.findOne(FileEntity, {
-                                    where: { uuid: parentUuid },
-                                })) ?? undefined;
-                        }
-
                         let file: FileEntity;
+                        let version: FileVersionEntity;
                         if (wantsNewVersion) {
-                            file = await this.startNewVersion(
+                            file = existingFile;
+                            version = await reserveVersion(
                                 nestedManager,
-                                existingFile,
-                                fileType,
+                                existingFile.uuid,
+                                {
+                                    type: fileType,
+                                    author: user,
+                                    uploadedByAction: action !== undefined,
+                                },
                             );
                         } else if (isRetry) {
-                            existingFile.state = FileState.UPLOADING;
-                            existingFile.creator = user;
-                            existingFile.date = new Date();
-                            existingFile.size = 0;
-                            existingFile.hash = '';
-                            existingFile.origin = FileOrigin.UPLOAD;
-                            file = await nestedManager.save(
-                                FileEntity,
+                            file = existingFile;
+                            version = await this.retryFirstVersion(
+                                nestedManager,
                                 existingFile,
+                                user,
                             );
                         } else {
-                            file = await nestedManager.save(
-                                FileEntity,
-                                nestedManager.create(FileEntity, {
+                            file = await insertFile(
+                                nestedManager,
+                                buildFile({
                                     filename,
                                     mission,
                                     creator: user,
-                                }),
-                            );
-                            const version = await nestedManager.save(
-                                FileVersionEntity,
-                                nestedManager.create(FileVersionEntity, {
-                                    file,
-                                    fileUuid: file.uuid,
-                                    versionNumber: 1,
                                     date: new Date(),
                                     size: 0,
                                     type: fileType,
                                     state: FileState.UPLOADING,
                                     origin: FileOrigin.UPLOAD,
-                                    ...(parentFile
-                                        ? { parent: parentFile }
-                                        : {}),
                                 }),
                             );
-                            file.activeVersion = version;
-                            file.activeVersionUuid = version.uuid;
-                            file = await nestedManager.save(FileEntity, file);
+                            // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+                            version = file.activeVersion!;
                         }
 
                         await this.auditService.log(
@@ -714,21 +1134,29 @@ export class FileLifecycleService implements OnModuleInit {
                                 details: {
                                     origin: FileOrigin.UPLOAD,
                                     source: uploadSource,
-                                    versionNumber:
-                                        file.activeVersion?.versionNumber ?? 1,
+                                    versionNumber: version.versionNumber,
                                 },
                             },
                             true,
                         );
 
+                        // The uploader only ever gets access to the key of
+                        // this attempt. Clients use `fileUUID` as the key to
+                        // upload to and to confirm or cancel the upload.
+                        const upload = await nestedManager.save(
+                            UploadEntity,
+                            nestedManager.create(UploadEntity, {
+                                file,
+                                version,
+                            }),
+                        );
+                        reservedVersions.push(version);
+
                         credentials.push({
                             bucket: env.S3_DATA_BUCKET_NAME,
-                            fileUUID: file.storageUuid,
+                            fileUUID: upload.uuid,
                             fileName: filename,
-                            accessCredentials:
-                                await this.dataStorage.generateTemporaryCredential(
-                                    file.storageUuid,
-                                ),
+                            accessCredentials: null,
                         });
                     });
                 } catch (error: unknown) {
@@ -741,6 +1169,8 @@ export class FileLifecycleService implements OnModuleInit {
                             filename,
                             error: 'File already exists',
                         });
+                    } else if (error instanceof VersionConflictError) {
+                        invalidFiles.push({ filename, error: error.message });
                     } else {
                         throw error;
                     }
@@ -759,15 +1189,36 @@ export class FileLifecycleService implements OnModuleInit {
                 });
             }
 
-            return {
-                // TODO: fix typing
-                // @ts-ignore
-                data: credentials,
-                count: credentials.length,
-                skip: 0,
-                take: credentials.length,
-            };
+            return credentials;
         });
+
+        try {
+            for (const entry of entries) {
+                if (entry.fileUUID === null) continue;
+                entry.accessCredentials =
+                    await this.dataStorage.generateTemporaryCredential(
+                        entry.fileUUID,
+                    );
+            }
+        } catch (error: unknown) {
+            // Mark the reserved files as canceled so a retry can reuse them
+            // instead of hitting "File already exists". Only touch rows still
+            // UPLOADING: a reused file may have been confirmed meanwhile by a
+            // previous uploader holding older credentials.
+            for (const version of reservedVersions) {
+                await cancelVersion(this.fileRepository.manager, version);
+            }
+            throw error;
+        }
+
+        return {
+            // TODO: fix typing
+            // @ts-ignore
+            data: entries,
+            count: entries.length,
+            skip: 0,
+            take: entries.length,
+        };
     }
 
     async cancelUpload(
@@ -786,85 +1237,27 @@ export class FileLifecycleService implements OnModuleInit {
 
         await Promise.all(
             uuids.map(async (uuid) => {
-                // The upload credentials hand out the *version* uuid as the
-                // storage id, so a cancel may name either the file or the
-                // version it was started for.
-                const file = await this.fileRepository.findOne({
-                    where: [
-                        { uuid, mission: { uuid: missionUUID } },
-                        {
-                            activeVersionUuid: uuid,
-                            mission: { uuid: missionUUID },
-                        },
-                    ],
-                    relations: {
-                        mission: true,
-                    },
-                });
-                if (!file) {
-                    return;
-                }
-                if (file.state === FileState.OK) {
-                    return;
-                }
+                const manager = this.fileRepository.manager;
+                const versionUuid = await resolveUploadedVersionUuid(
+                    manager,
+                    uuid,
+                );
+                const file = await findFileOfVersion(manager, versionUuid);
+                const version = file?.activeVersion;
+                if (!version || file.mission?.uuid !== missionUUID) return;
 
-                if (file.mission === undefined) {
-                    logger.error(
-                        `Mission of file ${file.uuid} is undefined, skipping`,
+                await this.dataSource.transaction(async (transaction) => {
+                    await lockFile(transaction, file.uuid);
+                    // an attempt that was retried cannot cancel the retry
+                    const newest = await findNewestUpload(
+                        transaction,
+                        versionUuid,
                     );
-                    return;
-                }
-
-                const canceledVersion = file.activeVersion;
-                if (canceledVersion && canceledVersion.versionNumber > 1) {
-                    // Only the new version failed - drop it and let the file
-                    // fall back to the version that was active before, so a
-                    // failed re-upload never takes a healthy file offline.
-                    await this.rollBackToPreviousVersion(file, canceledVersion);
-                    return;
-                }
-
-                file.state = FileState.CANCELED;
-                await this.fileRepository.save(file);
-                return;
+                    if (versionUuid !== uuid && newest?.uuid !== uuid) return;
+                    await cancelVersion(transaction, version);
+                });
             }),
         );
-    }
-
-    /**
-     * Discards `canceledVersion` and re-activates the newest remaining version
-     * of `file`, removing the partially uploaded bytes from storage.
-     */
-    private async rollBackToPreviousVersion(
-        file: FileEntity,
-        canceledVersion: FileVersionEntity,
-    ): Promise<void> {
-        await this.fileRepository.manager.transaction(async (manager) => {
-            const previousVersion = await manager.findOne(FileVersionEntity, {
-                where: {
-                    fileUuid: file.uuid,
-                    versionNumber: LessThan(canceledVersion.versionNumber),
-                },
-                order: { versionNumber: 'DESC' },
-            });
-
-            if (!previousVersion) {
-                file.state = FileState.CANCELED;
-                await manager.save(FileEntity, file);
-                return;
-            }
-
-            file.activeVersion = previousVersion;
-            file.activeVersionUuid = previousVersion.uuid;
-            await manager.save(FileEntity, file);
-            await manager.softRemove(FileVersionEntity, canceledVersion);
-        });
-
-        await this.dataStorage.deleteFile(canceledVersion.uuid).catch(() => {
-            logger.warn(
-                `Canceled version ${canceledVersion.uuid} of file ${file.uuid} was not in storage`,
-            );
-        });
     }
 
     private async canCancelUpload(
@@ -911,38 +1304,6 @@ export class FileLifecycleService implements OnModuleInit {
                 rights: MoreThanOrEqual(AccessGroupRights.WRITE),
             },
         });
-    }
-
-    /**
-     * Removes the stored bytes of every version of the given files. Each
-     * version owns its own storage object, so deleting only the active one
-     * would orphan the bytes of the superseded versions.
-     */
-    private async deleteVersionsFromStorage(
-        manager: EntityManager,
-        files: FileEntity[],
-    ): Promise<void> {
-        if (files.length === 0) return;
-
-        const versions = await manager.find(FileVersionEntity, {
-            where: { fileUuid: In(files.map((file) => file.uuid)) },
-            withDeleted: true,
-        });
-
-        const storageUuids = new Set([
-            ...files.map((file) => file.storageUuid),
-            ...versions.map((version) => version.uuid),
-        ]);
-
-        await Promise.all(
-            [...storageUuids].map(async (storageUuid) => {
-                await this.dataStorage.deleteFile(storageUuid).catch(() => {
-                    logger.error(
-                        `File ${storageUuid} not found in storage, deleting from database only!`,
-                    );
-                });
-            }),
-        );
     }
 
     async deleteMultiple(
@@ -999,13 +1360,12 @@ export class FileLifecycleService implements OnModuleInit {
                     },
                 );
 
-                await this.deleteVersionsFromStorage(
-                    transactionalEntityManager,
-                    files,
-                );
-
                 await transactionalEntityManager.softDelete(
                     FileEntity,
+                    uniqueDatabaseFilesUuids,
+                );
+                await schedulePurgeOfFiles(
+                    transactionalEntityManager,
                     uniqueDatabaseFilesUuids,
                 );
             },

@@ -8,8 +8,13 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Repository } from 'typeorm';
 
-import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
-import { saveActiveVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
+    buildFile,
+    findFileOfVersion,
+    insertFile,
+    saveVersionContent,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { settleVersion } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -47,18 +52,25 @@ export class FileIngestionService {
         private queueRepo: Repository<IngestionJobEntity>,
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
-        @InjectQueue('trigger-queue')
-        private readonly triggerQueue: Queue,
+        @InjectQueue('trigger-queue') private readonly triggerQueue: Queue,
     ) {}
 
     /**
-     * Announces a corrupted file so that `CORRUPTED_FILE` triggers - the
-     * automatic MCAP recovery among them - get a chance to run. Failing to
-     * enqueue must not fail the ingestion itself, which has already recorded
-     * the corruption.
+     * Announces a corrupted file so that `CORRUPTED_FILE` triggers, the
+     * automatic MCAP recovery among them, get a chance to run.
+     *
+     * Only the current version counts: a corrupted new version never becomes
+     * current, so the file still reads fine. Versions an action uploaded are
+     * skipped like in `settle`, or a recovery that produced another broken
+     * file would start itself again. Failing to enqueue must not fail the
+     * ingestion, which has already recorded the corruption.
      */
     private async announceCorruption(file: FileEntity): Promise<void> {
+        const version = file.activeVersion;
+        if (!version || version.uploadedByAction) return;
         try {
+            const current = await this.fileRepo.findOneBy({ uuid: file.uuid });
+            if (current?.activeVersionUuid !== version.uuid) return;
             await this.triggerQueue.add('fileEvent', {
                 fileUuid: file.uuid,
                 event: TriggerEvent.CORRUPTED,
@@ -74,9 +86,9 @@ export class FileIngestionService {
         queueItem: IngestionJobEntity,
         strategy: FileSourceStrategy,
     ): Promise<void> {
-        let primaryFile: FileEntity | undefined;
         await this.runWithWorkspace(
             async (workDirectory: string): Promise<void> => {
+                let file: FileEntity | null = null;
                 try {
                     const fileData = await this.downloadAndHash(
                         queueItem,
@@ -84,10 +96,26 @@ export class FileIngestionService {
                         workDirectory,
                     );
 
-                    primaryFile = await this.createAndSaveFileEntity(
+                    const primaryFile = await this.createAndSaveFileEntity(
                         queueItem,
                         fileData,
                     );
+
+                    file = primaryFile;
+                    if (primaryFile === null) {
+                        logger.warn(
+                            `File ${queueItem.identifier} was deleted while job ` +
+                                `${queueItem.uuid} was still ingesting, discarding it`,
+                        );
+                        await this.updateQueueState(
+                            queueItem,
+                            QueueState.CANCELED,
+                        );
+                        return;
+                    }
+
+                    // the content is what counts, not what the client said
+                    primaryFile.hash = fileData.hash;
 
                     await this.ensureFileIsInS3(
                         queueItem,
@@ -95,24 +123,28 @@ export class FileIngestionService {
                         fileData.filePath,
                     );
 
-                    const isValid = await MagicNumberValidator.validate(
-                        fileData.filePath,
-                        primaryFile.type,
-                    );
+                    const validationResult =
+                        await MagicNumberValidator.validate(
+                            fileData.filePath,
+                            primaryFile.type,
+                        );
 
-                    if (!isValid) {
-                        const cause = `Magic number validation failed for ${primaryFile.filename} (${primaryFile.type})`;
-                        logger.warn(cause);
+                    if (!validationResult.valid) {
+                        logger.warn(
+                            `Magic number validation failed for ${primaryFile.filename} (${primaryFile.type})`,
+                        );
                         primaryFile.state = FileState.CORRUPTED;
-                        primaryFile.state_cause = cause;
-                        await saveActiveVersion(
+                        primaryFile.stateComment =
+                            validationResult.error ??
+                            'Magic number validation failed';
+                        await saveVersionContent(
                             this.fileRepo.manager,
                             primaryFile,
                         );
+                        await this.settle(primaryFile);
                         await this.updateQueueState(
                             queueItem,
                             QueueState.CORRUPTED,
-                            cause,
                         );
                         await this.announceCorruption(primaryFile);
                         return;
@@ -125,6 +157,24 @@ export class FileIngestionService {
                         workDirectory,
                     );
 
+                    // Only BAG, MCAP and DB3 have a handler, and only a
+                    // handler promotes the entity out of UPLOADING. Uploads
+                    // are promoted by the upload confirmation, but a Drive
+                    // import of any other type (YAML, TUM, SVO2, MD, CSV)
+                    // would otherwise stay UPLOADING forever: invisible to
+                    // the preview, skipped by `klein download`, and excluded
+                    // from the healthy-state queries. Handlers that fail set
+                    // a terminal state and rethrow, so reaching this point
+                    // still marked UPLOADING means ingestion succeeded.
+                    if (primaryFile.state === FileState.UPLOADING) {
+                        primaryFile.state = FileState.OK;
+                    }
+                    await saveVersionContent(
+                        this.fileRepo.manager,
+                        primaryFile,
+                    );
+                    await this.settle(primaryFile);
+
                     await this.updateQueueState(
                         queueItem,
                         QueueState.COMPLETED,
@@ -132,25 +182,15 @@ export class FileIngestionService {
                 } catch (error: unknown) {
                     const errorMessage = String(error);
                     logger.error(`Failed to ingest file: ${errorMessage}`);
-                    if (primaryFile) {
-                        if (primaryFile.state === FileState.OK) {
-                            primaryFile.state = FileState.ERROR;
-                        }
-                        primaryFile.state_cause ??= errorMessage;
-                        try {
-                            await saveActiveVersion(
-                                this.fileRepo.manager,
-                                primaryFile,
-                            );
-                        } catch {
-                            // ignore save failure during error handling
-                        }
-
+                    // it may not even have been downloaded
+                    file ??= await this.findUploadedFile(queueItem);
+                    if (file) {
+                        await this.failNewVersion(file, errorMessage);
                         // A handler that could not read the bytes marks the
-                        // file corrupted rather than errored, and that is what
-                        // the recovery triggers listen for.
-                        if (primaryFile.state === FileState.CORRUPTED) {
-                            await this.announceCorruption(primaryFile);
+                        // file corrupted rather than errored, and that is
+                        // what the recovery triggers listen for.
+                        if (file.state === FileState.CORRUPTED) {
+                            await this.announceCorruption(file);
                         }
                     }
                     await this.updateQueueState(
@@ -162,6 +202,57 @@ export class FileIngestionService {
                 }
             },
         );
+    }
+
+    /**
+     * Makes a new version current now that it was read, and lets triggers know.
+     * Versions an action uploaded start no actions, or an action that writes
+     * to the file it was started for would never stop.
+     */
+    private async settle(file: FileEntity): Promise<void> {
+        const version = file.activeVersion;
+        if (!version) return;
+        const becameCurrent = await settleVersion(
+            this.fileRepo.manager,
+            version.uuid,
+        );
+        if (!becameCurrent || version.uploadedByAction) return;
+        await this.triggerQueue.add('fileEvent', {
+            fileUuid: file.uuid,
+            event: TriggerEvent.NEW_VERSION,
+        });
+    }
+
+    private async findUploadedFile(
+        queueItem: IngestionJobEntity,
+    ): Promise<FileEntity | null> {
+        // the identifier of a Drive import is not an uuid
+        if (queueItem.location === FileLocation.DRIVE) return null;
+        return findFileOfVersion(this.fileRepo.manager, queueItem.identifier);
+    }
+
+    /**
+     * A new version that could not be read is left next to the current one,
+     * with the reason. Files keep their own error handling.
+     */
+    private async failNewVersion(
+        file: FileEntity,
+        errorMessage: string,
+    ): Promise<void> {
+        const version = file.activeVersion;
+        if (!version || version.versionNumber === 1) return;
+        if (file.state === FileState.OK) {
+            file.state = FileState.ERROR;
+            file.stateComment = errorMessage.slice(0, 1000);
+        }
+        try {
+            await saveVersionContent(this.fileRepo.manager, file);
+            await this.settle(file);
+        } catch (error: unknown) {
+            logger.error(
+                `Could not record the failure of ${file.filename}: ${String(error)}`,
+            );
+        }
     }
 
     private async downloadAndHash(
@@ -176,17 +267,24 @@ export class FileIngestionService {
         queueItem.displayName = source.filename;
         await this.queueRepo.save(queueItem);
 
-        const downloadPath = path.join(workDirectory, source.filename);
+        // Drive file names are user-controlled and, unlike a filesystem, Drive
+        // allows separators in them, so joining one straight onto the workspace
+        // path lets a name such as `../../x` write outside the workspace.
+        const downloadPath = path.join(
+            workDirectory,
+            path.basename(source.filename),
+        );
 
-        const taggingKey = source.storageUuid ?? queueItem.identifier;
         // Start Tagging in the Background
         const taggingPromise = this.dataStorage
-            .addTags(taggingKey, {
+            .addTags(queueItem.identifier, {
                 missionUuid: queueItem.mission?.uuid ?? '',
                 projectUuid: queueItem.mission?.project?.uuid ?? '',
                 filename: source.filename,
             })
-            .then(() => logger.debug(`File Tags added for ${taggingKey}`))
+            .then(() =>
+                logger.debug(`File Tags added for ${queueItem.identifier}`),
+            )
             .catch((error: unknown) =>
                 logger.warn(
                     `Failed to add tags during download: ${String(error)}`,
@@ -214,26 +312,28 @@ export class FileIngestionService {
         };
     }
 
+    /**
+     * Resolves the file entity a job writes its results to. Returns `null` when
+     * the upload it belongs to has been deleted in the meantime, in which case
+     * the job has nothing left to ingest.
+     */
     private async createAndSaveFileEntity(
         queueItem: IngestionJobEntity,
         data: DownloadResult,
-    ): Promise<FileEntity> {
-        let existingFile;
-
+    ): Promise<FileEntity | null> {
         // Drive Files do not have a UUID identifier, so we cannot verify existence by UUID.
-        // For standard uploads, the identifier IS the UUID.
+        // For standard uploads, the identifier is the uuid of the uploaded
+        // version, which need not be the active one anymore.
         if (queueItem.location !== FileLocation.DRIVE) {
-            existingFile = await this.fileRepo.findOne({
-                where: [
-                    { uuid: queueItem.identifier },
-                    { activeVersionUuid: queueItem.identifier },
-                ],
-                relations: { activeVersion: true },
-            });
-        }
-
-        if (existingFile) {
-            return existingFile;
+            // The row is created up front and resolved again by the source
+            // strategy, so it existed when the download started. A miss here
+            // means it was soft-deleted while we were downloading; re-creating
+            // it would resurrect the deleted upload as a new row whose object
+            // is already gone from storage.
+            return await findFileOfVersion(
+                this.fileRepo.manager,
+                queueItem.identifier,
+            );
         }
 
         const isBag = data.filename.endsWith('.bag');
@@ -243,6 +343,9 @@ export class FileIngestionService {
         const isTum = data.filename.endsWith('.tum');
         const isYaml =
             data.filename.endsWith('.yaml') || data.filename.endsWith('.yml');
+        const isMarkdown = data.filename.endsWith('.md');
+        const isCsv = data.filename.endsWith('.csv');
+        const isLog = data.filename.endsWith('.log');
 
         let type = FileType.MCAP;
         if (isBag) type = FileType.BAG;
@@ -251,30 +354,24 @@ export class FileIngestionService {
         if (isSvo2) type = FileType.SVO2;
         if (isTum) type = FileType.TUM;
         if (isYaml) type = FileType.YAML;
+        if (isMarkdown) type = FileType.MD;
+        if (isCsv) type = FileType.CSV;
+        if (isLog) type = FileType.LOG;
 
-        // `create()` only copies mapped columns, and everything below the
-        // filename now lives on the version, so the version is built by hand
-        // and saved along with the file through the `activeVersion` cascade.
-        const entity = this.fileRepo.create({
-            mission: queueItem.mission,
+        const entity = buildFile({
+            ...(queueItem.mission ? { mission: queueItem.mission } : {}),
             filename: data.filename,
-            creator: queueItem.creator,
-        } as FileEntity);
-
-        entity.activeVersion = this.fileRepo.manager.create(FileVersionEntity, {
-            versionNumber: 1,
+            ...(queueItem.creator ? { creator: queueItem.creator } : {}),
             date: new Date(),
             size: data.size,
             type,
             state: FileState.UPLOADING,
             hash: data.hash,
-            origin:
-                queueItem.location === FileLocation.DRIVE
-                    ? FileOrigin.GOOGLE_DRIVE
-                    : FileOrigin.UPLOAD,
+            // only Drive jobs reach this point, uploads return above
+            origin: FileOrigin.GOOGLE_DRIVE,
         });
 
-        return await this.fileRepo.save(entity);
+        return await insertFile(this.fileRepo.manager, entity);
     }
 
     private async ensureFileIsInS3(

@@ -3,6 +3,7 @@ import {
     BooleanValidate,
     DateStringValidate,
     metadataApplier,
+    normalizeUuid,
     NumberValidate,
     StringArrayValidate,
     StringValidate,
@@ -36,7 +37,7 @@ export const QueryUUID = (
                 );
             });
 
-            return value as string;
+            return normalizeUuid(value as string);
         },
         metadataApplier(
             parameterName,
@@ -73,7 +74,7 @@ export const QueryOptionalUUID = (
                 );
             });
 
-            return value as string;
+            return normalizeUuid(value as string);
         },
         metadataApplier(
             parameterName,
@@ -274,7 +275,7 @@ export const QueryOptionalUUIDArray = (
                 );
             });
 
-            return value as string[];
+            return (value as string[]).map((uuid) => normalizeUuid(uuid));
         },
         metadataApplier(
             parameterName,
@@ -319,7 +320,7 @@ export const QueryUUIDArray = (
                 );
             });
 
-            return value as string[];
+            return (value as string[]).map((uuid) => normalizeUuid(uuid));
         },
         metadataApplier(
             parameterName,
@@ -747,6 +748,11 @@ export const QuerySkip = (
 
             if (value < 0) {
                 throw new BadRequestException('QuerySkip is too small');
+            }
+
+            // Postgres' OFFSET is a bigint; larger values fail the query
+            if (value > Number.MAX_SAFE_INTEGER) {
+                throw new BadRequestException('QuerySkip is too large');
             }
 
             const object = plainToInstance(NumberValidate, { value });

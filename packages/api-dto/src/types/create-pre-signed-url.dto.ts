@@ -1,5 +1,9 @@
 import { FileSource } from '@kleinkram/shared';
-import { IsNoValidUUID, IsValidFileName } from '@kleinkram/validation';
+import {
+    IsNoValidUUID,
+    IsValidFileName,
+    NormalizeUuid,
+} from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     IsEnum,
@@ -24,6 +28,7 @@ export class CreatePreSignedURLSDto {
         description:
             'UUID of the mission for which to generate temporary access',
     })
+    @NormalizeUuid()
     missionUUID!: string;
 
     @IsEnum(FileSource)

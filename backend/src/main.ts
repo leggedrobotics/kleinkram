@@ -2,6 +2,7 @@ import environment from '@kleinkram/backend-common/environment';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { Request } from 'express';
 import 'reflect-metadata';
 import { AppModule } from './app.module';
 import { AuthFlowExceptionRedirectFilter } from './routing/filters/auth-flow-exception';
@@ -15,6 +16,7 @@ import logger, { NestLoggerWrapper } from './logger';
 import { GlobalErrorFilter } from './routing/filters/global-error-filter';
 import { GlobalResponseValidationInterceptor } from './routing/interceptors/output-validation';
 import { AddVersionInterceptor } from './routing/interceptors/version-injector';
+import { responseCompression } from './routing/middlewares/response-compression';
 
 interface ExpressLayer {
     route?: {
@@ -69,6 +71,19 @@ async function bootstrap(): Promise<void> {
 
     app.useBodyParser('json', { limit: '50mb' });
 
+    /**
+     * Compress responses in the application rather than relying on a reverse
+     * proxy, so every deployment benefits. Set API_COMPRESSION_ENABLED=false
+     * when a proxy in front of the API already compresses.
+     */
+    if (environment.API_COMPRESSION_ENABLED) {
+        app.use(responseCompression());
+    } else {
+        logger.info(
+            'Response compression is disabled (API_COMPRESSION_ENABLED=false)',
+        );
+    }
+
     app.useGlobalInterceptors(new AddVersionInterceptor());
     app.use(cookieParser());
     app.useGlobalFilters(new AuthFlowExceptionRedirectFilter());
@@ -83,12 +98,27 @@ async function bootstrap(): Promise<void> {
             },
         }),
     );
-    app.enableCors({
-        origin: [environment.FRONTEND_URL, environment.DOCS_URL],
-        methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-        preflightContinue: false,
-        credentials: true,
-        optionsSuccessStatus: 204,
+    // The signed Foxglove file links are fetched by the Foxglove web app, so
+    // its preflight requests have to be answered for that route as well.
+    const foxgloveOrigins = [
+        'https://app.foxglove.dev',
+        'https://embed.foxglove.dev',
+    ];
+    app.enableCors((request: Request, callback) => {
+        const isFoxgloveRoute = request.url.startsWith(
+            '/integrations/foxglove/',
+        );
+        callback(null, {
+            origin: isFoxgloveRoute
+                ? foxgloveOrigins
+                : [environment.FRONTEND_URL, environment.DOCS_URL],
+            methods: isFoxgloveRoute
+                ? 'GET,HEAD'
+                : 'GET,HEAD,PUT,PATCH,POST,DELETE',
+            preflightContinue: false,
+            credentials: !isFoxgloveRoute,
+            optionsSuccessStatus: 204,
+        });
     });
 
     app.useGlobalFilters(new GlobalErrorFilter());

@@ -9,6 +9,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
 import { IsUUID, validateOrReject } from 'class-validator';
 import { metadataApplier } from './metadata-applier';
+import { NormalizeUuid, normalizeUuid } from './uuid-transform';
 import {
     OptionalStringValidate,
     SourceValidate,
@@ -19,6 +20,7 @@ import {
 export function ApiUUIDProperty(description = 'UUID'): PropertyDecorator {
     return applyDecorators(
         IsUUID(),
+        NormalizeUuid(),
         ApiProperty({
             description,
             type: 'string',
@@ -38,7 +40,7 @@ export const BodyUUID = (parameterName: string, parameterDescription: string) =>
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const request = context.switchToHttp().getRequest();
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = request.body[data];
+            const value = request.body?.[data];
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const object = plainToInstance(UUIDValidate, { value });
             await validateOrReject(object as object).catch(() => {
@@ -48,7 +50,7 @@ export const BodyUUID = (parameterName: string, parameterDescription: string) =>
             });
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-            return value;
+            return normalizeUuid(value);
         },
         metadataApplier(
             parameterName,
@@ -68,7 +70,7 @@ export const BodyString = (
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const request = context.switchToHttp().getRequest();
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = request.body[data];
+            const value = request.body?.[data];
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const object = plainToInstance(StringValidate, { value });
@@ -100,7 +102,7 @@ export const BodyOptionalString = (
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const request = context.switchToHttp().getRequest();
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = request.body[data];
+            const value = request.body?.[data];
 
             if (value === undefined) return;
 
@@ -134,7 +136,7 @@ export const BodyOptionalSource = (
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const request = context.switchToHttp().getRequest();
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = request.body[data];
+            const value = request.body?.[data];
 
             if (value === undefined) return;
 
@@ -168,7 +170,7 @@ export const BodyNotNull = (
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const request = context.switchToHttp().getRequest();
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = request.body[data];
+            const value = request.body?.[data];
 
             if (value === undefined || value === null) {
                 throw new BadRequestException('Parameter is empty');
@@ -195,7 +197,7 @@ export const BodyUUIDArray = (
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const request = context.switchToHttp().getRequest();
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = request.body[data];
+            const value = request.body?.[data];
 
             if (!Array.isArray(value)) {
                 throw new BadRequestException('Parameter is not an array');
@@ -211,8 +213,7 @@ export const BodyUUIDArray = (
                 });
             }
 
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-            return value;
+            return value.map((uuid: unknown) => normalizeUuid(uuid));
         },
         metadataApplier(
             parameterName,

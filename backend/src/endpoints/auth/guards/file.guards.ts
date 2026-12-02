@@ -9,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { BaseGuard } from './base.guards';
+import { readUuidArray } from './body-fields';
 
 interface FileBody {
     fileUUIDs?: string[];
@@ -71,9 +72,9 @@ export class MoveFilesGuard extends BaseGuard {
 
         // `PATCH /files`: both the moved files and the target mission are only
         // ever read from the request body.
-        const body = request.body as FileBody;
-        const fileUUIDs = body.fileUUIDs;
-        const missionUUID = body.missionUUID;
+        const body = request.body as FileBody | undefined;
+        const fileUUIDs = readUuidArray(body, 'fileUUIDs');
+        const missionUUID = body?.missionUUID;
 
         if (!fileUUIDs || fileUUIDs.length === 0 || !missionUUID) {
             return false; // Deny access if required parameters not provided
@@ -89,6 +90,48 @@ export class MoveFilesGuard extends BaseGuard {
         );
 
         if (!canDeleteFiles) {
+            return false;
+        }
+        return this.missionGuardService.canAccessMission(
+            user,
+            missionUUID,
+            AccessGroupRights.CREATE,
+        );
+    }
+}
+
+@Injectable()
+export class CopyFilesGuard extends BaseGuard {
+    constructor(
+        private fileGuardService: FileGuardService,
+        private missionGuardService: MissionGuardService,
+    ) {
+        super();
+    }
+
+    async canActivate(context: ExecutionContext): Promise<boolean> {
+        const { user, apiKey, request } = await this.getUser(context);
+
+        // `POST /files/copy`: both the copied files and the target mission are only
+        // ever read from the request body.
+        const body = request.body as FileBody | undefined;
+        const fileUUIDs = readUuidArray(body, 'fileUUIDs');
+        const missionUUID = body?.missionUUID;
+
+        if (!fileUUIDs || fileUUIDs.length === 0 || !missionUUID) {
+            return false; // Deny access if required parameters not provided
+        }
+
+        if (apiKey) {
+            throw new UnauthorizedException('CLI Keys cannot copy files');
+        }
+        const canReadFiles = await this.fileGuardService.canAccessFiles(
+            user,
+            fileUUIDs,
+            AccessGroupRights.READ,
+        );
+
+        if (!canReadFiles) {
             return false;
         }
         return this.missionGuardService.canAccessMission(

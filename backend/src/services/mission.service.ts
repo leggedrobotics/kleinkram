@@ -13,11 +13,13 @@ import {
     MissionsDto,
     MissionWithFilesDto,
 } from '@kleinkram/api-dto';
+import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
+import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
+import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
-import { TagTypeEntity } from '@kleinkram/backend-common/entities/tagType/tag-type.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { UserRole } from '@kleinkram/shared';
+import { ActionState, UserRole } from '@kleinkram/shared';
 import {
     ConflictException,
     ForbiddenException,
@@ -25,9 +27,11 @@ import {
     Injectable,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Not, Repository } from 'typeorm';
+import { Brackets, ILike, Not, Repository } from 'typeorm';
 import logger from '../logger';
+import { isEmptyMetadataValue } from './metadata-values';
 import { MetadataService } from './metadata.service';
+import { updateStorageTags } from './storage-tags';
 import { UserService } from './user.service';
 import {
     addFileStats,
@@ -37,7 +41,32 @@ import {
 } from './utilities';
 
 import { SortOrder } from '@kleinkram/api-dto';
+import {
+    contentDisposition,
+    OPAQUE_CONTENT_TYPE,
+} from '@kleinkram/backend-common/modules/storage/response-headers';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+
+/**
+ * Number of files of a mission, same definition as the `fileCount` of
+ * {@link addFileStats}, so that the sort order matches the displayed value.
+ */
+const MISSION_FILE_COUNT_SQL = `(SELECT COUNT(file.uuid) FROM file_entity file WHERE file."missionUuid" = "mission"."uuid")`;
+
+/**
+ * Total file size of a mission, same definition as the `fileSize` of
+ * {@link addFileStats}.
+ */
+const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(version.size), 0) FROM file_entity file JOIN file_version_entity version ON version.uuid = file."activeVersionUuid" WHERE file."missionUuid" = "mission"."uuid")`;
+
+/**
+ * Number of metadata types required by the project of a mission that are not
+ * set on the mission, i.e. what the "Metadata Verification" column shows.
+ */
+const MISSION_MISSING_METADATA_SQL = `(SELECT COUNT(*) FROM metadata_type_projects_project required
+    JOIN metadata_type requiredType ON requiredType.uuid = required."metadataTypeUuid" AND requiredType."deletedAt" IS NULL
+    WHERE required."projectUuid" = "mission"."projectUuid"
+    AND NOT EXISTS (SELECT 1 FROM metadata setMetadata WHERE setMetadata."missionUuid" = "mission"."uuid" AND setMetadata."metadataTypeUuid" = required."metadataTypeUuid" AND setMetadata."deletedAt" IS NULL))`;
 
 const FIND_MANY_SORT_KEYS = {
     name: 'mission.name',
@@ -47,7 +76,33 @@ const FIND_MANY_SORT_KEYS = {
     creatorName: 'creator.name',
     createdAt: 'mission.createdAt',
     updatedAt: 'mission.updatedAt',
+    filesCount: MISSION_FILE_COUNT_SQL,
+    size: MISSION_SIZE_SQL,
+    missingMetadata: MISSION_MISSING_METADATA_SQL,
 };
+
+/**
+ * Orders the missions of a page like the (already sorted and paginated) ids
+ * they were fetched by, so that the sorting only has to happen once.
+ */
+const sortLikeIds = (
+    missions: MissionEntity[],
+    ids: string[],
+): MissionEntity[] => {
+    const position = new Map(ids.map((id, index) => [id, index]));
+    // eslint-disable-next-line unicorn/no-array-sort
+    return [...missions].sort(
+        (a, b) => (position.get(a.uuid) ?? 0) - (position.get(b.uuid) ?? 0),
+    );
+};
+
+/** States of an action that hasn't finished yet. */
+const RUNNING_ACTION_STATES = [
+    ActionState.PENDING,
+    ActionState.STARTING,
+    ActionState.PROCESSING,
+    ActionState.STOPPING,
+];
 
 @Injectable()
 export class MissionService {
@@ -76,29 +131,45 @@ export class MissionService {
         const project = await this.projectRepository.findOneOrFail({
             where: { uuid: createMission.projectUUID },
             relations: {
-                requiredTags: true,
+                requiredMetadataTypes: true,
             },
         });
-        if (!createMission.ignoreTags) {
-            const missingTags = project.requiredTags.filter(
-                (tagType: TagTypeEntity) =>
-                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                    createMission.tags[tagType.uuid] === undefined &&
-                    createMission.tags[tagType.uuid] === '' &&
-                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                    createMission.tags[tagType.uuid] === null,
+
+        // `tags` / `ignoreTags` are deprecated aliases kept for old clients;
+        // the canonical fields win when both are given.
+        // An empty or whitespace-only value means "not set", as when a
+        // mission's metadata is saved later: it is not written and does not
+        // satisfy a requirement.
+        // The keys are metadata type UUIDs; the database returns them in
+        // lowercase, so they are compared in lowercase.
+        const metadata = Object.fromEntries(
+            Object.entries(createMission.metadata ?? createMission.tags ?? {})
+                .filter(([, value]) => !isEmptyMetadataValue(value))
+                .map(([key, value]) => [key.toLowerCase(), value]),
+        );
+        const ignoreMissingMetadata =
+            createMission.ignoreMissingMetadata ??
+            createMission.ignoreTags ??
+            false;
+
+        if (!ignoreMissingMetadata) {
+            const missingMetadataTypes = project.requiredMetadataTypes.filter(
+                (metadataType: MetadataTypeEntity) =>
+                    !(metadataType.uuid in metadata),
             );
-            if (missingTags.length > 0) {
-                const missingTagNames = missingTags
-                    .map((tagType: TagTypeEntity) => tagType.name)
+            if (missingMetadataTypes.length > 0) {
+                const missingNames = missingMetadataTypes
+                    .map(
+                        (metadataType: MetadataTypeEntity) => metadataType.name,
+                    )
                     .join(', ');
                 throw new ConflictException(
-                    `All required tags must be provided for the mission. Missing tags: ${
-                        missingTagNames
+                    `All required metadata must be provided for the mission. Missing metadata: ${
+                        missingNames
                     }`,
                 );
             } else {
-                logger.info('All required tags are provided');
+                logger.info('All required metadata is provided');
             }
         }
 
@@ -117,6 +188,10 @@ export class MissionService {
             );
         }
 
+        // every value is checked before the mission is saved, so a bad value
+        // can't leave a half-created mission behind
+        await this.metadataService.validateValues(metadata);
+
         const mission = this.missionRepository.create({
             name: createMission.name,
             project: project,
@@ -124,15 +199,13 @@ export class MissionService {
         });
         const newMission = await this.missionRepository.save(mission);
         await Promise.all(
-            Object.entries(createMission.tags).map(
-                async ([tagTypeUUID, value]) => {
-                    return this.metadataService.addTagType(
-                        newMission.uuid,
-                        tagTypeUUID,
-                        value,
-                    );
-                },
-            ),
+            Object.entries(metadata).map(async ([metadataTypeUUID, value]) => {
+                return this.metadataService.addMetadata(
+                    newMission.uuid,
+                    metadataTypeUUID,
+                    value,
+                );
+            }),
         );
         return this.missionRepository
             .findOneOrFail({
@@ -140,6 +213,7 @@ export class MissionService {
                 relations: {
                     project: true,
                     creator: true,
+                    metadata: { metadataType: true },
                 },
             })
             .then((m) => missionEntityToFlatDto(m));
@@ -150,13 +224,13 @@ export class MissionService {
             where: { uuid },
             relations: {
                 project: {
-                    requiredTags: true,
+                    requiredMetadataTypes: true,
                 },
 
                 creator: true,
 
-                tags: {
-                    tagType: true,
+                metadata: {
+                    metadataType: true,
                 },
 
                 files: {
@@ -182,8 +256,8 @@ export class MissionService {
             where: { uuid: userUuid },
         });
 
-        const requestedMissionUuids =
-            query.missionUuids ?? (query.uuid ? [query.uuid] : []);
+        // `uuid` is the backwards-compatible *project* filter, not a mission.
+        const requestedMissionUuids = query.missionUuids ?? [];
 
         if (apiKeyMissionUuid !== undefined) {
             const foreignMissionUuids = requestedMissionUuids.filter(
@@ -203,8 +277,8 @@ export class MissionService {
             .select('mission.uuid')
             .leftJoin('mission.project', 'project')
             .leftJoin('mission.creator', 'creator')
-            .leftJoin('mission.tags', 'tag')
-            .leftJoin('tag.tagType', 'tagType');
+            .leftJoin('mission.metadata', 'metadata')
+            .leftJoin('metadata.metadataType', 'metadataType');
 
         if (apiKeyMissionUuid !== undefined) {
             idQuery.andWhere('mission.uuid = :apiKeyMissionUuid', {
@@ -264,8 +338,12 @@ export class MissionService {
         // across LIMIT/OFFSET pages.
         idQuery.addOrderBy('mission.uuid', 'ASC');
 
-        // Get distinct mission UUIDs
-        idQuery.groupBy('mission.uuid');
+        // Get distinct mission UUIDs. Project and creator are grouped as well
+        // (one of each per mission), so that their columns can be sorted by.
+        idQuery
+            .groupBy('mission.uuid')
+            .addGroupBy('project.uuid')
+            .addGroupBy('creator.uuid');
 
         // Get count before pagination
         const count = await idQuery.getCount();
@@ -294,7 +372,7 @@ export class MissionService {
         );
 
         if (query.minimal) {
-            // Minimal projection logic (does not fetch tags, metadata, file stats)
+            // Minimal projection logic (does not fetch metadata or file stats)
             const dataQuery = this.missionRepository
                 .createQueryBuilder('mission')
                 .leftJoinAndSelect('mission.project', 'project')
@@ -303,15 +381,10 @@ export class MissionService {
                     mappedMissionIds,
                 });
 
-            const sortedQuery = addSort(
-                dataQuery,
-                FIND_MANY_SORT_KEYS,
-                sortField,
-                order,
+            const missions = sortLikeIds(
+                await dataQuery.getMany(),
+                mappedMissionIds,
             );
-            // same tie-breaker as the id query, so the page keeps its order
-            sortedQuery.addOrderBy('mission.uuid', 'ASC');
-            const missions = await sortedQuery.getMany();
 
             return {
                 data: missions.map((element) =>
@@ -328,20 +401,16 @@ export class MissionService {
             .createQueryBuilder('mission')
             .leftJoinAndSelect('mission.project', 'project')
             .leftJoinAndSelect('mission.creator', 'creator')
-            .leftJoinAndSelect('mission.tags', 'tag')
-            .leftJoinAndSelect('tag.tagType', 'tagType')
+            .leftJoinAndSelect('mission.metadata', 'metadata')
+            .leftJoinAndSelect('metadata.metadataType', 'metadataType')
             .where('mission.uuid IN (:...mappedMissionIds)', {
                 mappedMissionIds,
             });
 
-        dataQuery = addSort(dataQuery, FIND_MANY_SORT_KEYS, sortField, order);
-        // same tie-breaker as the id query, so the page keeps its order
-        dataQuery.addOrderBy('mission.uuid', 'ASC');
-
         dataQuery = addFileStats(dataQuery);
 
         const result = await dataQuery.getRawAndEntities();
-        const missions = result.entities;
+        const missions = sortLikeIds(result.entities, mappedMissionIds);
         const rawResults = result.raw;
 
         // Create a map for quick lookup of file stats by mission UUID
@@ -423,9 +492,10 @@ export class MissionService {
 
         if (mission.files === undefined) throw new Error('Files not loaded');
 
+        // the move is saved: tags are best effort from here on
         await Promise.all(
             mission.files.map(async (file) =>
-                this.dataStorage.addTags(file.storageUuid, {
+                updateStorageTags(this.dataStorage, file, {
                     filename: file.filename,
                     missionUuid: missionUUID,
                     projectUuid: projectUUID,
@@ -448,39 +518,106 @@ export class MissionService {
                 'Mission cannot be deleted because it contains files',
             );
         }
-        await this.missionRepository.softRemove(mission);
+
+        await this.missionRepository.manager.transaction(async (manager) => {
+            // Exclusive lock: an action being submitted holds a shared lock
+            // on the mission while it saves, so it is either counted below
+            // or sees afterwards that the mission is gone.
+            await manager.findOne(MissionEntity, {
+                where: { uuid },
+                select: { uuid: true },
+                lock: { mode: 'pessimistic_write' },
+            });
+            // a running action would keep working on a deleted mission
+            // An action counts as running while its state says so, or while
+            // its container started and the worker hasn't recorded its exit:
+            // a cancellation is written before the worker stops the
+            // container, so CANCELLED alone doesn't prove it stopped. A
+            // container is only waited for up to its maximum runtime (plus a
+            // margin), when the janitor kills it, so a crashed worker can't
+            // block the deletion for good.
+            const running = await manager
+                .createQueryBuilder(ActionEntity, 'action')
+                .innerJoin('action.template', 'template')
+                .innerJoin('action.mission', 'actionMission')
+                .where('actionMission.uuid = :uuid', { uuid })
+                .andWhere(
+                    new Brackets((query) => {
+                        query
+                            .where('action.state IN (:...states)', {
+                                states: RUNNING_ACTION_STATES,
+                            })
+                            .orWhere(
+                                new Brackets((container) => {
+                                    container
+                                        .where(
+                                            'action.actionContainerStartedAt IS NOT NULL',
+                                        )
+                                        .andWhere(
+                                            'action.actionContainerExitedAt IS NULL',
+                                        )
+                                        .andWhere(
+                                            `action.actionContainerStartedAt > NOW() - INTERVAL '1 hour' * (COALESCE(action.maxRuntimeHours, template.maxRuntime) + 1)`,
+                                        );
+                                }),
+                            );
+                    }),
+                )
+                .getCount();
+            if (running > 0) {
+                throw new ConflictException(
+                    running === 1
+                        ? '1 action is still running. Cancel it or wait until it finishes.'
+                        : `${running.toString()} actions are still running. Cancel them or wait until they finish.`,
+                );
+            }
+
+            // The triggers belong to the mission and can never fire again:
+            // they are deleted with it. Its actions stay as history and are
+            // hidden together with the mission.
+            await manager.softDelete(ActionTriggerEntity, {
+                mission: { uuid },
+            });
+            await manager.softRemove(mission);
+        });
     }
 
-    async updateTags(
+    async updateMetadata(
         missionUUID: string,
-        tags: Record<string, string>,
+        metadata: Record<string, string>,
     ): Promise<void> {
         const mission = await this.missionRepository.findOneOrFail({
             where: { uuid: missionUUID },
             relations: {
-                tags: {
-                    tagType: true,
+                metadata: {
+                    metadataType: true,
                 },
             },
         });
 
-        if (mission.tags === undefined) throw new Error('Tags not loaded');
+        if (mission.metadata === undefined)
+            throw new Error('Metadata not loaded');
+
+        // check every value first, so a bad one doesn't leave the mission
+        // half updated
+        await this.metadataService.validateValues(metadata);
 
         await Promise.all(
-            Object.entries(tags).map(async ([tagTypeUUID, value]) => {
-                const tag = mission.tags?.find(
-                    (_tag) => _tag.tagType?.uuid === tagTypeUUID,
+            Object.entries(metadata).map(async ([metadataTypeUUID, value]) => {
+                const existing = mission.metadata?.find(
+                    (_metadata) =>
+                        _metadata.metadataType?.uuid === metadataTypeUUID,
                 );
-                if (tag) {
-                    return this.metadataService.updateTagType(
+                if (existing) {
+                    return this.metadataService.updateMetadata(
                         missionUUID,
-                        tagTypeUUID,
+                        metadataTypeUUID,
                         value,
                     );
                 }
-                return this.metadataService.addTagType(
+                return this.metadataService.addMetadata(
                     missionUUID,
-                    tagTypeUUID,
+                    metadataTypeUUID,
                     value,
                 );
             }),
@@ -507,9 +644,8 @@ export class MissionService {
                     f.storageUuid,
                     4 * 60 * 60,
                     {
-                        // set filename in response headers
-                        // eslint-disable-next-line @typescript-eslint/naming-convention
-                        'response-content-disposition': `attachment; filename ="${f.filename}"`,
+                        contentType: OPAQUE_CONTENT_TYPE,
+                        contentDisposition: contentDisposition(f.filename),
                     },
                 ),
             })),
@@ -533,6 +669,7 @@ export class MissionService {
             relations: {
                 project: true,
                 creator: true,
+                metadata: { metadataType: true },
             },
         });
     }

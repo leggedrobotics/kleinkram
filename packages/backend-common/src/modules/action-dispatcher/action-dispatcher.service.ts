@@ -4,12 +4,22 @@ import { ActionEntity } from '@backend-common/entities/action/action.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
 import { WorkerEntity } from '@backend-common/entities/worker/worker.entity';
+import { DependencyUnavailableException } from '@backend-common/exceptions/dependency-unavailable.exception';
 import { addActionQueue } from '@backend-common/scheduling-logic';
-import { ActionState, ActionTriggerSource, UserRole } from '@kleinkram/shared';
+import { transitionAction } from '@backend-common/services/action-state-transition';
+import {
+    ActionSeverity,
+    ActionState,
+    ActionStateCause,
+    ActionTriggerSource,
+    rightsRequiredToRunAction,
+    UserRole,
+} from '@kleinkram/shared';
 import {
     ConflictException,
     Injectable,
     Logger,
+    NotFoundException,
     OnModuleDestroy,
     OnModuleInit,
 } from '@nestjs/common';
@@ -21,6 +31,25 @@ import { Redis } from 'ioredis';
 import { Gauge } from 'prom-client';
 import { EntityManager, LessThan, Repository } from 'typeorm';
 import { AccessControlService } from '../access-control/access-control.service';
+import {
+    LOKI_RETRY_AFTER_SECONDS,
+    LokiHealthService,
+} from '../loki-health/loki-health.service';
+
+/**
+ * Per-run values that are not derivable from the template.
+ *
+ * Only single-file script actions use these today; an ordinary action leaves
+ * them unset and inherits everything from its template.
+ */
+export interface ActionDispatchOverrides {
+    /** Object key of the script to run, see {@link ActionEntity.scriptObject}. */
+    scriptObject?: string;
+    /** Runtime budget in hours; must not exceed the template's. */
+    maxRuntimeHours?: number;
+    /** File the action works on, handed to the container as `KLEINKRAM_FILE_UUID`. */
+    fileUuid?: string;
+}
 
 @Injectable()
 export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
@@ -46,6 +75,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         @InjectMetric('backend_failed_jobs')
         private failedJobs: Gauge,
         private accessControlService: AccessControlService,
+        private lokiHealthService: LokiHealthService,
     ) {}
 
     async onModuleInit(): Promise<void> {
@@ -88,10 +118,9 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         templateUuid: string,
         mission: MissionEntity,
         creator: UserEntity,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        parameters: Record<string, any>,
         triggerSource: ActionTriggerSource = ActionTriggerSource.MANUAL,
         triggerUuid?: string,
+        overrides: ActionDispatchOverrides = {},
     ): Promise<string> {
         const template = await this.actionTemplateRepository.findOneOrFail({
             where: { uuid: templateUuid },
@@ -103,7 +132,9 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                 role: creator.role ?? UserRole.USER,
             },
             mission,
-            template.accessRights,
+            // Running an action is a write operation: Write at least, more if
+            // the template asks for it.
+            rightsRequiredToRunAction(template.accessRights),
         );
 
         if (!canAccess) {
@@ -115,43 +146,67 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
             );
         }
 
-        try {
-            if (process.env.NODE_ENV !== 'test') {
-                const lokiUrl = process.env.LOKI_URL ?? 'http://loki:3100';
-                const { default: axios } = await import('axios');
-                await axios.get(`${lokiUrl}/ready`, { timeout: 2000 });
-            }
-        } catch {
-            this.logger.error('Loki logging system is down or unreachable');
-            throw new ConflictException(
-                'Logging system (Loki) is not available. Please try again later.',
+        // Action logs are only readable through Loki, so a run dispatched while
+        // Loki is down would lose its logs. Reject up front rather than
+        // producing a run nobody can debug.
+        if (!(await this.lokiHealthService.waitUntilReady())) {
+            this.logger.error(
+                'Refusing to dispatch action: Loki is not reachable',
+            );
+            // The retry delay is not spelled out here: it travels in
+            // `Retry-After` and each client renders it in its own words.
+            throw new DependencyUnavailableException(
+                'Loki',
+                'The action log store (Loki) is not ready yet, so this action ' +
+                    'would run without retrievable logs. Nothing is wrong with ' +
+                    'the action itself.',
+                LOKI_RETRY_AFTER_SECONDS,
             );
         }
 
-        const fileUuid =
-            typeof parameters.fileUuid === 'string'
-                ? parameters.fileUuid
-                : undefined;
-
-        let action = this.actionRepository.create({
-            mission,
-            creator,
-            state: ActionState.PENDING,
-            template,
-            triggerSource,
-            triggerUuid,
-            ...(fileUuid ? { fileUuid } : {}),
-        });
-
-        action = await this.actionRepository.save(action);
+        // Deleting a mission locks it exclusively and refuses while an action
+        // runs. The shared lock here orders the two: either the deletion
+        // sees this action, or the action sees the mission is gone.
+        const action = await this.actionRepository.manager.transaction(
+            async (manager) => {
+                const liveMission = await manager.findOne(MissionEntity, {
+                    where: { uuid: mission.uuid },
+                    select: { uuid: true },
+                    lock: { mode: 'pessimistic_read' },
+                });
+                if (!liveMission) {
+                    throw new NotFoundException('Mission not found');
+                }
+                const saved = await manager.save(
+                    manager.create(ActionEntity, {
+                        mission,
+                        creator,
+                        state: ActionState.PENDING,
+                        template,
+                        triggerSource,
+                        triggerUuid,
+                        scriptObject: overrides.scriptObject,
+                        maxRuntimeHours: overrides.maxRuntimeHours,
+                        ...(overrides.fileUuid
+                            ? { fileUuid: overrides.fileUuid }
+                            : {}),
+                    }),
+                );
+                await transitionAction(manager, saved.uuid, {
+                    state: ActionState.PENDING,
+                    cause: { code: ActionStateCause.SUBMITTED },
+                    actorUuid: creator.uuid,
+                });
+                return saved;
+            },
+        );
 
         try {
             const runtimeRequirements = {
                 cpuCores: template.cpuCores,
                 cpuMemory: template.cpuMemory,
                 gpuMemory: template.gpuMemory,
-                maxRuntime: template.maxRuntime,
-                ...parameters,
+                maxRuntime: overrides.maxRuntimeHours ?? template.maxRuntime,
             };
 
             // Try to queue
@@ -190,10 +245,13 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
             return action.uuid;
         } catch (error) {
             this.logger.error(`Failed to queue action ${action.uuid}`, error);
-            await this.actionRepository.update(action.uuid, {
+            // Scheduling may already have said why (no worker with the
+            // hardware); that is more useful than the generic queue error.
+            await transitionAction(this.actionRepository.manager, action.uuid, {
                 state: ActionState.UNPROCESSABLE,
-                // eslint-disable-next-line @typescript-eslint/naming-convention
-                state_cause: 'Resources unavailable or queue error',
+                cause: { code: ActionStateCause.QUEUE_ERROR },
+                unlessIn: [ActionState.UNPROCESSABLE],
+                set: { severity: ActionSeverity.ERROR },
             });
             throw new ConflictException('No worker available');
         }
@@ -201,8 +259,10 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
 
     /**
      * Stops a running action by removing it from the specific worker queue
+     *
+     * @param actorUuid the user who cancelled it, recorded in its history
      */
-    async stopAction(actionRunId: string): Promise<void> {
+    async stopAction(actionRunId: string, actorUuid?: string): Promise<void> {
         let actionIdentifier: string | undefined;
 
         await this.actionRepository.manager.transaction(
@@ -217,9 +277,11 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                 if (action?.worker === undefined)
                     throw new Error('No worker found for this action');
 
-                action.state = ActionState.CANCELLED;
-                action.state_cause = 'Action cancelled by user';
-                await manager.save(action);
+                await transitionAction(manager, action.uuid, {
+                    state: ActionState.CANCELLED,
+                    cause: { code: ActionStateCause.CANCELLED_BY_USER },
+                    actorUuid,
+                });
                 actionIdentifier = action.worker.identifier;
             },
         );
@@ -302,7 +364,9 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                                         action.template?.cpuMemory ?? 512,
                                     gpuMemory: action.template?.gpuMemory ?? -1,
                                     maxRuntime:
-                                        action.template?.maxRuntime ?? 4,
+                                        action.maxRuntimeHours ??
+                                        action.template?.maxRuntime ??
+                                        4,
                                 };
 
                                 this.logger.log(

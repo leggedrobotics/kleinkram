@@ -5,6 +5,26 @@
 
 body {
     overflow-y: scroll;
+
+    /*
+     * Fixed-width (tabular) digits everywhere. Inter's default figures are
+     * proportional: a "1" is narrower than an "8", so a value that ticks
+     * (playback time, frame counter, upload progress, timestamps) changes
+     * width on every update and pushes its neighbours around, and numbers
+     * stacked in a column do not line up. Inter ships the `tnum` feature,
+     * so this costs nothing but a slightly looser "1" in prose.
+     */
+    font-variant-numeric: tabular-nums;
+}
+
+// Phones: clip horizontal overflow on the viewport rather than on
+// `.q-page-container`. Clipping on the container would also cut off the
+// full-bleed sections that break out of the gutter with a negative margin
+// (title-section, footer), leaving a grey strip along both edges.
+@media (max-width: 599px) {
+    body {
+        overflow-x: hidden;
+    }
 }
 
 .q-layout--standard,
@@ -44,10 +64,6 @@ q-page {
 }
 
 @media (max-width: 599px) {
-    .q-page-container {
-        overflow-x: hidden;
-    }
-
     // Quasar's default table cell padding is generous; tighten on phones
     .q-table th,
     .q-table td {
@@ -125,6 +141,64 @@ textarea {
     display: none;
 }
 
+/////////////////////////////////////////////////////////////////
+// Keyboard focus: a visible ring, only for keyboard navigation
+// ($focus / $link-primary), mouse clicks look unchanged
+/////////////////////////////////////////////////////////////////
+
+.q-btn:focus-visible,
+.q-tab:focus-visible,
+.q-checkbox:focus-visible,
+.q-toggle:focus-visible,
+.q-radio:focus-visible,
+.q-chip:focus-visible {
+    outline: 2px solid $link-primary;
+    outline-offset: 2px;
+}
+
+/////////////////////////////////////////////////////////////////
+// Disabled main and danger buttons: solid grey like Carbon,
+// not Quasar's faded colour
+/////////////////////////////////////////////////////////////////
+
+.bg-button-primary.disabled,
+.bg-button-primary:disabled,
+.bg-button-danger.disabled,
+.bg-button-danger:disabled {
+    opacity: 1 !important;
+    color: $text-on-color !important;
+    background-color: $button-disabled !important;
+}
+
+/////////////////////////////////////////////////////////////////
+// Tabs inside dialogs: blue indicator, dark active label
+/////////////////////////////////////////////////////////////////
+
+.base-dialog .q-tab {
+    color: $text-secondary;
+}
+
+.base-dialog .q-tab--active {
+    color: $text-primary;
+}
+
+.base-dialog .q-tab__indicator {
+    color: $button-primary;
+}
+
+/*
+ * Tab panels of a dialog (with BaseDialog's fixed-height): all panels stay
+ * mounted, so a q-form around them validates every step, but only the
+ * active one is shown.
+ */
+.dialog-tab-panel {
+    display: none;
+}
+
+.dialog-tab-panel--active {
+    display: block;
+}
+
 .q-tab,
 .q-tab__content {
     padding: 0;
@@ -151,6 +225,15 @@ textarea {
 
 .q-field--outlined .q-field__control:after {
     color: $border-interactive;
+}
+
+/* An invalid field stays red, also while it has focus */
+.q-field--outlined.q-field--error .q-field__control:before {
+    border-color: $support-error;
+}
+
+.q-field--outlined.q-field--error .q-field__control:after {
+    color: $support-error;
 }
 
 .q-panel {
@@ -219,6 +302,69 @@ label {
     background-color: #e7efff;
 }
 
+/*
+ * A selected row is tinted, but the tint sits close enough to the hover and
+ * stripe colours that scanning a long table for what is selected means
+ * reading each row. The accent bar on the leading edge is the thing the eye
+ * can follow down the column, and it does not depend on telling two pale
+ * backgrounds apart.
+ */
+.q-table tbody tr.selected > td:first-child {
+    position: relative;
+}
+
+.q-table tbody tr.selected > td:first-child::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 3px;
+    background: $border-interactive;
+}
+
+/*
+ * The name cell of a table whose rows drill down a level. The row click
+ * already navigates, but a click handler is not a link: it cannot be
+ * middle-clicked, opened in a new tab, copied as an address, or announced as
+ * a link. This carries the real href while keeping the body text colour —
+ * turning every name blue would repaint the table for an affordance the whole
+ * row already advertises.
+ */
+.kk-row-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.kk-row-link:hover {
+    text-decoration: underline;
+}
+
+/*
+ * A column the user gave a width (see use-table-columns). Long unbroken
+ * values, like timestamped mission names, would otherwise push the column
+ * back open.
+ */
+.q-table .kk-col-sized {
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    text-overflow: ellipsis;
+}
+
+/*
+ * Short values that read wrong when broken over two lines ("56.80 / MB",
+ * a date above its time) and only make rows uneven in height.
+ */
+.q-table td.kk-num,
+.q-table td.kk-nowrap {
+    white-space: nowrap;
+}
+
+/* While a column is dragged wider, the cursor must not flicker or select */
+body.kk-col-resizing,
+body.kk-col-resizing * {
+    cursor: col-resize !important;
+    user-select: none !important;
+}
+
 .help-text {
     color: $text-secondary;
     font-size: 14px;
@@ -254,4 +400,105 @@ label {
     .q-field__control {
         background-color: $layer-01 !important;
     }
+}
+
+/////////////////////////////////////////////////////////////////
+// Dropdown options of q-select (role="option"): grey hover and
+// keyboard highlight; in single-choice selects the chosen option is
+// a light blue row with blue text instead of Quasar's red tint.
+// Multi-selects mark selection with a checkbox (item class
+// multi-option--selected), so they get no blue row.
+/////////////////////////////////////////////////////////////////
+
+.q-menu .q-item[role='option'] {
+    > .q-focus-helper {
+        display: none;
+    }
+
+    &.q-manual-focusable--focused,
+    &.q-focusable:focus-visible {
+        background-color: #e8e8e8;
+    }
+
+    @media (any-hover: hover) {
+        &.q-hoverable:hover {
+            background-color: #e8e8e8;
+        }
+    }
+
+    // $support-info text on a blue-10 row
+    &[aria-selected='true']:not(.multi-option--selected):not(
+            :has(.q-checkbox)
+        ) {
+        color: #0043ce !important;
+        background-color: #edf5ff;
+
+        .q-item__label,
+        .q-icon {
+            color: inherit !important;
+        }
+
+        &.q-manual-focusable--focused,
+        &.q-focusable:focus-visible {
+            background-color: #d0e2ff;
+        }
+
+        @media (any-hover: hover) {
+            &.q-hoverable:hover {
+                background-color: #d0e2ff;
+            }
+        }
+    }
+}
+
+/*
+ * The current item of a menu (the page you are on, the chosen speed) looks
+ * like a selected option, not like Quasar's red `primary`.
+ */
+.q-menu .q-item.q-item--active,
+.q-menu .q-item.q-router-link--active {
+    color: #0043ce; // $support-info
+    background-color: #edf5ff; // blue-10
+
+    .q-item__label,
+    .q-icon {
+        color: inherit;
+    }
+
+    @media (any-hover: hover) {
+        &.q-hoverable:hover {
+            background-color: #d0e2ff;
+        }
+    }
+}
+
+/*
+ * Wraps a disabled dialog button so its q-tooltip (the reason it is
+ * disabled) still shows: a disabled button gets no hover events.
+ */
+.disabled-reason {
+    display: inline-flex;
+}
+
+/////////////////////////////////////////////////////////////////
+// Form fields in dialogs: label 4px above its input, hint or error
+// 4px below it and aligned with it, 24px to the next field's label
+/////////////////////////////////////////////////////////////////
+
+.base-dialog__content label {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.base-dialog__content .q-field__bottom {
+    padding: 4px 0 0;
+}
+
+.base-dialog__content .q-field + label,
+.base-dialog__content .q-field + .q-field,
+.base-dialog__content .q-field + .q-toggle,
+.base-dialog__content .q-field + .field-group,
+.base-dialog__content .field-group + .field-group,
+.base-dialog__content .field-group + label {
+    margin-top: 24px;
 }
