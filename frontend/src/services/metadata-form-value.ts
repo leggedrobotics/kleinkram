@@ -33,7 +33,11 @@ export const toMetadataFormValue = (
         return toDateFieldValue(value);
     }
     // the axios client also turns text that looks like an ISO date into a
-    // `Date`: keep it as ISO text instead of `Mon May 13 2024 …`
-    if (value instanceof Date) return value.toISOString();
+    // `Date`: keep it as ISO text instead of `Mon May 13 2024 …`. Text like
+    // `2024-13-01T00:00:00Z` becomes an invalid `Date`, and `toISOString`
+    // would throw on it
+    if (value instanceof Date && !Number.isNaN(value.getTime())) {
+        return value.toISOString();
+    }
     return String(value);
 };
