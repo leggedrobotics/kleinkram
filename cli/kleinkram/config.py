@@ -189,6 +189,9 @@ def _without_env_override(config: Config) -> Config:
     selected = config.selected_endpoint
     if selected == override.name:
         selected = override.previous_selected_endpoint
+    if selected is not None and selected not in endpoints:
+        # the previously selected host was removed while the override was active
+        selected = next(iter(endpoints), None)
     return Config(config.version, selected, endpoints, credentials)
 
 
@@ -331,7 +334,15 @@ def update_saved_credentials(
     return new
 
 
+def _refuse_changing_overridden_host(config: Config, name: str, command: str) -> None:
+    # the saved host with this name (if any) is hidden by the environment, and
+    # saving would undo the change
+    if config.env_override is not None and name == config.env_override.name:
+        raise EnvOverrideActive(command)
+
+
 def select_endpoint(config: Config, name: str, path: Path = CONFIG_PATH) -> None:
+    _refuse_changing_overridden_host(config, name, "host use")
     if name not in config.endpoints:
         raise ValueError(f"Endpoint {name} not found.")
     config.selected_endpoint = name
@@ -345,6 +356,7 @@ def add_endpoint(config: Config, endpoint: Endpoint, path: Path = CONFIG_PATH) -
 
 
 def remove_endpoint(config: Config, name: str, path: Path = CONFIG_PATH) -> None:
+    _refuse_changing_overridden_host(config, name, "host remove")
     if name not in config.endpoints:
         raise ValueError(f"Host {name} not found.")
     del config.endpoints[name]

@@ -350,3 +350,29 @@ def test_login_and_logout_refuse_while_env_vars_override_config(config_path, set
     assert isinstance(result.exception, EnvOverrideActive)
     assert f"klein {command}" in str(result.exception)
     assert _load_config(path=config_path) == saved
+
+
+def test_removing_the_selected_host_while_env_vars_override_config(config_path, set_endpoint_env):
+    saved = _save_logged_in_config(config_path)
+    add_endpoint(saved, Endpoint("staging", "https://api.staging.org", "https://s3.staging.org"), path=config_path)
+    select_endpoint(saved, "prod", path=config_path)
+
+    config = get_config(path=config_path)
+    remove_endpoint(config, "prod", path=config_path)
+
+    on_disk = _load_config(path=config_path)
+    assert "prod" not in on_disk.endpoints
+    # the removed host is not selected again once the variables are unset
+    assert on_disk.selected_endpoint == "staging"
+
+
+@pytest.mark.parametrize("change", [select_endpoint, remove_endpoint])
+def test_changing_the_overridden_host_is_refused(config_path, set_endpoint_env, change):
+    saved = _save_logged_in_config(config_path)
+    add_endpoint(saved, Endpoint("action", "https://old.example.org", "https://s3.old.example.org"), path=config_path)
+
+    config = get_config(path=config_path)
+    with pytest.raises(EnvOverrideActive):
+        change(config, "action", path=config_path)
+
+    assert _load_config(path=config_path) == saved

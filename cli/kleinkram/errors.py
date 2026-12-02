@@ -86,8 +86,8 @@ class NoEndpointConfigured(Exception):
 
 ENV_OVERRIDE_MESSAGE = (
     "The server is set by KLEINKRAM_API_ENDPOINT and KLEINKRAM_S3_ENDPOINT (and the login by "
-    "KLEINKRAM_API_KEY), so `klein {command}` would not change the saved login. To change the saved "
-    "login instead, first unset these environment variables."
+    "KLEINKRAM_API_KEY), so `klein {command}` would not change the saved config. To change it, "
+    "first unset these environment variables."
 )
 
 
