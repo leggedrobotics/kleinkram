@@ -22,4 +22,16 @@ export class ProjectAccessEntity extends BaseEntity {
         nullable: false,
     })
     project?: ProjectEntity;
+
+    /**
+     * When the access group's access to this project ends. `null` keeps it
+     * until it is removed.
+     *
+     * This is the end of the grant, separate from the end of a membership
+     * (`GroupMembershipEntity.expirationDate`): a member loses access at the
+     * earlier of the two. Expired grants stay in the table, the permission
+     * view ignores them.
+     */
+    @Column({ type: 'timestamp', nullable: true, default: null })
+    expirationDate?: Date | null;
 }

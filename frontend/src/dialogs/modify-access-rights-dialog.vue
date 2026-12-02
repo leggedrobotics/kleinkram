@@ -11,6 +11,7 @@
             <access-rights-manager
                 v-model="modifiableAccessRights"
                 :general-access-disabled="!canChangeGeneralAccess"
+                allow-expiration
             />
         </template>
 

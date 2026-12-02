@@ -1137,7 +1137,7 @@ const openSetExpirationDialog = (agu: GroupMembershipDto): void => {
     $q.dialog({
         component: SetAccessGroupExpirationDialog,
         componentProps: {
-            agu: agu,
+            expirationDate: agu.expirationDate,
             action: (expirationDate: Date | null) =>
                 setAccessGroup({
                     uuid: accessGroup.value?.uuid ?? '',

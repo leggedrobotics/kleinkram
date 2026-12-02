@@ -1,7 +1,9 @@
 <template>
     <AccessRightsTable
         :access-rights="groupAccessRights"
+        :allow-expiration="allowExpiration"
         @update-rights="onUpdateRights"
+        @update-expiration="onUpdateExpiration"
         @remove="onRemoveGroup"
     />
 
@@ -97,20 +99,23 @@ import {
     PUBLIC_ACCESS_RIGHTS,
 } from '@kleinkram/shared';
 import AccessGroupAvatar from 'components/configure-access-rights/access-group-avatar.vue';
+import type { AccessRightRow } from 'components/configure-access-rights/access-right-row';
 import AccessRightsTable from 'components/configure-access-rights/access-rights-table.vue';
 import GeneralAccessSelector from 'components/configure-access-rights/general-access-selector.vue';
 import { useSearchAccessGroup } from 'src/hooks/query-hooks';
 import { getAccessRightDescription } from 'src/services/generic';
 import { computed, ref } from 'vue';
 
-const accessRights = defineModel<DefaultRightDto[]>({ default: () => [] });
+const accessRights = defineModel<AccessRightRow[]>({ default: () => [] });
 
 /**
  * Disables making the project public or restricted again, which needs delete
  * rights on the project.
  */
-const { generalAccessDisabled } = defineProps<{
+const { generalAccessDisabled, allowExpiration } = defineProps<{
     generalAccessDisabled?: boolean;
+    /** Lets entries have an end date ("Access until") */
+    allowExpiration?: boolean;
 }>();
 
 /**
@@ -198,7 +203,7 @@ const addFirstResult = (): void => {
 };
 
 const onUpdateRights = (
-    group: DefaultRightDto,
+    group: AccessRightRow,
     newRight: AccessGroupRights,
 ): void => {
     const index = accessRights.value.findIndex((g) => g.uuid === group.uuid);
@@ -211,7 +216,17 @@ const onUpdateRights = (
     accessRights.value = updatedList;
 };
 
-const onRemoveGroup = (group: DefaultRightDto): void => {
+const onUpdateExpiration = (
+    group: AccessRightRow,
+    expirationDate: Date | null,
+): void => {
+    accessRights.value = accessRights.value.map((g) =>
+        // eslint-disable-next-line @typescript-eslint/no-misused-spread
+        g.uuid === group.uuid ? { ...g, expirationDate } : g,
+    );
+};
+
+const onRemoveGroup = (group: AccessRightRow): void => {
     accessRights.value = accessRights.value.filter(
         (g) => g.uuid !== group.uuid,
     );

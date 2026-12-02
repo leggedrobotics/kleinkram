@@ -42,6 +42,9 @@ _Expired_.
 Access to projects through the group ends when the membership expires. Kleinkram removes expired memberships from the
 group every four hours.
 
+To end one user's or group's access to a single project instead, set [Access until](./project.md#access-until) on the
+project.
+
 ## Your Own Groups
 
 Every user, including users outside an affiliation group, can list the access groups they belong to on the

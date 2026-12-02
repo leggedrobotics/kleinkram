@@ -5,8 +5,10 @@ import { IsSkip, IsTake, normalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Expose, Transform, Type } from 'class-transformer';
 import {
+    IsDate,
     IsEnum,
     IsNumber,
+    IsOptional,
     IsString,
     IsUUID,
     ValidateNested,
@@ -56,6 +58,20 @@ export class ProjectAccessDto {
     @IsEnum(AccessGroupRights)
     @Expose()
     rights!: AccessGroupRights;
+
+    @ApiProperty({
+        description:
+            "When the group's access to the project ends. Null or missing: it does not end.",
+        type: String,
+        format: 'date-time',
+        nullable: true,
+        required: false,
+    })
+    @IsOptional()
+    @Type(() => Date)
+    @IsDate()
+    @Expose()
+    expirationDate?: Date | null;
 }
 
 export class ProjectAccessListDto implements Paginated<ProjectAccessDto> {

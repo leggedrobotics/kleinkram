@@ -31,7 +31,14 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, Not, QueryFailedError, Repository } from 'typeorm';
+import {
+    EntityManager,
+    In,
+    IsNull,
+    Not,
+    QueryFailedError,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { AccessQueryService } from './access-query.service';
 import { notExpired } from './membership-filters';
@@ -49,6 +56,10 @@ const accessGroupNameTaken = (name: string): ConflictException =>
 
 /** Rolls back a group deletion that has to start over, see `deleteAccessGroup`. */
 class RetryAccessGroupDeletion extends Error {}
+
+/** Whether a project access entry's end date has passed. */
+const hasEnded = (access: ProjectAccessEntity): boolean =>
+    !!access.expirationDate && access.expirationDate.getTime() <= Date.now();
 
 @Injectable()
 export class AccessModificationService {
@@ -181,6 +192,9 @@ export class AccessModificationService {
 
             if (existingAccess) {
                 existingAccess.rights = rights;
+                // a grant that already ended starts over without an end
+                if (hasEnded(existingAccess))
+                    existingAccess.expirationDate = null;
                 await transaction.save(existingAccess);
             } else {
                 await transaction.save(
@@ -531,6 +545,14 @@ export class AccessModificationService {
             rights,
         );
 
+        if (existingAccess && hasEnded(existingAccess)) {
+            // a grant that already ended gives nothing: replace it
+            existingAccess.rights = rights;
+            existingAccess.expirationDate = null;
+            await transaction.save(existingAccess);
+            return AccessGroupEventType.ADD_PROJECT;
+        }
+
         if (existingAccess) {
             if (existingAccess.rights >= rights) return undefined;
             existingAccess.rights = rights;
@@ -710,6 +732,7 @@ export class AccessModificationService {
                     project: { uuid: projectUuid },
                     accessGroup: { uuid: access.uuid },
                     rights: access.rights,
+                    expirationDate: access.expirationDate ?? null,
                 },
                 ['project.uuid', 'accessGroup.uuid'],
             ),
@@ -821,15 +844,18 @@ export class AccessModificationService {
         });
 
         const currentRights = new Map<string, AccessGroupRights>();
+        const currentEnd = new Map<string, number | undefined>();
         for (const access of currentAccess) {
-            if (access.accessGroup)
-                currentRights.set(
-                    access.accessGroup.uuid.toLowerCase(),
-                    access.rights,
-                );
+            if (access.accessGroup) {
+                const uuid = access.accessGroup.uuid.toLowerCase();
+                currentRights.set(uuid, access.rights);
+                currentEnd.set(uuid, access.expirationDate?.getTime());
+            }
         }
         // `newProjectAccess` is normalized by `updateProjectAccess`
         const newRights = new Map<string, AccessGroupRights>();
+        const changedEnd = new Set<string>();
+        const now = Date.now();
         for (const access of newProjectAccess) {
             // the rows are upserted in parallel, so with a duplicate either
             // value could end up stored, whatever was checked here
@@ -839,6 +865,16 @@ export class AccessModificationService {
                 );
             }
             newRights.set(access.uuid, access.rights);
+
+            const end = access.expirationDate?.getTime();
+            if (end === currentEnd.get(access.uuid)) continue;
+            changedEnd.add(access.uuid);
+            // an unchanged, already ended entry may be saved again as it is
+            if (end !== undefined && end <= now) {
+                throw new BadRequestException(
+                    'The end of access must be in the future',
+                );
+            }
         }
 
         // every entry that is added, changed or removed (a removed entry is
@@ -850,7 +886,8 @@ export class AccessModificationService {
         };
         for (const [uuid, rights] of newRights) {
             const before = currentRights.get(uuid);
-            if (before === rights) continue;
+            // setting or clearing the end counts as changing the entry
+            if (before === rights && !changedEnd.has(uuid)) continue;
             requireAtLeast(this.requiredRightsToChange(uuid, rights, before));
         }
         for (const [uuid, rights] of currentRights) {
@@ -873,17 +910,19 @@ export class AccessModificationService {
         transaction: EntityManager,
         projectUuid: string,
     ): Promise<void> {
-        // check if there is at least one group with delete rights
+        // at least one group with delete rights that do not end, or the
+        // project is left without an owner once the date passes
         const deleteAccess = await transaction.find(ProjectAccessEntity, {
             where: {
                 rights: AccessGroupRights.DELETE,
                 project: { uuid: projectUuid },
+                expirationDate: IsNull(),
             },
         });
 
         if (deleteAccess.length === 0) {
             throw new ConflictException(
-                'There must be at least one group with delete rights',
+                'There must be at least one group with delete rights that do not end',
             );
         }
     }
@@ -902,6 +941,15 @@ export class AccessModificationService {
         for (const access of newProjectAccess) {
             assertGrantableAccessRights(access.rights);
             assertValidPublicAccessRights(access.uuid, access.rights);
+            if (
+                isPublicAccessGroup(access.uuid) &&
+                access.expirationDate !== undefined &&
+                access.expirationDate !== null
+            ) {
+                throw new BadRequestException(
+                    'Public access cannot have an end date',
+                );
+            }
         }
 
         // e.g. a group deleted while the access dialog was open
@@ -945,7 +993,11 @@ export class AccessModificationService {
                 .log(
                     access.uuid,
                     AccessGroupEventType.UPDATE_PROJECT_ACCESS,
-                    { projectUuid: projectUuid, rights: access.rights },
+                    {
+                        projectUuid: projectUuid,
+                        rights: access.rights,
+                        expirationDate: access.expirationDate ?? null,
+                    },
                     authHeader.user,
                 )
                 .catch((error: unknown) =>
