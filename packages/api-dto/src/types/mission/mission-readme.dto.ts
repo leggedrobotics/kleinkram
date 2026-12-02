@@ -1,4 +1,5 @@
 import { README_MAX_LENGTH } from '@kleinkram/shared';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose } from 'class-transformer';
 import {
@@ -35,6 +36,7 @@ export class UpdateMissionReadmeDto {
     @IsOptional()
     @ValidateIf((dto: UpdateMissionReadmeDto) => dto.baseVersionUuid !== null)
     @IsUUID()
+    @NormalizeUuid()
     baseVersionUuid?: string | null;
 }
 
