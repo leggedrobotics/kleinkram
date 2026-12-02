@@ -50,6 +50,7 @@ def main():
         print("No MCAP files found to recover.")
         return
 
+    failed = 0
     for mcap_file in mcap_files:
         print(f"Processing {mcap_file.name}...")
 
@@ -57,42 +58,45 @@ def main():
         print("--- Running mcap doctor on input file ---")
         subprocess.run(["mcap", "doctor", str(mcap_file)], check=False)
 
-        recovered_name = f"recovered_{mcap_file.name}"
-        recovered_path = output_dir / recovered_name
+        # Same name as the original, so the upload below becomes a new
+        # version of the corrupted file instead of a file next to it.
+        recovered_path = output_dir / mcap_file.name
 
         # Run mcap recover
-        print(f"--- Recovering to {recovered_name} ---")
+        print(f"--- Recovering {mcap_file.name} ---")
         recover_cmd = ["mcap", "recover", "-o", str(recovered_path), str(mcap_file)]
         recover_result = subprocess.run(recover_cmd)
 
         # mcap recover exits with 0 on full recovery, or 3 if records were discarded/truncated (lossy recovery)
         if recover_result.returncode not in (0, 3) or not recovered_path.exists() or recovered_path.stat().st_size == 0:
             print(f"mcap recover failed for {mcap_file.name} (exit code: {recover_result.returncode})", file=sys.stderr)
+            failed += 1
             continue
 
         # Run mcap doctor on recovered file
         print("--- Running mcap doctor on recovered file ---")
         subprocess.run(["mcap", "doctor", str(recovered_path)], check=False)
 
-        # Upload the recovered file, recording which file it was rebuilt from
-        # so the corrupted original can link to it.
-        print(f"--- Uploading recovered file {recovered_name} ---")
+        # The corrupted version stays in the file's history.
+        print(f"--- Uploading {mcap_file.name} as a new version ---")
         upload_cmd = [
             "klein",
             "upload",
             "-m",
             mission_uuid,
+            "--new-version",
             str(recovered_path),
         ]
-        if file_uuid:
-            upload_cmd.extend(["--parent", file_uuid])
-
         upload_result = subprocess.run(upload_cmd)
         if upload_result.returncode != 0:
-            print(f"Failed to upload recovered file {recovered_name}", file=sys.stderr)
+            print(f"Failed to upload the recovered {mcap_file.name}", file=sys.stderr)
             sys.exit(upload_result.returncode)
 
-        print(f"Successfully recovered and uploaded {recovered_name}")
+        print(f"Successfully recovered {mcap_file.name}")
+
+    if failed:
+        print(f"{failed} of {len(mcap_files)} file(s) could not be recovered", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
