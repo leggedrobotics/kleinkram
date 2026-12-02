@@ -15,7 +15,7 @@ choices are made on the robot or before the upload.
 - **No chunks** (the `fastwrite` preset) means a partial download transfers the whole file. Convert such files
   before uploading if you want to slice them later.
 - **A file without a summary section** (e.g. a recording that was cut off) is marked _Corrupted_. Repair it with
-  `mcap recover` before uploading.
+  `mcap recover` before uploading, or let Kleinkram [recover it](../actions/triggers.md#automatic-mcap-recovery).
 
 :::
 
