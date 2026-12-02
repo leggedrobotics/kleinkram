@@ -5,26 +5,28 @@ import type {
 import type { DataType } from '@kleinkram/shared';
 
 /**
- * What happens to one of the mission's values when it moves to another
- * project. Mirrors `MetadataService.moveMissionToProject` on the server:
- * values move to the target field of the same name (ignoring case), a
- * missing field is created as optional, and another datatype blocks the
- * move.
+ * What a move does to one field. Mirrors
+ * `MetadataService.moveMissionToProject` on the server: values move to the
+ * target field of the same name (ignoring case), a missing field is created
+ * as optional, and another datatype blocks the move.
+ *
+ * - `exists`: the target has the field with the same datatype
+ * - `added`: the target doesn't have it; it is added as optional
+ * - `clash`: the target has it with another datatype (`targetDatatype`)
+ * - `required`: a required field of the target the mission has no value for
  */
-export type MoveMetadataRow =
-    | { kind: 'match'; name: string; targetName: string }
-    | { kind: 'create'; name: string; datatype: DataType }
-    | {
-          kind: 'clash';
-          name: string;
-          datatype: DataType;
-          targetDatatype: DataType;
-      };
+export interface MoveMetadataRow {
+    name: string;
+    /** the mission's value, undefined for `required` */
+    value: MetadataDto['value'] | undefined;
+    datatype: DataType;
+    result: 'exists' | 'added' | 'clash' | 'required';
+    targetDatatype?: DataType;
+}
 
 export interface MoveMetadataPlan {
+    /** the mission's values by name, then the target's empty required fields */
     rows: MoveMetadataRow[];
-    /** required fields of the target the mission has no value for */
-    missingRequired: string[];
     /** a type clash: the server would reject the move */
     blocked: boolean;
 }
@@ -36,43 +38,51 @@ export const planMetadataMove = (
     const byName = new Map(
         targetFields.map((field) => [field.name.toLowerCase(), field]),
     );
-    const rows = values
+    const moved = values
         .map((value): MoveMetadataRow => {
-            const name = value.type.name;
+            const { name, datatype } = value.type;
             const target = byName.get(name.toLowerCase());
             if (!target) {
-                return {
-                    kind: 'create',
-                    name,
-                    datatype: value.type.datatype,
-                };
+                return { name, value: value.value, datatype, result: 'added' };
             }
-            if (target.datatype !== value.type.datatype) {
+            if (target.datatype !== datatype) {
                 return {
-                    kind: 'clash',
                     name,
-                    datatype: value.type.datatype,
+                    value: value.value,
+                    datatype,
+                    result: 'clash',
                     targetDatatype: target.datatype,
                 };
             }
-            return { kind: 'match', name, targetName: target.name };
+            return { name, value: value.value, datatype, result: 'exists' };
         })
         .toSorted((a, b) => a.name.localeCompare(b.name));
 
     const valueNames = new Set(
         values.map((value) => value.type.name.toLowerCase()),
     );
-    const missingRequired = targetFields
+    const requiredEmpty = targetFields
         .filter(
             (field) =>
                 field.required && !valueNames.has(field.name.toLowerCase()),
         )
-        .map((field) => field.name)
-        .toSorted((a, b) => a.localeCompare(b));
+        .map((field): MoveMetadataRow => ({
+            name: field.name,
+            value: undefined,
+            datatype: field.datatype,
+            result: 'required',
+        }))
+        .toSorted((a, b) => a.name.localeCompare(b.name));
 
     return {
-        rows,
-        missingRequired,
-        blocked: rows.some((row) => row.kind === 'clash'),
+        rows: [...moved, ...requiredEmpty],
+        blocked: moved.some((row) => row.result === 'clash'),
     };
+};
+
+/** A value as the table shows it: dates as YYYY-MM-DD, empty as a dash */
+export const formatMoveValue = (value: MoveMetadataRow['value']): string => {
+    if (value === undefined || value === '') return '–';
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    return String(value);
 };

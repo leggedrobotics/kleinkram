@@ -1,9 +1,10 @@
 <template>
     <base-dialog
         ref="dialogRef"
-        v-model:error="errorMessage"
+        :error="shownError"
         :busy="moving"
         :submit-disabled="alreadyThere || blocked || moving"
+        @update:error="setError"
         @submit="onOk"
     >
         <template #title>Move Mission</template>
@@ -19,71 +20,56 @@
             </q-form>
 
             <section
-                v-if="plan && targetProject"
-                class="move-metadata q-mt-md"
-                aria-label="Metadata after the move"
+                v-if="plan && targetProject && plan.rows.length > 0"
+                class="q-mt-md"
+                aria-labelledby="move-metadata-title"
             >
-                <div class="text-subtitle2">Metadata</div>
-                <div
-                    v-if="
-                        plan.rows.every((row) => row.kind === 'match') &&
-                        plan.missingRequired.length === 0
-                    "
-                    class="text-caption text-positive q-mt-xs"
-                >
-                    <q-icon name="sym_o_check" />
-                    {{
-                        plan.rows.length === 0
-                            ? 'No metadata to move'
-                            : `All ${plan.rows.length} values fit the fields of ${targetProject.name}`
-                    }}
+                <div id="move-metadata-title" class="move-metadata__title">
+                    Metadata
                 </div>
-                <ul v-else class="move-metadata__rows">
-                    <li
-                        v-for="row in plan.rows"
-                        :key="row.name"
-                        :class="{ 'text-negative': row.kind === 'clash' }"
-                    >
-                        <template v-if="row.kind === 'match'">
-                            <q-icon name="sym_o_check" class="text-positive" />
-                            {{ row.name }}
-                            <template v-if="row.targetName !== row.name">
-                                → {{ row.targetName }}
-                            </template>
-                        </template>
-                        <template v-else-if="row.kind === 'create'">
-                            <q-icon
-                                name="sym_o_add"
-                                class="text-warning-dark"
-                            />
-                            {{ row.name }}: added to {{ targetProject.name }}
-                            as an optional field
-                            <q-badge
-                                color="grey-3"
-                                text-color="grey-9"
-                                :label="row.datatype"
-                            />
-                        </template>
-                        <template v-else>
-                            <q-icon name="sym_o_close" />
-                            {{ row.name }} is {{ row.datatype }} here but
-                            {{ row.targetDatatype }} in
-                            {{ targetProject.name }}. Rename or delete one of
-                            them first.
-                        </template>
-                    </li>
-                    <li
-                        v-for="name in plan.missingRequired"
-                        :key="`required-${name}`"
-                    >
-                        <q-icon
-                            name="sym_o_warning"
-                            class="text-warning-dark"
-                        />
-                        {{ name }} is required in {{ targetProject.name }} and
-                        has no value
-                    </li>
-                </ul>
+                <q-markup-table
+                    flat
+                    dense
+                    separator="horizontal"
+                    class="move-metadata__table table-white"
+                    aria-labelledby="move-metadata-title"
+                >
+                    <thead>
+                        <tr>
+                            <th class="text-left">Field</th>
+                            <th class="text-left">Value</th>
+                            <th class="text-left">Type</th>
+                            <th class="text-left">
+                                In {{ targetProject.name }}
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr v-for="row in plan.rows" :key="row.name">
+                            <td>{{ row.name }}</td>
+                            <td
+                                class="move-metadata__value ellipsis"
+                                :class="{
+                                    'text-grey-7': row.value === undefined,
+                                }"
+                            >
+                                {{ formatMoveValue(row.value) }}
+                            </td>
+                            <td class="move-metadata__type">
+                                {{ row.datatype }}
+                            </td>
+                            <td
+                                :class="
+                                    row.result === 'clash'
+                                        ? 'text-negative'
+                                        : 'text-grey-8'
+                                "
+                            >
+                                {{ resultLabel(row) }}
+                            </td>
+                        </tr>
+                    </tbody>
+                </q-markup-table>
             </section>
         </template>
 
@@ -120,7 +106,9 @@ import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useMission, useProjectQuery } from 'src/hooks/query-hooks';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import {
+    formatMoveValue,
     type MoveMetadataPlan,
+    type MoveMetadataRow,
     planMetadataMove,
 } from 'src/services/mission-move-metadata';
 import { moveMission } from 'src/services/mutations/mission';
@@ -166,6 +154,37 @@ const plan = computed<MoveMetadataPlan | undefined>(() => {
 });
 const blocked = computed(() => plan.value?.blocked ?? false);
 
+const resultLabel = (row: MoveMetadataRow): string => {
+    switch (row.result) {
+        case 'exists': {
+            return 'exists';
+        }
+        case 'added': {
+            return 'added as optional';
+        }
+        case 'required': {
+            return 'required, no value';
+        }
+        case 'clash': {
+            return `is ${String(row.targetDatatype)} there`;
+        }
+    }
+};
+
+const setError = (message: string): void => {
+    errorMessage.value = message;
+};
+
+/** a type clash is shown in the dialog's error strip, like a server error */
+const shownError = computed(() => {
+    if (errorMessage.value !== '') return errorMessage.value;
+    const clash = plan.value?.rows.find((row) => row.result === 'clash');
+    return clash && targetProject.value
+        ? `${clash.name} has another type in ${targetProject.value.name}. ` +
+              'Rename or delete one of them first.'
+        : '';
+});
+
 async function onOk(): Promise<void> {
     if (
         !properties.mission ||
@@ -208,19 +227,22 @@ async function onOk(): Promise<void> {
 </script>
 
 <style scoped>
-.move-metadata__rows {
-    list-style: none;
-    margin: 4px 0 0;
-    padding: 0;
-    font-size: 12px;
+.move-metadata__title {
+    font-weight: 500;
+    margin-bottom: 6px;
 }
 
-.move-metadata__rows li {
-    padding: 4px 0;
-    border-top: 1px solid #e0e0e0;
+.move-metadata__table {
+    border: 1px solid #e0e0e0;
 }
 
-.text-warning-dark {
-    color: #9a6700;
+.move-metadata__value {
+    max-width: 160px;
+}
+
+.move-metadata__type {
+    color: #6f6f6f;
+    font-family: monospace;
+    font-size: 11px;
 }
 </style>
