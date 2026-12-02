@@ -3,6 +3,7 @@
         <q-btn
             round
             flat
+            aria-label="Open profile menu"
             :style="user.role === UserRole.ADMIN ? 'border: 3px solid red' : ''"
         >
             <UserAvatar :avatar-url="user['avatarUrl'] || null" />
