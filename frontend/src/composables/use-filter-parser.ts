@@ -85,7 +85,12 @@ export function useFilterParser<TContext extends FilterParserContext>(
         }
 
         if (keys.has(KEYWORDS.METADATA)) {
+            // one name maps to one field per project; write it once
+            const seenNames = new Set<string>();
             for (const entry of Object.values(state.metadataFilter)) {
+                const nameKey = entry.name.toLowerCase();
+                if (seenNames.has(nameKey)) continue;
+                seenNames.add(nameKey);
                 parts.push(
                     `${KEYWORDS.METADATA}${quote(`${entry.name}=${entry.value}`)}`,
                 );

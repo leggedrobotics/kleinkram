@@ -131,6 +131,7 @@ export function useFileSearch(
                 name: t.name,
                 uuid: t.uuid,
                 datatype: t.datatype,
+                projectUuid: t.projectUuid,
             })) ?? [],
         hasProjectSelected: !!currentProjectUuid.value,
         projectUuid: currentProjectUuid.value,

@@ -138,8 +138,9 @@ const metadataMatchesKeyValuePair = (
     });
 
     return new Brackets((qb) => {
-        qb.andWhere(`metadataType.name = :key_${tok}`, {
-            [`key_${tok}`]: key,
+        // field names are unique per project ignoring case, so match the same
+        qb.andWhere(`lower(metadataType.name) = :key_${tok}`, {
+            [`key_${tok}`]: key.toLowerCase(),
         }).andWhere(valueBracket);
     });
 };

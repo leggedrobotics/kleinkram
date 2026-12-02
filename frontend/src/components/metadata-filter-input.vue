@@ -5,7 +5,9 @@
                 {{ metadataValues[metadataTypeUuid]?.name }}
             </div>
             <div class="filter-cells__type">
-                {{ metadataTypeLookup[metadataTypeUuid]?.datatype }}
+                {{
+                    typeLabel ?? metadataTypeLookup[metadataTypeUuid]?.datatype
+                }}
             </div>
         </div>
         <div class="filter-cells__input">
@@ -106,6 +108,8 @@ import { ref, watch } from 'vue';
 const properties = defineProps<{
     metadataTypeUuid: string;
     metadataTypeLookup: Record<string, MetadataTypeDto>;
+    /** shown instead of the datatype, e.g. when projects disagree on it */
+    typeLabel?: string;
     metadataValues: Record<string, { value: unknown; name: string }>;
 }>();
 

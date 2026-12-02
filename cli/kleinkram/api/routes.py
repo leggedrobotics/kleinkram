@@ -116,7 +116,8 @@ PROJECT_ENDPOINT = "/projects"
 # the single file route, the only one returning the topics of a file
 FILE_BY_ID_ENDPOINT = "/files/{}"
 
-METADATA_TYPE_BY_NAME = "/metadata-types/filtered"
+# the metadata fields of one project; every project owns its fields
+PROJECT_METADATA_TYPES = "/projects/{}/metadata-types"
 
 ACTION_ENDPOINT = "/action"
 

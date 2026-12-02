@@ -5,10 +5,12 @@ import { IsSkip, IsTake } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Expose, Transform, Type, plainToInstance } from 'class-transformer';
 import {
+    IsBoolean,
     IsDate,
     IsDefined,
     IsEnum,
     IsNumber,
+    IsOptional,
     IsString,
     IsUUID,
     ValidateNested,
@@ -50,6 +52,24 @@ export class MetadataTypeDto {
     @Expose()
     @Transform(({ value, obj }) => obj.description ?? value ?? '')
     description?: string;
+
+    @ApiProperty({
+        description: 'Every mission of the project must set this field',
+    })
+    @IsBoolean()
+    @Expose()
+    @Transform(({ value, obj }) => obj.required ?? value ?? false)
+    required!: boolean;
+
+    @ApiProperty({
+        required: false,
+        description: 'The project this metadata type belongs to',
+    })
+    @IsOptional()
+    @IsUUID()
+    @Expose()
+    @Transform(({ value, obj }) => obj.project?.uuid ?? value)
+    projectUuid?: string;
 }
 
 @Expose()

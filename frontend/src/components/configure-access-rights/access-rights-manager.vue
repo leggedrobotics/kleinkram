@@ -50,7 +50,10 @@
                     @click="() => handleAddAccessGroup(opt)"
                 >
                     <q-item-section avatar>
-                        <AccessGroupAvatar :type="opt.type" />
+                        <AccessGroupAvatar
+                            :type="opt.type"
+                            :avatar-url="pictureOf(opt)"
+                        />
                     </q-item-section>
 
                     <q-item-section>
@@ -179,7 +182,8 @@ const handleAddAccessGroup = (group: AccessGroupDto): void => {
     menuOpen.value = false;
 
     // Add the data
-    const newEntry: DefaultRightDto = {
+    const newEntry: AccessRightRow = {
+        avatarUrl: pictureOf(group),
         memberCount: group.memberships.length,
         name: group.name,
         uuid: group.uuid,
@@ -189,6 +193,13 @@ const handleAddAccessGroup = (group: AccessGroupDto): void => {
 
     accessRights.value = [...accessRights.value, newEntry];
 };
+
+/** The user's picture for a user's own group, none for other groups */
+const pictureOf = (group: AccessGroupDto): string | null =>
+    group.type === AccessGroupType.PRIMARY
+        ? // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+          (group.memberships?.[0]?.user.avatarUrl ?? null)
+        : null;
 
 const clearSearch = (): void => {
     searchQuery.value = '';

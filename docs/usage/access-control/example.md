@@ -42,7 +42,7 @@ As the creator of her files, Marie can also move them to the "_Normal_" mission,
 
 As the results of the "_Normal_" mission are promising, Hans wants to get more people involved. He creates an Access Group called "Caffeine" and adds Patrik and Peter to it.
 Patrik and Peter were already part of the RoboticsCorp, so they already had <Create/> rights on the project but couldn't contribute easily.
-Now, by linking the Access Group "Caffeine" to the project "**AnyCoffee**" with <Write/> rights, they can also for example change which metadata types the project requires.
+Now, by linking the Access Group "Caffeine" to the project "**AnyCoffee**" with <Write/> rights, they can also for example add metadata fields to the project and choose which ones are required.
 
 To share their results with the external collaborator, the company "Berger Coffee", Patrik creates a new Access Group called "Berger" and adds the external collaborators to it.
 Patrik links the Access Group "Berger" to the project "**AnyCoffee**" with <Read/> rights, so the external collaborator can view the results but not change them.

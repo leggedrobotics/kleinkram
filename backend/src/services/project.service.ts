@@ -23,8 +23,8 @@ import {
     DataSource,
     EntityManager,
     ILike,
+    In,
     Not,
-    QueryFailedError,
     Repository,
     SelectQueryBuilder,
 } from 'typeorm';
@@ -366,10 +366,7 @@ export class ProjectService {
         let query = this.projectRepository
             .createQueryBuilder('project')
             .leftJoinAndSelect('project.creator', 'creator')
-            .leftJoinAndSelect(
-                'project.requiredMetadataTypes',
-                'requiredMetadataTypes',
-            );
+            .leftJoinAndSelect('project.metadataTypes', 'metadataTypes');
 
         query = addAccessConstraintsToProjectQuery(query, userUuid);
 
@@ -455,10 +452,7 @@ export class ProjectService {
             .createQueryBuilder('project')
             .where('project.uuid = :uuid', { uuid })
             .leftJoinAndSelect('project.creator', 'creator')
-            .leftJoinAndSelect(
-                'project.requiredMetadataTypes',
-                'requiredMetadataTypes',
-            )
+            .leftJoinAndSelect('project.metadataTypes', 'metadataTypes')
             .leftJoinAndSelect('project.project_accesses', 'project_accesses')
             .leftJoinAndSelect('project_accesses.accessGroup', 'accessGroup')
             .leftJoinAndSelect('accessGroup.memberships', 'memberships')
@@ -728,22 +722,14 @@ export class ProjectService {
             .map((ag) => ag.accessGroup)
             .filter((ag) => ag !== undefined);
 
-        // `requiredTags` is a deprecated alias kept for old clients; the
-        // canonical field wins when both are given.
-        const requiredMetadataTypeUUIDs =
-            project.requiredMetadataTypes ?? project.requiredTags ?? [];
-        const requiredMetadataTypes = await Promise.all(
-            requiredMetadataTypeUUIDs.map((metadataTypeUUID) => {
-                return this.metadataTypeRepository.findOneOrFail({
-                    where: { uuid: metadataTypeUUID },
-                });
-            }),
+        const metadataTypes = await this.newProjectMetadataTypes(
+            project,
+            auth.user.uuid,
         );
         const newProject = this.projectRepository.create({
             name: project.name,
             description: project.description,
             creator: creator,
-            requiredMetadataTypes,
             ...(project.foxglovePreviewEnabled === undefined
                 ? {}
                 : { foxglovePreviewEnabled: project.foxglovePreviewEnabled }),
@@ -775,6 +761,10 @@ export class ProjectService {
                     ProjectEntity,
                     newProject,
                 );
+                for (const metadataType of metadataTypes) {
+                    metadataType.project = savedProject;
+                }
+                await manager.save(MetadataTypeEntity, metadataTypes);
                 await this.createDefaultAccessGroups(
                     manager,
                     defaultAccessGroups,
@@ -913,72 +903,84 @@ export class ProjectService {
     }
 
     /**
-     * Adds one required metadata type. Only that row of the join table is
-     * written, so concurrent requests for other types can't undo each other
-     * (saving the whole list from an earlier read could).
+     * The metadata fields of a new project: the ones given in `metadataTypes`
+     * plus copies of `requiredMetadataTypes` (uuids of fields of projects the
+     * user can read), which become required. Names are unique per project,
+     * ignoring case; the first spelling wins.
      */
-    async addMetadataType(
-        uuid: string,
-        metadataTypeUUID: string,
-    ): Promise<void> {
-        await this.projectRepository.findOneOrFail({ where: { uuid } });
-        const metadataType = await this.metadataTypeRepository.findOneOrFail({
-            where: { uuid: metadataTypeUUID },
-        });
-        try {
-            await this.projectRepository
-                .createQueryBuilder()
-                .relation(ProjectEntity, 'requiredMetadataTypes')
-                .of(uuid)
-                .add(metadataType.uuid);
-        } catch (error) {
-            // already required: adding it again changes nothing
-            if (
-                error instanceof QueryFailedError &&
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                error.driverError?.code === '23505'
-            ) {
-                return;
+    private async newProjectMetadataTypes(
+        project: CreateProject,
+        userUuid: string,
+    ): Promise<MetadataTypeEntity[]> {
+        const fields: MetadataTypeEntity[] = [];
+        const taken = new Set<string>();
+        const add = (field: Partial<MetadataTypeEntity> & { name: string }) => {
+            const name = field.name.trim();
+            if (taken.has(name.toLowerCase())) {
+                throw new ConflictException(
+                    `Metadata field "${name}" is given twice. Names are ` +
+                        'unique per project, regardless of type and case.',
+                );
             }
-            throw error;
+            taken.add(name.toLowerCase());
+            fields.push(this.metadataTypeRepository.create({ ...field, name }));
+        };
+
+        for (const field of project.metadataTypes ?? []) {
+            add({
+                name: field.name,
+                datatype: field.type,
+                description: field.description,
+                required: field.required ?? false,
+            });
         }
-    }
 
-    async updateMetadataTypes(
-        uuid: string,
-        metadataTypeUUIDs: string[],
-    ): Promise<void> {
-        const project = await this.projectRepository.findOneOrFail({
-            where: { uuid },
-            relations: {
-                requiredMetadataTypes: true,
-            },
-        });
-        project.requiredMetadataTypes = await Promise.all(
-            metadataTypeUUIDs.map((metadataTypeUUID) => {
-                return this.metadataTypeRepository.findOneOrFail({
-                    where: { uuid: metadataTypeUUID },
+        // `requiredTags` is a deprecated alias kept for old clients; the
+        // canonical field wins when both are given.
+        const copyUUIDs =
+            project.requiredMetadataTypes ?? project.requiredTags ?? [];
+        if (copyUUIDs.length > 0) {
+            const found = await this.metadataTypeRepository.find({
+                where: { uuid: In(copyUUIDs) },
+                relations: { project: true },
+            });
+            const sourceProjectUUIDs = [
+                ...new Set(found.map((type) => type.project?.uuid ?? '')),
+            ];
+            const readableProjects =
+                sourceProjectUUIDs.length === 0
+                    ? []
+                    : await addAccessConstraintsToProjectQuery(
+                          this.projectRepository
+                              .createQueryBuilder('project')
+                              .where('project.uuid IN (:...uuids)', {
+                                  uuids: sourceProjectUUIDs,
+                              }),
+                          userUuid,
+                      ).getMany();
+            const readable = new Set(
+                readableProjects.map((readableProject) => readableProject.uuid),
+            );
+            const sources = found.filter((type) =>
+                readable.has(type.project?.uuid ?? ''),
+            );
+            if (sources.length !== new Set(copyUUIDs).size) {
+                throw new NotFoundException(
+                    'Some of the metadata types to copy do not exist or are ' +
+                        'in projects you cannot read',
+                );
+            }
+            for (const source of sources) {
+                if (taken.has(source.name.toLowerCase())) continue;
+                add({
+                    name: source.name,
+                    datatype: source.datatype,
+                    description: source.description,
+                    required: true,
                 });
-            }),
-        );
-        await this.projectRepository.save(project);
-    }
-
-    /**
-     * Removes one required metadata type, as a single row of the join table
-     * (see `addMetadataType`). The database compares the uuid, so any
-     * spelling of it matches.
-     */
-    async removeMetadataType(
-        uuid: string,
-        metadataTypeUUID: string,
-    ): Promise<void> {
-        await this.projectRepository.findOneOrFail({ where: { uuid } });
-        await this.projectRepository
-            .createQueryBuilder()
-            .relation(ProjectEntity, 'requiredMetadataTypes')
-            .of(uuid)
-            .remove(metadataTypeUUID);
+            }
+        }
+        return fields;
     }
 
     async deleteProject(uuid: string): Promise<void> {

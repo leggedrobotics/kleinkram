@@ -132,7 +132,8 @@ const rawLabel = (event: FileEventDto): string => {
 <style scoped>
 .audit-row {
     display: grid;
-    grid-template-columns: 44px 24px minmax(0, 1fr) auto 28px;
+    /* a long name wraps instead of squeezing the event */
+    grid-template-columns: 44px 24px minmax(8rem, 1fr) fit-content(16rem) 28px;
     align-items: center;
     column-gap: 8px;
     padding: 8px 12px;
@@ -179,6 +180,7 @@ const rawLabel = (event: FileEventDto): string => {
 }
 
 .audit-row__by {
+    overflow-wrap: anywhere;
     text-align: right;
 }
 
@@ -196,14 +198,13 @@ const rawLabel = (event: FileEventDto): string => {
 }
 
 .audit-row__events li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
     padding: 2px 0;
 }
 
-.audit-row__events-time {
-    margin-right: 8px;
-}
-
-@media (max-width: 599px) {
+@media (max-width: 767px) {
     .audit-row__by {
         grid-column: 3;
         grid-row: 2;
@@ -214,6 +215,12 @@ const rawLabel = (event: FileEventDto): string => {
     .audit-row__toggle {
         grid-column: 5;
         grid-row: 1;
+    }
+
+    /* the time above what happened, instead of squeezing both in a line */
+    .audit-row__events li {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 3px 0;
     }
 }
 </style>

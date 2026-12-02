@@ -72,6 +72,25 @@ export class ProjectAccessDto {
     @IsDate()
     @Expose()
     expirationDate?: Date | null;
+
+    @ApiProperty({
+        description:
+            "Profile picture of the user, for a user's own (primary) group. Null for other groups. Ignored when sent.",
+        type: String,
+        nullable: true,
+        required: false,
+    })
+    @IsOptional()
+    @IsString()
+    @Expose()
+    @Transform(({ value, obj }) =>
+        obj.accessGroup === undefined
+            ? value
+            : obj.accessGroup.type === AccessGroupType.PRIMARY
+              ? (obj.accessGroup.memberships?.[0]?.user?.avatarUrl ?? null)
+              : null,
+    )
+    avatarUrl?: string | null;
 }
 
 export class ProjectAccessListDto implements Paginated<ProjectAccessDto> {

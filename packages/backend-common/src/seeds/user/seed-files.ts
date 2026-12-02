@@ -369,8 +369,12 @@ export const seedFiles = async (
                     .save();
 
                 // Create Metadata for Mission (if not exists)
-                // Iterate over all available metadata types to ensure coverage
-                for (const metadataType of metadataTypes) {
+                // Iterate over the project's metadata types to ensure coverage
+                const projectMetadataTypes = metadataTypes.filter(
+                    (metadataType) =>
+                        metadataType.project?.uuid === mission.project?.uuid,
+                );
+                for (const metadataType of projectMetadataTypes) {
                     // Check if mission already has this metadata
                     const existingMetadata = await dataSource
                         .getRepository(MetadataEntity)

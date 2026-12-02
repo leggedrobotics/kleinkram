@@ -2,11 +2,12 @@ import type { ProjectReadmeDto } from '@kleinkram/api-dto/types/project/project-
 import type { ProjectStarDto } from '@kleinkram/api-dto/types/project/project-star.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import axios from 'src/api/axios';
+import type { MetadataFieldDraft } from 'src/services/mutations/metadata';
 
 export const createProject = async (
     name: string,
     description: string,
-    requiredMetadataTypes: string[],
+    metadataFields: MetadataFieldDraft[],
     accessGroups: (
         | { accessGroupUUID: string; rights: AccessGroupRights }
         | { userUUID: string; rights: AccessGroupRights }
@@ -17,7 +18,12 @@ export const createProject = async (
     const response = await axios.post('/projects', {
         name,
         description,
-        requiredMetadataTypes,
+        metadataTypes: metadataFields.map((field) => ({
+            name: field.name.trim(),
+            type: field.datatype,
+            required: field.required,
+            ...(field.description ? { description: field.description } : {}),
+        })),
         accessGroups,
         removedDefaultGroups,
         autoRecoverMcap,
@@ -60,18 +66,6 @@ export const updateProjectReadme = async (
 
 export const deleteProject = async (projectUUID: string) => {
     const response = await axios.delete(`/projects/${projectUUID}`);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-    return response.data;
-};
-
-export const updateProjectMetadataTypes = async (
-    projectUUID: string,
-    metadataTypeUUIDs: string[],
-) => {
-    const response = await axios.put(
-        `/projects/${projectUUID}/metadata-types`,
-        { metadataTypeUUIDs },
-    );
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return response.data;
 };

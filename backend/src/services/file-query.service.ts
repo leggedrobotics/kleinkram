@@ -1012,11 +1012,17 @@ export class FileQueryService {
             .leftJoin('mission.metadata', 'metadata')
             .leftJoin('metadata.metadataType', 'metadataType');
 
+        // Projects own their fields, so one name (e.g. `robot`) is one
+        // metadata type per project, possibly with different datatypes. The
+        // client sends all of them; each is compared in its own datatype. A
+        // copy whose datatype can't hold the value (`ANYmal` for a NUMBER)
+        // simply can't match; only when no copy can is the filter invalid.
         const metadataWhereClauses: string[] = [];
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const metadataParameters: Record<string, any> = {};
-        const validMetadataTypeNames = new Set<string>();
-        let validMetadataCount = 0;
+        const matchableNames = new Set<string>();
+        const rejectedNames = new Map<string, string>();
+        let clauseCount = 0;
 
         for (const uuid of metadataTypeUUIDs) {
             const metadataType = metadataTypeMap.get(uuid);
@@ -1024,14 +1030,22 @@ export class FileQueryService {
                 logger.warn(`Invalid metadata type UUID in filter: ${uuid}`);
                 continue;
             }
+            const nameKey = metadataType.name.toLowerCase();
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const value = metadataByTypeUuid[uuid];
-            const converted = toMetadataFilterValue(
-                metadataType.name,
-                metadataType.datatype,
-                value,
-            );
+            let converted: unknown;
+            try {
+                converted = toMetadataFilterValue(
+                    metadataType.name,
+                    metadataType.datatype,
+                    value,
+                );
+            } catch (error) {
+                if (!(error instanceof BadRequestException)) throw error;
+                rejectedNames.set(nameKey, error.message);
+                continue;
+            }
             const [column, processedValue] = this._getMetadataColumnAndValue(
                 metadataType.datatype,
                 converted,
@@ -1042,13 +1056,9 @@ export class FileQueryService {
                 continue;
             }
 
-            // Create unique parameter names for this condition
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            const uuidParameter = `metadataType${validMetadataCount}`;
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            const valueParameter = `metadataValue${validMetadataCount}`;
+            const uuidParameter = `metadataType${String(clauseCount)}`;
+            const valueParameter = `metadataValue${String(clauseCount)}`;
 
-            // Build the clause:
             // (metadataType.uuid = :uuid AND metadata.VALUE_COLUMN = :value)
             metadataWhereClauses.push(
                 `(metadataType.uuid = :${uuidParameter} AND metadata.${column} = :${valueParameter})`,
@@ -1056,11 +1066,18 @@ export class FileQueryService {
             metadataParameters[uuidParameter] = uuid;
             metadataParameters[valueParameter] = processedValue;
 
-            validMetadataCount++;
-            validMetadataTypeNames.add(metadataType.name);
+            clauseCount++;
+            matchableNames.add(nameKey);
         }
 
-        if (validMetadataCount === 0) {
+        // a name no copy of which can hold the value: tell the user why
+        for (const [nameKey, message] of rejectedNames) {
+            if (!matchableNames.has(nameKey)) {
+                throw new BadRequestException(message);
+            }
+        }
+
+        if (clauseCount === 0) {
             // All provided metadata filters were invalid
             query.andWhere('1 = 0'); // Return no results
             return;
@@ -1073,9 +1090,11 @@ export class FileQueryService {
             metadataParameters,
         );
 
-        query.having('COUNT(DISTINCT metadataType.name) = :metadataTypeCount', {
-            metadataTypeCount: validMetadataTypeNames.size,
-        });
+        // every filtered name must match, whatever its spelling per project
+        query.having(
+            'COUNT(DISTINCT lower(metadataType.name)) = :metadataTypeCount',
+            { metadataTypeCount: matchableNames.size },
+        );
     }
 
     private _getMetadataColumnAndValue<T>(

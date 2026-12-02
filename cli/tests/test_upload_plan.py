@@ -112,7 +112,9 @@ def server(monkeypatch, tmp_path, files) -> MagicMock:
             getattr(routes, name).side_effect = AssertionError(f"dry run called {name}")
     monkeypatch.setattr(kleinkram.core.kleinkram.api, "routes", routes)
     monkeypatch.setattr(kleinkram.core, "_mission_name_is_available", lambda *_: True)
-    monkeypatch.setattr(kleinkram.core, "_get_metadata_type_id_by_name", lambda _client, key: (uuid4(), None))
+    monkeypatch.setattr(
+        kleinkram.core, "_get_metadata_map", lambda _client, _project_id, metadata: {uuid4(): v for v in metadata.values()}
+    )
     monkeypatch.setattr(kleinkram.core, "_validate_metadata_value", lambda *_: None)
     upload_files = MagicMock(side_effect=AssertionError("dry run uploaded"))
     monkeypatch.setattr(kleinkram.api.file_transfer, "upload_files", upload_files)

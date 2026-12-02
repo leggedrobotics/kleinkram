@@ -242,28 +242,50 @@ export async function uploadFile(
     return fileHash;
 }
 
+/**
+ * Creates a metadata field in a project; fields belong to one project.
+ */
 export const createMetadataTypeUsingPost = async (
     metadataType: CreateMetadataTypeDto,
     user: UserEntity,
+    projectUuid: string,
 ): Promise<string> => {
     const headersBuilder = new HeaderCreator(user);
     headersBuilder.addHeader('Content-Type', 'application/json');
 
-    const response = await fetch(`${DEFAULT_URL}/metadata-types`, {
-        method: 'POST',
-        headers: headersBuilder.getHeaders(),
-        body: JSON.stringify({
-            name: metadataType.name,
-            type: metadataType.type,
-        }),
-    });
+    const response = await fetch(
+        `${DEFAULT_URL}/projects/${projectUuid}/metadata-types`,
+        {
+            method: 'POST',
+            headers: headersBuilder.getHeaders(),
+            body: JSON.stringify(metadataType),
+        },
+    );
 
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     const json = await response.json();
-    console.log(`['DEBUG'] Created metadata type:`, json);
     expect(response.status).toBeLessThan(300);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-member-access
     return json.uuid;
+};
+
+/** Uuid of the project's metadata field with this name. */
+export const getProjectMetadataTypeUuid = async (
+    projectUuid: string,
+    name: string,
+    user: UserEntity,
+): Promise<string> => {
+    const response = await fetch(
+        `${DEFAULT_URL}/projects/${projectUuid}/metadata-types`,
+        { headers: new HeaderCreator(user).getHeaders() },
+    );
+    expect(response.status).toBe(200);
+    const types = (await response.json()) as { uuid: string; name: string }[];
+    const type = types.find(
+        (candidate) => candidate.name.toLowerCase() === name.toLowerCase(),
+    );
+    if (!type) throw new Error(`project has no metadata field ${name}`);
+    return type.uuid;
 };
 
 export const createAccessGroupUsingPost = async (

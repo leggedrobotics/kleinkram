@@ -4,6 +4,7 @@ import { MetadataTypeEntity } from '@backend-common/entities/metadata/metadata-t
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@backend-common/entities/project/project.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
+import { extendedFaker } from '@backend-common/faker-extended';
 import { AccessGroupType } from '@kleinkram/shared';
 import { DataSource } from 'typeorm';
 import { SeederFactoryManager } from 'typeorm-extension';
@@ -23,34 +24,6 @@ export const seedProjects = async (
 ): Promise<SeededProjects> => {
     // eslint-disable-next-line no-console
     console.log('2. Creating Projects and Missions...');
-
-    // 1.5 Create Metadata Types
-    let metadataTypes: MetadataTypeEntity[];
-    let existingMetadataTypes: MetadataTypeEntity[] = [];
-    const METADATA_TYPE_COUNT = 10;
-
-    try {
-        existingMetadataTypes = await dataSource
-            .getRepository(MetadataTypeEntity)
-            .find();
-    } catch {
-        // eslint-disable-next-line no-console
-        console.log('MetadataType table not found, will create metadata types');
-    }
-
-    if (existingMetadataTypes.length >= METADATA_TYPE_COUNT) {
-        // eslint-disable-next-line no-console
-        console.log(
-            'Metadata types already exist, skipping metadata type creation',
-        );
-        metadataTypes = existingMetadataTypes.slice(0, METADATA_TYPE_COUNT);
-    } else {
-        // eslint-disable-next-line no-console
-        console.log('Creating metadata types...');
-        metadataTypes = await factoryManager
-            .get(MetadataTypeEntity)
-            .saveMany(METADATA_TYPE_COUNT);
-    }
 
     // 2. Create Projects and Missions
     const projectDefinitions = [
@@ -76,6 +49,8 @@ export const seedProjects = async (
 
     const createdProjects: ProjectEntity[] = [];
     const createdMissions: MissionEntity[] = [];
+    const metadataTypes: MetadataTypeEntity[] = [];
+    const METADATA_TYPES_PER_PROJECT = 5;
 
     // Check if projects already exist
 
@@ -110,6 +85,14 @@ export const seedProjects = async (
 
                 createdProjects.push(project);
                 createdMissions.push(...missions);
+                metadataTypes.push(
+                    ...(await dataSource
+                        .getRepository(MetadataTypeEntity)
+                        .find({
+                            where: { project: { uuid: project.uuid } },
+                            relations: { project: true },
+                        })),
+                );
             }
             continue;
         }
@@ -121,10 +104,28 @@ export const seedProjects = async (
                 name: projectDefinition.name,
                 description: projectDefinition.description,
                 creator: adminUser,
-                metadataTypes: metadataTypes,
             })
             .save();
         createdProjects.push(project);
+
+        // Every project owns its metadata fields; the first one is required.
+        const definitions = extendedFaker.helpers.uniqueArray(
+            () => extendedFaker.metadataType.metadataType(),
+            METADATA_TYPES_PER_PROJECT,
+        );
+        for (const [index, [name, datatype, description]] of [
+            ...new Map(definitions.map((d) => [d[0], d])).values(),
+        ].entries()) {
+            metadataTypes.push(
+                await dataSource.getRepository(MetadataTypeEntity).save({
+                    name,
+                    datatype,
+                    description,
+                    required: index === 0,
+                    project,
+                }),
+            );
+        }
 
         // Grant access to internal user
         const internalUserGroup = await dataSource

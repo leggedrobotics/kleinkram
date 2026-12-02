@@ -380,7 +380,8 @@ export class AccessQueryService {
                     project: true,
 
                     accessGroup: {
-                        memberships: true,
+                        // the user, for the picture of a primary group
+                        memberships: { user: true },
                     },
                 },
             },

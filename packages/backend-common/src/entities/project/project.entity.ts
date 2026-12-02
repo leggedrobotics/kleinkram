@@ -6,14 +6,7 @@ import { MetadataTypeEntity } from '@backend-common/entities/metadata/metadata-t
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { ProjectStarEntity } from '@backend-common/entities/project/project-star.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import {
-    Column,
-    Entity,
-    Index,
-    ManyToMany,
-    ManyToOne,
-    OneToMany,
-} from 'typeorm';
+import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
 
 @Index('unique_project_name_active', ['name'], {
     where: '"deletedAt" IS NULL',
@@ -51,12 +44,15 @@ export class ProjectEntity extends BaseEntity {
     })
     creator?: UserEntity;
 
-    @ManyToMany(
+    /**
+     * The metadata fields of this project. Every field belongs to exactly one
+     * project; `required` marks the ones every mission must set.
+     */
+    @OneToMany(
         () => MetadataTypeEntity,
-        (metadataType: MetadataTypeEntity) => metadataType.projects,
-        { onDelete: 'CASCADE', nullable: false },
+        (metadataType: MetadataTypeEntity) => metadataType.project,
     )
-    requiredMetadataTypes!: MetadataTypeEntity[];
+    metadataTypes?: MetadataTypeEntity[];
 
     @OneToMany(
         () => CategoryEntity,

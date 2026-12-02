@@ -170,6 +170,9 @@ kleinkram.create_mission(
 )
 ```
 
+The keys of `metadata` are names of metadata fields of the project, matched ignoring case. A name the project has no
+field for raises `InvalidMissionMetadata`.
+
 ### File Transfer (Upload/Download)
 
 Transfer data locally via Python scripts.

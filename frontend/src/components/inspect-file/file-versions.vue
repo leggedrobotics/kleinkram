@@ -17,141 +17,163 @@
             </span>
         </div>
 
-        <q-list bordered separator dense class="rounded-borders">
-            <q-item
-                v-for="version in versions"
-                :key="version.uuid"
-                class="q-py-sm"
-            >
-                <q-item-section
-                    avatar
-                    class="q-pr-none"
-                    style="min-width: 56px"
-                >
-                    <q-chip
-                        dense
-                        square
-                        :color="isCurrent(version) ? 'primary' : 'grey-3'"
-                        :text-color="isCurrent(version) ? 'white' : 'grey-8'"
-                        :label="`v${version.versionNumber}`"
-                        class="q-ma-none text-weight-medium"
-                    />
-                </q-item-section>
-
-                <q-item-section>
-                    <q-item-label>
-                        {{ formatDate(version.createdAt, true) }}
-                        <span v-if="version.author" class="text-grey-7">
-                            &middot; {{ version.author.name }}
+        <div class="versions">
+            <template v-for="{ day, entries } in days" :key="day">
+                <h3 class="versions__day">{{ day }}</h3>
+                <div class="versions__rows">
+                    <div
+                        v-for="version in entries"
+                        :key="version.uuid"
+                        class="version-row"
+                    >
+                        <span class="version-row__time">
+                            {{ timeOf(version) }}
                         </span>
-                        <q-badge
-                            v-if="isCurrent(version)"
-                            outline
-                            color="primary"
-                            label="Current"
-                            class="q-ml-xs"
-                        />
-                        <q-badge
-                            v-if="version.keepForever"
-                            outline
-                            color="grey-8"
-                            label="Kept forever"
-                            class="q-ml-xs"
-                        />
-                    </q-item-label>
-                    <q-item-label caption class="text-grey-6">
-                        {{ formatSize(version.size) }}
-                        <span v-if="version.hash">
-                            &middot; MD5 {{ version.hash }}
+                        <span class="version-row__number">
+                            v{{ version.versionNumber }}
                         </span>
-                        <span v-if="expiry(version)">
-                            &middot; {{ expiry(version) }}
-                        </span>
-                    </q-item-label>
-                </q-item-section>
-
-                <q-item-section side>
-                    <div class="row items-center no-wrap q-gutter-xs">
-                        <q-icon
-                            :name="getIcon(version.state)"
-                            :color="getColorFileState(version.state)"
-                            size="xs"
-                        >
-                            <q-tooltip>
-                                {{ getTooltip(version.state) }}
-                            </q-tooltip>
-                        </q-icon>
-                        <q-btn
-                            v-if="canRestore(version)"
-                            flat
-                            dense
-                            no-caps
-                            label="Restore"
-                            class="q-px-sm"
-                            @click="() => openRestoreDialog(version)"
-                        />
-                        <q-btn
-                            flat
-                            dense
-                            round
-                            icon="sym_o_download"
-                            :disable="!isDownloadable(version)"
-                            :aria-label="`Download version ${version.versionNumber}`"
-                            @click="() => void download(version)"
-                        >
-                            <q-tooltip>
-                                {{
-                                    isDownloadable(version)
-                                        ? `Download v${version.versionNumber}`
-                                        : 'This version is not available for download'
-                                }}
-                            </q-tooltip>
-                        </q-btn>
-                        <q-btn
-                            v-if="canWrite"
-                            flat
-                            dense
-                            round
-                            icon="sym_o_more_vert"
-                            :aria-label="`More for version ${version.versionNumber}`"
-                        >
-                            <q-menu
-                                auto-close
-                                anchor="bottom right"
-                                self="top right"
+                        <div class="version-row__main">
+                            <div
+                                v-if="
+                                    isCurrent(version) ||
+                                    version.keepForever ||
+                                    version.state !== FileState.OK
+                                "
+                                class="version-row__tags"
                             >
-                                <q-list style="min-width: 160px">
-                                    <q-item
-                                        clickable
-                                        @click="() => void toggleKeep(version)"
-                                    >
-                                        <q-item-section>
-                                            {{
-                                                version.keepForever
-                                                    ? "Don't keep forever"
-                                                    : 'Keep forever'
-                                            }}
-                                        </q-item-section>
-                                    </q-item>
-                                    <q-item
-                                        v-if="canDelete && !isCurrent(version)"
-                                        clickable
-                                        :disable="version.keepForever"
-                                        class="text-negative"
-                                        @click="() => openDeleteDialog(version)"
-                                    >
-                                        <q-item-section>
-                                            Delete
-                                        </q-item-section>
-                                    </q-item>
-                                </q-list>
-                            </q-menu>
-                        </q-btn>
+                                <span
+                                    v-if="isCurrent(version)"
+                                    class="version-tag version-tag--current"
+                                >
+                                    Current
+                                </span>
+                                <span
+                                    v-if="version.keepForever"
+                                    class="version-tag version-tag--kept"
+                                >
+                                    <q-icon name="sym_o_keep" size="14px" />
+                                    Kept forever
+                                </span>
+                                <span
+                                    v-if="version.state !== FileState.OK"
+                                    class="version-row__state"
+                                >
+                                    <q-icon
+                                        :name="getIcon(version.state)"
+                                        :color="
+                                            getColorFileState(version.state)
+                                        "
+                                        size="16px"
+                                    />
+                                    {{ getTooltip(version.state) }}
+                                </span>
+                            </div>
+                            <div class="version-row__meta">
+                                <span>{{ formatSize(version.size) }}</span>
+                                <span
+                                    v-if="version.hash"
+                                    class="version-row__hash"
+                                >
+                                    MD5 {{ version.hash }}
+                                </span>
+                                <span v-if="expiry(version)">
+                                    {{ expiry(version) }}
+                                </span>
+                            </div>
+                        </div>
+                        <span class="version-row__by">
+                            {{ version.author?.name }}
+                        </span>
+                        <div class="version-row__actions">
+                            <q-btn
+                                v-if="canRestore(version)"
+                                flat
+                                dense
+                                no-caps
+                                :round="$q.screen.xs"
+                                :icon="
+                                    $q.screen.xs
+                                        ? 'sym_o_settings_backup_restore'
+                                        : undefined
+                                "
+                                :label="$q.screen.xs ? undefined : 'Restore'"
+                                :aria-label="`Restore version ${version.versionNumber}`"
+                                :class="{ 'q-px-sm': !$q.screen.xs }"
+                                @click="() => openRestoreDialog(version)"
+                            >
+                                <q-tooltip v-if="$q.screen.xs">
+                                    Restore v{{ version.versionNumber }}
+                                </q-tooltip>
+                            </q-btn>
+                            <q-btn
+                                flat
+                                dense
+                                round
+                                icon="sym_o_download"
+                                :disable="!isDownloadable(version)"
+                                :aria-label="`Download version ${version.versionNumber}`"
+                                @click="() => void download(version)"
+                            >
+                                <q-tooltip>
+                                    {{
+                                        isDownloadable(version)
+                                            ? `Download v${version.versionNumber}`
+                                            : 'This version is not available for download'
+                                    }}
+                                </q-tooltip>
+                            </q-btn>
+                            <q-btn
+                                v-if="canWrite"
+                                flat
+                                dense
+                                round
+                                icon="sym_o_more_vert"
+                                :aria-label="`More for version ${version.versionNumber}`"
+                            >
+                                <q-menu
+                                    auto-close
+                                    anchor="bottom right"
+                                    self="top right"
+                                >
+                                    <q-list style="min-width: 160px">
+                                        <q-item
+                                            clickable
+                                            @click="
+                                                () => void toggleKeep(version)
+                                            "
+                                        >
+                                            <q-item-section>
+                                                {{
+                                                    version.keepForever
+                                                        ? "Don't keep forever"
+                                                        : 'Keep forever'
+                                                }}
+                                            </q-item-section>
+                                        </q-item>
+                                        <q-item
+                                            v-if="
+                                                canDelete && !isCurrent(version)
+                                            "
+                                            clickable
+                                            :disable="version.keepForever"
+                                            class="text-negative"
+                                            @click="
+                                                () => openDeleteDialog(version)
+                                            "
+                                        >
+                                            <q-item-section>
+                                                Delete
+                                            </q-item-section>
+                                        </q-item>
+                                    </q-list>
+                                </q-menu>
+                            </q-btn>
+                        </div>
                     </div>
-                </q-item-section>
-            </q-item>
-        </q-list>
-        <div class="text-caption text-grey-7 q-mt-xs">
+                </div>
+            </template>
+        </div>
+        <div class="versions__note">
             Older versions are deleted after {{ VERSION_RETENTION_DAYS }} days
             unless kept forever.
         </div>
@@ -198,6 +220,20 @@ const versions = computed<FileVersionDto[]>(() =>
         (a, b) => b.versionNumber - a.versionNumber,
     ),
 );
+
+/** Grouped by the day they were uploaded on, as in the audit log. */
+const days = computed(() => {
+    const groups: { day: string; entries: FileVersionDto[] }[] = [];
+    for (const version of versions.value) {
+        const day = formatDate(version.createdAt).split(' ')[0] ?? '';
+        const last = groups.at(-1);
+        if (last?.day === day) last.entries.push(version);
+        else groups.push({ day, entries: [version] });
+    }
+    return groups;
+});
+const timeOf = (version: FileVersionDto): string =>
+    formatDate(version.createdAt).split(' ')[1] ?? '';
 
 const activeVersionUuid = computed(
     () => properties.file.versionUuid ?? properties.file.activeVersion?.uuid,
@@ -332,5 +368,209 @@ const download = async (version: FileVersionDto): Promise<void> => {
     border: 1px solid #f0c36d;
     border-radius: 4px;
     background: #fff8e6;
+}
+
+/*
+ * Laid out like the audit log (audit-log.vue, audit-log-row.vue): a card per
+ * day, a row per version. One grid for all of them, so the columns line up
+ * across rows and days.
+ */
+.versions {
+    display: grid;
+    /*
+     * auto: the padding of the rows adds to the first and last column. A long
+     * author name wraps instead of squeezing the column before it.
+     */
+    grid-template-columns: auto auto minmax(8rem, 1fr) fit-content(16rem) auto;
+    column-gap: 10px;
+}
+
+.versions__day {
+    grid-column: 1 / -1;
+    margin: 16px 0 6px;
+    color: #525252;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.versions__day:first-child {
+    margin-top: 0;
+}
+
+.versions__rows {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    background: #ffffff;
+}
+
+.version-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    row-gap: 4px;
+    padding: 6px 4px 6px 12px;
+}
+
+.version-row + .version-row {
+    border-top: 1px solid #eeeeee;
+}
+
+.version-row__time,
+.version-row__meta {
+    color: #6f6f6f;
+    font-size: 12px;
+}
+
+.version-row__time {
+    font-variant-numeric: tabular-nums;
+}
+
+.version-row__number {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.version-row__main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+}
+
+.version-row__tags,
+.version-row__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    min-width: 0;
+}
+
+/* a hash has no spaces: let it break instead of pushing the row wider */
+.version-row__hash {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.version-row__state {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+}
+
+/* the tones of the file state in file-header.vue */
+.version-tag {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 8px;
+    border-radius: 12px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+}
+
+.version-tag--current {
+    background: #edf5ff;
+    color: #0043ce;
+}
+
+.version-tag--kept {
+    padding-left: 6px;
+    background: #e0e0e0;
+    color: #161616;
+}
+
+.version-row__by {
+    overflow-wrap: anywhere;
+    text-align: right;
+}
+
+.version-row__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px;
+}
+
+.versions__note {
+    margin-top: 6px;
+    color: #6f6f6f;
+    font-size: 12px;
+}
+
+/*
+ * Phones and narrow windows: number, tags and actions on the first line; size,
+ * hash and author below, across the whole width.
+ */
+@media (max-width: 767px) {
+    .versions {
+        grid-template-columns: auto auto minmax(0, 1fr) auto;
+    }
+
+    .version-row__main {
+        display: contents;
+    }
+
+    .version-row__time {
+        grid-row: 1;
+        grid-column: 1;
+    }
+
+    .version-row__number {
+        grid-row: 1;
+        grid-column: 2;
+    }
+
+    .version-row__tags {
+        grid-row: 1;
+        grid-column: 3;
+    }
+
+    .version-row__actions {
+        grid-row: 1;
+        grid-column: 4;
+    }
+
+    .version-row__meta {
+        grid-row: 2;
+        grid-column: 2 / -1;
+    }
+
+    .version-row__by {
+        grid-row: 3;
+        grid-column: 2 / -1;
+        font-size: 12px;
+        text-align: left;
+    }
+}
+
+/*
+ * Small phones: next to the three round buttons, a tag such as "Kept forever"
+ * no longer fits on the first line, and tags don't wrap. Give them a line of
+ * their own.
+ */
+@media (max-width: 399px) {
+    .version-row__tags {
+        grid-row: 2;
+        grid-column: 2 / -1;
+    }
+
+    .version-row__meta {
+        grid-row: 3;
+    }
+
+    .version-row__by {
+        grid-row: 4;
+    }
 }
 </style>

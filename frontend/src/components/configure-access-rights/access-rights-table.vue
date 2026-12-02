@@ -10,9 +10,15 @@
             class="row-grid__row"
         >
             <div v-if="index > 0" class="row-grid__separator" />
-            <div class="row-grid__name">
-                <div class="row-grid__label">{{ group.name }}</div>
-                <div class="row-grid__type">{{ typeLine(group) }}</div>
+            <div class="row-grid__who">
+                <AccessGroupAvatar
+                    :type="group.type"
+                    :avatar-url="group.avatarUrl"
+                />
+                <div class="row-grid__name">
+                    <div class="row-grid__label">{{ group.name }}</div>
+                    <div class="row-grid__type">{{ typeLine(group) }}</div>
+                </div>
             </div>
 
             <div class="row-grid__setting">
@@ -135,6 +141,7 @@
 
 <script setup lang="ts">
 import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
+import AccessGroupAvatar from 'components/configure-access-rights/access-group-avatar.vue';
 import type { AccessRightRow } from 'components/configure-access-rights/access-right-row';
 import { useQuasar } from 'quasar';
 import ExpirationDateDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
@@ -281,6 +288,13 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
     background: #e0e0e0;
 }
 
+/* picture or icon, then name and type */
+.row-grid__who {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
 .row-grid__name {
     min-width: 0;
     overflow-wrap: anywhere;
@@ -353,7 +367,7 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
         grid-template-columns: minmax(0, 1fr) 32px;
     }
 
-    .row-grid__name {
+    .row-grid__who {
         grid-column: 1 / -1;
         margin-top: 8px;
     }
