@@ -12,11 +12,29 @@ environment variables are shared with the API in the `packages/backend-common` w
 | Directory               | Queue                     | Description                                                                                                                                                                 |
 | ----------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/file-processor`    | `file-queue`              | Ingests uploaded files (S3 or Google Drive), extracts their metadata and converts ROS 1 bags to MCAP. Fills in missing recording times and topic statistics of older files. |
+| `src/file-copy`         | `file-copy`               | Copies the data of files inside the storage (`POST /files/copy`), 4 at a time per queue consumer.                                                                           |
 | `src/actions`           | `action-queue-<hostname>` | Runs actions in Docker containers: pulling images, starting and watching containers, logs and artifacts.                                                                    |
 | `src/trigger-processor` | `trigger-queue`           | Starts actions for file and time schedule triggers.                                                                                                                         |
 | `src/fileCleanup`       | `file-cleanup`            | Marks stalled uploads as failed, repairs missing file hashes and compares the storage with the database every night.                                                        |
 | `src/accessGroupExpiry` | -                         | Removes expired access group memberships.                                                                                                                                   |
 | `src/artifactUpload`    | -                         | The Python uploader. It runs in its own container after an action and uploads the `/out` folder as an artifact.                                                             |
+
+### File Copies
+
+The API creates the copies as `UPLOADING` in one transaction, queues one job per copy and answers `202` with their ids.
+A copy that could not be queued is marked as `ERROR`. A job is tried 3 times and can also run more than once because its
+queue consumer died:
+
+- The update from `UPLOADING` to `OK` is conditional and writes the audit event in the same transaction, so a copy is
+  finished once.
+- The upload trigger is added to the `trigger-queue` after that, with a job id made from the copy. If the queue consumer
+  dies in between, the next run of the job adds it; adding it twice has no effect.
+- Storage tags are best effort, the nightly storage reconciliation repairs them.
+- The copied version is the one that was current when the copy was accepted, also if a newer one is uploaded meanwhile.
+- Objects are never removed by the job. Deleting a file, also an original or a copy in progress, leaves its object in the
+  storage until [Version Retention](../cron/CronJobs.md#version-retention) removes it.
+
+### Action Queues
 
 Every queue consumer has its own action queue, named after its hostname, so the API can send an action to a worker with
 the right hardware. The recurring jobs are listed in [Cron Jobs](../cron/CronJobs.md).

@@ -70,7 +70,7 @@
                         />
                     </div>
                 </q-tab>
-                <q-tab name="history" label="File Events" style="color: #222" />
+                <q-tab name="audit-log" label="Audit Log" style="color: #222" />
             </q-tabs>
         </template>
     </FileHeader>
@@ -291,8 +291,12 @@
         <FileVersions :file="file" />
     </div>
 
-    <div v-if="file && activeTab === 'history'" class="q-mb-lg">
-        <FileHistory v-if="events !== undefined" :events="events" />
+    <div v-if="file && activeTab === 'audit-log'" class="q-my-lg">
+        <AuditLog
+            v-if="events !== undefined"
+            :events="events"
+            :versions="file.versions ?? []"
+        />
     </div>
 
     <div v-if="!file" class="text-center q-pa-md">
@@ -322,10 +326,10 @@ import { detectRemoteLogFormat } from 'src/services/log-preview';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import AuditLog from './audit-log.vue';
 import FileAttachments from './file-attachments.vue';
 import FileErrorState from './file-error-state.vue';
 import FileHeader from './file-header.vue';
-import FileHistory from './file-history.vue';
 import FileMetadataRecords from './file-metadata-records.vue';
 import FileTopicTable from './file-topic-table.vue';
 import FileVersions from './file-versions.vue';
@@ -344,7 +348,8 @@ const { data: events } = useFileEvents(fileUuid);
 
 const preview = useRosmsgPreview();
 
-type FileTab = 'content' | 'attachments' | 'metadata' | 'versions' | 'history';
+type FileTab =
+    'content' | 'attachments' | 'metadata' | 'versions' | 'audit-log';
 const tab = ref<FileTab>('content');
 
 // Most files only ever have one version: the tab shows up with the second.

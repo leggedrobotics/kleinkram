@@ -343,11 +343,12 @@
                 kleinkram CLI during the execution of the action.
             </p>
 
-            <FileHistory
+            <h2 v-if="fileEvents" class="text-h5 q-mb-sm text-grey-9">Files</h2>
+            <AuditLog
                 v-if="fileEvents"
                 :events="fileEvents"
                 class="q-mb-md"
-                hide-action-attribution
+                hide-action
             />
 
             <h2 class="text-h5 q-mb-sm text-grey-9">Called Endpoints</h2>
@@ -387,7 +388,7 @@ import ActionDetailsScriptTab from 'components/actions/action-details-script-tab
 import ActionDetailsTemplateTab from 'components/actions/action-details-template-tab.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import InfoBanner from 'components/info-banner.vue';
-import FileHistory from 'components/inspect-file/file-history.vue';
+import AuditLog from 'components/inspect-file/audit-log.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';

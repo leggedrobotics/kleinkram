@@ -2,7 +2,6 @@ import { redis } from '@kleinkram/backend-common/consts';
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
-import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import {
     cancelVersion,
     expireVersions,
@@ -14,12 +13,18 @@ import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/inge
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import {
+    FILE_COPY_QUEUE,
+    FileCopyJob,
+    fileCopyJobId,
+} from '@kleinkram/backend-common/services/file-copy';
 import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
-import { Processor } from '@nestjs/bull';
+import { InjectQueue, Processor } from '@nestjs/bull';
 import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 
+import { Queue } from 'bull';
 import { Redis } from 'ioredis';
 import crypto from 'node:crypto';
 import Redlock from 'redlock';
@@ -32,6 +37,7 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { failStaleUploads } from './failed-uploads';
 import { reconcileStorage } from './storage-reconciliation';
 
 @Processor('file-cleanup')
@@ -47,6 +53,8 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
 
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
+        @InjectQueue(FILE_COPY_QUEUE)
+        private readonly fileCopyQueue: Queue<FileCopyJob>,
     ) {}
 
     onModuleInit(): void {
@@ -200,27 +208,13 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
         await this.redlock
             .using([`lock:cleanup-failed-uploads`], 10_000, async () => {
                 logger.debug('Cleaning up failed uploads');
-                const failedUploads = await this.fileRepository.find({
-                    where: {
-                        activeVersion: {
-                            state: FileState.UPLOADING,
-                            updatedAt: LessThanOrEqual(
-                                new Date(Date.now() - 1000 * 60 * 60 * 12),
-                            ),
-                        },
-                    },
-                    relations: { mission: true },
-                });
+                const failedUploads = await failStaleUploads(
+                    this.fileRepository,
+                    (uuid) => this.fileCopyQueue.getJob(fileCopyJobId(uuid)),
+                    logger,
+                );
                 await Promise.all(
                     failedUploads.map(async (file) => {
-                        file.state = FileState.ERROR;
-                        file.stateComment =
-                            'Upload timed out (remained in UPLOADING state for over 12 hours)';
-                        await saveVersionContent(
-                            this.fileRepository.manager,
-                            file,
-                        );
-
                         if (file.mission === undefined) {
                             logger.error(
                                 `Mission of file ${file.uuid} is undefined, skipping`,

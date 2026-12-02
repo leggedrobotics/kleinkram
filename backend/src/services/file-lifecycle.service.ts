@@ -11,7 +11,6 @@ import {
     buildFile,
     findFileOfVersion,
     insertFile,
-    saveVersionContent,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import {
     cancelVersion,
@@ -36,6 +35,12 @@ import {
     IStorageBucket,
     StorageCredentials,
 } from '@kleinkram/backend-common/modules/storage/types';
+import {
+    FILE_COPY_QUEUE,
+    FileCopyJob,
+    fileCopyJobId,
+    fileCopyJobOptions,
+} from '@kleinkram/backend-common/services/file-copy';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
 import {
@@ -69,6 +74,7 @@ import {
     DataSource,
     EntityManager,
     In,
+    IsNull,
     MoreThan,
     MoreThanOrEqual,
     QueryFailedError,
@@ -90,9 +96,33 @@ const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map([
     ['.log', FileType.LOG],
 ]);
 
+/**
+ * While Redis is away, adding a job waits for it, for minutes or longer. The
+ * caller waits for the ids of the copies, so give up earlier.
+ */
+const QUEUE_COPY_TIMEOUT_MS = 10_000;
+
+const withTimeout = async <T>(
+    promise: Promise<T>,
+    timeoutMs: number,
+): Promise<T> => {
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+            reject(new Error(`no answer within ${timeoutMs.toString()} ms`));
+        }, timeoutMs);
+    });
+    try {
+        return await Promise.race([promise, timeout]);
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
 @Injectable()
 export class FileLifecycleService implements OnModuleInit {
     private fileCleanupQueue!: Queue.Queue;
+    private fileCopyQueue!: Queue.Queue<FileCopyJob>;
 
     constructor(
         @InjectRepository(FileEntity)
@@ -113,6 +143,9 @@ export class FileLifecycleService implements OnModuleInit {
 
     onModuleInit(): void {
         this.fileCleanupQueue = new Queue('file-cleanup', {
+            redis,
+        });
+        this.fileCopyQueue = new Queue<FileCopyJob>(FILE_COPY_QUEUE, {
             redis,
         });
     }
@@ -566,6 +599,9 @@ export class FileLifecycleService implements OnModuleInit {
      * The originals stay where they are. The data is copied inside the storage
      * bucket; nothing is downloaded.
      *
+     * Returns as soon as the copies are created: they are `UPLOADING` until
+     * the queue consumer copied their data and then `OK`, or `ERROR`.
+     *
      * A copy is a file of its own with a single version, the active version of
      * its original. It keeps the name (or the name from `renames`), the dates,
      * the hash and the topics. Categories belong to a project and are
@@ -624,7 +660,7 @@ export class FileLifecycleService implements OnModuleInit {
                         topicStatsVersion: source.topicStatsVersion,
                         size: source.size,
                         type: source.type,
-                        // OK only once the data is copied, see below
+                        // OK only once the queue consumer copied the data
                         state: FileState.UPLOADING,
                         ...(source.hash ? { hash: source.hash } : {}),
                         ...(source.origin ? { origin: source.origin } : {}),
@@ -647,71 +683,76 @@ export class FileLifecycleService implements OnModuleInit {
             throw this.toConflictOnDuplicateName(error, targetMission);
         }
 
-        // Copy the data. A copy that fails is marked as ERROR so it is visible
-        // in the target mission instead of silently missing.
-        const failed: string[] = [];
-        await Promise.all(
-            copies.map(async (copy, index) => {
-                const source = files[index];
-                try {
-                    await this.dataStorage.copyFile(
-                        source.storageUuid,
-                        copy.storageUuid,
-                    );
-                    await this.dataStorage.addTags(copy.storageUuid, {
-                        filename: copy.filename,
-                        missionUuid: missionUUID,
-                        projectUuid: targetMission.project?.uuid ?? '',
-                    });
-                    copy.state = FileState.OK;
-                    await saveVersionContent(this.fileRepository.manager, copy);
-                } catch (error) {
-                    logger.error(
-                        `Copying file ${source.uuid} to ${copy.uuid} failed: ${String(error)}`,
-                    );
-                    failed.push(source.filename);
-                    copy.state = FileState.ERROR;
-                    copy.stateComment = 'Copying the data failed';
-                    await saveVersionContent(this.fileRepository.manager, copy);
-                    return;
-                }
-
-                try {
-                    await this.auditService.log(
-                        FileEventType.CREATED,
-                        {
-                            fileUuid: copy.uuid,
-                            filename: copy.filename,
-                            missionUuid: missionUUID,
-                            actor,
-                            details: {
-                                copiedFrom: source.uuid,
-                                fromMission: source.mission?.uuid,
-                            },
-                        },
-                        true,
-                    );
-                    await this.triggerService.addFileEvent(
-                        copy.uuid,
-                        TriggerEvent.UPLOAD,
-                    );
-                } catch (error) {
-                    logger.error(
-                        `Copied file ${copy.uuid}, but logging its events ` +
-                            `failed: ${String(error)}`,
-                    );
-                }
+        await this.queueCopies(
+            copies.map((copy, index) => {
+                const { uuid, mission, storageUuid } = files[index];
+                // the version the copy was described from, which may not be
+                // the current one anymore when the data is copied
+                const source = sourceByUuid.get(uuid);
+                return {
+                    copyUuid: copy.uuid,
+                    sourceUuid: uuid,
+                    sourceVersionUuid: source?.storageUuid ?? storageUuid,
+                    ...(mission ? { sourceMissionUuid: mission.uuid } : {}),
+                    actorUuid: actor.uuid,
+                };
             }),
         );
+        return copies.map((copy) => copy.uuid);
+    }
 
-        if (failed.length > 0) {
-            throw new HttpException(
-                `Copying the data of ${failed.join(', ')} failed. The ` +
-                    'copies are marked as ERROR in the target mission.',
-                HttpStatus.INTERNAL_SERVER_ERROR,
+    /**
+     * Hands the copies to the queue consumer, which copies the data. A copy
+     * that cannot be queued is marked as ERROR, so it is visible in the target
+     * mission instead of waiting for a job that never runs. Should a job be
+     * queued late nevertheless, it leaves a copy that is not `UPLOADING` alone.
+     */
+    private async queueCopies(jobs: FileCopyJob[]): Promise<void> {
+        const results = await Promise.allSettled(
+            jobs.map((job) =>
+                withTimeout(
+                    this.fileCopyQueue.add(
+                        job,
+                        fileCopyJobOptions(job.copyUuid),
+                    ),
+                    QUEUE_COPY_TIMEOUT_MS,
+                ),
+            ),
+        );
+        const notQueued: string[] = [];
+        for (const [index, result] of results.entries()) {
+            if (result.status === 'fulfilled') continue;
+            const { copyUuid, sourceUuid } = jobs[index];
+            notQueued.push(copyUuid);
+            logger.error(
+                `Queueing the copy of file ${sourceUuid} to ${copyUuid} failed: ${String(result.reason)}`,
             );
         }
-        return copies.map((copy) => copy.uuid);
+        if (notQueued.length === 0) return;
+
+        // The copies exist and the caller needs their ids, so a failure here
+        // must not fail the request. The cleanup of failed uploads marks
+        // copies without a job later.
+        await this.fileRepository.manager
+            .update(
+                FileVersionEntity,
+                {
+                    // a copy has a single version, with the uuid of the file
+                    uuid: In(notQueued),
+                    state: FileState.UPLOADING,
+                    deletedAt: IsNull(),
+                },
+                {
+                    state: FileState.ERROR,
+                    stateComment:
+                        'The copy could not be queued. Delete it and copy the file again.',
+                },
+            )
+            .catch((error: unknown) => {
+                logger.error(
+                    `Marking copies that were not queued failed: ${String(error)}`,
+                );
+            });
     }
 
     /**
@@ -1161,6 +1202,16 @@ export class FileLifecycleService implements OnModuleInit {
                 const file = await findFileOfVersion(manager, versionUuid);
                 const version = file?.activeVersion;
                 if (!version || file.mission?.uuid !== missionUUID) return;
+
+                // A copy in progress is not an upload. A canceled file can be
+                // reused by a new upload, which the copy would overwrite.
+                if (
+                    versionUuid === uuid &&
+                    version.state === FileState.UPLOADING &&
+                    (await this.fileCopyQueue.getJob(fileCopyJobId(uuid)))
+                ) {
+                    return;
+                }
 
                 await this.dataSource.transaction(async (transaction) => {
                     await lockFile(transaction, file.uuid);
