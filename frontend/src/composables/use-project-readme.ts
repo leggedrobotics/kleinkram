@@ -1,10 +1,23 @@
+import type { ProjectReadmeDto } from '@kleinkram/api-dto/types/project/project-readme.dto';
 import { useQuery } from '@tanstack/vue-query';
 import { getProjectReadme } from 'src/services/queries/project';
+import { Readme } from 'src/types/readme';
 import { computed, Ref } from 'vue';
 
 export const projectReadmeKey = (
     projectUuid: string | undefined,
 ): (string | undefined)[] => ['project', projectUuid, 'readme'];
+
+const toReadme = (dto: ProjectReadmeDto | undefined): Readme | undefined => {
+    if (!dto?.content) return undefined;
+    return {
+        content: dto.content,
+        version: dto.version,
+        truncated: false,
+        updatedAt: dto.updatedAt ?? undefined,
+        updatedBy: dto.updatedBy?.name,
+    };
+};
 
 /** The README of a project. */
 export function useProjectReadme(projectUuid: Ref<string | undefined>) {
@@ -19,8 +32,8 @@ export function useProjectReadme(projectUuid: Ref<string | undefined>) {
     });
 
     return {
-        readme: query.data,
-        hasReadme: computed(() => !!query.data.value?.content),
+        /** Undefined while loading or if the project has none. */
+        readme: computed(() => toReadme(query.data.value)),
         /** True until we know whether the project has a README. */
         isPending: computed(
             () => !!projectUuid.value && !query.isFetched.value,
@@ -33,6 +46,10 @@ export function useProjectReadme(projectUuid: Ref<string | undefined>) {
         isRetrying: query.isFetching,
         retry: async (): Promise<void> => {
             await query.refetch();
+        },
+        refetch: async (): Promise<Readme | undefined> => {
+            const { data } = await query.refetch({ throwOnError: true });
+            return toReadme(data);
         },
     };
 }

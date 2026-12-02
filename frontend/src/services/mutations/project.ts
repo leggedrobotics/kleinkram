@@ -1,3 +1,4 @@
+import type { ProjectReadmeDto } from '@kleinkram/api-dto/types/project/project-readme.dto';
 import type { ProjectStarDto } from '@kleinkram/api-dto/types/project/project-star.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import axios from 'src/api/axios';
@@ -37,6 +38,19 @@ export const updateProject = async (
         foxglovePreviewEnabled,
     });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
+    return response.data;
+};
+
+/** Fails with 409 if the README is not at `baseVersion` (0: none) anymore. */
+export const updateProjectReadme = async (
+    projectUUID: string,
+    content: string,
+    baseVersion: number,
+): Promise<ProjectReadmeDto> => {
+    const response = await axios.put<ProjectReadmeDto>(
+        `/projects/${projectUUID}/readme`,
+        { content, baseVersion },
+    );
     return response.data;
 };
 

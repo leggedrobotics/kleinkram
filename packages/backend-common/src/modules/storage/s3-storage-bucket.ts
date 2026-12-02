@@ -238,6 +238,15 @@ export class S3StorageBucket implements IStorageBucket {
         await this.clients.internal.send(command);
     }
 
+    async uploadContent(objectName: string, content: Buffer): Promise<void> {
+        const command = new PutObjectCommand({
+            Bucket: this.bucketName,
+            Key: objectName,
+            Body: content,
+        });
+        await this.clients.internal.send(command);
+    }
+
     async deleteFile(objectName: string): Promise<void> {
         const command = new DeleteObjectCommand({
             Bucket: this.bucketName,

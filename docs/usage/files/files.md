@@ -52,6 +52,7 @@ extension: the upload dialog renames such a file to `.log` for you, and `klein u
 A mission cannot hold two files with the same name, but a file can have several versions. If a file of that name exists,
 the upload dialog offers **Upload as new version**. With the CLI, use `klein upload --new-version` (see the
 [CLI reference](../python/cli.md#uploading-a-new-version)), with the SDK `new_version=True`.
+Editing the README of a mission in the web interface also creates a version.
 
 - The file keeps its UUID, links, name and categories. Everywhere else in Kleinkram it stands for its current version:
   size, topics, recording times, previews and downloads.

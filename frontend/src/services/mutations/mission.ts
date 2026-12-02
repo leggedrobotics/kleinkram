@@ -1,5 +1,22 @@
+import type { MissionReadmeDto } from '@kleinkram/api-dto/types/mission/mission-readme.dto';
 import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import axios from 'src/api/axios';
+
+/**
+ * Fails with 409 if the README file is not at `baseVersionUuid` (null: there
+ * is none) anymore.
+ */
+export const updateMissionReadme = async (
+    missionUUID: string,
+    content: string,
+    baseVersionUuid: string | null,
+): Promise<MissionReadmeDto> => {
+    const response = await axios.put<MissionReadmeDto>(
+        `/missions/${missionUUID}/readme`,
+        { content, baseVersionUuid },
+    );
+    return response.data;
+};
 
 export const createMission = async (
     name: string,

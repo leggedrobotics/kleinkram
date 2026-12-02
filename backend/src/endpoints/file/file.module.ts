@@ -4,6 +4,7 @@ import { FileQueryService } from '@/services/file-query.service';
 import { FileStorageService } from '@/services/file-storage.service';
 import { FileVersionService } from '@/services/file-version.service';
 import { MetadataService } from '@/services/metadata.service';
+import { MissionReadmeService } from '@/services/mission-readme.service';
 import { MissionService } from '@/services/mission.service';
 import { StorageInsightsService } from '@/services/storage-insights.service';
 import { TopicService } from '@/services/topic.service';
@@ -25,6 +26,7 @@ import { FoxgloveModule } from '../integrations/foxglove.module';
 import { QueueModule } from '../queue/queue.module';
 import { TriggerModule } from '../trigger/trigger.module';
 import { FileController } from './file.controller';
+import { MissionReadmeController } from './mission-readme.controller';
 
 @Module({
     imports: [
@@ -52,12 +54,13 @@ import { FileController } from './file.controller';
         StorageInsightsService,
         FileLifecycleService,
         FileVersionService,
+        MissionReadmeService,
         TopicService,
         MissionService,
         FileGuardService,
         MetadataService,
     ],
-    controllers: [FileController],
+    controllers: [FileController, MissionReadmeController],
     exports: [FileQueryService, FileStorageService, FileLifecycleService],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class

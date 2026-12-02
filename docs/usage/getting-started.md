@@ -25,9 +25,13 @@ Kleinkram organizes data in a three-level hierarchy: **Project**, **Mission**, a
 
 Describe your data where others look for it. Both READMEs are written in Markdown:
 
-- **Project**: set it with `klein project readme set` (see the [CLI reference](./python/cli.md#project-readme)). A
-  project with a README opens on its **Project Info** tab.
-- **Mission**: upload a file called `README.md`. A mission with one opens on its **Mission Info** tab.
+- **Project**: shown on its **Project Info** tab. Edit it there, or set it with `klein project readme set` (see the
+  [CLI reference](./python/cli.md#project-readme)).
+- **Mission**: the file called `README.md`, shown on the **Mission Info** tab. Edit it there, or upload the file. Every
+  change is a new [version](./files/files.md#file-versions) of the file.
+
+A project or mission with a README opens on that tab. Editing needs <Write/> rights. If someone else saves while you
+are editing, you can look at their text and decide whether to overwrite it.
 
 Images are not shown, and raw HTML is not rendered.
 

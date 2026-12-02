@@ -219,7 +219,14 @@
                 style="background: transparent"
             >
                 <q-tab-panel name="info" class="q-pa-none">
-                    <ProjectInfo :project-uuid="projectUuid" class="q-mt-lg" />
+                    <!-- keyed: an edit must never end up in another project -->
+                    <ProjectInfo
+                        :key="projectUuid ?? ''"
+                        :project-uuid="projectUuid"
+                        :can-edit="canEditReadme"
+                        class="q-mt-lg"
+                        @editing="setEditingReadme"
+                    />
                 </q-tab-panel>
 
                 <q-tab-panel name="missions" class="q-pa-none">
@@ -246,12 +253,13 @@ import { useProjectReadme } from 'src/composables/use-project-readme';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import {
     canDeleteProject,
+    canModifyProject,
     registerNoPermissionErrorHandler,
     usePermissionsQuery,
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const $q = useQuasar();
@@ -266,13 +274,29 @@ const { data: permissions } = usePermissionsQuery();
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 
 const {
-    hasReadme,
+    readme,
     hasError: hasReadmeError,
     isPending: isReadmePending,
 } = useProjectReadme(projectUuid);
 
-/** The tab also shows that the README could not be loaded. */
-const isInfoAvailable = computed(() => hasReadme.value || hasReadmeError.value);
+const canEditReadme = computed(() =>
+    canModifyProject(projectUuid.value, permissions.value),
+);
+/**
+ * Without a README, the tab is where those who may can add one. It also shows
+ * that the README could not be loaded.
+ */
+const isInfoAvailable = computed(
+    () => !!readme.value || hasReadmeError.value || canEditReadme.value,
+);
+/**
+ * An open editor keeps Project Info on screen, even if the README is deleted
+ * meanwhile: a refresh must never take away unsaved text.
+ */
+const isEditingReadme = ref(false);
+function setEditingReadme(value: boolean): void {
+    isEditingReadme.value = value;
+}
 
 /**
  * Without a tab in the URL the project opens on its README, or on its
@@ -283,13 +307,14 @@ const activeTab = computed({
     get: (): string => {
         const requested = $route.params.projectTab as string | undefined;
         if (requested && requested !== 'info') return requested;
+        if (isEditingReadme.value) return 'info';
         // Query parameters only come from the mission list (search, paging,
         // sorting), so a link carrying them opens on Missions.
         if (!requested && Object.keys($route.query).length > 0) {
             return 'missions';
         }
         if (isReadmePending.value) return '';
-        const showInfo = requested ? isInfoAvailable.value : hasReadme.value;
+        const showInfo = requested ? isInfoAvailable.value : !!readme.value;
         return showInfo ? 'info' : 'missions';
     },
     set: (value: string) => {

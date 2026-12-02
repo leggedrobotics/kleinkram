@@ -99,6 +99,8 @@ const setCurrent = async (
 };
 
 export interface NewVersion {
+    /** Of an object that is already stored, chosen by the database if unset. */
+    uuid?: string;
     type: FileType;
     author?: UserEntity | null | undefined;
     origin?: FileOrigin;
@@ -114,6 +116,7 @@ export const reserveVersion = (
     manager: EntityManager,
     fileUuid: string,
     {
+        uuid,
         type,
         author,
         origin = FileOrigin.UPLOAD,
@@ -140,6 +143,7 @@ export const reserveVersion = (
         return transaction.save(
             FileVersionEntity,
             transaction.create(FileVersionEntity, {
+                ...(uuid === undefined ? {} : { uuid }),
                 fileUuid,
                 versionNumber: (latest?.versionNumber ?? 0) + 1,
                 date: new Date(),

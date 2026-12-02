@@ -67,6 +67,9 @@ export interface IStorageBucket {
         metaData?: Record<string, string>,
     ): Promise<void>;
 
+    /** Stores an object from memory, for content the server has at hand. */
+    uploadContent(objectName: string, content: Buffer): Promise<void>;
+
     deleteFile(objectName: string): Promise<void>;
 
     /**

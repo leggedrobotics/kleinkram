@@ -162,11 +162,13 @@
                     <q-tab
                         name="info"
                         label="Mission Info"
-                        :disable="!readme"
-                        :style="readme ? 'color: #222' : undefined"
+                        :disable="!isInfoAvailable"
+                        :style="isInfoAvailable ? 'color: #222' : undefined"
                     >
-                        <q-tooltip v-if="!readme && !isReadmeLookupPending">
-                            Add a README.md to this mission to describe it here
+                        <q-tooltip
+                            v-if="!isInfoAvailable && !isReadmeLookupPending"
+                        >
+                            This mission has no README
                         </q-tooltip>
                     </q-tab>
                     <q-tab name="files" label="Files" style="color: #222" />
@@ -196,7 +198,13 @@
             style="background: transparent"
         >
             <q-tab-panel name="info" class="q-pa-none">
-                <MissionInfo :readme="readme" />
+                <!-- keyed: an edit must never end up in another mission -->
+                <MissionInfo
+                    :key="missionUuid ?? ''"
+                    :readme="readme"
+                    :can-edit="canEditReadme"
+                    @editing="setEditingReadme"
+                />
             </q-tab-panel>
 
             <q-tab-panel name="files" class="q-pa-none">
@@ -241,10 +249,12 @@ import { copyToClipboard, Notify, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
 import {
+    canModifyMission,
     registerNoPermissionErrorHandler,
     useMission,
+    usePermissionsQuery,
 } from 'src/hooks/query-hooks';
-import { useMissionUUID } from 'src/hooks/router-hooks';
+import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -253,6 +263,7 @@ const $route = useRoute();
 const $q = useQuasar();
 
 const missionUuid = useMissionUUID();
+const projectUuid = useProjectUUID();
 const { isEnabled: isPreviewEnabled, isDisabled: isPreviewDisabled } =
     useFoxglovePreviewEnabled(missionUuid);
 
@@ -287,6 +298,21 @@ const openMetadataDrawer = () => {
 const { readme, isLookupPending: isReadmeLookupPending } =
     useMissionReadme(missionUuid);
 
+const { data: permissions } = usePermissionsQuery();
+const canEditReadme = computed(() =>
+    canModifyMission(missionUuid.value, projectUuid.value, permissions.value),
+);
+/** Without a README, the tab is where those who may can add one. */
+const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
+/**
+ * An open editor keeps Mission Info on screen, even if the README is deleted
+ * meanwhile: a refresh must never take away unsaved text.
+ */
+const isEditingReadme = ref(false);
+function setEditingReadme(value: boolean): void {
+    isEditingReadme.value = value;
+}
+
 /**
  * Without a tab in the URL the mission opens on its README, or on the file
  * list when it has none. Until the lookup answers there is no tab to show,
@@ -296,13 +322,14 @@ const activeTab = computed({
     get: (): string => {
         const requested = $route.params.tab as string | undefined;
         if (requested && requested !== 'info') return requested;
+        if (isEditingReadme.value) return 'info';
         // Query parameters only come from the file list (filters, paging,
         // sorting). A link carrying them is a saved file view, so it opens
         // on Files; showing Mission Info first would drop them on the way.
         if (!requested && Object.keys($route.query).length > 0) return 'files';
         if (isReadmeLookupPending.value) return '';
-        if (readme.value) return 'info';
-        return 'files';
+        const showInfo = requested ? isInfoAvailable.value : !!readme.value;
+        return showInfo ? 'info' : 'files';
     },
     set: (value: string) => {
         void $router.replace({
