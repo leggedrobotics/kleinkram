@@ -3,22 +3,10 @@
         <q-btn
             round
             flat
+            aria-label="Open profile menu"
             :style="user.role === UserRole.ADMIN ? 'border: 3px solid red' : ''"
         >
-            <q-avatar
-                v-if="!!user['avatarUrl'] && user['avatarUrl'] !== ''"
-                size="32px"
-            >
-                <img
-                    :src="user['avatarUrl']"
-                    referrerpolicy="no-referrer"
-                    alt="avatar"
-                />
-            </q-avatar>
-
-            <q-avatar v-else size="36px">
-                <q-icon name="sym_o_account_circle" />
-            </q-avatar>
+            <UserAvatar :avatar-url="user['avatarUrl'] || null" />
 
             <q-menu auto-close style="width: 280px; padding: 8px">
                 <q-list style="gap: 4px; display: flex; flex-direction: column">
@@ -55,6 +43,7 @@
 </template>
 <script setup lang="ts">
 import { UserRole } from '@kleinkram/shared';
+import UserAvatar from 'components/common/user-avatar.vue';
 import { useUser } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { logout } from 'src/services/auth';
