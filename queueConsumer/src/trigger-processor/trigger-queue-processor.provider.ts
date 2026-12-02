@@ -189,25 +189,6 @@ export class TriggerQueueProcessorProvider {
         }
     }
 
-    /**
-     * The recovery uploads its result as a new version. Raw recordings are
-     * never deleted automatically, so the corrupted version is kept forever.
-     */
-    private async keepCorruptedVersion(file: FileEntity): Promise<void> {
-        if (!file.activeVersion) return;
-        try {
-            await setKeepForever(
-                this.fileRepository.manager,
-                file.activeVersion,
-                true,
-            );
-        } catch (error) {
-            this.logger.warn(
-                `Could not keep version ${file.activeVersion.uuid} of file ${file.uuid}: ${String(error)}`,
-            );
-        }
-    }
-
     private async dispatchAction(
         trigger: ActionTriggerEntity,
         targetMission: MissionEntity,
@@ -217,6 +198,21 @@ export class TriggerQueueProcessorProvider {
         try {
             // project triggers run in the mission of the file
             const mission = trigger.mission ?? targetMission;
+            const isRecovery =
+                file !== undefined &&
+                trigger.type === TriggerType.CORRUPTED_FILE;
+
+            // The recovery uploads its result as a new version. Raw recordings
+            // are never deleted automatically, so the corrupted version is
+            // kept forever, and the recovery does not start if that fails.
+            if (isRecovery && file.activeVersion) {
+                await setKeepForever(
+                    this.fileRepository.manager,
+                    file.activeVersion,
+                    true,
+                );
+            }
+
             const actionUuid = await this.actionDispatcher.dispatch(
                 trigger.template.uuid,
                 mission,
@@ -226,8 +222,7 @@ export class TriggerQueueProcessorProvider {
                 file ? { fileUuid: file.uuid } : {},
             );
 
-            if (file && trigger.type === TriggerType.CORRUPTED_FILE) {
-                await this.keepCorruptedVersion(file);
+            if (isRecovery) {
                 await this.fileEventRepository.save(
                     this.fileEventRepository.create({
                         type: FileEventType.RECOVERY_TRIGGERED,

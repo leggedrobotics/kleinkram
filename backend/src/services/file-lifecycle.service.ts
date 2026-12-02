@@ -837,6 +837,8 @@ export class FileLifecycleService implements OnModuleInit {
             );
         }
 
+        await this.keepCorruptedVersion(file);
+
         const actionUUID = await this.actionDispatcher.dispatch(
             template.uuid,
             file.mission,
@@ -845,8 +847,6 @@ export class FileLifecycleService implements OnModuleInit {
             undefined,
             { fileUuid: file.uuid },
         );
-
-        await this.keepCorruptedVersion(file);
 
         const action = await this.dataSource
             .getRepository(ActionEntity)
@@ -875,7 +875,8 @@ export class FileLifecycleService implements OnModuleInit {
     /**
      * The recovery uploads its result as a new version. Raw recordings are
      * never deleted automatically, so the corrupted version is kept forever
-     * instead of expiring with the version retention.
+     * instead of expiring with the version retention. This happens before
+     * the dispatch: if it fails, the recovery does not start.
      */
     private async keepCorruptedVersion(file: FileEntity): Promise<void> {
         if (!file.activeVersion) return;
@@ -886,10 +887,10 @@ export class FileLifecycleService implements OnModuleInit {
                 true,
             );
         } catch (error) {
-            // the action is already running, do not fail the request
-            logger.warn(
-                `Could not keep version ${file.activeVersion.uuid} of file ${file.uuid}: ${String(error)}`,
-            );
+            if (error instanceof VersionConflictError) {
+                throw new ConflictException(error.message);
+            }
+            throw error;
         }
     }
 
