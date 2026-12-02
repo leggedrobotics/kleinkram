@@ -208,7 +208,7 @@
                                     >
                                         <q-item v-ripple clickable>
                                             <q-item-section>
-                                                Required Metadata
+                                                Metadata Fields
                                             </q-item-section>
                                         </q-item>
                                     </ConfigureMetadataTypesDialogOpener>
@@ -316,7 +316,7 @@
                                 >
                                     <q-item v-ripple clickable>
                                         <q-item-section>
-                                            Required Metadata
+                                            Metadata Fields
                                         </q-item-section>
                                     </q-item>
                                 </ConfigureMetadataTypesDialogOpener>

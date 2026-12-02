@@ -496,15 +496,30 @@ Defined in: `metadata/metadata.entity.ts`
 
 Defined in: `metadata/metadata-type.entity.ts`
 
+A metadata field of one project (#853). Names are unique per project,
+ignoring case, so the same name can have another datatype in another
+project (#1395).
+
+The unique index is on `lower(name)`, which TypeORM can't express; the
+migration creates it and `synchronize: false` keeps TypeORM from dropping
+it.
+
+### Indices
+
+| Index Definition                                                         |
+| :----------------------------------------------------------------------- |
+| `@Index('IDX_metadata_type_project_lower_name', { synchronize: false })` |
+
 ### Columns
 
-| Column        | Type                                         | Constraints | Description |
-| :------------ | :------------------------------------------- | :---------- | :---------- |
-| `name`        | `varchar`                                    | Not Null    |             |
-| `description` | `varchar`                                    | Nullable    |             |
-| `datatype`    | `enum`                                       | Not Null    |             |
-| `projects`    | [ProjectEntity](#projectentity-project)[]    | ManyToMany  |             |
-| `metadata`    | [MetadataEntity](#metadataentity-metadata)[] | OneToMany   |             |
+| Column        | Type                                         | Constraints  | Description                                       |
+| :------------ | :------------------------------------------- | :----------- | :------------------------------------------------ |
+| `name`        | `varchar`                                    | Not Null     |                                                   |
+| `description` | `varchar`                                    | Nullable     |                                                   |
+| `datatype`    | `enum`                                       | Not Null     |                                                   |
+| `required`    | `boolean`                                    | Not Null     | Every mission of the project must set this field. |
+| `project`     | [ProjectEntity](#projectentity-project)      | FK, Not Null |                                                   |
+| `metadata`    | [MetadataEntity](#metadataentity-metadata)[] | OneToMany    |                                                   |
 
 ---
 
@@ -581,7 +596,7 @@ Defined in: `project/project.entity.ts`
 | `project_accesses`       | [ProjectAccessEntity](#projectaccessentity-project_access)[] | OneToMany    |                                                                                                                                           |
 | `description`            | `varchar`                                                    | Not Null     |                                                                                                                                           |
 | `creator`                | [UserEntity](#userentity-user)                               | FK, Not Null |                                                                                                                                           |
-| `requiredMetadataTypes`  | [MetadataTypeEntity](#metadatatypeentity-metadata_type)[]    | ManyToMany   |                                                                                                                                           |
+| `metadataTypes`          | [MetadataTypeEntity](#metadatatypeentity-metadata_type)[]    | OneToMany    | The metadata fields of this project. Every field belongs to exactly one project; `required` marks the ones every mission must set.        |
 | `categories`             | [CategoryEntity](#categoryentity-category)[]                 | OneToMany    |                                                                                                                                           |
 | `autoConvert`            | `boolean`                                                    | Not Null     |                                                                                                                                           |
 | `foxglovePreviewEnabled` | `boolean`                                                    | Not Null     | Whether the Preview tab of the project's missions shows its files in an embedded Foxglove viewer. Signed Foxglove links are not affected. |

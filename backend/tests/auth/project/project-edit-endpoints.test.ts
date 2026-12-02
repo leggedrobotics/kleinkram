@@ -10,6 +10,7 @@ import { AccessGroupRights, DataType } from '@kleinkram/shared';
 import {
     createMetadataTypeUsingPost,
     createProjectUsingPost,
+    getProjectMetadataTypeUuid,
     HeaderCreator,
 } from '../../utils/api-calls';
 import { clearAllData, database } from '../../utils/database-utilities';
@@ -67,32 +68,19 @@ describe('Verify project manipulation endpoints', () => {
             where: { name: globalThis.user.name },
         });
 
-        // create metadata type
-        globalThis.metadataTypeUuid = await createMetadataTypeUsingPost(
-            {
-                type: DataType.STRING,
-                name: globalThis.metadataTypeName,
-            },
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            globalThis.creator,
-        );
-
-        // check if it is generated
-        const metadataTypeRepository =
-            database.getRepository<MetadataTypeEntity>(MetadataTypeEntity);
-        const metadataType = await metadataTypeRepository.findOneOrFail({
-            where: { uuid: globalThis.metadataTypeUuid },
-        });
-        expect(await metadataTypeRepository.count()).toBe(1);
-        expect(metadataType.uuid).toBe(globalThis.metadataTypeUuid);
-        expect(metadataType.name).toBe(globalThis.metadataTypeName);
-
         // generate project with creator
         globalThis.projectUuid = await createProjectUsingPost(
             {
                 name: 'test_project',
                 description: 'This is a test project',
-                requiredMetadataTypes: [globalThis.metadataTypeUuid],
+                metadataTypes: [
+                    {
+                        type: DataType.STRING,
+
+                        name: globalThis.metadataTypeName,
+                        required: true,
+                    },
+                ],
                 accessGroups: [
                     {
                         rights: AccessGroupRights.DELETE,
@@ -107,6 +95,24 @@ describe('Verify project manipulation endpoints', () => {
             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
             globalThis.creator,
         );
+
+        // the project owns its metadata field
+        globalThis.metadataTypeUuid = await getProjectMetadataTypeUuid(
+            globalThis.projectUuid,
+
+            globalThis.metadataTypeName,
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+            globalThis.creator,
+        );
+        // check if it is generated
+        const metadataTypeRepository =
+            database.getRepository<MetadataTypeEntity>(MetadataTypeEntity);
+        const metadataType = await metadataTypeRepository.findOneOrFail({
+            where: { uuid: globalThis.metadataTypeUuid },
+        });
+        expect(await metadataTypeRepository.count()).toBe(1);
+        expect(metadataType.uuid).toBe(globalThis.metadataTypeUuid);
+        expect(metadataType.name).toBe(globalThis.metadataTypeName);
 
         // check if project is created
         const projectRepository =
@@ -184,12 +190,12 @@ describe('Verify project manipulation endpoints', () => {
         const metadataType = await metadataTypeRepository.findOneOrFail({
             where: { uuid: globalThis.metadataTypeUuid },
             relations: {
-                projects: true,
+                project: true,
             },
         });
         expect(metadataType.name).toBe(globalThis.metadataTypeName);
         expect(metadataType.uuid).toBe(globalThis.metadataTypeUuid);
-        expect(metadataType.projects?.[0]?.uuid).toBe(globalThis.projectUuid);
+        expect(metadataType.project?.uuid).toBe(globalThis.projectUuid);
     });
 
     test('if project metadata can be added by creator of project', async () => {
@@ -201,7 +207,9 @@ describe('Verify project manipulation endpoints', () => {
                 name: name,
             },
             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            globalThis.user,
+            globalThis.creator,
+
+            globalThis.projectUuid,
         );
 
         // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
@@ -232,12 +240,12 @@ describe('Verify project manipulation endpoints', () => {
         const metadataType = await metadataTypeRepository.findOneOrFail({
             where: { uuid: metadataTypeUuid },
             relations: {
-                projects: true,
+                project: true,
             },
         });
         expect(metadataType.name).toBe(name);
         expect(metadataType.uuid).toBe(metadataTypeUuid);
-        expect(metadataType.projects?.[0]?.uuid).toBe(globalThis.projectUuid);
+        expect(metadataType.project?.uuid).toBe(globalThis.projectUuid);
     });
 
     test('if access management of project can be edited by creator', async () => {

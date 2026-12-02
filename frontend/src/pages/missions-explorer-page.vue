@@ -63,13 +63,13 @@
                             color="primary"
                             icon="sym_o_sell"
                             :label="
-                                $q.screen.xs ? undefined : 'Required Metadata'
+                                $q.screen.xs ? undefined : 'Metadata Fields'
                             "
-                            aria-label="Required Metadata"
+                            aria-label="Metadata Fields"
                             :disable="!projectUuid"
                         >
                             <q-tooltip v-if="$q.screen.xs">
-                                Required Metadata
+                                Metadata Fields
                             </q-tooltip>
                         </q-btn>
                     </ConfigureMetadataTypesDialogOpener>

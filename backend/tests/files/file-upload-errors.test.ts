@@ -125,11 +125,16 @@ describe('File Upload Errors', () => {
     });
 
     test('should return 400 if a metadata filter value does not match its type', async () => {
-        const { user } = await setupTestEnvironment();
-        const created = await send(user, 'POST', '/metadata-types', {
-            name: 'speed',
-            type: 'NUMBER',
-        });
+        const { user, projectUuid } = await setupTestEnvironment();
+        const created = await send(
+            user,
+            'POST',
+            `/projects/${projectUuid}/metadata-types`,
+            {
+                name: 'speed',
+                type: 'NUMBER',
+            },
+        );
         const typeUuid = (created.json as { uuid: string }).uuid;
         const filter = (value: string): string =>
             encodeURIComponent(JSON.stringify({ [typeUuid]: value }));

@@ -24,6 +24,16 @@ pip install kleinkram
 
 This will add the command `klein` to your PATH. You are ready to get started!
 
+::: warning Version 0.67.0 or later
+Servers from version 0.67.0 on reject older clients, since metadata fields now belong to a project. If a command fails
+with `426 Upgrade Required`, upgrade the CLI and SDK:
+
+```bash
+pip install --upgrade kleinkram
+```
+
+:::
+
 ```bash
 klein --help
 ```

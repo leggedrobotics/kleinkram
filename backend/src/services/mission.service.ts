@@ -63,10 +63,9 @@ const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(version.size), 0) FROM file_entit
  * Number of metadata types required by the project of a mission that are not
  * set on the mission, i.e. what the "Metadata Verification" column shows.
  */
-const MISSION_MISSING_METADATA_SQL = `(SELECT COUNT(*) FROM metadata_type_projects_project required
-    JOIN metadata_type requiredType ON requiredType.uuid = required."metadataTypeUuid" AND requiredType."deletedAt" IS NULL
-    WHERE required."projectUuid" = "mission"."projectUuid"
-    AND NOT EXISTS (SELECT 1 FROM metadata setMetadata WHERE setMetadata."missionUuid" = "mission"."uuid" AND setMetadata."metadataTypeUuid" = required."metadataTypeUuid" AND setMetadata."deletedAt" IS NULL))`;
+const MISSION_MISSING_METADATA_SQL = `(SELECT COUNT(*) FROM metadata_type requiredType
+    WHERE requiredType."projectUuid" = "mission"."projectUuid" AND requiredType.required AND requiredType."deletedAt" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM metadata setMetadata WHERE setMetadata."missionUuid" = "mission"."uuid" AND setMetadata."metadataTypeUuid" = requiredType.uuid AND setMetadata."deletedAt" IS NULL))`;
 
 const FIND_MANY_SORT_KEYS = {
     name: 'mission.name',
@@ -131,7 +130,7 @@ export class MissionService {
         const project = await this.projectRepository.findOneOrFail({
             where: { uuid: createMission.projectUUID },
             relations: {
-                requiredMetadataTypes: true,
+                metadataTypes: true,
             },
         });
 
@@ -153,9 +152,9 @@ export class MissionService {
             false;
 
         if (!ignoreMissingMetadata) {
-            const missingMetadataTypes = project.requiredMetadataTypes.filter(
+            const missingMetadataTypes = (project.metadataTypes ?? []).filter(
                 (metadataType: MetadataTypeEntity) =>
-                    !(metadataType.uuid in metadata),
+                    metadataType.required && !(metadataType.uuid in metadata),
             );
             if (missingMetadataTypes.length > 0) {
                 const missingNames = missingMetadataTypes
@@ -190,7 +189,7 @@ export class MissionService {
 
         // every value is checked before the mission is saved, so a bad value
         // can't leave a half-created mission behind
-        await this.metadataService.validateValues(metadata);
+        await this.metadataService.validateValues(metadata, project.uuid);
 
         const mission = this.missionRepository.create({
             name: createMission.name,
@@ -224,7 +223,7 @@ export class MissionService {
             where: { uuid },
             relations: {
                 project: {
-                    requiredMetadataTypes: true,
+                    metadataTypes: true,
                 },
 
                 creator: true,
@@ -592,6 +591,7 @@ export class MissionService {
                 metadata: {
                     metadataType: true,
                 },
+                project: true,
             },
         });
 
@@ -600,7 +600,10 @@ export class MissionService {
 
         // check every value first, so a bad one doesn't leave the mission
         // half updated
-        await this.metadataService.validateValues(metadata);
+        await this.metadataService.validateValues(
+            metadata,
+            mission.project?.uuid ?? '',
+        );
 
         await Promise.all(
             Object.entries(metadata).map(async ([metadataTypeUUID, value]) => {

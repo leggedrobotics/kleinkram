@@ -1,3 +1,4 @@
+import { CreateMetadataTypeDto } from '@api-dto/metadata/create-metadata-type.dto';
 import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import {
@@ -5,13 +6,14 @@ import {
     NormalizeUuid,
     normalizeUuid,
 } from '@kleinkram/validation';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
     IsArray,
     IsBoolean,
     IsNotEmpty,
     IsOptional,
     IsString,
+    ValidateNested,
 } from 'class-validator';
 
 /**
@@ -47,11 +49,21 @@ export class ProjectFieldsDto {
     @IsOptionalStrictBoolean()
     autoRecoverMcap?: boolean;
 
-    /** Uuids of the metadata types every mission of the project must set. */
+    /**
+     * Uuids of metadata types of other projects (that the user can read).
+     * Each is copied into the new project as a required field.
+     */
     @IsArray()
     @IsOptional()
     @NormalizeUuid()
     requiredMetadataTypes?: string[];
+
+    /** Metadata fields to create in the new project. */
+    @IsOptional()
+    @IsArray()
+    @ValidateNested({ each: true })
+    @Type(() => CreateMetadataTypeDto)
+    metadataTypes?: CreateMetadataTypeDto[];
 
     /**
      * Deprecated alias for `requiredMetadataTypes`. Ignored when

@@ -462,7 +462,7 @@ def plan_upload(
         _validate_mission_name(client, project.id, mission_name)
         if not ignore_missing_metadata:
             _check_required_metadata(project.required_metadata_types, metadata or {})
-        _get_metadata_map(client, metadata or {})
+        _get_metadata_map(client, project.id, metadata or {})
         return UploadPlan(
             project_name=project.name,
             mission_name=mission_name,
@@ -643,25 +643,19 @@ def _merge_mission_metadata(
     merge `metadata` over the metadata the mission currently has
 
     the result is keyed by metadata *type* uuid: entries the caller did not
-    touch reuse the uuid the API reported for them, so they are never
-    re-resolved by name through the substring search in
-    `_get_metadata_type_id_by_name`
+    touch keep the uuid the API reported for them
     """
     mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_id]))
 
     # names are only resolved for the entries the caller actually supplied
-    merged: Dict[UUID, MetadataPayloadValue] = dict(_get_metadata_map(client, metadata))
+    merged: Dict[UUID, MetadataPayloadValue] = dict(_get_metadata_map(client, mission.project_id, metadata))
 
     for name, value in mission.metadata.items():
         type_id = value.type_id
         if type_id is None:
-            # older servers may not report the type uuid; fall back to the
-            # (exact) name lookup rather than dropping the field
-            type_id, _ = _get_metadata_type_id_by_name(client, name)
-            if type_id is None:
-                raise kleinkram.errors.InvalidMissionMetadata(
-                    f"cannot resolve the metadata type of the mission's existing field: {name}"
-                )
+            raise kleinkram.errors.InvalidMissionMetadata(
+                f"cannot resolve the metadata type of the mission's existing field: {name}"
+            )
 
         if type_id in merged:
             continue  # overridden by the caller
@@ -1139,7 +1133,7 @@ def create_mission(
     if not ignore_missing_metadata:
         _check_required_metadata(required_metadata_types, metadata)
 
-    metadata_map = _get_metadata_map(client, metadata)
+    metadata_map = _get_metadata_map(client, project_id, metadata)
     mission_id = kleinkram.api.routes._create_mission(
         client,
         project_id,
@@ -1505,64 +1499,36 @@ def _validate_metadata_value(value, datatype) -> None:
         pass
 
 
-METADATA_TYPE_LOOKUP_TAKE = 1000
-
-
-def _get_metadata_type_id_by_name(client: AuthenticatedClient, metadata_type_name: str) -> Tuple[Optional[UUID], str]:
+def _get_project_metadata_fields(client: AuthenticatedClient, project_id: UUID) -> Dict[str, Tuple[UUID, str]]:
     """\
-    resolve a metadata type name to its uuid
+    the metadata fields of a project, keyed by lower-case name
 
-    `/metadata-types/filtered` matches the name as a case-insensitive
-    *substring*, so the response has to be narrowed down to exact matches
-    before anything is picked: asking for `cpu` also returns `cpu_cores`.
+    every project owns its fields and names are unique per project ignoring
+    case, so one request resolves any number of names exactly
     """
-    resp = client.get(
-        kleinkram.api.routes.METADATA_TYPE_BY_NAME,
-        params={"name": metadata_type_name, "take": METADATA_TYPE_LOOKUP_TAKE},
-    )
-
-    if resp.status_code in (403, 404):
-        return None, ""
-
+    resp = client.get(kleinkram.api.routes.PROJECT_METADATA_TYPES.format(project_id))
     resp.raise_for_status()
-    body = resp.json()
-    candidates = body.get("data", [])
-    # prefer an exact match; otherwise accept a case-insensitive *equality*
-    # match (the server's own name comparison is case-insensitive), but never a
-    # mere substring match
-    truncated = body.get("count", len(candidates)) > len(candidates)
-    exact = [entry for entry in candidates if entry.get("name") == metadata_type_name]
-    if not exact:
-        if truncated:
-            # the exact match could be on a page we did not fetch, so neither
-            # "does not exist" nor a case-insensitive pick would be safe
-            raise kleinkram.errors.InvalidMissionMetadata(
-                f"metadata field: {metadata_type_name} matches too many metadata types to resolve unambiguously"
-            )
-        exact = [entry for entry in candidates if str(entry.get("name", "")).lower() == metadata_type_name.lower()]
-
-    if not exact:
-        return None, ""
-
-    if len(exact) > 1:
-        raise kleinkram.errors.InvalidMissionMetadata(
-            f"metadata field: {metadata_type_name} is ambiguous, "
-            f"{len(exact)} metadata types share this name: "
-            f"{', '.join(str(entry.get('uuid')) for entry in exact)}"
-        )
-
-    data = exact[0]
-    return UUID(data["uuid"], version=4), data["datatype"]
+    return {str(field["name"]).lower(): (UUID(field["uuid"], version=4), str(field["datatype"])) for field in resp.json()}
 
 
 def _get_metadata_map(
-    client: AuthenticatedClient, metadata: Mapping[str, MetadataPayloadValue]
+    client: AuthenticatedClient, project_id: UUID, metadata: Mapping[str, MetadataPayloadValue]
 ) -> Dict[UUID, MetadataPayloadValue]:
+    """\
+    key `metadata` by the uuid of the project's field with that name
+    """
+    if not metadata:
+        return {}
+    fields = _get_project_metadata_fields(client, project_id)
+    unknown = [key for key in metadata if key.lower() not in fields]
+    if unknown:
+        names = ", ".join(sorted(fields)) or "none"
+        raise kleinkram.errors.InvalidMissionMetadata(
+            f"not a metadata field of this project: {', '.join(unknown)} (fields: {names})"
+        )
     ret = {}
     for key, val in metadata.items():
-        metadata_type_id, metadata_datatype = _get_metadata_type_id_by_name(client, key)
-        if metadata_type_id is None:
-            raise kleinkram.errors.InvalidMissionMetadata(f"metadata field: {key} does not exist")
+        metadata_type_id, metadata_datatype = fields[key.lower()]
         _validate_metadata_value(val, metadata_datatype)
         ret[metadata_type_id] = val
     return ret

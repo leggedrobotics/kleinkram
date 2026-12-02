@@ -53,21 +53,24 @@ const setup = async (): Promise<{
         UserRole.ADMIN,
     );
     const user = await getUserFromDatabase(userUuid);
+    const projectUuid = await createProjectUsingPost(
+        { name: 'metadata_values_project', description: 'values' },
+        user,
+    );
     const numberType = await createMetadataTypeUsingPost(
         { type: DataType.NUMBER, name: 'speed' },
         user,
+        projectUuid,
     );
     const dateType = await createMetadataTypeUsingPost(
         { type: DataType.DATE, name: 'recorded' },
         user,
+        projectUuid,
     );
     const booleanType = await createMetadataTypeUsingPost(
         { type: DataType.BOOLEAN, name: 'outdoor' },
         user,
-    );
-    const projectUuid = await createProjectUsingPost(
-        { name: 'metadata_values_project', description: 'values' },
-        user,
+        projectUuid,
     );
     const missionUuid = await createMissionUsingPost(
         {
@@ -189,11 +192,17 @@ describe('Metadata Value Validation', () => {
             UserRole.ADMIN,
         );
         const user = await getUserFromDatabase(userUuid);
+        const projectUuid = await createProjectUsingPost(
+            { name: 'metadata_any_project', description: 'any' },
+            user,
+        );
 
-        const response = await send(user, 'POST', '/metadata-types', {
-            name: 'anything',
-            type: DataType.ANY,
-        });
+        const response = await send(
+            user,
+            'POST',
+            `/projects/${projectUuid}/metadata-types`,
+            { name: 'anything', type: DataType.ANY },
+        );
 
         expect(response.status).toBe(400);
     });

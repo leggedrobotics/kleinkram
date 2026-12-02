@@ -15,6 +15,7 @@ import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessModule } from '../access/access.module';
+import { MetadataModule } from '../metadata/metadata.module';
 import { ProjectController } from './project.controller';
 
 @Module({
@@ -32,6 +33,7 @@ import { ProjectController } from './project.controller';
             GroupMembershipEntity,
         ]),
         AccessModule,
+        MetadataModule,
     ],
     providers: [ProjectService, ProjectReadmeService],
     exports: [ProjectService],

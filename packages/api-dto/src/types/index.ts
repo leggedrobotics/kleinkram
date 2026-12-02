@@ -120,6 +120,7 @@ export * from '@api-dto/metadata/add-metadata-type.dto';
 export * from '@api-dto/metadata/create-metadata-type.dto';
 export * from '@api-dto/metadata/delete-metadata.dto';
 export * from '@api-dto/metadata/filtered-metadata-types-query.dto';
+export * from '@api-dto/metadata/metadata-fields.dto';
 export * from '@api-dto/metadata/metadata.dto';
 export * from '@api-dto/metadata/remove-metadata-type.dto';
 export * from '@api-dto/metadata/update-metadata-types.dto';

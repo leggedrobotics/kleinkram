@@ -9,16 +9,15 @@
 
         <div v-else class="row-grid">
             <div
-                v-for="(metadataTypeUUID, index) in Object.keys(
-                    localMetadataValues,
-                )"
-                :key="metadataTypeUUID"
+                v-for="(row, index) in filterRows"
+                :key="row.uuid"
                 class="row-grid__row"
             >
                 <div v-if="index > 0" class="row-grid__separator" />
                 <MetadataFilterInput
-                    :metadata-type-uuid="metadataTypeUUID"
-                    :metadata-type-lookup="metadataTypeLookup"
+                    :metadata-type-uuid="row.uuid"
+                    :metadata-type-lookup="rowLookup"
+                    :type-label="row.typeLabel"
                     :metadata-values="localMetadataValues"
                     @update:metadata-values="updateLocalMetadataValues"
                 />
@@ -29,8 +28,8 @@
                         dense
                         icon="sym_o_delete"
                         class="row-grid__remove remove-metadata-filter"
-                        :aria-label="`Remove ${localMetadataValues[metadataTypeUUID]?.name ?? 'filter'}`"
-                        @click="() => removeMetadataType(metadataTypeUUID)"
+                        :aria-label="`Remove ${localMetadataValues[row.uuid]?.name ?? 'filter'}`"
+                        @click="() => removeMetadataType(row.uuid)"
                     />
                 </div>
             </div>
@@ -82,7 +81,7 @@
                             {{ metadataType.name }}
                         </q-item-section>
                         <q-item-section side class="add-menu__type">
-                            {{ metadataType.datatype }}
+                            {{ datatypesOf(metadataType.name).join(' · ') }}
                         </q-item-section>
                     </q-item>
                 </q-list>
@@ -93,6 +92,7 @@
 
 <script setup lang="ts">
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
+import { DataType } from '@kleinkram/shared';
 import MetadataFilterInput from 'components/metadata-filter-input.vue';
 import { useAllMetadataTypes } from 'src/hooks/query-hooks';
 import { computed, ref, watch } from 'vue';
@@ -127,18 +127,76 @@ watch(
     { immediate: true, deep: true },
 );
 
+/** uuids of every project's field with the same name as `uuid` */
+const sameName = (
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    values: Record<string, { value: any; name: string }>,
+    uuid: string,
+): string[] => {
+    const name = values[uuid]?.name.toLowerCase();
+    return Object.keys(values).filter(
+        (key) => values[key]?.name.toLowerCase() === name,
+    );
+};
+
 function updateLocalMetadataValues(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     newVals: Record<string, { value: any; name: string }>,
 ) {
-    localMetadataValues.value = newVals;
+    // a row stands for all fields of that name: copy the edited value
+    const next = { ...newVals };
+    for (const row of filterRows.value) {
+        const source = next[row.uuid];
+        if (!source) continue;
+        for (const uuid of sameName(next, row.uuid)) {
+            const entry = next[uuid];
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- values are untyped here
+            if (entry) next[uuid] = { name: entry.name, value: source.value };
+        }
+    }
+    localMetadataValues.value = next;
     emit('update:modelValue', localMetadataValues.value);
 }
 
 function removeMetadataType(uuid: string) {
-    const { [uuid]: _removed, ...rest } = localMetadataValues.value;
-    updateLocalMetadataValues(rest);
+    const removed = new Set(sameName(localMetadataValues.value, uuid));
+    updateLocalMetadataValues(
+        Object.fromEntries(
+            Object.entries(localMetadataValues.value).filter(
+                ([key]) => !removed.has(key),
+            ),
+        ),
+    );
 }
+
+/** datatypes of a name across the projects that have it */
+const datatypesOf = (name: string): string[] =>
+    [
+        ...new Set(
+            (allMetadataTypes.value ?? [])
+                .filter((t) => t.name.toLowerCase() === name.toLowerCase())
+                .map((t) => t.datatype),
+        ),
+    ].toSorted();
+
+/** one row per field name, whatever the number of projects using it */
+const filterRows = computed(() => {
+    const seen = new Set<string>();
+    const rows: { uuid: string; typeLabel?: string }[] = [];
+    for (const [uuid, entry] of Object.entries(localMetadataValues.value)) {
+        const key = entry.name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const datatypes = datatypesOf(entry.name);
+        rows.push({
+            uuid,
+            ...(datatypes.length > 1
+                ? { typeLabel: datatypes.join(' · ') }
+                : {}),
+        });
+    }
+    return rows;
+});
 
 // --- Metadata Type Search ---
 const menuOpen = ref(false);
@@ -155,12 +213,16 @@ const availableMetadataTypes = computed<MetadataTypeDto[]>(() => {
     const unique: MetadataTypeDto[] = [];
     for (const metadataType of allMetadataTypes.value ?? []) {
         if (
-            !localMetadataValues.value[metadataType.uuid] &&
+            !Object.values(localMetadataValues.value).some(
+                (entry) =>
+                    entry.name.toLowerCase() ===
+                    metadataType.name.toLowerCase(),
+            ) &&
             metadataType.name.toLowerCase().includes(needle) &&
-            !seenNames.has(metadataType.name)
+            !seenNames.has(metadataType.name.toLowerCase())
         ) {
             unique.push(metadataType);
-            seenNames.add(metadataType.name);
+            seenNames.add(metadataType.name.toLowerCase());
         }
     }
     return unique;
@@ -196,11 +258,17 @@ function addMetadataTypeFilter(selectedMetadataType: MetadataTypeDto) {
     updateLocalMetadataValues(newVals);
 }
 
-// Metadata Type Lookup for the Input Component
-const metadataTypeLookup = computed(() => {
+// Metadata Type Lookup for the Input Component. A name whose projects use
+// different datatypes gets a plain text input; the API compares the value
+// with each project's field in that field's own datatype.
+const rowLookup = computed(() => {
     const lookup: Record<string, MetadataTypeDto> = {};
     for (const metadataType of allMetadataTypes.value ?? []) {
-        lookup[metadataType.uuid] = metadataType;
+        lookup[metadataType.uuid] =
+            datatypesOf(metadataType.name).length > 1
+                ? // eslint-disable-next-line @typescript-eslint/no-misused-spread -- plain JSON from the API
+                  { ...metadataType, datatype: DataType.STRING }
+                : metadataType;
     }
     return lookup;
 });

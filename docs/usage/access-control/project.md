@@ -2,15 +2,14 @@
 
 The valid operations that can be performed on a project are:
 
-| **Operation**   | **Description**                               | **Access Right**                                                        |
-| --------------- | --------------------------------------------- | ----------------------------------------------------------------------- |
-| view            | View an existing project                      | <Read/>                                                                 |
-| create          | Create a new project                          | <Create hint="The create rights need to be from an affiliation group"/> |
-| add Metadata    | Require a metadata type on the project        | <Write/>                                                                |
-| remove Metadata | Stop requiring a metadata type on the project | <Write/>                                                                |
-| edit README     | Set or delete the README of the project       | <Write/>                                                                |
-| rename          | Rename the project                            | <Write/>                                                                |
-| delete          | Delete the project                            | <Delete/>                                                               |
+| **Operation** | **Description**                                                     | **Access Right**                                                        |
+| ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| view          | View an existing project                                            | <Read/>                                                                 |
+| create        | Create a new project                                                | <Create hint="The create rights need to be from an affiliation group"/> |
+| edit Metadata | Add, change, delete or copy metadata fields, and mark them required | <Write/>                                                                |
+| edit README   | Set or delete the README of the project                             | <Write/>                                                                |
+| rename        | Rename the project                                                  | <Write/>                                                                |
+| delete        | Delete the project                                                  | <Delete/>                                                               |
 
 ## Managing Project Access
 
@@ -34,10 +33,14 @@ every project keeps at least one access group with <Delete/>.
 - **Researchers**: The researchers working on the project need to upload data and edit metadata. They are given `Read` and `Write` rights.
 - **External Collaborators**: Partners from another university need to view the data but not modify it. They are given `Read` rights.
 
-## Metadata Types
+## Metadata Fields
 
-| **Operation** | **Description**                  | **Access Right**                                                        |
-| ------------- | -------------------------------- | ----------------------------------------------------------------------- |
-| view          | View an existing metadata type   | <Any/>                                                                  |
-| create        | Create a new metadata type       | <Create hint="The create rights need to be from an affiliation group"/> |
-| delete        | Metadata types cannot be deleted | -                                                                       |
+Metadata fields (metadata types in the API) belong to a project, so the project's rights apply:
+
+| **Operation** | **Description**                                           | **Access Right**                        |
+| ------------- | --------------------------------------------------------- | --------------------------------------- |
+| view          | View the fields of a project                              | <Read/>                                 |
+| create        | Add a field to a project                                  | <Write/>                                |
+| edit          | Rename a field, change its type or whether it is required | <Write/>                                |
+| delete        | Delete a field (and, if forced, the values missions have) | <Write/>                                |
+| copy          | Copy the fields of another project into this project      | <Write/> here and <Read/> on the source |

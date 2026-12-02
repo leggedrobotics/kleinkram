@@ -1,120 +1,124 @@
 <template>
-    <div>
-        <template v-if="selected.length > 0">
-            <p class="required-metadata__intro">
-                Every mission in this project must fill in this metadata.
-            </p>
-            <ul class="required-metadata__list">
-                <li
-                    v-for="metadataType in selected"
-                    :key="metadataType.uuid"
-                    class="required-metadata__row"
-                >
-                    <div class="required-metadata__name">
-                        <div class="required-metadata__label">
-                            {{ metadataType.name }}
-                        </div>
-                        <div class="required-metadata__type">
-                            {{ metadataType.datatype }}
-                        </div>
-                    </div>
-                    <q-btn
-                        flat
-                        round
-                        dense
-                        icon="sym_o_delete"
-                        class="required-metadata__remove"
-                        :aria-label="`Remove ${metadataType.name}`"
-                        @click="() => removeMetadataType(metadataType)"
-                    />
-                </li>
-            </ul>
-        </template>
+    <div class="metadata-fields">
+        <p class="metadata-fields__intro">
+            Missions of this project describe themselves with these fields.
+            Required fields must be filled in.
+        </p>
 
-        <div :class="{ 'required-metadata__empty': selected.length === 0 }">
-            <template v-if="selected.length === 0">
-                <div class="text-weight-bold">No required metadata</div>
-                <div>Missions can be created without extra metadata.</div>
-            </template>
+        <div v-if="fields.length > 0" class="metadata-fields__table">
+            <div class="metadata-fields__head">
+                <span>Name</span>
+                <span>Type</span>
+                <span>Required</span>
+                <span />
+            </div>
+            <div
+                v-for="(field, index) in fields"
+                :key="field.uuid ?? `new-${String(index)}`"
+                class="metadata-fields__row"
+            >
+                <q-input
+                    :model-value="field.name"
+                    dense
+                    outlined
+                    no-error-icon
+                    hide-bottom-space
+                    color="button-primary"
+                    placeholder="e.g. robot"
+                    :aria-label="`Name of field ${String(index + 1)}`"
+                    :error="!!nameError(index)"
+                    :error-message="nameError(index)"
+                    :autofocus="!field.uuid && index === fields.length - 1"
+                    @update:model-value="
+                        (value) => update(index, { name: String(value ?? '') })
+                    "
+                />
+                <DataTypeDropdown
+                    hide-bottom-space
+                    :model-value="field.datatype"
+                    :aria-label="`Type of ${field.name || 'field'}`"
+                    @update:model-value="
+                        (value: DataType) => update(index, { datatype: value })
+                    "
+                />
+                <q-toggle
+                    :model-value="field.required"
+                    color="button-primary"
+                    :aria-label="`${field.name || 'Field'} is required`"
+                    @update:model-value="
+                        (value: boolean) => update(index, { required: value })
+                    "
+                />
+                <q-btn
+                    flat
+                    round
+                    dense
+                    icon="sym_o_delete"
+                    class="metadata-fields__remove"
+                    :aria-label="`Remove ${field.name || 'field'}`"
+                    @click="() => remove(index)"
+                />
+            </div>
+        </div>
 
+        <div v-else class="metadata-fields__empty">
+            <div class="text-weight-bold">No metadata fields</div>
+            <div>Add fields, or copy them from another project.</div>
+        </div>
+
+        <p v-if="removedSaved > 0" class="metadata-fields__warning">
+            Saving deletes the values missions have for the removed
+            {{ removedSaved === 1 ? 'field' : 'fields' }}.
+        </p>
+
+        <div class="metadata-fields__actions">
             <q-btn
                 flat
                 no-caps
                 dense
                 icon="sym_o_add"
-                label="Add metadata"
-                class="text-link-primary required-metadata__add"
+                label="Add field"
+                class="text-link-primary"
+                @click="add"
+            />
+            <q-btn
+                flat
+                no-caps
+                dense
+                icon="sym_o_content_copy"
+                label="Copy from project"
+                class="text-link-primary"
             >
-                <q-menu
-                    v-model="menuOpen"
-                    class="required-metadata__menu"
-                    @show="onMenuShow"
-                    @hide="onMenuHide"
-                >
+                <q-menu v-model="copyMenuOpen" @hide="clearProjectSearch">
                     <div class="q-pa-sm">
                         <q-input
-                            v-model="nameSearch"
-                            no-error-icon
+                            v-model="projectSearch"
                             dense
                             outlined
                             autofocus
                             debounce="300"
                             color="button-primary"
-                            placeholder="Search metadata"
-                            aria-label="Search metadata"
-                            @keydown.enter.prevent="addFirstResult"
+                            placeholder="Search projects"
+                            aria-label="Search projects"
                         >
                             <template #prepend>
                                 <q-icon name="sym_o_search" size="20px" />
                             </template>
                         </q-input>
                     </div>
-                    <q-list class="required-metadata__options">
+                    <q-list class="metadata-fields__projects">
                         <q-item
-                            v-for="metadataType in filteredMetadataTypes"
-                            :key="metadataType.uuid"
+                            v-for="project in copyableProjects"
+                            :key="project.uuid"
                             clickable
-                            @click="() => pickMetadataType(metadataType)"
+                            @click="() => copyFrom(project.uuid)"
                         >
-                            <q-item-section>
-                                <q-item-label>{{
-                                    metadataType.name
-                                }}</q-item-label>
-                            </q-item-section>
-                            <q-item-section
-                                side
-                                class="required-metadata__option-type"
-                            >
-                                {{ metadataType.datatype }}
-                            </q-item-section>
+                            <q-item-section>{{ project.name }}</q-item-section>
                         </q-item>
-                        <q-item
-                            v-if="
-                                isFetching && filteredMetadataTypes.length === 0
-                            "
-                        >
-                            <q-item-section>
-                                <q-spinner size="20px" />
-                            </q-item-section>
-                        </q-item>
-                        <q-item v-else-if="filteredMetadataTypes.length === 0">
+                        <q-item v-if="copyableProjects.length === 0">
                             <q-item-section class="text-secondary">
-                                No metadata types found
+                                No projects found
                             </q-item-section>
-                        </q-item>
-                        <q-item
-                            v-if="canCreateType"
-                            clickable
-                            class="required-metadata__new-type"
-                            @click="createMetadataType"
-                        >
-                            <q-item-section
-                                avatar
-                                class="required-metadata__icon"
-                            >
-                                <q-icon name="sym_o_add" size="20px" />
-                            </q-item-section>
-                            <q-item-section>New metadata type…</q-item-section>
                         </q-item>
                     </q-list>
                 </q-menu>
@@ -124,185 +128,179 @@
 </template>
 
 <script setup lang="ts">
-import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import { DataType } from '@kleinkram/shared';
-import { Dialog } from 'quasar';
-import CreateMetadataTypeDialog from 'src/dialogs/create-metadata-type-dialog.vue';
-import {
-    canCreateProject,
-    useFilteredMetadataTypes,
-    usePermissionsQuery,
-} from 'src/hooks/query-hooks';
-import { computed, ref, watch } from 'vue';
+import DataTypeDropdown from 'components/metadata/data-type-dropdown.vue';
+import { Notify } from 'quasar';
+import { useFilteredProjects } from 'src/hooks/query-hooks';
+import { draftOf, MetadataFieldDraft } from 'src/services/mutations/metadata';
+import { getProjectMetadataTypes } from 'src/services/queries/metadata';
+import { computed, ref } from 'vue';
 
-const nameSearch = ref<string | number | null>('');
-const searchText = computed(() => String(nameSearch.value ?? ''));
-const selectedDataType = ref(DataType.ANY);
 const properties = defineProps<{
-    selected: MetadataTypeDto[];
+    fields: MetadataFieldDraft[];
+    /** the project being edited, left out of "Copy from project" */
+    projectUuid?: string;
+    /** uuids of the fields the project has on the server */
+    savedUuids?: string[];
 }>();
+const emit =
+    defineEmits<
+        (event: 'update:fields', value: MetadataFieldDraft[]) => void
+    >();
 
-const selected = ref<MetadataTypeDto[]>([...properties.selected]);
+const fields = computed(() => properties.fields);
 
-const emits = defineEmits(['update:selected']);
-
-watch(
-    selected,
-    (newValue: MetadataTypeDto[]) => {
-        emits('update:selected', newValue);
-    },
-    { deep: true },
-);
-
-const { data: metadataTypes, isFetching } = useFilteredMetadataTypes(
-    searchText,
-    selectedDataType,
-);
-
-const removeMetadataType = (metadataType: MetadataTypeDto): void => {
-    const index = selected.value.findIndex((t) => t.uuid === metadataType.uuid);
-    if (index !== -1) {
-        selected.value.splice(index, 1);
-    }
-};
-
-const addMetadataType = (metadataType: MetadataTypeDto): void => {
-    if (selected.value.some((t) => t.uuid === metadataType.uuid)) return;
-    selected.value.push(metadataType);
-};
-
-const filteredMetadataTypes = computed<MetadataTypeDto[]>(() =>
-    (metadataTypes.value?.data ?? []).filter(
-        (metadataType) =>
-            !selected.value.some(
-                (selectedType) => selectedType.uuid === metadataType.uuid,
-            ),
-    ),
-);
-
-// creating metadata types needs the same rights as creating projects
-const { data: permissions } = usePermissionsQuery();
-const canCreateType = computed(() => canCreateProject(permissions.value));
-
-const menuOpen = ref(false);
-
-/** Adds the type and closes the menu (focus returns to "+ Add metadata") */
-const pickMetadataType = (metadataType: MetadataTypeDto): void => {
-    addMetadataType(metadataType);
-    menuOpen.value = false;
-};
-
-/** Enter in the search adds the first match */
-const addFirstResult = (): void => {
-    const first = filteredMetadataTypes.value[0];
-    if (first) pickMetadataType(first);
-};
-
-/** Opens the create dialog; the new type is required right away */
-const createMetadataType = (): void => {
-    menuOpen.value = false;
-    Dialog.create({ component: CreateMetadataTypeDialog }).onOk(
-        (created?: MetadataTypeDto) => {
-            if (created) addMetadataType(created);
-        },
+const update = (index: number, change: Partial<MetadataFieldDraft>): void => {
+    emit(
+        'update:fields',
+        fields.value.map((field, index_) =>
+            index_ === index ? { ...field, ...change } : field,
+        ),
     );
 };
 
-// every opening starts with the full list
-const onMenuShow = (): void => {
-    nameSearch.value = '';
+const remove = (index: number): void => {
+    emit(
+        'update:fields',
+        fields.value.filter((_, index_) => index_ !== index),
+    );
 };
-const onMenuHide = (): void => {
-    nameSearch.value = '';
+
+const add = (): void => {
+    emit('update:fields', [
+        ...fields.value,
+        { name: '', datatype: DataType.STRING, required: false },
+    ]);
+};
+
+/** saved fields the user removed; saving deletes their values */
+const removedSaved = computed(
+    () =>
+        (properties.savedUuids ?? []).filter(
+            (uuid) => !fields.value.some((field) => field.uuid === uuid),
+        ).length,
+);
+
+/** names are unique per project, ignoring case */
+const nameError = (index: number): string => {
+    const name = fields.value[index]?.name.trim().toLowerCase() ?? '';
+    if (name === '') return 'Name is required.';
+    const first = fields.value.findIndex(
+        (field) => field.name.trim().toLowerCase() === name,
+    );
+    return first === index ? '' : 'Another field has this name.';
+};
+
+// --- Copy from project ---
+const copyMenuOpen = ref(false);
+const projectSearch = ref<string | number | null>('');
+const clearProjectSearch = (): void => {
+    projectSearch.value = '';
+};
+const projectSearchParameters = computed<Record<string, string>>(() =>
+    projectSearch.value ? { name: String(projectSearch.value) } : {},
+);
+const { data: projects } = useFilteredProjects(
+    20,
+    0,
+    'name',
+    false,
+    projectSearchParameters,
+);
+const copyableProjects = computed(() =>
+    (projects.value?.data ?? []).filter(
+        (project) => project.uuid !== properties.projectUuid,
+    ),
+);
+
+const copyFrom = async (sourceUuid: string): Promise<void> => {
+    copyMenuOpen.value = false;
+    const source = await getProjectMetadataTypes(sourceUuid);
+    const taken = new Set(fields.value.map((f) => f.name.toLowerCase()));
+    const copies = source
+        .filter((type) => !taken.has(type.name.toLowerCase()))
+        .map((type) => {
+            const { uuid: _uuid, ...copy } = draftOf(type);
+            return copy;
+        });
+    emit('update:fields', [...fields.value, ...copies]);
+    const skipped = source.length - copies.length;
+    Notify.create({
+        message:
+            `Copied ${String(copies.length)} ${copies.length === 1 ? 'field' : 'fields'}` +
+            (skipped > 0
+                ? `; ${String(skipped)} already ${skipped === 1 ? 'exists' : 'exist'}`
+                : ''),
+        color: 'positive',
+        position: 'bottom',
+        timeout: 3000,
+    });
 };
 </script>
 
 <style scoped>
-/* the datatype under each option, like the rows */
-.required-metadata__option-type {
-    color: #525252;
-    font-family: monospace;
-    font-size: 11px;
-    text-transform: uppercase;
-}
-
-/* $link-primary, set apart from the existing types */
-.required-metadata__new-type {
-    border-top: 1px solid #e0e0e0;
-    color: #0f62fe;
-}
-
 /* $text-secondary */
-.required-metadata__intro {
-    margin: 0 0 8px;
+.metadata-fields__intro {
+    margin: 0 0 12px;
     color: #525252;
 }
 
-.required-metadata__list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+.metadata-fields__head,
+.metadata-fields__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 170px 72px 32px;
+    gap: 12px;
+    align-items: center;
 }
 
-/* $border-subtle-00 separators between the rows */
-.required-metadata__row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 32px;
-    gap: 16px;
-    align-items: center;
+/* $text-secondary column labels */
+.metadata-fields__head {
+    padding-bottom: 4px;
+    border-bottom: 1px solid #e0e0e0;
+    color: #525252;
+    font-size: 12px;
+}
+
+/* $border-subtle-00 separators */
+.metadata-fields__row {
     padding: 8px 0;
     border-bottom: 1px solid #e0e0e0;
 }
 
-.required-metadata__row:first-child {
-    border-top: 1px solid #e0e0e0;
-}
-
-.required-metadata__name {
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-/* $text-primary */
-.required-metadata__label {
-    color: #161616;
-    font-size: 14px;
-    line-height: 18px;
-}
-
-/* $text-secondary */
-.required-metadata__type {
-    color: #525252;
-    font-family: monospace;
-    font-size: 11px;
-    line-height: 16px;
-    text-transform: uppercase;
+/* the dialogs space stacked fields apart; a row keeps them side by side */
+.metadata-fields .metadata-fields__row > .q-field,
+.metadata-fields .metadata-fields__row > .q-toggle {
+    margin-top: 0;
 }
 
 /* $icon-secondary */
-.required-metadata__remove {
+.metadata-fields__remove {
     color: #525252;
 }
 
 /* dashed $button-disabled border */
-.required-metadata__empty {
+.metadata-fields__empty {
     padding: 16px;
     border: 1px dashed #c6c6c6;
     border-radius: 4px;
     color: #161616;
 }
 
-.required-metadata__add {
+/* $support-warning text */
+.metadata-fields__warning {
+    margin: 8px 0 0;
+    color: #8e6a00;
+}
+
+.metadata-fields__actions {
+    display: flex;
+    gap: 16px;
     margin-top: 8px;
 }
 
-.required-metadata__options {
+.metadata-fields__projects {
     max-height: 280px;
     min-width: 260px;
     overflow-y: auto;
-}
-
-.required-metadata__icon {
-    min-width: 32px;
 }
 </style>

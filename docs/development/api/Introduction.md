@@ -46,14 +46,39 @@ Mission metadata used to be called "tags" and metadata types "tag types". The ca
 a mission) and metadata type (its definition). Until kleinkram 1.0, the API keeps accepting and returning the old names
 as deprecated aliases. If a request contains both, the canonical field wins.
 
-| Where                                         | Canonical               | Deprecated alias |
-| :-------------------------------------------- | :---------------------- | :--------------- |
-| Mission responses                             | `metadata`              | `tags`           |
-| Project responses                             | `requiredMetadataTypes` | `requiredTags`   |
-| `POST /missions` (create mission)             | `metadata`              | `tags`           |
-| `POST /missions` (create mission)             | `ignoreMissingMetadata` | `ignoreTags`     |
-| `POST /missions/:uuid/metadata`               | `metadata`              | `tags`           |
-| `POST /projects` (create project)             | `requiredMetadataTypes` | `requiredTags`   |
-| `GET /files` query                            | `metadataByTypeUuid`    | `tags`           |
-| `PUT /projects/:uuid/metadata-types` (body)   | `metadataTypeUUIDs`     | `tagTypeUUIDs`   |
-| `POST /projects/:uuid/metadata-types` (query) | `metadataTypeUUID`      | `tagTypeUUID`    |
+| Where                                       | Canonical               | Deprecated alias |
+| :------------------------------------------ | :---------------------- | :--------------- |
+| Mission responses                           | `metadata`              | `tags`           |
+| Project responses                           | `requiredMetadataTypes` | `requiredTags`   |
+| `POST /missions` (create mission)           | `metadata`              | `tags`           |
+| `POST /missions` (create mission)           | `ignoreMissingMetadata` | `ignoreTags`     |
+| `POST /missions/:uuid/metadata`             | `metadata`              | `tags`           |
+| `POST /projects` (create project)           | `requiredMetadataTypes` | `requiredTags`   |
+| `GET /files` query                          | `metadataByTypeUuid`    | `tags`           |
+| `PUT /projects/:uuid/metadata-types` (body) | `metadataTypeUUIDs`     | `tagTypeUUIDs`   |
+
+## Metadata Fields
+
+Every metadata type (a "metadata field" in the UI) belongs to one project. Names are unique per project, ignoring case;
+other projects can use the same name, even with another datatype. The fields are managed under the project:
+
+| Endpoint                                          | Effect                                                                                                               |
+| :------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------- |
+| `GET /projects/:uuid/metadata-types`              | The project's fields, each with `required` and `projectUuid`.                                                        |
+| `POST /projects/:uuid/metadata-types`             | Create a field: `{ name, type, description?, required? }`. `409` if the name exists in the project.                  |
+| `PATCH /projects/:uuid/metadata-types/:typeUuid`  | Change `name`, `type`, `description` or `required`. Changing the type is refused (`409`) while missions have values. |
+| `DELETE /projects/:uuid/metadata-types/:typeUuid` | Delete a field. `409` if missions have values, unless `?force=true`, which deletes the values too.                   |
+| `POST /projects/:uuid/metadata-types/copy`        | Copy the fields of `{ sourceProjectUUID }`, a project you can read. Names that already exist are skipped.            |
+| `PUT /projects/:uuid/metadata-types`              | `{ metadataTypeUUIDs }` become required, all other fields optional. Fields of other projects are rejected (`400`).   |
+
+All but `GET` need <Write/> on the project. `POST /projects` takes `metadataTypes: [{ name, type, required?, description? }]`
+to create fields with the project; `requiredMetadataTypes` there lists fields of other projects to copy into the new
+project as required fields. Project responses have `metadataTypes` (all fields) and `requiredMetadataTypes` (the
+required ones).
+
+`GET /metadata-types` and `GET /metadata-types/filtered?name=&type=&projectUuid=` are read-only and list the fields of
+the projects you can read. `GET /metadata-types/fields?projectUuids=a,b` returns one entry per name (ignoring case) with
+its `datatypes`, `projectCount` and `metadataTypeUuids`; pass those uuids in `metadataByTypeUuid` to filter files by that
+name across projects. There is no global `POST /metadata-types` any more.
+
+Clients older than 0.67.0 are rejected with `426 Upgrade Required`, since they still resolve metadata names globally.

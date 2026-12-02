@@ -23,6 +23,8 @@ export interface MetadataTypeOption {
     name: string;
     uuid: string;
     datatype: string;
+    /** project that owns the field; names repeat across projects */
+    projectUuid?: string | undefined;
 }
 
 export interface SuggestionConfig {
