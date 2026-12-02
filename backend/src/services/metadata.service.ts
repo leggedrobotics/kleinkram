@@ -25,6 +25,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import {
     DataSource,
+    EntityManager,
     In,
     QueryFailedError,
     Repository,
@@ -98,6 +99,7 @@ export class MetadataService {
         const name = body.name.trim();
         await this.assertNameIsFree(projectUUID, name);
         const saved = await this.saveUnique(
+            this.dataSource.manager,
             this.metadataTypeRepository.create({
                 name,
                 datatype: body.type,
@@ -120,35 +122,49 @@ export class MetadataService {
         metadataTypeUUID: string,
         body: UpdateMetadataTypeDto,
     ): Promise<MetadataTypeDto> {
-        const metadataType = await this.findProjectMetadataType(
-            projectUUID,
-            metadataTypeUUID,
-        );
-        if (body.name !== undefined) {
-            const name = body.name.trim();
-            if (name.toLowerCase() !== metadataType.name.toLowerCase()) {
-                await this.assertNameIsFree(projectUUID, name);
+        return this.dataSource.transaction(async (manager) => {
+            const metadataType = await this.lockProjectMetadataType(
+                manager,
+                projectUUID,
+                metadataTypeUUID,
+            );
+            if (body.name !== undefined) {
+                const name = body.name.trim();
+                if (name.toLowerCase() !== metadataType.name.toLowerCase()) {
+                    await this.assertNameIsFree(projectUUID, name, manager);
+                }
+                metadataType.name = name;
             }
-            metadataType.name = name;
-        }
-        if (body.type !== undefined && body.type !== metadataType.datatype) {
-            const valueCount = await this.metadataRepository.count({
-                where: { metadataType: { uuid: metadataType.uuid } },
-            });
-            if (valueCount > 0) {
-                throw new ConflictException(
-                    `Can't change the type of "${metadataType.name}": ` +
-                        `${String(valueCount)} mission(s) have a value for it.`,
-                );
+            if (
+                body.type !== undefined &&
+                body.type !== metadataType.datatype
+            ) {
+                // the lock keeps values from being written until the type
+                // has changed, so the count stays true
+                const valueCount = await manager.count(MetadataEntity, {
+                    where: { metadataType: { uuid: metadataType.uuid } },
+                });
+                if (valueCount > 0) {
+                    throw new ConflictException(
+                        `Can't change the type of "${metadataType.name}": ` +
+                            `${String(valueCount)} mission(s) have a value for it.`,
+                    );
+                }
+                metadataType.datatype = body.type;
             }
-            metadataType.datatype = body.type;
-        }
-        if (body.description !== undefined) {
-            metadataType.description = body.description;
-        }
-        if (body.required !== undefined) metadataType.required = body.required;
-        const saved = await this.saveUnique(metadataType, metadataType.name);
-        return metadataTypeEntityToDto(saved);
+            if (body.description !== undefined) {
+                metadataType.description = body.description;
+            }
+            if (body.required !== undefined) {
+                metadataType.required = body.required;
+            }
+            const saved = await this.saveUnique(
+                manager,
+                metadataType,
+                metadataType.name,
+            );
+            return metadataTypeEntityToDto(saved);
+        });
     }
 
     /**
@@ -160,20 +176,21 @@ export class MetadataService {
         metadataTypeUUID: string,
         force: boolean,
     ): Promise<void> {
-        const metadataType = await this.findProjectMetadataType(
-            projectUUID,
-            metadataTypeUUID,
-        );
-        const valueCount = await this.metadataRepository.count({
-            where: { metadataType: { uuid: metadataType.uuid } },
-        });
-        if (valueCount > 0 && !force) {
-            throw new ConflictException(
-                `"${metadataType.name}" is set on ${String(valueCount)} ` +
-                    'mission(s). Delete with force=true to remove the values too.',
-            );
-        }
         await this.dataSource.transaction(async (manager) => {
+            const metadataType = await this.lockProjectMetadataType(
+                manager,
+                projectUUID,
+                metadataTypeUUID,
+            );
+            const valueCount = await manager.count(MetadataEntity, {
+                where: { metadataType: { uuid: metadataType.uuid } },
+            });
+            if (valueCount > 0 && !force) {
+                throw new ConflictException(
+                    `"${metadataType.name}" is set on ${String(valueCount)} ` +
+                        'mission(s). Delete with force=true to remove the values too.',
+                );
+            }
             await manager.delete(MetadataEntity, {
                 metadataType: { uuid: metadataType.uuid },
             });
@@ -239,39 +256,64 @@ export class MetadataService {
                 `Not a metadata field of this project: ${foreign.join(', ')}`,
             );
         }
-        for (const type of metadataTypes) type.required = wanted.has(type.uuid);
-        await this.metadataTypeRepository.save(metadataTypes);
+        // only `required` is written, so a concurrent rename or type change
+        // is not undone with the values read above
+        await this.metadataTypeRepository
+            .createQueryBuilder()
+            .update(MetadataTypeEntity)
+            .set({ required: () => '"uuid" = ANY(:wanted)' })
+            .where('"projectUuid" = :projectUUID', { projectUUID })
+            .setParameter('wanted', [...wanted])
+            .execute();
     }
 
-    /** Marks one field as required or optional (see `setRequired…`). */
-    async setRequired(
-        projectUUID: string,
-        metadataTypeUUID: string,
-        required: boolean,
-    ): Promise<void> {
-        const metadataType = await this.findProjectMetadataType(
-            projectUUID,
-            metadataTypeUUID,
-        );
-        metadataType.required = required;
-        await this.metadataTypeRepository.save(metadataType);
-    }
-
-    private async findProjectMetadataType(
+    /**
+     * Loads a field of the project and locks it until the transaction ends.
+     * Value writes lock the field for share (`lockForValues`), so a type
+     * change or a delete waits for them, and they wait for it.
+     */
+    private async lockProjectMetadataType(
+        manager: EntityManager,
         projectUUID: string,
         metadataTypeUUID: string,
     ): Promise<MetadataTypeEntity> {
-        const metadataType = await this.metadataTypeRepository.findOne({
-            where: {
-                uuid: metadataTypeUUID,
-                project: { uuid: projectUUID },
-            },
-            relations: { project: true },
-        });
+        const metadataType = await manager
+            .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+            .where('metadataType.uuid = :metadataTypeUUID', {
+                metadataTypeUUID,
+            })
+            .andWhere('metadataType.projectUuid = :projectUUID', {
+                projectUUID,
+            })
+            .setLock('pessimistic_write')
+            .getOne();
         if (!metadataType) {
             throw new NotFoundException(
                 'Metadata field not found in this project',
             );
+        }
+        metadataType.project = { uuid: projectUUID } as ProjectEntity;
+        return metadataType;
+    }
+
+    /**
+     * The field a value is written for, locked for share until the
+     * transaction ends: its type can't change and it can't be deleted
+     * while the value is parsed and saved.
+     */
+    private async lockForValues(
+        manager: EntityManager,
+        metadataTypeUUID: string,
+    ): Promise<MetadataTypeEntity> {
+        const metadataType = await manager
+            .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+            .where('metadataType.uuid = :metadataTypeUUID', {
+                metadataTypeUUID,
+            })
+            .setLock('pessimistic_read')
+            .getOne();
+        if (!metadataType) {
+            throw new NotFoundException('Metadata field not found');
         }
         return metadataType;
     }
@@ -279,9 +321,10 @@ export class MetadataService {
     private async assertNameIsFree(
         projectUUID: string,
         name: string,
+        manager: EntityManager = this.dataSource.manager,
     ): Promise<void> {
-        const existing = await this.metadataTypeRepository
-            .createQueryBuilder('metadataType')
+        const existing = await manager
+            .createQueryBuilder(MetadataTypeEntity, 'metadataType')
             .where('metadataType.projectUuid = :projectUUID', { projectUUID })
             .andWhere('lower(metadataType.name) = lower(:name)', { name })
             .getOne();
@@ -296,11 +339,12 @@ export class MetadataService {
 
     /** Saves, turning a race on the unique name index into a 409. */
     private async saveUnique(
+        manager: EntityManager,
         metadataType: MetadataTypeEntity,
         name: string,
     ): Promise<MetadataTypeEntity> {
         try {
-            return await this.metadataTypeRepository.save(metadataType);
+            return await manager.save(metadataType);
         } catch (error) {
             if (
                 error instanceof QueryFailedError &&
@@ -313,6 +357,82 @@ export class MetadataService {
             }
             throw error;
         }
+    }
+
+    /**
+     * Moves a mission to another project together with its metadata. Fields
+     * belong to one project, so each value moves to the target's field of
+     * the same name (ignoring case). A field the target doesn't have is
+     * created there as an optional field. If the target has the name with
+     * another type, nothing is moved (409).
+     */
+    async moveMissionToProject(
+        missionUUID: string,
+        targetProjectUUID: string,
+    ): Promise<void> {
+        await this.dataSource.transaction(async (manager) => {
+            const values = await manager.find(MetadataEntity, {
+                where: { mission: { uuid: missionUUID } },
+                relations: { metadataType: true },
+            });
+            const targetFields = await manager.find(MetadataTypeEntity, {
+                where: { project: { uuid: targetProjectUUID } },
+            });
+            const byName = new Map(
+                targetFields.map((field) => [field.name.toLowerCase(), field]),
+            );
+
+            const conflicts = values
+                .map((value) => value.metadataType)
+                .filter(
+                    (source): source is MetadataTypeEntity =>
+                        source !== undefined &&
+                        byName.has(source.name.toLowerCase()) &&
+                        byName.get(source.name.toLowerCase())?.datatype !==
+                            source.datatype,
+                )
+                .map(
+                    (source) =>
+                        `"${source.name}" is ${source.datatype} here but ` +
+                        `${String(byName.get(source.name.toLowerCase())?.datatype)} in the target project`,
+                );
+            if (conflicts.length > 0) {
+                throw new ConflictException(
+                    `Can't move the mission: ${conflicts.join('; ')}.`,
+                );
+            }
+
+            for (const value of values) {
+                const source = value.metadataType;
+                if (!source) continue;
+                let target = byName.get(source.name.toLowerCase());
+                if (!target) {
+                    target = await this.saveUnique(
+                        manager,
+                        manager.create(MetadataTypeEntity, {
+                            name: source.name,
+                            datatype: source.datatype,
+                            description: source.description,
+                            required: false,
+                            project: { uuid: targetProjectUUID },
+                        }),
+                        source.name,
+                    );
+                    byName.set(target.name.toLowerCase(), target);
+                }
+                await manager.update(
+                    MetadataEntity,
+                    { uuid: value.uuid },
+                    { metadataType: { uuid: target.uuid } },
+                );
+            }
+
+            await manager
+                .createQueryBuilder()
+                .relation(MissionEntity, 'project')
+                .of(missionUUID)
+                .set(targetProjectUUID);
+        });
     }
 
     async addMetadata(
@@ -349,12 +469,16 @@ export class MetadataService {
             throw new ConflictException('Metadata already exists');
         }
 
-        const metadata = this.metadataRepository.create({
-            metadataType,
-            mission,
-            ...parseOrReject(metadataType.name, metadataType.datatype, value),
+        await this.dataSource.transaction(async (manager) => {
+            // parse with the type as it is while the value is saved
+            const locked = await this.lockForValues(manager, metadataType.uuid);
+            const metadata = manager.create(MetadataEntity, {
+                metadataType: locked,
+                mission,
+                ...parseOrReject(locked.name, locked.datatype, value),
+            });
+            await manager.save(metadata);
         });
-        await this.metadataRepository.save(metadata);
         return { success: true };
     }
 
@@ -363,9 +487,6 @@ export class MetadataService {
         metadataTypeUUID: string,
         value: string | number | boolean,
     ): Promise<MetadataEntity> {
-        const metadataType = await this.metadataTypeRepository.findOneOrFail({
-            where: { uuid: metadataTypeUUID },
-        });
         const existingMetadata = await this.metadataRepository.findOne({
             where: {
                 metadataType: { uuid: metadataTypeUUID },
@@ -381,11 +502,18 @@ export class MetadataService {
             throw new ConflictException("Metadata hasn't been set yet");
         }
 
-        Object.assign(
-            existingMetadata,
-            parseOrReject(metadataType.name, metadataType.datatype, value),
-        );
-        return this.metadataRepository.save(existingMetadata);
+        return this.dataSource.transaction(async (manager) => {
+            // parse with the type as it is while the value is saved
+            const metadataType = await this.lockForValues(
+                manager,
+                metadataTypeUUID,
+            );
+            Object.assign(
+                existingMetadata,
+                parseOrReject(metadataType.name, metadataType.datatype, value),
+            );
+            return manager.save(existingMetadata);
+        });
     }
 
     /**

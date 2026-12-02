@@ -60,8 +60,14 @@ export const deleteProjectMetadataType = async (
 };
 
 /**
- * Applies the edited field list of a project: creates, renames, retypes and
- * deletes fields. Deletes first so a removed name can be reused.
+ * Applies the edited field list of a project: deletes, renames, retypes and
+ * creates fields, in an order that never needs a name twice:
+ *
+ * 1. deletes, so a removed name can be reused;
+ * 2. renames whose new name is free; when only renames into each other's
+ *    names are left (`a` → `b`, `b` → `a`), one of them moves to a
+ *    temporary name first;
+ * 3. the other changes, then the new fields.
  */
 export const saveProjectMetadataFields = async (
     projectUUID: string,
@@ -74,20 +80,50 @@ export const saveProjectMetadataFields = async (
             await deleteProjectMetadataType(projectUUID, type.uuid, true);
         }
     }
+
+    // the name each kept field has on the server right now
+    const current = new Map(
+        saved
+            .filter((type) => kept.has(type.uuid))
+            .map((type) => [type.uuid, type.name]),
+    );
+    const isTaken = (name: string, except: string): boolean =>
+        [...current].some(
+            ([uuid, held]) =>
+                uuid !== except && held.toLowerCase() === name.toLowerCase(),
+        );
+    let pending = fields.filter(
+        (field): field is MetadataFieldDraft & { uuid: string } =>
+            field.uuid !== undefined &&
+            current.has(field.uuid) &&
+            current.get(field.uuid) !== field.name,
+    );
+    while (pending.length > 0) {
+        const free = pending.find((field) => !isTaken(field.name, field.uuid));
+        const field = free ?? pending[0];
+        if (field === undefined) break;
+        const name = free
+            ? field.name
+            : `${field.name} (renaming ${field.uuid.slice(0, 8)})`;
+        await updateProjectMetadataType(projectUUID, field.uuid, { name });
+        current.set(field.uuid, name);
+        if (free) pending = pending.filter((other) => other !== field);
+    }
+
     for (const field of fields) {
         const before = saved.find((t) => t.uuid === field.uuid);
-        if (!field.uuid || !before) {
-            await createProjectMetadataType(projectUUID, field);
-            continue;
-        }
-        const change: { name?: string; type?: DataType; required?: boolean } =
-            {};
-        if (field.name !== before.name) change.name = field.name;
+        if (!field.uuid || !before) continue;
+        const change: { type?: DataType; required?: boolean } = {};
         if (field.datatype !== before.datatype) change.type = field.datatype;
         if (field.required !== before.required)
             change.required = field.required;
         if (Object.keys(change).length > 0) {
             await updateProjectMetadataType(projectUUID, field.uuid, change);
+        }
+    }
+    for (const field of fields) {
+        if (!field.uuid || !saved.some((t) => t.uuid === field.uuid)) {
+            await createProjectMetadataType(projectUUID, field);
         }
     }
 };

@@ -108,6 +108,26 @@
                                     () => setBoolean(metadataType.uuid, choice)
                                 "
                             />
+                            <q-btn
+                                v-if="
+                                    !isRequired(metadataType) &&
+                                    isBoolean(
+                                        localMetadataValues[metadataType.uuid],
+                                    )
+                                "
+                                flat
+                                no-caps
+                                dense
+                                label="Clear"
+                                class="text-link-primary"
+                                :aria-label="`Clear ${metadataType.name}`"
+                                @click="
+                                    () =>
+                                        (localMetadataValues[
+                                            metadataType.uuid
+                                        ] = '')
+                                "
+                            />
                         </div>
                     </q-field>
                 </div>
@@ -161,17 +181,33 @@ const rulesFor = (
         getMetadataValueError(metadataType.datatype, value) ?? true,
 ];
 
+const { data: project } = useProjectQuery(
+    computed(() => properties.projectUuid),
+);
+
+/** uuids of the project's fields, undefined while the project loads */
+const fieldUuids = computed<Set<string> | undefined>(() =>
+    project.value?.uuid === properties.projectUuid
+        ? new Set(project.value.metadataTypes.map((type) => type.uuid))
+        : undefined,
+);
+
 // Create a shallow copy of metadataValues to make it editable locally
 const localMetadataValues = ref({ ...properties.metadataValues });
 
-/** only filled-in fields are sent; leaving one empty clears it */
+/**
+ * Only filled-in fields of the current project are sent: leaving one empty
+ * clears it, and values typed for another project (before the project was
+ * switched) are dropped, as the server would reject them.
+ */
 const filled = (values: Record<string, string>): Record<string, string> =>
     Object.fromEntries(
         Object.entries(values).filter(
-            ([, value]) =>
+            ([uuid, value]) =>
                 (value as string | null | undefined) !== undefined &&
                 (value as string | null | undefined) !== null &&
-                value !== '',
+                value !== '' &&
+                (fieldUuids.value === undefined || fieldUuids.value.has(uuid)),
         ),
     );
 
@@ -211,9 +247,10 @@ watch(
     { deep: true },
 );
 
-const { data: project } = useProjectQuery(
-    computed(() => properties.projectUuid),
-);
+// another project's fields: drop the values of the previous one
+watch(fieldUuids, () => {
+    emit('update:metadataValues', filled(localMetadataValues.value));
+});
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
 const DataType_InputType = {
@@ -244,6 +281,9 @@ const optionalMetadataTypes = computed<MetadataTypeDto[]>(() =>
 const setBoolean = (uuid: string, value: boolean): void => {
     localMetadataValues.value[uuid] = value as unknown as string;
 };
+
+const isBoolean = (value: unknown): boolean =>
+    value === true || value === false;
 
 /** Rule for a required BOOLEAN field: True or False must be chosen */
 const isAnswered =

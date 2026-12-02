@@ -483,11 +483,11 @@ export class MissionService {
             );
         }
 
-        await this.missionRepository
-            .createQueryBuilder()
-            .relation(MissionEntity, 'project')
-            .of(missionUUID)
-            .set(projectUUID);
+        // the metadata values move to the target project's fields
+        await this.metadataService.moveMissionToProject(
+            missionUUID,
+            projectUUID,
+        );
 
         if (mission.files === undefined) throw new Error('Files not loaded');
 
