@@ -6,6 +6,7 @@
         :can-edit="canEdit"
         :save-readme="save"
         :load-latest="loadLatest"
+        @editing="forwardEditing"
     >
         <template #name>
             <router-link
@@ -44,6 +45,14 @@ const properties = defineProps<{
     readme: FileDto | undefined;
     canEdit: boolean;
 }>();
+
+const emit = defineEmits<{
+    editing: [editing: boolean];
+}>();
+
+function forwardEditing(value: boolean): void {
+    emit('editing', value);
+}
 
 // Loaded here rather than on the page: the panel only mounts while Mission
 // Info is the active tab, so other tabs never download the README.

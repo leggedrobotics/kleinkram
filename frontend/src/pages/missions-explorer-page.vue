@@ -225,6 +225,7 @@
                         :project-uuid="projectUuid"
                         :can-edit="canEditReadme"
                         class="q-mt-lg"
+                        @editing="setEditingReadme"
                     />
                 </q-tab-panel>
 
@@ -258,7 +259,7 @@ import {
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const $q = useQuasar();
@@ -288,6 +289,14 @@ const canEditReadme = computed(() =>
 const isInfoAvailable = computed(
     () => !!readme.value || hasReadmeError.value || canEditReadme.value,
 );
+/**
+ * An open editor keeps Project Info on screen, even if the README is deleted
+ * meanwhile: a refresh must never take away unsaved text.
+ */
+const isEditingReadme = ref(false);
+function setEditingReadme(value: boolean): void {
+    isEditingReadme.value = value;
+}
 
 /**
  * Without a tab in the URL the project opens on its README, or on its
@@ -298,6 +307,7 @@ const activeTab = computed({
     get: (): string => {
         const requested = $route.params.projectTab as string | undefined;
         if (requested && requested !== 'info') return requested;
+        if (isEditingReadme.value) return 'info';
         // Query parameters only come from the mission list (search, paging,
         // sorting), so a link carrying them opens on Missions.
         if (!requested && Object.keys($route.query).length > 0) {

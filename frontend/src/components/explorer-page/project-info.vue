@@ -8,6 +8,7 @@
         :can-edit="canEdit"
         :save-readme="save"
         :load-latest="loadLatest"
+        @editing="forwardEditing"
     />
 </template>
 
@@ -26,6 +27,14 @@ const properties = defineProps<{
     projectUuid: string | undefined;
     canEdit: boolean;
 }>();
+
+const emit = defineEmits<{
+    editing: [editing: boolean];
+}>();
+
+function forwardEditing(value: boolean): void {
+    emit('editing', value);
+}
 
 const queryClient = useQueryClient();
 const { readme, isPending, hasError, isRetrying, retry, refetch } =

@@ -64,8 +64,12 @@ export function useMissionReadme(missionUuid: Ref<string | undefined>) {
     };
 }
 
-async function fetchReadmeContent(fileUuid: string): Promise<TextPreview> {
-    const url = await downloadFile(fileUuid, false, true);
+/**
+ * The text of the listed version, so text and version always match even if
+ * someone saves a newer one in between.
+ */
+async function fetchReadmeContent(file: FileDto): Promise<TextPreview> {
+    const url = await downloadFile(file.uuid, false, true, file.versionUuid);
     const preview = await fetchTextPreview(url);
     if (!preview) throw new Error('Could not load the readme');
     return preview;
@@ -88,7 +92,7 @@ export async function fetchLatestReadme(
 ): Promise<Readme | undefined> {
     const file = pickReadme(await fetchReadmeCandidates(missionUuid));
     if (!file) return undefined;
-    return toReadme(file, await fetchReadmeContent(file.uuid));
+    return toReadme(file, await fetchReadmeContent(file));
 }
 
 /**
@@ -107,7 +111,10 @@ export function useReadmeContent(readme: Ref<FileDto | undefined>) {
             readme.value?.versionUuid,
             readme.value?.hash,
         ]),
-        queryFn: () => fetchReadmeContent(readme.value?.uuid ?? ''),
+        queryFn: () => {
+            if (!readme.value) throw new Error('There is no readme');
+            return fetchReadmeContent(readme.value);
+        },
         enabled: computed(() => !!readme.value),
     });
 

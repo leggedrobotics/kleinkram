@@ -100,7 +100,7 @@ import {
     getErrorStatus,
 } from 'src/services/error-handling';
 import { Readme, ReadmeVersion } from 'src/types/readme';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import ReadmeEditor from './readme-editor.vue';
 
 const properties = defineProps<{
@@ -110,7 +110,7 @@ const properties = defineProps<{
     hasError: boolean;
     isRetrying?: boolean;
     /** Loads the README again after it could not be loaded. */
-    // eslint-disable-next-line vue/require-default-prop
+
     retry?: () => Promise<void>;
     canEdit: boolean;
     /**
@@ -123,6 +123,11 @@ const properties = defineProps<{
     ) => Promise<void>;
     /** Loads what is saved right now. */
     loadLatest: () => Promise<Readme | undefined>;
+}>();
+
+const emit = defineEmits<{
+    /** Whether the editor is open, so the page can keep it on screen. */
+    editing: [editing: boolean];
 }>();
 
 const $q = useQuasar();
@@ -149,6 +154,13 @@ const isDirty = computed(
     () => editing.value && draft.value !== (original.value?.content ?? ''),
 );
 const { confirmDiscard } = useUnsavedChanges(isDirty);
+
+watch(editing, (value) => {
+    emit('editing', value);
+});
+onBeforeUnmount(() => {
+    if (editing.value) emit('editing', false);
+});
 
 function edit(): void {
     original.value = properties.readme;

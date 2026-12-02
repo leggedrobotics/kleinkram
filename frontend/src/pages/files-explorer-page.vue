@@ -203,6 +203,7 @@
                     :key="missionUuid ?? ''"
                     :readme="readme"
                     :can-edit="canEditReadme"
+                    @editing="setEditingReadme"
                 />
             </q-tab-panel>
 
@@ -303,6 +304,14 @@ const canEditReadme = computed(() =>
 );
 /** Without a README, the tab is where those who may can add one. */
 const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
+/**
+ * An open editor keeps Mission Info on screen, even if the README is deleted
+ * meanwhile: a refresh must never take away unsaved text.
+ */
+const isEditingReadme = ref(false);
+function setEditingReadme(value: boolean): void {
+    isEditingReadme.value = value;
+}
 
 /**
  * Without a tab in the URL the mission opens on its README, or on the file
@@ -313,6 +322,7 @@ const activeTab = computed({
     get: (): string => {
         const requested = $route.params.tab as string | undefined;
         if (requested && requested !== 'info') return requested;
+        if (isEditingReadme.value) return 'info';
         // Query parameters only come from the file list (filters, paging,
         // sorting). A link carrying them is a saved file view, so it opens
         // on Files; showing Mission Info first would drop them on the way.
