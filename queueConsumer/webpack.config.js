@@ -50,6 +50,11 @@ module.exports = function (options, webpackOptions) {
             ? path.resolve(__dirname, 'src/main.ts')
             : ['webpack/hot/poll?100', path.resolve(__dirname, 'src/main.ts')],
         externals: [
+            // better-sqlite3 locates its native binary relative to its own
+            // files (`prebuilds/<platform>-<arch>.node`). Bundled into
+            // `dist/main.js` that lookup fails with "Cannot find module
+            // 'better_sqlite3.node'", so load it from node_modules instead.
+            { 'better-sqlite3': 'commonjs better-sqlite3' },
             !isProd &&
                 nodeExternals({
                     allowlist: [
