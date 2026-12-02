@@ -78,11 +78,12 @@ export class MissionReadmeService {
         const versionUuid = randomUUID();
 
         // The object goes first: a version must never exist without it. What
-        // is left behind if saving fails belongs to no version and is removed.
-        await this.dataStorage.uploadContent(versionUuid, bytes);
+        // is left behind if saving fails belongs to no version and is removed,
+        // also when the upload itself failed after storage wrote the object.
         let file: FileEntity;
         let version: FileVersionEntity;
         try {
+            await this.dataStorage.uploadContent(versionUuid, bytes);
             ({ file, version } = await this.dataSource.transaction((manager) =>
                 this.save(
                     manager,
