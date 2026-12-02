@@ -2,14 +2,11 @@
     <title-section :title="accessGroup?.name">
         <template #title>
             <div class="row items-center no-wrap q-gutter-x-sm">
-                <q-avatar
+                <UserAvatar
                     v-if="personal"
+                    :avatar-url="personalAvatarUrl"
                     :size="$q.screen.xs ? '36px' : '48px'"
-                    color="blue-1"
-                    text-color="primary"
-                >
-                    <q-icon name="sym_o_person" />
-                </q-avatar>
+                />
                 <q-avatar
                     v-else
                     :size="$q.screen.xs ? '36px' : '48px'"
@@ -399,6 +396,10 @@
                                         class="q-mr-md"
                                         aria-label="Select member"
                                     />
+                                    <UserAvatar
+                                        :avatar-url="props.row.user.avatarUrl"
+                                        class="q-mr-sm"
+                                    />
                                     <div
                                         class="col column"
                                         style="min-width: 0"
@@ -550,6 +551,17 @@
                         color="grey-8"
                         class="checkbox-with-hitbox"
                     />
+                </template>
+                <template #body-cell-name="props">
+                    <q-td :props="props">
+                        <div class="row items-center no-wrap">
+                            <UserAvatar
+                                :avatar-url="props.row.user.avatarUrl"
+                                class="q-mr-sm"
+                            />
+                            {{ props.row.user.name }}
+                        </div>
+                    </q-td>
                 </template>
                 <template #body-cell-email="props">
                     <q-td :props="props">
@@ -928,6 +940,7 @@ import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
+import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
 import { Notify, QTable, useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
@@ -1057,6 +1070,12 @@ const deselectUsers = (): void => {
 
 const personal = computed(
     () => accessGroup.value?.type === AccessGroupType.PRIMARY,
+);
+
+/** A personal group has one member: the user whose picture it shows */
+const personalAvatarUrl = computed(
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    () => accessGroup.value?.memberships?.[0]?.user.avatarUrl ?? null,
 );
 
 watch(
