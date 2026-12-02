@@ -3,6 +3,9 @@
         :readme="content"
         :is-loading="isContentLoading"
         :has-error="!!contentError"
+        :error="contentError"
+        :is-retrying="isContentRetrying"
+        :retry="retryContent"
         :can-edit="canEdit"
         :save-readme="save"
         :load-latest="loadLatest"
@@ -60,6 +63,8 @@ const {
     content,
     isLoading: isContentLoading,
     error: contentError,
+    isRetrying: isContentRetrying,
+    retry: retryContent,
 } = useReadmeContent(toRef(properties, 'readme'));
 
 const projectUuid = useProjectUUID();

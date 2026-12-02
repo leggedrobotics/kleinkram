@@ -43,6 +43,8 @@ export function useProjectReadme(projectUuid: Ref<string | undefined>) {
         hasError: computed(
             () => query.isFetched.value && query.data.value === undefined,
         ),
+        /** What the last load failed with. */
+        error: query.error,
         isRetrying: query.isFetching,
         retry: async (): Promise<void> => {
             await query.refetch();
