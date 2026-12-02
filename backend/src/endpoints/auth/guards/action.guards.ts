@@ -53,7 +53,8 @@ export class CanModifyTriggerGuard extends BaseGuard {
             where: { uuid: triggerUUID },
         });
 
-        if (!trigger) {
+        // project triggers follow the project's `autoRecoverMcap` setting
+        if (!trigger?.missionUuid) {
             return false;
         }
 
