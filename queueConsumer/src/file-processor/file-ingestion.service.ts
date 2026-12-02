@@ -55,6 +55,33 @@ export class FileIngestionService {
         @InjectQueue('trigger-queue') private readonly triggerQueue: Queue,
     ) {}
 
+    /**
+     * Announces a corrupted file so that `CORRUPTED_FILE` triggers, the
+     * automatic MCAP recovery among them, get a chance to run.
+     *
+     * Only the current version counts: a corrupted new version never becomes
+     * current, so the file still reads fine. Versions an action uploaded are
+     * skipped like in `settle`, or a recovery that produced another broken
+     * file would start itself again. Failing to enqueue must not fail the
+     * ingestion, which has already recorded the corruption.
+     */
+    private async announceCorruption(file: FileEntity): Promise<void> {
+        const version = file.activeVersion;
+        if (!version || version.uploadedByAction) return;
+        try {
+            const current = await this.fileRepo.findOneBy({ uuid: file.uuid });
+            if (current?.activeVersionUuid !== version.uuid) return;
+            await this.triggerQueue.add('fileEvent', {
+                fileUuid: file.uuid,
+                event: TriggerEvent.CORRUPTED,
+            });
+        } catch (error: unknown) {
+            logger.error(
+                `Failed to enqueue corruption trigger for ${file.uuid}: ${String(error)}`,
+            );
+        }
+    }
+
     async processJob(
         queueItem: IngestionJobEntity,
         strategy: FileSourceStrategy,
@@ -119,6 +146,7 @@ export class FileIngestionService {
                             queueItem,
                             QueueState.CORRUPTED,
                         );
+                        await this.announceCorruption(primaryFile);
                         return;
                     }
 
@@ -156,7 +184,15 @@ export class FileIngestionService {
                     logger.error(`Failed to ingest file: ${errorMessage}`);
                     // it may not even have been downloaded
                     file ??= await this.findUploadedFile(queueItem);
-                    if (file) await this.failNewVersion(file, errorMessage);
+                    if (file) {
+                        await this.failNewVersion(file, errorMessage);
+                        // A handler that could not read the bytes marks the
+                        // file corrupted rather than errored, and that is
+                        // what the recovery triggers listen for.
+                        if (file.state === FileState.CORRUPTED) {
+                            await this.announceCorruption(file);
+                        }
+                    }
                     await this.updateQueueState(
                         queueItem,
                         QueueState.ERROR,

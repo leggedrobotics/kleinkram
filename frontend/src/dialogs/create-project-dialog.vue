@@ -69,6 +69,18 @@
                             color="button-primary"
                             :rules="[required('Project description')]"
                         />
+
+                        <q-toggle
+                            v-model="autoRecoverMcap"
+                            name="autoRecoverMcap"
+                            label="Recover corrupted MCAP files"
+                            color="button-primary"
+                            dense
+                        />
+                        <p class="text-secondary q-mt-sm q-mb-none">
+                            Runs mcap recover on MCAP files that fail to read
+                            and uploads the result as a new version.
+                        </p>
                     </q-form>
                 </div>
 
@@ -146,6 +158,7 @@ const descriptionId = `new-project-description-${useId()}`;
 
 const newProjectName = ref('');
 const newProjectDescription = ref('');
+const autoRecoverMcap = ref(true);
 const formReference = ref<QForm>();
 // error returned by the server for a rejected name
 const serverNameError = ref('');
@@ -230,6 +243,7 @@ const submitNewProject = async (): Promise<void> => {
                     (r) => !accessGroups.value.some((a) => a.uuid === r.uuid),
                 )
                 .map((r) => r.uuid),
+            autoRecoverMcap.value,
         );
     } catch (error: unknown) {
         if (isNameError(error)) {

@@ -15,7 +15,8 @@ Kleinkram supports three types of triggers:
 | File Watcher                  | Data-based     | Run a post-processing action as soon as a new file is uploaded            |
 
 Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
-access rights of the user who created the trigger. Deleting the mission deletes its triggers.
+access rights of the user who created the trigger. Deleting the mission deletes its triggers. The only exception is the
+[automatic MCAP recovery](#automatic-mcap-recovery), which Kleinkram manages for a whole project.
 
 ## Time Schedule (Cron) Triggers
 
@@ -84,6 +85,8 @@ renamed within it. It also runs when a [new version](../files/files.md#file-vers
 unless an action uploaded that version, so an action that writes to the file it was started for does not start itself
 again. Files in other missions do not start the trigger; create one trigger per mission you want to watch.
 At least one pattern is required; use `*` to match every file.
+The action gets the UUID of the file in `KLEINKRAM_FILE_UUID` (see
+[Environment Variables](write-actions.md#environment-variables)).
 
 ### Glob Pattern Examples
 
@@ -101,3 +104,21 @@ Patterns use [minimatch](https://github.com/isaacs/minimatch) syntax: `*` matche
 character, `{bag,mcap}` one of several alternatives and `[0-9]` one character from a set. Patterns also match files
 whose name starts with a dot.
 :::
+
+## Automatic MCAP Recovery
+
+When an `.mcap` file is marked [_Corrupted_](../files/files.md#file-states), for example because the recording was cut
+off, Kleinkram can start the `recover-mcap` system action on it. The action runs `mcap doctor` and `mcap recover`, and
+uploads what it could read as a [new version](../files/files.md#file-versions) of the same file. If the recovered
+version can be read, it becomes current. The corrupted version stays in the **Versions** tab and is marked
+[**Keep forever**](../files/files.md#file-versions), so the original recording is never deleted automatically. Delete
+it by hand once you no longer need it.
+
+- The recovery is on by default. Turn it off with **Recover corrupted MCAP files** when creating or editing a project.
+- It runs with the access rights of whoever created the project, or of whoever turned the setting on.
+- Only the current version of a file starts it, and versions an action uploaded never do, so a recovery that produces
+  another broken file does not run again by itself.
+- On the page of a corrupted `.mcap` file, **Try to recover** starts the same action by hand, also in projects with the
+  automatic recovery turned off. This needs write access to the file.
+
+The recovery is not listed on the **Triggers** tab and cannot be changed there.

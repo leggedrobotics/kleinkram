@@ -43,6 +43,10 @@ export class ProjectFieldsDto {
     @IsOptionalStrictBoolean()
     foxglovePreviewEnabled?: boolean;
 
+    /** Run the MCAP recovery action on files that ingestion finds corrupted. */
+    @IsOptionalStrictBoolean()
+    autoRecoverMcap?: boolean;
+
     /** Uuids of the metadata types every mission of the project must set. */
     @IsArray()
     @IsOptional()

@@ -154,12 +154,14 @@ export class TriggerService implements OnModuleInit {
         // The mission the trigger ends up in is locked before the trigger, the
         // same order as when a mission is deleted with its triggers.
         const current = await this.triggerRepository.findOneBy({ uuid });
-        if (!current) {
+        // project triggers are managed through the project settings
+        if (!current?.missionUuid) {
             throw new NotFoundException('Trigger not found');
         }
+        const currentMissionUuid = current.missionUuid;
 
         return this.triggerRepository.manager.transaction(async (manager) => {
-            const missionUuid = dto.missionUuid ?? current.missionUuid;
+            const missionUuid = dto.missionUuid ?? currentMissionUuid;
             const mission = await this.lockMission(manager, missionUuid);
             const trigger = await this.lockTrigger(manager, uuid);
 

@@ -20,7 +20,12 @@ import { MissionEntity } from '@kleinkram/backend-common/entities/mission/missio
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { ActionState, UserRole } from '@kleinkram/shared';
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import {
+    ConflictException,
+    ForbiddenException,
+    Inject,
+    Injectable,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Brackets, ILike, Not, Repository } from 'typeorm';
 import logger from '../logger';
@@ -245,10 +250,27 @@ export class MissionService {
     async findMany(
         query: MissionQueryDto,
         userUuid: string,
+        apiKeyMissionUuid?: string,
     ): Promise<MissionsDto | MinimumMissionsDto> {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: userUuid },
         });
+
+        // `uuid` is the backwards-compatible *project* filter, not a mission.
+        const requestedMissionUuids = query.missionUuids ?? [];
+
+        if (apiKeyMissionUuid !== undefined) {
+            const foreignMissionUuids = requestedMissionUuids.filter(
+                (missionUuid) => missionUuid !== apiKeyMissionUuid,
+            );
+
+            if (foreignMissionUuids.length > 0) {
+                throw new ForbiddenException(
+                    `API key is scoped to mission ${apiKeyMissionUuid} and cannot access ` +
+                        `the following missions: ${foreignMissionUuids.join(', ')}`,
+                );
+            }
+        }
 
         let idQuery = this.missionRepository
             .createQueryBuilder('mission')
@@ -257,6 +279,12 @@ export class MissionService {
             .leftJoin('mission.creator', 'creator')
             .leftJoin('mission.metadata', 'metadata')
             .leftJoin('metadata.metadataType', 'metadataType');
+
+        if (apiKeyMissionUuid !== undefined) {
+            idQuery.andWhere('mission.uuid = :apiKeyMissionUuid', {
+                apiKeyMissionUuid,
+            });
+        }
 
         if (user.role !== UserRole.ADMIN) {
             idQuery = addAccessConstraintsToMissionQuery(idQuery, userUuid);

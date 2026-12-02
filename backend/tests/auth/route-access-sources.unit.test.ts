@@ -64,6 +64,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['FileController.deleteVersion', fromParameter('uuid')],
     ['FileController.getFileById', fromParameter('uuid')],
     ['FileController.confirmUpload', fromBody('uuid')],
+    ['FileController.recover', fromParameter('uuid')],
 
     // --- missions --------------------------------------------------------
     ['MissionController.createMission', fromBody('projectUUID')],

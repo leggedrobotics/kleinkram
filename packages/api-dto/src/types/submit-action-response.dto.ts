@@ -1,6 +1,6 @@
 import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsUUID } from 'class-validator';
+import { IsOptional, IsUUID } from 'class-validator';
 
 export class SubmitActionDto {
     @IsUUID()
@@ -12,6 +12,16 @@ export class SubmitActionDto {
     @ApiProperty()
     @NormalizeUuid()
     templateUUID!: string;
+
+    @IsOptional()
+    @IsUUID()
+    @ApiProperty({
+        required: false,
+        description:
+            'File of the mission the action works on, passed to the container as KLEINKRAM_FILE_UUID',
+    })
+    @NormalizeUuid()
+    fileUUID?: string;
 }
 
 export class ActionSubmitResponseDto {

@@ -3,6 +3,7 @@ import { TriggerService } from '@/services/trigger.service';
 import { TemporaryFileAccessesDto, UpdateFile } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { redis } from '@kleinkram/backend-common/consts';
+import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
@@ -18,6 +19,7 @@ import {
     lockFile,
     reserveVersion,
     schedulePurgeOfFiles,
+    setKeepForever,
     VersionConflictError,
 } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
@@ -31,6 +33,7 @@ import { MissionEntity } from '@kleinkram/backend-common/entities/mission/missio
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
+import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
     IStorageBucket,
     StorageCredentials,
@@ -45,10 +48,13 @@ import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
 import {
     AccessGroupRights,
+    ActionTriggerSource,
     FileEventType,
     FileOrigin,
     FileState,
     FileType,
+    RECOVER_MCAP_TEMPLATE_NAME,
+    RECOVER_MCAP_TEMPLATE_UUID,
     TriggerEvent,
     UserRole,
 } from '@kleinkram/shared';
@@ -139,6 +145,9 @@ export class FileLifecycleService implements OnModuleInit {
         private readonly auditService: FileAuditService,
         private readonly triggerService: TriggerService,
         private readonly missionGuardService: MissionGuardService,
+        @InjectRepository(ActionTemplateEntity)
+        private actionTemplateRepository: Repository<ActionTemplateEntity>,
+        private readonly actionDispatcher: ActionDispatcherService,
     ) {}
 
     onModuleInit(): void {
@@ -831,6 +840,106 @@ export class FileLifecycleService implements OnModuleInit {
         );
 
         logger.debug(`File with uuid ${uuid} deleted`);
+    }
+
+    /**
+     * Starts the `recover-mcap` system action on a corrupted MCAP file. The
+     * action uploads what it could rebuild as a new version of the file; the
+     * corrupted version stays in the file's history.
+     */
+    async recoverMcap(uuid: string, user: UserEntity): Promise<string> {
+        const file = await this.fileRepository.findOneOrFail({
+            where: { uuid },
+            relations: { mission: true },
+        });
+
+        if (!file.mission) {
+            throw new BadRequestException(
+                'File is not associated with a mission',
+            );
+        }
+
+        if (file.type !== FileType.MCAP) {
+            throw new BadRequestException(
+                'Recovery is only supported for MCAP files',
+            );
+        }
+
+        if (
+            file.state !== FileState.CORRUPTED &&
+            file.state !== FileState.ERROR
+        ) {
+            throw new BadRequestException(
+                `Only corrupted files can be recovered, this one is ${file.state}`,
+            );
+        }
+
+        // Seeded by a migration. Only the platform-owned row qualifies, not a
+        // same-named template a user made.
+        const template = await this.actionTemplateRepository.findOne({
+            where: { uuid: RECOVER_MCAP_TEMPLATE_UUID, isArchived: false },
+        });
+        if (!template) {
+            throw new BadRequestException(
+                `This deployment has no \`${RECOVER_MCAP_TEMPLATE_NAME}\` action template. Ask an administrator to install it.`,
+            );
+        }
+
+        await this.keepCorruptedVersion(file);
+
+        const actionUUID = await this.actionDispatcher.dispatch(
+            template.uuid,
+            file.mission,
+            user,
+            ActionTriggerSource.MANUAL,
+            undefined,
+            { fileUuid: file.uuid },
+        );
+
+        const action = await this.dataSource
+            .getRepository(ActionEntity)
+            .findOneBy({ uuid: actionUUID });
+
+        await this.auditService.log(
+            FileEventType.RECOVERY_TRIGGERED,
+            {
+                fileUuid: file.uuid,
+                filename: file.filename,
+                missionUuid: file.mission.uuid,
+                actor: user,
+                ...(action ? { action } : {}),
+                details: {
+                    triggeredBy: ActionTriggerSource.MANUAL,
+                    actionUuid: actionUUID,
+                    templateName: template.name,
+                },
+            },
+            true,
+        );
+
+        return actionUUID;
+    }
+
+    /**
+     * The recovery uploads its result as a new version. Raw recordings are
+     * never deleted automatically, so the corrupted version is kept forever
+     * instead of expiring with the version retention. This happens before
+     * the dispatch: if it fails, the recovery does not start.
+     */
+    private async keepCorruptedVersion(file: FileEntity): Promise<void> {
+        if (!file.activeVersion) return;
+        try {
+            await setKeepForever(
+                this.dataSource.manager,
+                file.activeVersion,
+                true,
+            );
+        } catch (error) {
+            if (error instanceof VersionConflictError) {
+                throw new ConflictException(error.message);
+            }
+            throw error;
+        }
     }
 
     async isUploading(userUUID: string): Promise<boolean> {

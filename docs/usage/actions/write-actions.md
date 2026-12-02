@@ -308,6 +308,12 @@ The following environment variables are available within the Docker container du
 | `KLEINKRAM_API_ENDPOINT` | Endpoint of the Kleinkram API                    |
 | `KLEINKRAM_S3_ENDPOINT`  | Endpoint of the Kleinkram S3 storage             |
 | `KLEINKRAM_SCRIPT_URL`   | Download URL of the script, for script actions   |
+| `KLEINKRAM_FILE_UUID`    | UUID of the file the action was started for      |
+
+`KLEINKRAM_FILE_UUID` is only set when the action was started for one file: by a
+[file watcher trigger](triggers.md#file-watcher-triggers), by the
+[MCAP recovery](triggers.md#automatic-mcap-recovery), or through the API with `fileUUID` in `POST /actions`. That file
+must belong to the action's mission.
 
 Kleinkram masks `KLEINKRAM_API_KEY` in the action logs. Do not print `KLEINKRAM_SCRIPT_URL`: it is not masked, and anyone
 with the URL can download the script until it expires after one hour.

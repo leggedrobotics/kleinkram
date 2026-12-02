@@ -1,3 +1,4 @@
+import { ActionTriggerEntity } from '@backend-common/entities/action/action-trigger.entity';
 import { ProjectAccessEntity } from '@backend-common/entities/auth/project-access.entity';
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { CategoryEntity } from '@backend-common/entities/category/category.entity';
@@ -72,6 +73,19 @@ export class ProjectEntity extends BaseEntity {
      */
     @Column({ default: true })
     foxglovePreviewEnabled!: boolean;
+
+    /**
+     * Whether files that ingestion finds corrupted get the MCAP recovery
+     * action. Kept in sync with the project's `CORRUPTED_FILE` trigger.
+     */
+    @Column({ default: true })
+    autoRecoverMcap?: boolean;
+
+    @OneToMany(
+        () => ActionTriggerEntity,
+        (trigger: ActionTriggerEntity) => trigger.project,
+    )
+    triggers?: ActionTriggerEntity[];
 
     @OneToMany(
         () => ProjectStarEntity,

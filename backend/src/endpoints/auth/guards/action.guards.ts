@@ -53,7 +53,8 @@ export class CanModifyTriggerGuard extends BaseGuard {
             where: { uuid: triggerUUID },
         });
 
-        if (!trigger) {
+        // project triggers follow the project's `autoRecoverMcap` setting
+        if (!trigger?.missionUuid) {
             return false;
         }
 
@@ -130,7 +131,9 @@ export class CanReadTriggerGuard extends BaseGuard {
             select: { uuid: true, creatorUuid: true, missionUuid: true },
         });
 
-        if (!trigger) {
+        // Project triggers (the MCAP recovery) are managed by Kleinkram
+        // through the project settings, not through the trigger API.
+        if (!trigger?.missionUuid) {
             throw new NotFoundException('Trigger not found');
         }
 

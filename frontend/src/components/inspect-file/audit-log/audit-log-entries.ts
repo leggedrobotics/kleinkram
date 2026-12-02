@@ -56,6 +56,7 @@ interface Details {
     sourceFilename?: string;
     topicCount?: number;
     toMission?: string;
+    triggeredBy?: string;
     versionNumber?: number;
 }
 
@@ -320,6 +321,17 @@ const describeType = (
                     details.sourceFilename === undefined
                         ? []
                         : [`from ${details.sourceFilename}`],
+            };
+        }
+        case FileEventType.RECOVERY_TRIGGERED: {
+            return {
+                label: 'Recovery started',
+                icon: 'sym_o_build',
+                color: 'warning',
+                notes:
+                    details.triggeredBy === 'AUTOMATIC'
+                        ? ['automatically, the file was corrupted']
+                        : [],
             };
         }
         default: {

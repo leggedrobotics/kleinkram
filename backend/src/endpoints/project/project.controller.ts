@@ -144,8 +144,9 @@ export class ProjectController {
     async updateProject(
         @ParameterUID('uuid') uuid: string,
         @Body() dto: UpdateProject,
+        @AddUser() user: AuthHeader,
     ): Promise<ProjectDto> {
-        return this.projectService.update(uuid, dto);
+        return this.projectService.update(uuid, dto, user.user.uuid);
     }
 
     @Delete(':uuid')

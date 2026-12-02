@@ -9,6 +9,7 @@ import { MissionService } from '@/services/mission.service';
 import { StorageInsightsService } from '@/services/storage-insights.service';
 import { TopicService } from '@/services/topic.service';
 import { AccessGroupEntity } from '@kleinkram/backend-common';
+import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { AccountEntity } from '@kleinkram/backend-common/entities/auth/account.entity';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
@@ -19,6 +20,7 @@ import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/meta
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
+import { ActionDispatcherModule } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.module';
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -42,11 +44,13 @@ import { MissionReadmeController } from './mission-readme.controller';
             MetadataTypeEntity,
             CategoryEntity,
             FileEventEntity,
+            ActionTemplateEntity,
         ]),
         StorageModule,
         FoxgloveModule,
         QueueModule,
         TriggerModule,
+        ActionDispatcherModule,
     ],
     providers: [
         FileQueryService,

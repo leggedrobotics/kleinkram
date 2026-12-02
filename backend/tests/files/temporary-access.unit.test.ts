@@ -8,6 +8,7 @@ jest.mock('@kleinkram/backend-common/environment', () => ({
 
 import { TemporaryAccessRequestDto } from '@kleinkram/api-dto';
 import {
+    ActionTemplateEntity,
     CategoryEntity,
     FileEntity,
     FileVersionEntity,
@@ -15,6 +16,7 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
+import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
 import { ConflictException } from '@nestjs/common';
@@ -151,6 +153,8 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             { log: jest.fn() } as unknown as FileAuditService,
             {} as unknown as TriggerService,
             {} as unknown as MissionGuardService,
+            {} as unknown as Repository<ActionTemplateEntity>,
+            {} as unknown as ActionDispatcherService,
         );
     });
 

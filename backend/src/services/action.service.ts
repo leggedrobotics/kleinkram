@@ -119,10 +119,26 @@ export class ActionService {
             where: { uuid: data.missionUUID },
         });
 
+        // The container gets the file's uuid only, but it should not be able
+        // to point an action at a file outside the mission it runs in.
+        if (
+            data.fileUUID &&
+            !(await this.missionRepository.manager.exists(FileEntity, {
+                where: { uuid: data.fileUUID, mission: { uuid: mission.uuid } },
+            }))
+        ) {
+            throw new BadRequestException(
+                'The file does not belong to the mission',
+            );
+        }
+
         const actionUUID = await this.actionDispatcher.dispatch(
             data.templateUUID,
             mission,
             creator,
+            ActionTriggerSource.MANUAL,
+            undefined,
+            data.fileUUID ? { fileUuid: data.fileUUID } : {},
         );
 
         return { actionUUID };

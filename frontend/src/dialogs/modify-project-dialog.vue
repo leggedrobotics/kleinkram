@@ -71,6 +71,19 @@
                 >
                     Turned off for the whole instance by an admin.
                 </p>
+
+                <q-toggle
+                    v-model="autoRecoverMcap"
+                    name="autoRecoverMcap"
+                    label="Recover corrupted MCAP files"
+                    color="button-primary"
+                    dense
+                    class="q-mt-md"
+                />
+                <p class="text-secondary q-mt-sm q-mb-none">
+                    Runs mcap recover on MCAP files that fail to read and
+                    uploads the result as a new version.
+                </p>
             </q-form>
             <q-spinner v-else />
         </template>
@@ -122,6 +135,7 @@ const descriptionId = `edit-project-description-${useId()}`;
 const projectName = ref('');
 const autoConvert = ref(true);
 const foxglovePreviewEnabled = ref(true);
+const autoRecoverMcap = ref(true);
 const { data: systemSettings } = useSystemSettings();
 const projectDescription = ref('');
 const saving = ref(false);
@@ -142,6 +156,7 @@ watch(
             projectDescription.value = newValue.description;
             autoConvert.value = newValue.autoConvert;
             foxglovePreviewEnabled.value = newValue.foxglovePreviewEnabled;
+            autoRecoverMcap.value = newValue.autoRecoverMcap ?? true;
         }
     },
     { immediate: true },
@@ -154,7 +169,8 @@ const dirty = computed(
             projectDescription.value !== project.value.description ||
             autoConvert.value !== project.value.autoConvert ||
             foxglovePreviewEnabled.value !==
-                project.value.foxglovePreviewEnabled),
+                project.value.foxglovePreviewEnabled ||
+            autoRecoverMcap.value !== (project.value.autoRecoverMcap ?? true)),
 );
 
 const formReference = ref<QForm>();
@@ -177,6 +193,7 @@ async function saveProject(): Promise<void> {
             projectDescription.value,
             autoConvert.value,
             foxglovePreviewEnabled.value,
+            autoRecoverMcap.value,
         );
     } catch (error: unknown) {
         if (isNameError(error)) {

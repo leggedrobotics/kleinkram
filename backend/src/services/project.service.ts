@@ -48,6 +48,8 @@ import {
 } from '@/serialization';
 import {
     AccessGroupEntity,
+    ActionTemplateEntity,
+    ActionTriggerEntity,
     CategoryEntity,
     MetadataTypeEntity,
     MissionEntity,
@@ -61,6 +63,9 @@ import {
     AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
+    RECOVER_MCAP_TEMPLATE_UUID,
+    RECOVER_MCAP_TRIGGER_NAME,
+    TriggerType,
     UserRole,
 } from '@kleinkram/shared';
 import { ConfigService } from '@nestjs/config';
@@ -742,6 +747,7 @@ export class ProjectService {
             ...(project.foxglovePreviewEnabled === undefined
                 ? {}
                 : { foxglovePreviewEnabled: project.foxglovePreviewEnabled }),
+            autoRecoverMcap: project.autoRecoverMcap ?? true,
         });
 
         const accessGroupsDefaultIds = new Set(
@@ -776,6 +782,15 @@ export class ProjectService {
                     project.removedDefaultGroups,
                 );
 
+                if (savedProject.autoRecoverMcap) {
+                    await this.syncRecoveryTrigger(
+                        manager,
+                        savedProject.uuid,
+                        true,
+                        creator.uuid,
+                    );
+                }
+
                 if (project.accessGroups) {
                     try {
                         await this.createSpecifiedAccessGroups(
@@ -799,7 +814,49 @@ export class ProjectService {
         return projectEntityToDto(createdProject);
     }
 
-    async update(uuid: string, project: UpdateProject): Promise<ProjectDto> {
+    /**
+     * Adds or removes the project's `CORRUPTED_FILE` trigger that runs the
+     * MCAP recovery. A new trigger acts for `creatorUuid`, whose rights the
+     * dispatch checks against the mission of the corrupted file.
+     */
+    private async syncRecoveryTrigger(
+        manager: EntityManager,
+        projectUuid: string,
+        enabled: boolean,
+        creatorUuid: string,
+    ): Promise<void> {
+        const where = {
+            projectUuid,
+            type: TriggerType.CORRUPTED_FILE,
+            templateUuid: RECOVER_MCAP_TEMPLATE_UUID,
+        };
+        if (!enabled) {
+            await manager.delete(ActionTriggerEntity, where);
+            return;
+        }
+        if (await manager.exists(ActionTriggerEntity, { where })) return;
+        // a deployment without the template has nothing to run
+        const hasTemplate = await manager.exists(ActionTemplateEntity, {
+            where: { uuid: RECOVER_MCAP_TEMPLATE_UUID },
+        });
+        if (!hasTemplate) return;
+        await manager.insert(ActionTriggerEntity, {
+            name: RECOVER_MCAP_TRIGGER_NAME,
+            description:
+                'Recovers corrupted MCAP files uploaded to this project',
+            templateUuid: RECOVER_MCAP_TEMPLATE_UUID,
+            projectUuid,
+            type: TriggerType.CORRUPTED_FILE,
+            config: { patterns: ['*.mcap'] },
+            creatorUuid,
+        });
+    }
+
+    async update(
+        uuid: string,
+        project: UpdateProject,
+        userUuid: string,
+    ): Promise<ProjectDto> {
         // names from before the naming rules are kept until they are changed
         const current = await this.projectRepository.findOneOrFail({
             where: { uuid },
@@ -821,15 +878,33 @@ export class ProjectService {
             );
         }
 
-        await this.projectRepository.update(uuid, {
-            name: project.name,
-            description: project.description,
-            ...(project.autoConvert === undefined
-                ? {}
-                : { autoConvert: project.autoConvert }),
-            ...(project.foxglovePreviewEnabled === undefined
-                ? {}
-                : { foxglovePreviewEnabled: project.foxglovePreviewEnabled }),
+        await this.dataSource.transaction(async (manager) => {
+            await manager.update(ProjectEntity, uuid, {
+                name: project.name,
+                description: project.description,
+                ...(project.autoConvert === undefined
+                    ? {}
+                    : { autoConvert: project.autoConvert }),
+                ...(project.foxglovePreviewEnabled === undefined
+                    ? {}
+                    : {
+                          foxglovePreviewEnabled:
+                              project.foxglovePreviewEnabled,
+                      }),
+                ...(project.autoRecoverMcap === undefined
+                    ? {}
+                    : { autoRecoverMcap: project.autoRecoverMcap }),
+            });
+            // The trigger is what dispatches, the column only remembers the
+            // choice: both change together.
+            if (project.autoRecoverMcap !== undefined) {
+                await this.syncRecoveryTrigger(
+                    manager,
+                    uuid,
+                    project.autoRecoverMcap,
+                    userUuid,
+                );
+            }
         });
         const updatedProject = await this.projectRepository.findOneOrFail({
             where: { uuid },

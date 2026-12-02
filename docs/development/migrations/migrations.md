@@ -114,6 +114,8 @@ pnpm run typeorm migration:revert -d migration/prod/migration.config.ts
 
 ::: warning Enum migrations
 Migrations that add a value to a Postgres enum (for example new `FileState` or `ActionState` values) can only be reverted while no row uses the new value; otherwise the `down()` cast fails. See [#2367](https://github.com/leggedrobotics/kleinkram/issues/2367).
+
+A value added with `ALTER TYPE ... ADD VALUE` cannot be used before the transaction commits, and all pending migrations run in one transaction. If a migration also writes rows with the new value, recreate the enum instead (rename the old type, create the new one, cast the column, drop the old type), as `AddPublicAccessGroup1790176718482` and `AutoRecoverMcap1796300000000` do.
 :::
 
 ## Release Checklist

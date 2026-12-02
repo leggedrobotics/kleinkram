@@ -47,6 +47,8 @@ export interface ActionDispatchOverrides {
     scriptObject?: string;
     /** Runtime budget in hours; must not exceed the template's. */
     maxRuntimeHours?: number;
+    /** File the action works on, handed to the container as `KLEINKRAM_FILE_UUID`. */
+    fileUuid?: string;
 }
 
 @Injectable()
@@ -185,6 +187,9 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                         triggerUuid,
                         scriptObject: overrides.scriptObject,
                         maxRuntimeHours: overrides.maxRuntimeHours,
+                        ...(overrides.fileUuid
+                            ? { fileUuid: overrides.fileUuid }
+                            : {}),
                     }),
                 );
                 await transitionAction(manager, saved.uuid, {

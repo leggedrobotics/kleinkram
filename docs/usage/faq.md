@@ -25,7 +25,7 @@ Compress the chunks inside the file, never the whole file: `.mcap.zst` or `.mcap
 :::
 
 ::: details Why is my file marked as Corrupted?
-Its content does not match its file type, or it cannot be read, e.g. an `.mcap` from a recording that was cut off. Hover over the state icon for the reason. See [File States](files/files.md#file-states).
+Its content does not match its file type, or it cannot be read, e.g. an `.mcap` from a recording that was cut off. Hover over the state icon for the reason. See [File States](files/files.md#file-states). A corrupted `.mcap` file is recovered automatically where possible, see [Automatic MCAP Recovery](actions/triggers.md#automatic-mcap-recovery).
 :::
 
 ::: details How do I log in on a machine without a browser?
