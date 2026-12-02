@@ -89,20 +89,6 @@
                     yamlContent
                 }}</pre>
             </div>
-            <div
-                v-else-if="logFormat === 'failed'"
-                class="text-center q-pa-xl q-px-md bg-grey-1 rounded-borders border-dashed text-grey-7"
-            >
-                <q-icon name="sym_o_warning" size="4em" class="q-mb-md" />
-                <div class="text-h6 q-mb-sm">The log could not be loaded</div>
-                <q-btn
-                    label="Download"
-                    color="primary"
-                    icon="sym_o_download"
-                    unelevated
-                    @click="handleDownload"
-                />
-            </div>
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
             </div>
@@ -183,6 +169,20 @@
                 <div class="text-h6 q-mb-sm">
                     No preview for this log format
                 </div>
+                <q-btn
+                    label="Download"
+                    color="primary"
+                    icon="sym_o_download"
+                    unelevated
+                    @click="handleDownload"
+                />
+            </div>
+            <div
+                v-else-if="logFormat === 'failed'"
+                class="text-center q-pa-xl q-px-md bg-grey-1 rounded-borders border-dashed text-grey-7"
+            >
+                <q-icon name="sym_o_warning" size="4em" class="q-mb-md" />
+                <div class="text-h6 q-mb-sm">The log could not be loaded</div>
                 <q-btn
                     label="Download"
                     color="primary"
