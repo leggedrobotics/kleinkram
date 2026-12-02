@@ -764,10 +764,15 @@ describe('Verify Mission Level User Access', () => {
             'user',
         );
 
-        const { missionUuid } = await setupProjectWithAccess(
+        const { missionUuid, projectUuid } = await setupProjectWithAccess(
             creator,
             writeUser,
             AccessGroupRights.WRITE,
+        );
+        const metadataTypeUuid = await createMetadataTypeUsingPost(
+            { type: DataType.STRING, name: 'edit_metadata_type' },
+            creator,
+            projectUuid,
         );
 
         const headers = new HeaderCreator(writeUser);
@@ -778,15 +783,7 @@ describe('Verify Mission Level User Access', () => {
                 method: 'POST',
                 headers: headers.getHeaders(),
                 body: JSON.stringify({
-                    metadata: {
-                        [await createMetadataTypeUsingPost(
-                            {
-                                type: DataType.STRING,
-                                name: 'edit_metadata_type',
-                            },
-                            creator,
-                        )]: 'test_value',
-                    },
+                    metadata: { [metadataTypeUuid]: 'test_value' },
                 }),
             },
         );

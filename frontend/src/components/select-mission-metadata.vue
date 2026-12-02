@@ -32,6 +32,8 @@
                             class="text-error"
                             aria-hidden="true"
                             >*</span
+                        ><span v-else class="metadata-grid__optional">
+                            (optional)</span
                         >
                     </div>
                     <div class="metadata-grid__type">
@@ -106,87 +108,42 @@
                                     () => setBoolean(metadataType.uuid, choice)
                                 "
                             />
+                            <q-btn
+                                v-if="
+                                    !isRequired(metadataType) &&
+                                    isBoolean(
+                                        localMetadataValues[metadataType.uuid],
+                                    )
+                                "
+                                flat
+                                no-caps
+                                dense
+                                label="Clear"
+                                class="text-link-primary"
+                                :aria-label="`Clear ${metadataType.name}`"
+                                @click="
+                                    () =>
+                                        (localMetadataValues[
+                                            metadataType.uuid
+                                        ] = '')
+                                "
+                            />
                         </div>
                     </q-field>
-                </div>
-
-                <div class="metadata-grid__action">
-                    <q-btn
-                        v-if="!isRequired(metadataType)"
-                        flat
-                        round
-                        dense
-                        icon="sym_o_delete"
-                        class="metadata-grid__remove"
-                        :aria-label="`Remove ${metadataType.name}`"
-                        @click="() => removeMetadataType(metadataType.uuid)"
-                    >
-                        <q-tooltip>Remove</q-tooltip>
-                    </q-btn>
                 </div>
             </div>
         </template>
     </div>
 
-    <span
-        class="metadata-add"
-        :class="{
-            'metadata-add--below':
-                requiredMetadataTypes.length + optionalMetadataTypes.length > 0,
-        }"
+    <div
+        v-if="
+            project &&
+            requiredMetadataTypes.length + optionalMetadataTypes.length === 0
+        "
+        class="text-secondary"
     >
-        <q-btn
-            flat
-            no-caps
-            dense
-            icon="sym_o_add"
-            label="Add metadata"
-            class="text-link-primary"
-            :disable="availableAdditionalMetadataTypes.length === 0"
-        >
-            <q-menu v-model="menuOpen" @hide="clearMenuSearch">
-                <div class="q-pa-sm">
-                    <q-input
-                        v-model="menuSearch"
-                        no-error-icon
-                        dense
-                        outlined
-                        autofocus
-                        color="button-primary"
-                        placeholder="Search metadata"
-                        aria-label="Search metadata"
-                        autocomplete="off"
-                        @keydown.enter.prevent="addFirstResult"
-                    >
-                        <template #prepend>
-                            <q-icon name="sym_o_search" size="20px" />
-                        </template>
-                    </q-input>
-                </div>
-                <q-list class="metadata-menu__list">
-                    <q-item
-                        v-for="metadataType in menuMetadataTypes"
-                        :key="metadataType.uuid"
-                        clickable
-                        @click="() => pickMetadataType(metadataType)"
-                    >
-                        <q-item-section>{{ metadataType.name }}</q-item-section>
-                        <q-item-section side class="metadata-menu__type">
-                            {{ metadataType.datatype }}
-                        </q-item-section>
-                    </q-item>
-                    <q-item v-if="menuMetadataTypes.length === 0">
-                        <q-item-section class="text-secondary">
-                            No metadata types found
-                        </q-item-section>
-                    </q-item>
-                </q-list>
-            </q-menu>
-        </q-btn>
-        <q-tooltip v-if="availableAdditionalMetadataTypes.length === 0">
-            All metadata types added
-        </q-tooltip>
-    </span>
+        This project has no metadata fields.
+    </div>
 </template>
 
 <script setup lang="ts">
@@ -196,9 +153,9 @@ import {
     getMetadataValueError,
     METADATA_VALUE_EXAMPLES,
 } from '@kleinkram/validation/frontend';
-import { useAllMetadataTypes, useProjectQuery } from 'src/hooks/query-hooks';
+import { useProjectQuery } from 'src/hooks/query-hooks';
 import { required } from 'src/services/form-rules';
-import { computed, Ref, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const properties = defineProps<{
     metadataValues: Record<string, string>;
@@ -224,11 +181,35 @@ const rulesFor = (
         getMetadataValueError(metadataType.datatype, value) ?? true,
 ];
 
+const { data: project } = useProjectQuery(
+    computed(() => properties.projectUuid),
+);
+
+/** uuids of the project's fields, undefined while the project loads */
+const fieldUuids = computed<Set<string> | undefined>(() =>
+    project.value?.uuid === properties.projectUuid
+        ? new Set(project.value.metadataTypes.map((type) => type.uuid))
+        : undefined,
+);
+
 // Create a shallow copy of metadataValues to make it editable locally
 const localMetadataValues = ref({ ...properties.metadataValues });
-const additionalMetadataTypes: Ref<MetadataTypeDto[]> = ref<MetadataTypeDto[]>(
-    [],
-);
+
+/**
+ * Only filled-in fields of the current project are sent: leaving one empty
+ * clears it, and values typed for another project (before the project was
+ * switched) are dropped, as the server would reject them.
+ */
+const filled = (values: Record<string, string>): Record<string, string> =>
+    Object.fromEntries(
+        Object.entries(values).filter(
+            ([uuid, value]) =>
+                (value as string | null | undefined) !== undefined &&
+                (value as string | null | undefined) !== null &&
+                value !== '' &&
+                (fieldUuids.value === undefined || fieldUuids.value.has(uuid)),
+        ),
+    );
 
 // Keep local copy in sync with prop changes from parent
 watch(
@@ -236,7 +217,7 @@ watch(
     (newValue) => {
         const isDifferent =
             JSON.stringify(newValue) !==
-            JSON.stringify(localMetadataValues.value);
+            JSON.stringify(filled(localMetadataValues.value));
         if (isDifferent) {
             localMetadataValues.value = { ...newValue };
         }
@@ -249,7 +230,7 @@ let lastValues = { ...localMetadataValues.value };
 watch(
     localMetadataValues,
     (newValue) => {
-        emit('update:metadataValues', newValue);
+        emit('update:metadataValues', filled(newValue));
         // an edited value is checked again, the server's error no longer applies
         const edited = Object.keys(serverErrors.value).filter(
             (uuid) => newValue[uuid] !== lastValues[uuid],
@@ -266,66 +247,17 @@ watch(
     { deep: true },
 );
 
-const { data: metadataTypes } = useAllMetadataTypes();
-const { data: project } = useProjectQuery(
-    computed(() => properties.projectUuid),
-);
-
+// another project's fields: drop the values of the previous one. Immediate,
+// as the form is mounted again for the new project, whose fields may
+// already be cached, so they never change after mounting.
 watch(
-    () => ({
-        project: project.value,
-        metadataTypes: metadataTypes.value,
-        metadataTypeKeys: Object.keys(localMetadataValues.value).join(','),
-    }),
-    ({ project: newProject, metadataTypes: newMetadataTypes }) => {
-        if (newProject && newMetadataTypes) {
-            additionalMetadataTypes.value = [];
-            for (const metadataTypeUUID of Object.keys(
-                localMetadataValues.value,
-            )) {
-                if (
-                    !newProject.requiredMetadataTypes
-                        .map(
-                            (requiredType: MetadataTypeDto) =>
-                                requiredType.uuid,
-                        )
-                        .includes(metadataTypeUUID)
-                ) {
-                    const newMetadataType: MetadataTypeDto | undefined =
-                        newMetadataTypes.find(
-                            (metadataType: MetadataTypeDto) =>
-                                metadataType.uuid === metadataTypeUUID,
-                        );
-                    if (newMetadataType === undefined) continue;
-                    additionalMetadataTypes.value.push(newMetadataType);
-                }
-            }
-        }
+    fieldUuids,
+    () => {
+        emit('update:metadataValues', filled(localMetadataValues.value));
     },
     { immediate: true },
 );
 
-const availableAdditionalMetadataTypes: Ref<MetadataTypeDto[]> = computed(
-    () => {
-        if (metadataTypes.value === undefined) return [];
-        let usedMetadataTypeUUIDs: string[] = [];
-        if (project.value) {
-            usedMetadataTypeUUIDs = project.value.requiredMetadataTypes.map(
-                (metadataType) => metadataType.uuid,
-            );
-        }
-        const addedMetadataTypeUUIDs = new Set(
-            additionalMetadataTypes.value.map(
-                (metadataType) => metadataType.uuid,
-            ),
-        );
-        return metadataTypes.value.filter(
-            (metadataType: MetadataTypeDto) =>
-                !usedMetadataTypeUUIDs.includes(metadataType.uuid) &&
-                !addedMetadataTypeUUIDs.has(metadataType.uuid),
-        );
-    },
-);
 // eslint-disable-next-line @typescript-eslint/naming-convention
 const DataType_InputType = {
     [DataType.STRING]: 'text',
@@ -335,79 +267,29 @@ const DataType_InputType = {
     [DataType.LOCATION]: 'text',
 };
 
-const menuOpen = ref(false);
-const menuSearch = ref<string | number | null>('');
-const menuMetadataTypes = computed(() => {
-    const needle = String(menuSearch.value ?? '').toLowerCase();
-    return availableAdditionalMetadataTypes.value.filter((metadataType) =>
-        metadataType.name.toLowerCase().includes(needle),
-    );
-});
+const isRequired = (metadataType: MetadataTypeDto): boolean =>
+    metadataType.required;
 
-/** Adds the type and closes the menu (focus returns to "+ Add metadata") */
-const pickMetadataType = (metadataType: MetadataTypeDto): void => {
-    addMetadataType(metadataType);
-    menuOpen.value = false;
-};
-
-const clearMenuSearch = (): void => {
-    menuSearch.value = '';
-};
-
-/** Enter in the search adds the first match */
-const addFirstResult = (): void => {
-    const first = menuMetadataTypes.value[0];
-    if (first) pickMetadataType(first);
-};
-
-const addMetadataType = (metadataType: MetadataTypeDto): void => {
-    additionalMetadataTypes.value.push(metadataType);
-    if (!(metadataType.uuid in localMetadataValues.value)) {
-        // Use undefined for BOOLEAN so that the toggle starts in the neutral/undefined state
-        localMetadataValues.value[metadataType.uuid] =
-            metadataType.datatype === DataType.BOOLEAN
-                ? (undefined as unknown as string)
-                : '';
-    }
-};
-
-const isRequired = (metadataType: MetadataTypeDto): boolean => {
-    if (requiredMetadataTypeUUIDs.value) {
-        const requiredUUIDs = requiredMetadataTypeUUIDs.value;
-        return requiredUUIDs.includes(metadataType.uuid);
-    } else {
-        return true;
-    }
-};
-
-const requiredMetadataTypeUUIDs = computed(() =>
-    project.value?.requiredMetadataTypes.map(
-        (metadataType) => metadataType.uuid,
+/** All fields of the project: required ones first, then the optional ones */
+const projectFields = computed<MetadataTypeDto[]>(() =>
+    (project.value?.metadataTypes ?? []).toSorted((a, b) =>
+        a.name.localeCompare(b.name),
     ),
 );
-
-const requiredMetadataTypes = computed<MetadataTypeDto[]>(
-    () => project.value?.requiredMetadataTypes ?? [],
+const requiredMetadataTypes = computed<MetadataTypeDto[]>(() =>
+    projectFields.value.filter((type) => type.required),
 );
-const optionalMetadataTypes = computed<MetadataTypeDto[]>(
-    () => additionalMetadataTypes.value,
+const optionalMetadataTypes = computed<MetadataTypeDto[]>(() =>
+    projectFields.value.filter((type) => !type.required),
 );
-
-const removeMetadataType = (metadataTypeUUID: string): void => {
-    const index = additionalMetadataTypes.value.findIndex(
-        (metadataType) => metadataType.uuid === metadataTypeUUID,
-    );
-    if (index !== -1) {
-        additionalMetadataTypes.value.splice(index, 1);
-    }
-    const { [metadataTypeUUID]: _, ...rest } = localMetadataValues.value;
-    localMetadataValues.value = rest;
-};
 
 /** A BOOLEAN value is stored as true/false, like the toggle did before */
 const setBoolean = (uuid: string, value: boolean): void => {
     localMetadataValues.value[uuid] = value as unknown as string;
 };
+
+const isBoolean = (value: unknown): boolean =>
+    value === true || value === false;
 
 /** Rule for a required BOOLEAN field: True or False must be chosen */
 const isAnswered =
@@ -440,9 +322,14 @@ const isAnswered =
     align-items: center;
 }
 
+/* $text-secondary */
+.metadata-grid__optional {
+    color: #525252;
+}
+
 .metadata-grid {
     display: grid;
-    grid-template-columns: minmax(120px, 200px) minmax(0, 1fr) 32px;
+    grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
     gap: 8px 16px;
     align-items: center;
 }
@@ -508,7 +395,7 @@ const isAnswered =
 
 @media (max-width: 599px) {
     .metadata-grid {
-        grid-template-columns: minmax(0, 1fr) 32px;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .metadata-grid__name {

@@ -10,8 +10,7 @@ import pytest
 import kleinkram.api.routes
 import kleinkram.core
 from kleinkram.api.deser import _parse_metadata
-from kleinkram.core import METADATA_TYPE_LOOKUP_TAKE
-from kleinkram.core import _get_metadata_type_id_by_name
+from kleinkram.core import _get_metadata_map
 from kleinkram.core import _merge_mission_metadata
 from kleinkram.core import _metadata_value_to_payload
 from kleinkram.core import _validate_metadata_value
@@ -54,29 +53,37 @@ class _FakeResponse:
         return self._payload
 
 
-class _FakeMetadataTypeClient:
+class _FakeProjectFieldsClient:
     """\
-    stands in for the API's `/metadata-types/filtered`, which matches the name
-    as a case-insensitive substring
+    stands in for the API's `GET /projects/:uuid/metadata-types`: every
+    project owns its fields, so the same name can have another uuid and
+    datatype in another project
     """
 
-    def __init__(self, types, count=None):
-        self.types = types
-        self._count = count
+    def __init__(self, fields_by_project):
+        self.fields_by_project = fields_by_project
+        self.calls = []
 
     def get(self, url, params=None):
-        assert url == "/metadata-types/filtered"
-        needle = (params or {}).get("name", "").lower()
-        take = (params or {}).get("take", 100)
-        data = [entry for entry in self.types if needle in entry["name"].lower()]
-        count = self._count if self._count is not None else len(data)
-        return _FakeResponse({"data": data[:take], "count": count})
+        self.calls.append(url)
+        for project_id, fields in self.fields_by_project.items():
+            if url == f"/projects/{project_id}/metadata-types":
+                return _FakeResponse(fields)
+        raise AssertionError(f"unexpected request: {url}")
 
 
 CPU_TYPES = [
     {"uuid": str(CPU_CORES_ID), "name": "cpu_cores", "datatype": "NUMBER"},
     {"uuid": str(CPU_ID), "name": "cpu", "datatype": "STRING"},
 ]
+OTHER_PROJECT_ID = UUID("66666666-6666-4666-8666-666666666666")
+OTHER_CPU_ID = UUID("77777777-7777-4777-8777-777777777777")
+
+
+def _client():
+    return _FakeProjectFieldsClient(
+        {PROJECT_ID: CPU_TYPES, OTHER_PROJECT_ID: [{"uuid": str(OTHER_CPU_ID), "name": "cpu", "datatype": "NUMBER"}]}
+    )
 
 
 def test_parse_metadata_falls_back_to_value_key():
@@ -138,50 +145,35 @@ def test_metadata_value_to_payload_keeps_native_types():
     assert _metadata_value_to_payload(MetadataValue("false", MetadataValueType.BOOLEAN)) is False
 
 
-def test_get_metadata_type_id_by_name_requires_an_exact_match():
-    client = _FakeMetadataTypeClient(CPU_TYPES)
+def test_get_metadata_map_resolves_names_in_the_project():
+    client = _client()
 
-    # `cpu` matches `cpu_cores` as a substring, and `cpu_cores` is listed first
-    assert _get_metadata_type_id_by_name(client, "cpu") == (CPU_ID, "STRING")
-    assert _get_metadata_type_id_by_name(client, "cpu_cores") == (CPU_CORES_ID, "NUMBER")
-
-
-def test_get_metadata_type_id_by_name_falls_back_to_case_insensitive_equality():
-    # the server compares names case-insensitively, so `CPU` must still
-    # resolve to `cpu` -- but never to the substring match `cpu_cores`
-    client = _FakeMetadataTypeClient(CPU_TYPES)
-    assert _get_metadata_type_id_by_name(client, "CPU") == (CPU_ID, "STRING")
+    # exact names, no substring confusion between `cpu` and `cpu_cores`
+    assert _get_metadata_map(client, PROJECT_ID, {"cpu": "amd", "cpu_cores": 8}) == {CPU_ID: "amd", CPU_CORES_ID: 8}
+    # one request, whatever the number of names
+    assert client.calls == [f"/projects/{PROJECT_ID}/metadata-types"]
 
 
-def test_get_metadata_type_id_by_name_prefers_exact_case_over_case_insensitive():
-    client = _FakeMetadataTypeClient(
-        [
-            {"uuid": str(CPU_ID), "name": "cpu", "datatype": "STRING"},
-            {"uuid": str(CPU_CORES_ID), "name": "CPU", "datatype": "NUMBER"},
-        ]
-    )
-    assert _get_metadata_type_id_by_name(client, "CPU") == (CPU_CORES_ID, "NUMBER")
-    assert _get_metadata_type_id_by_name(client, "cpu") == (CPU_ID, "STRING")
+def test_get_metadata_map_ignores_case():
+    assert _get_metadata_map(_client(), PROJECT_ID, {"CPU": "amd"}) == {CPU_ID: "amd"}
 
 
-def test_get_metadata_type_id_by_name_reports_ambiguity():
-    client = _FakeMetadataTypeClient(
-        [
-            {"uuid": str(CPU_ID), "name": "cpu", "datatype": "STRING"},
-            {"uuid": str(CPU_CORES_ID), "name": "cpu", "datatype": "NUMBER"},
-        ]
-    )
-
-    with pytest.raises(InvalidMissionMetadata, match="ambiguous"):
-        _get_metadata_type_id_by_name(client, "cpu")
+def test_get_metadata_map_uses_the_projects_own_field():
+    # `cpu` is a NUMBER in the other project, with another uuid
+    assert _get_metadata_map(_client(), OTHER_PROJECT_ID, {"cpu": 4}) == {OTHER_CPU_ID: 4}
+    with pytest.raises(InvalidMissionMetadata):
+        _get_metadata_map(_client(), OTHER_PROJECT_ID, {"cpu": "amd"})
 
 
-def test_get_metadata_type_id_by_name_reports_truncated_results():
-    # more matches than the page we fetched, and none of them exact
-    client = _FakeMetadataTypeClient([{"uuid": str(CPU_ID), "name": "cpu_cores", "datatype": "NUMBER"}], count=5000)
+def test_get_metadata_map_lists_the_fields_on_an_unknown_name():
+    with pytest.raises(InvalidMissionMetadata, match=r"not a metadata field of this project: cpu_count.*cpu, cpu_cores"):
+        _get_metadata_map(_client(), PROJECT_ID, {"cpu_count": 8})
 
-    with pytest.raises(InvalidMissionMetadata, match="too many"):
-        _get_metadata_type_id_by_name(client, "cpu")
+
+def test_get_metadata_map_without_metadata_makes_no_request():
+    client = _client()
+    assert _get_metadata_map(client, PROJECT_ID, {}) == {}
+    assert client.calls == []
 
 
 def test_merge_mission_metadata_keeps_untouched_fields(monkeypatch):
@@ -197,8 +189,8 @@ def test_merge_mission_metadata_keeps_untouched_fields(monkeypatch):
     monkeypatch.setattr(kleinkram.api.routes, "get_mission", lambda client, query: _mission(existing))
     monkeypatch.setattr(
         kleinkram.core,
-        "_get_metadata_type_id_by_name",
-        lambda client, name: (operator_id, "STRING"),
+        "_get_project_metadata_fields",
+        lambda client, project_id: {"operator": (operator_id, "STRING")},
     )
 
     merged = _merge_mission_metadata(None, MISSION_ID, {"operator": "bob"})
@@ -207,14 +199,14 @@ def test_merge_mission_metadata_keeps_untouched_fields(monkeypatch):
 
 
 def test_merge_mission_metadata_does_not_confuse_prefixed_names(monkeypatch):
-    """`cpu` must not be re-resolved into `cpu_cores` by the substring search."""
+    """`cpu` is carried over by uuid, not re-resolved by name."""
     existing = {
         "cpu": MetadataValue("amd", MetadataValueType.STRING, CPU_ID),
         "cpu_cores": MetadataValue("8", MetadataValueType.NUMBER, CPU_CORES_ID),
     }
     monkeypatch.setattr(kleinkram.api.routes, "get_mission", lambda client, query: _mission(existing))
 
-    client = _FakeMetadataTypeClient(CPU_TYPES)
+    client = _client()
 
     # only `cpu_cores` is touched; `cpu` is carried over by uuid
     merged = _merge_mission_metadata(client, MISSION_ID, {"cpu_cores": "16"})
@@ -233,8 +225,8 @@ def test_merge_mission_metadata_adds_new_fields(monkeypatch):
     )
     monkeypatch.setattr(
         kleinkram.core,
-        "_get_metadata_type_id_by_name",
-        lambda client, name: (weather_id, "STRING"),
+        "_get_project_metadata_fields",
+        lambda client, project_id: {"weather": (weather_id, "STRING")},
     )
 
     merged = _merge_mission_metadata(None, MISSION_ID, {"weather": "sunny"})
@@ -248,23 +240,11 @@ def test_merge_mission_metadata_on_empty_mission(monkeypatch):
     monkeypatch.setattr(kleinkram.api.routes, "get_mission", lambda client, query: _mission({}))
     monkeypatch.setattr(
         kleinkram.core,
-        "_get_metadata_type_id_by_name",
-        lambda client, name: (weather_id, "STRING"),
+        "_get_project_metadata_fields",
+        lambda client, project_id: {"weather": (weather_id, "STRING")},
     )
 
     assert _merge_mission_metadata(None, MISSION_ID, {"weather": "sunny"}) == {weather_id: "sunny"}
-
-
-def test_merge_mission_metadata_falls_back_to_an_exact_name_lookup(monkeypatch):
-    """a server that does not report the type uuid still resolves — exactly."""
-    monkeypatch.setattr(
-        kleinkram.api.routes,
-        "get_mission",
-        lambda client, query: _mission({"cpu": MetadataValue("amd", MetadataValueType.STRING)}),
-    )
-
-    client = _FakeMetadataTypeClient(CPU_TYPES)
-    assert _merge_mission_metadata(client, MISSION_ID, {}) == {CPU_ID: "amd"}
 
 
 def test_merge_mission_metadata_fails_when_a_field_cannot_be_resolved(monkeypatch):
@@ -274,7 +254,7 @@ def test_merge_mission_metadata_fails_when_a_field_cannot_be_resolved(monkeypatc
         lambda client, query: _mission({"gone": MetadataValue("alice", MetadataValueType.STRING)}),
     )
 
-    client = _FakeMetadataTypeClient(CPU_TYPES)
+    client = _client()
     with pytest.raises(InvalidMissionMetadata, match="cannot resolve"):
         _merge_mission_metadata(client, MISSION_ID, {})
 
@@ -298,7 +278,7 @@ def test_update_mission_sends_the_merged_set(monkeypatch):
         lambda client, mission_id, *, metadata: sent.update(metadata),
     )
 
-    client = _FakeMetadataTypeClient(CPU_TYPES)
+    client = _client()
     kleinkram.core.update_mission(client=client, mission_id=MISSION_ID, metadata={"cpu": "intel"})
 
     # the untouched NUMBER is re-sent as a float, so the API's full replace
@@ -318,13 +298,6 @@ def test_validate_metadata_value_accepts_native_types():
         _validate_metadata_value("nope", "NUMBER")
     with pytest.raises(InvalidMissionMetadata):
         _validate_metadata_value("nope", "BOOLEAN")
-
-
-def test_get_metadata_type_id_by_name_rejects_case_insensitive_fallback_when_truncated():
-    client = _FakeMetadataTypeClient(CPU_TYPES, count=METADATA_TYPE_LOOKUP_TAKE + 1)
-
-    with pytest.raises(InvalidMissionMetadata, match="too many"):
-        _get_metadata_type_id_by_name(client, "CPU")
 
 
 @pytest.fixture

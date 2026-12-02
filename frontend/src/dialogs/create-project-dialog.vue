@@ -22,7 +22,7 @@
                 <q-tab name="details" label="Details" />
                 <q-tab
                     name="metadata"
-                    label="Required Metadata"
+                    label="Metadata"
                     :disable="!formIsValid"
                 />
                 <q-tab
@@ -90,7 +90,7 @@
                     :class="{ 'dialog-tab-panel--active': tab === 'metadata' }"
                     :inert="tab !== 'metadata'"
                 >
-                    <ConfigureMetadata v-model:selected="selected" />
+                    <ConfigureMetadata v-model:fields="metadataFields" />
                 </div>
 
                 <div
@@ -131,7 +131,6 @@
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 
 import type { DefaultRightDto } from '@kleinkram/api-dto/types/access-control/default-right.dto';
-import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import { getNameValidationError } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
 import NameField from 'components/common/name-field.vue';
@@ -146,6 +145,7 @@ import {
     isNameError,
 } from 'src/services/error-handling';
 import { required } from 'src/services/form-rules';
+import type { MetadataFieldDraft } from 'src/services/mutations/metadata';
 import { createProject } from 'src/services/mutations/project';
 import { computed, nextTick, Ref, ref, useId, watch } from 'vue';
 
@@ -167,7 +167,7 @@ const creating = ref(false);
 
 const tab = ref('details');
 
-const selected: Ref<MetadataTypeDto[]> = ref([]);
+const metadataFields: Ref<MetadataFieldDraft[]> = ref([]);
 
 const { data: defaultRights } = useProjectDefaultAccess();
 
@@ -188,7 +188,7 @@ const dirty = computed(
     () =>
         newProjectName.value !== '' ||
         newProjectDescription.value !== '' ||
-        selected.value.length > 0 ||
+        metadataFields.value.length > 0 ||
         JSON.stringify(accessGroups.value) !==
             JSON.stringify(defaultRights.value?.data ?? []),
 );
@@ -232,7 +232,7 @@ const submitNewProject = async (): Promise<void> => {
         await createProject(
             newProjectName.value,
             newProjectDescription.value,
-            selected.value.map((metadataType) => metadataType.uuid),
+            metadataFields.value,
             accessGroups.value.map((r) => ({
                 accessGroupUUID: r.uuid,
                 rights: r.rights,

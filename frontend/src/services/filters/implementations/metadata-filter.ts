@@ -3,6 +3,7 @@ import { FilterState } from 'src/composables/use-file-filter';
 import { FileSearchContextData } from 'src/composables/use-file-search';
 import { KEYWORDS } from 'src/composables/use-filter-parser';
 import {
+    MetadataTypeOption,
     Suggestion,
     SuggestionContext,
 } from 'src/services/suggestions/suggestion-types';
@@ -30,18 +31,18 @@ export class MetadataFilter extends BaseFilter<
             const [mKey, mValue] = tokenValue.split('=');
 
             if (mKey && mValue) {
-                // Find all metadata type UUIDs ignoring case
-                const metadataTypes = context.availableMetadataTypes.filter(
-                    (t) => t.name.toLowerCase() === mKey.toLowerCase(),
-                );
-
-                if (metadataTypes.length > 0) {
-                    for (const metadataType of metadataTypes) {
-                        state.metadataFilter[metadataType.uuid] = {
-                            name: metadataType.name,
-                            value: mValue,
-                        };
-                    }
+                // Projects own their fields, so a name is one field per
+                // project. Filter by all of them; the API compares each in
+                // its own datatype.
+                for (const metadataType of fieldsNamed(
+                    visibleFields(context),
+                    mKey,
+                )) {
+                    // keep the spelling the user typed for the whole group
+                    state.metadataFilter[metadataType.uuid] = {
+                        name: mKey,
+                        value: mValue,
+                    };
                 }
             }
         }
@@ -60,19 +61,17 @@ export class MetadataFilter extends BaseFilter<
         if (operatorMatch) return [];
 
         const list: Suggestion[] = [];
-        const availableMetadataTypes = context.data.availableMetadataTypes;
+        const fields = groupByName(visibleFields(context.data));
 
         // Operators
-        const exactMetadataType = availableMetadataTypes.find(
-            (t) => t.name.toLowerCase() === metaPart,
-        );
-        if (exactMetadataType) {
+        const exactField = fields.find((f) => f.key === metaPart);
+        if (exactField) {
             for (const op of ['=', '!=', '>', '<', '>=', '<=']) {
                 list.push(
                     this.createSuggestion({
                         label: op,
                         value: op,
-                        prefix: this.key + exactMetadataType.name,
+                        prefix: this.key + exactField.name,
                         description: `Operator ${op}`,
                         icon: 'sym_o_calculate',
                         appendSpace: false,
@@ -82,50 +81,97 @@ export class MetadataFilter extends BaseFilter<
             }
         }
 
-        // Keys
-        const seenNames = new Set<string>();
-        for (const metadataType of availableMetadataTypes) {
-            const nameLower = metadataType.name.toLowerCase();
-            if (nameLower.includes(metaPart) && nameLower !== metaPart) {
-                if (seenNames.has(nameLower)) continue;
-
-                list.push(
-                    this.createSuggestion({
-                        label: metadataType.name,
-                        value: metadataType.name + '=',
-                        prefix: this.key,
-                        description: `Metadata: ${metadataType.datatype}`,
-                        icon: 'sym_o_label',
-                        appendSpace: false,
-                        disabled: false,
-                    }),
-                );
-                seenNames.add(nameLower);
+        // Keys: one per name, whatever the number of projects using it
+        for (const field of fields) {
+            if (field.key === metaPart || !field.key.includes(metaPart)) {
+                continue;
             }
-        }
-
-        // All keys if empty
-        if (metaPart === '') {
-            for (const metadataType of availableMetadataTypes) {
-                if (seenNames.has(metadataType.name.toLowerCase())) continue;
-
-                list.push(
-                    this.createSuggestion({
-                        label: metadataType.name,
-                        value: metadataType.name + '=',
-                        prefix: this.key,
-                        description: `Metadata: ${metadataType.datatype}`,
-                        icon: 'sym_o_label',
-                        appendSpace: false,
-                        disabled: false,
-                    }),
-                );
-                seenNames.add(metadataType.name.toLowerCase());
-
-                if (list.length >= 50) break;
-            }
+            list.push(
+                this.createSuggestion({
+                    label: field.name,
+                    value: field.name + '=',
+                    prefix: this.key,
+                    description: describeField(field, context.data),
+                    icon: 'sym_o_label',
+                    appendSpace: false,
+                    disabled: false,
+                }),
+            );
+            if (list.length >= 50) break;
         }
 
         return list;
     }
 }
+
+interface FieldGroup {
+    key: string;
+    name: string;
+    datatypes: string[];
+    projectCount: number;
+}
+
+/** Fields of the selected project, or of all readable projects. */
+const visibleFields = (context: FileSearchContextData): MetadataTypeOption[] =>
+    context.projectUuid
+        ? context.availableMetadataTypes.filter(
+              (t) =>
+                  t.projectUuid === undefined ||
+                  t.projectUuid === context.projectUuid,
+          )
+        : context.availableMetadataTypes;
+
+const fieldsNamed = (
+    fields: MetadataTypeOption[],
+    name: string,
+): MetadataTypeOption[] =>
+    fields.filter((t) => t.name.toLowerCase() === name.toLowerCase());
+
+/** One entry per name ignoring case, spelled as most projects spell it. */
+const groupByName = (fields: MetadataTypeOption[]): FieldGroup[] => {
+    const groups = new Map<
+        string,
+        { spellings: Map<string, number>; datatypes: Set<string>; n: number }
+    >();
+    for (const field of fields) {
+        const key = field.name.toLowerCase();
+        const group = groups.get(key) ?? {
+            spellings: new Map<string, number>(),
+            datatypes: new Set<string>(),
+            n: 0,
+        };
+        group.spellings.set(
+            field.name,
+            (group.spellings.get(field.name) ?? 0) + 1,
+        );
+        group.datatypes.add(field.datatype);
+        group.n++;
+        groups.set(key, group);
+    }
+    return [...groups.entries()]
+        .map(([key, group]) => ({
+            key,
+            name:
+                [...group.spellings.entries()].toSorted(
+                    (a, b) => b[1] - a[1],
+                )[0]?.[0] ?? key,
+            datatypes: [...group.datatypes].toSorted(),
+            projectCount: group.n,
+        }))
+        .toSorted(
+            (a, b) =>
+                b.projectCount - a.projectCount || a.key.localeCompare(b.key),
+        );
+};
+
+const describeField = (
+    field: FieldGroup,
+    context: FileSearchContextData,
+): string => {
+    const types = field.datatypes.join(' · ');
+    if (context.projectUuid) return types;
+    const projects = `${String(field.projectCount)} project${field.projectCount === 1 ? '' : 's'}`;
+    return field.datatypes.length > 1
+        ? `${types} · type differs by project · ${projects}`
+        : `${types} · ${projects}`;
+};

@@ -10,10 +10,10 @@ import {
 import { DataType, FileType, UserRole } from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
-    createMetadataTypeUsingPost,
     createMissionUsingPost,
     createProjectUsingPost,
     getAuthHeaders,
+    getProjectMetadataTypeUuid,
 } from '../utils/api-calls';
 import {
     database,
@@ -41,25 +41,21 @@ const setup = async (): Promise<Fixture> => {
     );
     const user = await getUserFromDatabase(userUuid);
 
-    const requiredTypeUuids = [
-        await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'required_a' },
-            user,
-        ),
-        await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'required_b' },
-            user,
-        ),
-    ];
-
     const projectUuid = await createProjectUsingPost(
         {
             name: 'mission_sorting_project',
             description: 'missions to sort',
-            requiredMetadataTypes: requiredTypeUuids,
+            metadataTypes: [
+                { type: DataType.STRING, name: 'required_a', required: true },
+                { type: DataType.STRING, name: 'required_b', required: true },
+            ],
         },
         user,
     );
+    const requiredTypeUuids = [
+        await getProjectMetadataTypeUuid(projectUuid, 'required_a', user),
+        await getProjectMetadataTypeUuid(projectUuid, 'required_b', user),
+    ];
 
     const [empty, partial, complete] = [
         await createMissionUsingPost(

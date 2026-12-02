@@ -56,14 +56,6 @@ const setup = async (): Promise<{
     );
     const user = await getUserFromDatabase(userUuid);
 
-    const linkTypeUuid = await createMetadataTypeUsingPost(
-        { type: DataType.LINK, name: `link_${suffix}` },
-        user,
-    );
-    const stringTypeUuid = await createMetadataTypeUsingPost(
-        { type: DataType.STRING, name: `string_${suffix}` },
-        user,
-    );
     const projectUuid = await createProjectUsingPost(
         {
             name: `link_metadata_project_${suffix}`,
@@ -71,6 +63,16 @@ const setup = async (): Promise<{
             requiredMetadataTypes: [],
         },
         user,
+    );
+    const linkTypeUuid = await createMetadataTypeUsingPost(
+        { type: DataType.LINK, name: `link_${suffix}` },
+        user,
+        projectUuid,
+    );
+    const stringTypeUuid = await createMetadataTypeUsingPost(
+        { type: DataType.STRING, name: `string_${suffix}` },
+        user,
+        projectUuid,
     );
     const missionUuid = await createMissionUsingPost(
         {

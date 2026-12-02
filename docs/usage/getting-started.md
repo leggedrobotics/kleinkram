@@ -76,14 +76,30 @@ that is changed must follow the rules.
 
 Kleinkram allows you to organize and search your data using metadata on missions and categories on files.
 
-| Level   | What                 | Defined       | Example                              |
-| ------- | -------------------- | ------------- | ------------------------------------ |
-| Mission | Metadata (key-value) | Instance-wide | `Robot ID: anymal-d`, `Site: Zurich` |
-| File    | Categories (labels)  | Per project   | `Raw Data`, `Calibration`            |
+| Level   | What                 | Defined     | Example                              |
+| ------- | -------------------- | ----------- | ------------------------------------ |
+| Mission | Metadata (key-value) | Per project | `Robot ID: anymal-d`, `Site: Zurich` |
+| File    | Categories (labels)  | Per project | `Raw Data`, `Calibration`            |
 
 #### Mission Level: Metadata
 
-You can add key-value pairs as metadata to missions. Each key is a **metadata type**, which defines the name and datatype (e.g. string, number, boolean, date, location, link) of a value; the value set on a mission is its **metadata**. This allows for powerful filtering and organization.
+You can add key-value pairs as metadata to missions. Each key is a **metadata field** (in the API: metadata type), which defines the name and datatype (e.g. string, number, boolean, date, location, link) of a value; the value set on a mission is its **metadata**. This allows for powerful filtering and organization.
+
+Metadata fields belong to a project. Manage them with **Metadata Fields** on the project page (or the **Metadata** tab when
+you create a project): add a field with a name and a type, mark it as required, delete it, or copy the fields of another
+project you can read. Names are unique within a project, ignoring case (`Robot` and `robot` are the same field). Other
+projects can have a field with the same name, even with another datatype. Changing the type of a field is only possible
+while no mission has a value for it, and deleting a field that missions use also deletes their values (the dialog warns
+you first). Editing fields needs <Write/> on the project.
+
+The mission form shows every field of the project: required fields are marked with `*`, the others with "(optional)".
+Leaving an optional field empty removes its value.
+
+Moving a mission to another project moves its metadata to the target project's fields of the same name (ignoring case).
+A field the target project doesn't have is created there as an optional field. If the target project has the name with
+another datatype, the mission is not moved (`409`). The **Move Mission** dialog shows this for the selected project
+before you move: which values fit, which fields will be added, which required fields of the target will have no value
+(the mission is still moved and shows as _Metadata missing_), and a datatype clash, which disables the button.
 
 Values have to match their datatype. This matters most in metadata files for the CLI (`--metadata`), since the web UI
 uses a matching input for each type:
@@ -102,11 +118,26 @@ A request with values that don't match is rejected as a whole with `422` and lis
 response has an `errors` list with one entry per invalid value:
 `{ "field": "<metadata type uuid>", "name": "…", "error": "…" }`.
 
-- **Enforcement**: You can enforce specific metadata keys at the **Project** level. This ensures that all missions within a project have consistent metadata (e.g., requiring a "Robot ID" or "Location" metadata type for every mission). The server enforces this when a mission is created: a request without a value for every required metadata type is rejected with `409`, unless it sets `ignoreMissingMetadata` (`--ignore-missing-metadata` in the CLI). An empty or whitespace-only value counts as missing.
+- **Enforcement**: You can mark metadata fields of a project as **required**. This ensures that all missions within a project have consistent metadata (e.g., requiring a "Robot ID" or "Location" field for every mission). The server enforces this when a mission is created: a request without a value for every required field is rejected with `409`, unless it sets `ignoreMissingMetadata` (`--ignore-missing-metadata` in the CLI). An empty or whitespace-only value counts as missing.
 - **Usage**: Use this metadata to quickly find all missions performed by a specific robot or in a specific location.
 
+##### Searching by Metadata Across Projects
+
+A metadata filter in the search (for example `meta:robot=123`) looks for the field by name, ignoring case, in every
+project you can read. Each project compares the value in its own datatype. Say project A has a `robot` field of type
+string and project B one of type number:
+
+- `meta:robot=123` matches missions of both projects whose value is `123`.
+- `meta:robot=ANYmal` matches only missions of project A. `ANYmal` is not a number, so project B has no match; this is
+  not an error.
+
+The search is only rejected (`400`) if the value fits the field of no project. The suggestions show each name once,
+with its datatypes, and mark names whose type differs by project. With a project selected, only the fields of that
+project are suggested. In the API, pass the uuids of all fields with that name in `metadataByTypeUuid`;
+`GET /metadata-types/fields` lists them per name.
+
 ::: tip Example: GrandTourDataset
-The GrandTourDataset uses the metadata type `Short Name` to identify the mission in addition to the mission name `release_2024-11-04-10-57-34`. This is useful for quickly identifying the mission in the Kleinkram UI.
+The GrandTourDataset uses the metadata field `Short Name` to identify the mission in addition to the mission name `release_2024-11-04-10-57-34`. This is useful for quickly identifying the mission in the Kleinkram UI.
 
 ![Mission metadata in the UI](/assets/metadata.png)
 :::

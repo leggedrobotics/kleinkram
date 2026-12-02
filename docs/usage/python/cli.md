@@ -248,13 +248,13 @@ klein upload --create --project testProject --mission testMission *.bag
 
 The other options of `upload`:
 
-| Option                      | Effect                                                                                                                                                                                                                                                        |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--metadata <file>`         | A JSON or YAML file with the metadata of the mission, as `name: value` pairs. It is only used together with `--create`, when the mission is created; the metadata of an existing mission is not changed. To change it, use `klein mission update --metadata`. |
-| `--ignore-missing-metadata` | With `--create`: create the mission even if `--metadata` lacks metadata the project requires. Without it, the upload stops before anything is created.                                                                                                        |
-| `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                        |
-| `--new-version`             | Upload files whose content differs from the file of that name in the mission as a [new version](#uploading-a-new-version).                                                                                                                                    |
-| `--skip`, `-s`              | Skip files that cannot be uploaded (unsupported type, bad name, directories) instead of failing, and upload the rest.                                                                                                                                         |
+| Option                      | Effect                                                                                                                                                                                                                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--metadata <file>`         | A JSON or YAML file with the metadata of the mission, as `name: value` pairs, where each name is a [metadata field](#metadata-files) of the project. It is only used together with `--create`, when the mission is created; the metadata of an existing mission is not changed. To change it, use `klein mission update --metadata`. |
+| `--ignore-missing-metadata` | With `--create`: create the mission even if `--metadata` lacks metadata the project requires. Without it, the upload stops before anything is created.                                                                                                                                                                               |
+| `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                                                                                               |
+| `--new-version`             | Upload files whose content differs from the file of that name in the mission as a [new version](#uploading-a-new-version).                                                                                                                                                                                                           |
+| `--skip`, `-s`              | Skip files that cannot be uploaded (unsupported type, bad name, directories) instead of failing, and upload the rest.                                                                                                                                                                                                                |
 
 File names follow the [naming rules](../getting-started.md#naming-rules): the part before the extension is 3 to 50
 characters of letters, digits, `.`, `_` and `-`, not starting with `.` or `-`, and the extension is lowercase. The CLI
@@ -345,6 +345,23 @@ command fails with the conflicting names and nothing is changed. The target miss
 soon as the server accepted the copies. Ctrl+C stops the waiting (exit code 130), not the copy. If the server cannot be
 reached while waiting, the command fails with the ids of the copies; they continue on the server, so check them with
 `klein file info` instead of copying again.
+
+#### Metadata Files
+
+A metadata file (`--metadata`) maps names to values, in JSON or YAML:
+
+```yaml
+robot: anymal-d
+site: Zurich
+```
+
+Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
+defined on the project page in the web UI (**Metadata Fields**). A name the project does not have fails before
+anything is changed:
+
+```text
+not a metadata field of this project: robto (fields: robot, site)
+```
 
 #### Project README
 

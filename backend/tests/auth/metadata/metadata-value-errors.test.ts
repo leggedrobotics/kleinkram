@@ -9,6 +9,7 @@ import {
     createMissionUsingPost,
     createProjectUsingPost,
     getAuthHeaders,
+    getProjectMetadataTypeUuid,
 } from '../../utils/api-calls';
 import {
     database,
@@ -37,15 +38,6 @@ const setup = async (): Promise<{
             UserRole.ADMIN,
         ),
     );
-    const createType = (type: DataType, name: string): Promise<string> =>
-        createMetadataTypeUsingPost({ type, name: `${name}_${suffix}` }, user);
-    const types = {
-        link: await createType(DataType.LINK, 'audio'),
-        location: await createType(DataType.LOCATION, 'coordinates'),
-        number: await createType(DataType.NUMBER, 'speed'),
-        date: await createType(DataType.DATE, 'recorded'),
-        boolean: await createType(DataType.BOOLEAN, 'calibrated'),
-    };
     const projectUuid = await createProjectUsingPost(
         {
             name: `metadata_values_project_${suffix}`,
@@ -54,6 +46,19 @@ const setup = async (): Promise<{
         },
         user,
     );
+    const createType = (type: DataType, name: string): Promise<string> =>
+        createMetadataTypeUsingPost(
+            { type, name: `${name}_${suffix}` },
+            user,
+            projectUuid,
+        );
+    const types = {
+        link: await createType(DataType.LINK, 'audio'),
+        location: await createType(DataType.LOCATION, 'coordinates'),
+        number: await createType(DataType.NUMBER, 'speed'),
+        date: await createType(DataType.DATE, 'recorded'),
+        boolean: await createType(DataType.BOOLEAN, 'calibrated'),
+    };
     const missionUuid = await createMissionUsingPost(
         {
             name: `metadata_values_mission_${suffix}`,
@@ -197,18 +202,29 @@ describe('Metadata Value Errors', () => {
     });
 
     test('should not create a mission when metadata the project requires is missing or empty', async () => {
-        const { user, types } = await setup();
+        const { user } = await setup();
         const suffix = String(Date.now());
         const projectUuid = await createProjectUsingPost(
             {
                 name: `required_metadata_project_${suffix}`,
                 description: 'Test project',
-                requiredMetadataTypes: [types.number],
+                metadataTypes: [
+                    {
+                        name: 'required_number',
+                        type: DataType.NUMBER,
+                        required: true,
+                    },
+                ],
             },
             user,
         );
+        const requiredNumber = await getProjectMetadataTypeUuid(
+            projectUuid,
+            'required_number',
+            user,
+        );
 
-        for (const metadata of [{}, { [types.number]: '' }]) {
+        for (const metadata of [{}, { [requiredNumber]: '' }]) {
             const name = `required_missing_${suffix}`;
             const response = await post(user, '/missions', {
                 name,
@@ -226,7 +242,7 @@ describe('Metadata Value Errors', () => {
         const provided = await post(user, '/missions', {
             name: `required_given_${suffix}`,
             projectUUID: projectUuid,
-            metadata: { [types.number]: '4' },
+            metadata: { [requiredNumber]: '4' },
         });
         expect(provided.status).toBeLessThan(300);
 
@@ -234,20 +250,31 @@ describe('Metadata Value Errors', () => {
         const uppercase = await post(user, '/missions', {
             name: `required_uppercase_${suffix}`,
             projectUUID: projectUuid,
-            metadata: { [types.number.toUpperCase()]: '4' },
+            metadata: { [requiredNumber.toUpperCase()]: '4' },
         });
         expect(uppercase.status).toBeLessThan(300);
     });
 
     test('should treat a whitespace-only value as missing', async () => {
-        const { user, types } = await setup();
+        const { user } = await setup();
         const suffix = String(Date.now());
         const projectUuid = await createProjectUsingPost(
             {
                 name: `required_text_project_${suffix}`,
                 description: 'Test project',
-                requiredMetadataTypes: [types.location],
+                metadataTypes: [
+                    {
+                        name: 'required_location',
+                        type: DataType.LOCATION,
+                        required: true,
+                    },
+                ],
             },
+            user,
+        );
+        const requiredLocation = await getProjectMetadataTypeUuid(
+            projectUuid,
+            'required_location',
             user,
         );
 
@@ -256,7 +283,7 @@ describe('Metadata Value Errors', () => {
         const blank = await post(user, '/missions', {
             name: blankName,
             projectUUID: projectUuid,
-            metadata: { [types.location]: ' '.repeat(3) },
+            metadata: { [requiredLocation]: ' '.repeat(3) },
         });
         expect(blank.status).toBe(409);
         expect(
@@ -270,18 +297,18 @@ describe('Metadata Value Errors', () => {
             {
                 name: `required_text_${suffix}`,
                 projectUUID: projectUuid,
-                metadata: { [types.location]: 'Zurich' },
+                metadata: { [requiredLocation]: 'Zurich' },
             },
             user,
         );
         const replaced = await post(user, `/missions/${missionUuid}/metadata`, {
-            metadata: { [types.location]: ' '.repeat(3) },
+            metadata: { [requiredLocation]: ' '.repeat(3) },
         });
         expect(replaced.status).toBe(400);
         const stored = await database.getRepository(MetadataEntity).findOne({
             where: {
                 mission: { uuid: missionUuid },
-                metadataType: { uuid: types.location },
+                metadataType: { uuid: requiredLocation },
             },
         });
         expect(stored?.value_location).toBe('Zurich');
