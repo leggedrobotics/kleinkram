@@ -33,6 +33,8 @@ changing the date counts as changing the entry, so the rules above apply.
 
 - After the date, the user or group has no access to the project through this entry. The entry stays in the list as
   `ended`, so you can set a new date or remove it.
+- The projects list of a group shows the same date next to the rights, for example `Read · until 13.05.2027` or
+  `Read · ended`.
 - The date has to be in the future. Public access cannot have one.
 - Adding a user or group again after their access ended gives them access without an end date.
 

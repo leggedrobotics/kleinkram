@@ -405,4 +405,46 @@ describe('Project Access End Date', () => {
         expect(response.status).toBe(409);
         expect(await storedAccess(projectUuid, groupUuid)).not.toBeNull();
     });
+
+    test('should return the end date in the project list of a group', async () => {
+        const { owner, projectUuid } = await setupProject();
+        const created = await request(owner, 'POST', '/access-groups', {
+            name: 'dated-readers',
+        });
+        const group = (await created.json()) as { uuid: string };
+        const end = inDays(30);
+
+        const entries = await getProjectAccess(owner, projectUuid);
+        const grant = await request(
+            owner,
+            'POST',
+            `/projects/${projectUuid}/access`,
+            [
+                ...entries,
+                {
+                    uuid: group.uuid,
+                    name: 'dated-readers',
+                    type: AccessGroupType.CUSTOM,
+                    memberCount: 1,
+                    rights: AccessGroupRights.READ,
+                    expirationDate: end,
+                },
+            ],
+        );
+        expect(grant.status).toBe(201);
+
+        const response = await request(
+            owner,
+            'GET',
+            `/access-groups/${group.uuid}`,
+        );
+        expect(response.status).toBe(200);
+        const json = (await response.json()) as {
+            projectAccesses: { uuid: string; expirationDate: string | null }[];
+        };
+        const access = json.projectAccesses.find(
+            (entry) => entry.uuid === projectUuid,
+        );
+        expect(access?.expirationDate).toBe(end);
+    });
 });
