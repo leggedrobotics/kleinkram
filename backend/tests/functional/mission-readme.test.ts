@@ -6,6 +6,10 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
     AccessGroupRights,
     FileEventType,
     FileState,
@@ -174,6 +178,36 @@ describe('Mission README', () => {
                 .getRepository(FileVersionEntity)
                 .countBy({ fileUuid: first.fileUuid }),
         ).toBe(2);
+    });
+
+    test('should save the readable README if another casing failed', async () => {
+        const { user, missionUuid } = await setup();
+        const mission = await database
+            .getRepository(MissionEntity)
+            .findOneByOrFail({ uuid: missionUuid });
+        const addReadme = (filename: string, state: FileState) =>
+            insertFile(
+                database.manager,
+                buildFile({
+                    filename,
+                    mission,
+                    creator: user,
+                    type: FileType.MD,
+                    size: 1,
+                    date: new Date(),
+                    state,
+                }),
+            );
+        await addReadme('README.md', FileState.ERROR);
+        // the README the page shows, as it lists OK files only
+        const shown = await addReadme('readme.md', FileState.OK);
+
+        const saved = await save(user, missionUuid, {
+            content: '# Fixed',
+            baseVersionUuid: shown.uuid,
+        });
+
+        expect(saved.fileUuid).toBe(shown.uuid);
     });
 
     test('should let one of two simultaneous first READMEs win', async () => {

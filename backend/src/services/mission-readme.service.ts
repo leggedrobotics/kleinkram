@@ -106,49 +106,73 @@ export class MissionReadmeService {
             throw error;
         }
 
-        await updateStorageTags(
-            this.dataStorage,
-            { uuid: file.uuid, storageUuid: versionUuid },
-            {
-                filename: file.filename,
-                missionUuid,
-                projectUuid: mission.project?.uuid ?? '',
-            },
-        );
-        await this.auditService.log(
-            version.versionNumber > 1
-                ? FileEventType.VERSION_UPLOADED
-                : FileEventType.UPLOAD_COMPLETED,
-            {
-                fileUuid: file.uuid,
-                filename: file.filename,
-                missionUuid,
-                actor: author,
-                ...(action ? { action } : {}),
-                details: {
-                    origin: FileOrigin.UPLOAD,
-                    source,
-                    versionNumber: version.versionNumber,
-                    versionUuid,
-                    size: bytes.length,
+        // The README is saved at this point. What follows must not turn the
+        // save into an error, or a retry would conflict with the saved text.
+        await this.afterCommit('update the storage tags of', versionUuid, () =>
+            updateStorageTags(
+                this.dataStorage,
+                { uuid: file.uuid, storageUuid: versionUuid },
+                {
+                    filename: file.filename,
+                    missionUuid,
+                    projectUuid: mission.project?.uuid ?? '',
                 },
-            },
-            true,
+            ),
+        );
+        await this.afterCommit('log', versionUuid, () =>
+            this.auditService.log(
+                version.versionNumber > 1
+                    ? FileEventType.VERSION_UPLOADED
+                    : FileEventType.UPLOAD_COMPLETED,
+                {
+                    fileUuid: file.uuid,
+                    filename: file.filename,
+                    missionUuid,
+                    actor: author,
+                    ...(action ? { action } : {}),
+                    details: {
+                        origin: FileOrigin.UPLOAD,
+                        source,
+                        versionNumber: version.versionNumber,
+                        versionUuid,
+                        size: bytes.length,
+                    },
+                },
+                true,
+            ),
         );
         if (version.versionNumber === 1) {
-            await this.triggerService.addFileEvent(
-                file.uuid,
-                TriggerEvent.UPLOAD,
+            await this.afterCommit('start the triggers of', versionUuid, () =>
+                this.triggerService.addFileEvent(
+                    file.uuid,
+                    TriggerEvent.UPLOAD,
+                ),
             );
         } else if (!action) {
             // content written by an action starts no further actions
-            await this.triggerService.addFileEvent(
-                file.uuid,
-                TriggerEvent.NEW_VERSION,
+            await this.afterCommit('start the triggers of', versionUuid, () =>
+                this.triggerService.addFileEvent(
+                    file.uuid,
+                    TriggerEvent.NEW_VERSION,
+                ),
             );
         }
 
         return { fileUuid: file.uuid, versionUuid, filename: file.filename };
+    }
+
+    private async afterCommit(
+        what: string,
+        versionUuid: string,
+        work: () => Promise<unknown>,
+    ): Promise<void> {
+        try {
+            await work();
+        } catch (error: unknown) {
+            logger.error(
+                `Could not ${what} the saved README version ${versionUuid}: ${String(error)}`,
+            );
+        }
     }
 
     /**
@@ -237,7 +261,10 @@ export class MissionReadmeService {
         return version?.uuid ?? null;
     }
 
-    /** The README file, locked until the transaction ends. */
+    /**
+     * The README file, locked until the transaction ends. It is chosen like
+     * the page chooses it: a readable README before one whose upload failed.
+     */
     private async lockReadme(
         manager: EntityManager,
         missionUuid: string,
@@ -248,17 +275,23 @@ export class MissionReadmeService {
                 filename: ILike(NEW_README_FILENAME),
             },
         });
-        const readme = pickReadme(candidates);
+        const readme =
+            pickReadme(
+                candidates.filter((file) => file.state === FileState.OK),
+            ) ?? pickReadme(candidates);
         if (!readme) return undefined;
 
-        // read again under the lock
+        // Read again under the lock. A move or rename may have committed
+        // since, and write access was checked for this mission only.
         const current = await lockFile(manager, readme.uuid);
         if (current === undefined) return undefined;
-        return (
-            (await manager.findOne(FileEntity, {
-                where: { uuid: readme.uuid },
-                loadEagerRelations: false,
-            })) ?? undefined
-        );
+        const locked = await manager.findOne(FileEntity, {
+            where: { uuid: readme.uuid, mission: { uuid: missionUuid } },
+            loadEagerRelations: false,
+        });
+        if (locked?.filename !== readme.filename) {
+            throw new ConflictException(README_CHANGED_MESSAGE);
+        }
+        return locked;
     }
 }
