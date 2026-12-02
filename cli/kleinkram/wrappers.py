@@ -664,9 +664,12 @@ def create_project(
     description: str,
     *,
     client: Optional[AuthenticatedClient] = None,
-) -> None:
+) -> UUID:
+    """\
+    create a project, returns its id
+    """
     client = client or AuthenticatedClient()
-    kleinkram.core.create_project(client, project_name, description)
+    return kleinkram.core.create_project(client, project_name, description)
 
 
 def create_trigger(
@@ -746,6 +749,30 @@ def update_project(
         description=description,
         new_name=new_name,
     )
+
+
+def get_project_readme(project_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> Optional[str]:
+    """\
+    get the README of a project in Markdown, `None` if it has none
+    """
+    client = client or AuthenticatedClient()
+    return kleinkram.api.routes.get_project_readme(client, parse_uuid_like(project_id))
+
+
+def update_project_readme(project_id: IdLike, content: str, *, client: Optional[AuthenticatedClient] = None) -> None:
+    """\
+    set the README of a project (Markdown), replacing the current one
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.core.update_project_readme(client=client, project_id=parse_uuid_like(project_id), content=content)
+
+
+def delete_project_readme(project_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> None:
+    """\
+    delete the README of a project
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.api.routes._delete_project_readme(client, parse_uuid_like(project_id))
 
 
 def update_trigger(

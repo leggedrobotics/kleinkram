@@ -27,6 +27,7 @@ export * from './entities/file/upload.entity';
 export * from './entities/metadata/metadata-type.entity';
 export * from './entities/metadata/metadata.entity';
 export * from './entities/mission/mission.entity';
+export * from './entities/project/project-readme.entity';
 export * from './entities/project/project-star.entity';
 export * from './entities/project/project.entity';
 export * from './entities/system/system-setting.entity';
@@ -79,6 +80,7 @@ import { UploadEntity } from './entities/file/upload.entity';
 import { MetadataTypeEntity } from './entities/metadata/metadata-type.entity';
 import { MetadataEntity } from './entities/metadata/metadata.entity';
 import { MissionEntity } from './entities/mission/mission.entity';
+import { ProjectReadmeEntity } from './entities/project/project-readme.entity';
 import { ProjectStarEntity } from './entities/project/project-star.entity';
 import { ProjectEntity } from './entities/project/project.entity';
 import { SystemSettingEntity } from './entities/system/system-setting.entity';
@@ -109,6 +111,7 @@ export const ALL_ENTITIES = [
     MetadataEntity,
     MissionEntity,
     ProjectEntity,
+    ProjectReadmeEntity,
     ProjectStarEntity,
     MetadataTypeEntity,
     SessionEntity,

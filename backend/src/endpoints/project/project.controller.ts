@@ -7,6 +7,7 @@ import {
 import { projectEntityToDto } from '@/serialization';
 import { AccessModificationService } from '@/services/access-modification.service';
 import { AccessQueryService } from '@/services/access-query.service';
+import { ProjectReadmeService } from '@/services/project-readme.service';
 import { ProjectService } from '@/services/project.service';
 import { ParameterUuid as ParameterUID } from '@/validation/parameter-decorators';
 import { QueryTake } from '@/validation/query-decorators';
@@ -21,6 +22,7 @@ import {
     ProjectAccessListDto,
     ProjectDto,
     ProjectQueryDto,
+    ProjectReadmeDto,
     ProjectsDto,
     ProjectStarDto,
     ProjectWithRequiredMetadataTypesDto,
@@ -29,6 +31,7 @@ import {
     UpdateMetadataTypesBodyDto,
     UpdateMetadataTypesDto,
     UpdateProject,
+    UpdateProjectReadmeDto,
 } from '@kleinkram/api-dto';
 import {
     BadRequestException,
@@ -56,6 +59,7 @@ import {
 export class ProjectController {
     constructor(
         private readonly projectService: ProjectService,
+        private readonly projectReadmeService: ProjectReadmeService,
         private readonly accessQueryService: AccessQueryService,
         private readonly accessModificationService: AccessModificationService,
     ) {}
@@ -226,6 +230,51 @@ export class ProjectController {
         @AddUser() user: AuthHeader,
     ): Promise<ProjectStarDto> {
         return this.projectService.unstarProject(uuid, user.user.uuid);
+    }
+
+    @Get(':uuid/readme')
+    @CanReadProject()
+    @ApiOkResponse({
+        description: 'Returns the README of the project',
+        type: ProjectReadmeDto,
+    })
+    async getProjectReadme(
+        @ParameterUID('uuid') uuid: string,
+    ): Promise<ProjectReadmeDto> {
+        return this.projectReadmeService.get(uuid);
+    }
+
+    @Put(':uuid/readme')
+    @CanWriteProject()
+    @ApiOkResponse({
+        description: 'Returns the saved README',
+        type: ProjectReadmeDto,
+    })
+    async updateProjectReadme(
+        @ParameterUID('uuid') uuid: string,
+        @Body() dto: UpdateProjectReadmeDto,
+        @AddUser() user: AuthHeader,
+    ): Promise<ProjectReadmeDto> {
+        return this.projectReadmeService.update(uuid, dto, user.user);
+    }
+
+    @Delete(':uuid/readme')
+    @CanWriteProject()
+    @ApiOperation({
+        summary: 'Delete the README of a project',
+        description:
+            'Deleting the README of a project that has none succeeds ' +
+            'without doing anything.',
+    })
+    @ApiOkResponse({
+        description: 'Returns the (now empty) README',
+        type: ProjectReadmeDto,
+    })
+    async deleteProjectReadme(
+        @ParameterUID('uuid') uuid: string,
+    ): Promise<ProjectReadmeDto> {
+        await this.projectReadmeService.remove(uuid);
+        return this.projectReadmeService.get(uuid);
     }
 
     @ApiOperation({

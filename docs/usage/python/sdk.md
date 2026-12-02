@@ -153,8 +153,8 @@ access rules, in particular the caveat on webhook trigger uuids.
 Programmatically set up your workspace by creating new projects and missions. Names must follow the [naming rules](../getting-started.md#naming-rules).
 
 ```python
-# Create a new project
-kleinkram.create_project(
+# Create a new project, returns its id
+project_id = kleinkram.create_project(
     project_name="new-project",
     description="My new project description"
 )
@@ -245,6 +245,11 @@ local files. `skip_hash=True` still works but is deprecated. On Ctrl+C, `upload`
 Modify the metadata and descriptions of existing resources.
 
 ```python
+# Read, replace or delete the README of a project (Markdown); None if it has none
+readme = kleinkram.get_project_readme(project_id="...")
+kleinkram.update_project_readme(project_id="...", content="# Alpine field tests")
+kleinkram.delete_project_readme(project_id="...")
+
 # Update a project's description, or rename it
 kleinkram.update_project(project_id="...", description="Updated Description")
 kleinkram.update_project(project_id="...", new_name="renamed-project")

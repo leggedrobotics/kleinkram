@@ -21,6 +21,16 @@ Kleinkram organizes data in a three-level hierarchy: **Project**, **Mission**, a
 - **Mission**: A specific data collection event or experiment. A mission belongs to exactly one project. For example, `2024-05-14_calibration-run` or `obstacle-avoidance-v1.2`.
 - **File**: The actual data files (e.g., `.bag`, `.mcap`, `.db3`, `.yaml`) collected during a mission. Files belong to exactly one mission.
 
+### READMEs
+
+Describe your data where others look for it. Both READMEs are written in Markdown:
+
+- **Project**: set it with `klein project readme set` (see the [CLI reference](./python/cli.md#project-readme)). A
+  project with a README opens on its **Project Info** tab.
+- **Mission**: upload a file called `README.md`. A mission with one opens on its **Mission Info** tab.
+
+Images are not shown, and raw HTML is not rendered.
+
 ### Naming Rules
 
 Names of projects, missions, files, access groups, action templates and triggers must meet the following requirements:

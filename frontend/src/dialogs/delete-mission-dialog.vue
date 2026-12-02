@@ -103,7 +103,10 @@ async function deleteMissionAction(): Promise<void> {
     if (route.name === ROUTES.FILES.routeName) {
         await router.push({
             name: ROUTES.MISSIONS.routeName,
-            params: { projectUuid: route.params.projectUuid },
+            params: {
+                projectUuid: route.params.projectUuid,
+                projectTab: 'missions',
+            },
         });
     }
 

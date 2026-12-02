@@ -88,7 +88,7 @@ const toStarredProjects = async (): Promise<void> => {
 };
 
 async function goToProject(uuid: string): Promise<void> {
-    await router.push(`/project/${uuid}/missions`);
+    await router.push(`/project/${uuid}`);
 }
 </script>
 
