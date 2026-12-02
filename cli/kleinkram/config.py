@@ -20,12 +20,14 @@ from typing import Dict
 from typing import Iterator
 from typing import NamedTuple
 from typing import Optional
+from typing import Tuple
 
 from rich.table import Table
 from rich.text import Text
 
 from kleinkram._version import __version__
 from kleinkram.discovery import canonical_url
+from kleinkram.errors import EnvOverrideActive
 from kleinkram.errors import NoEndpointConfigured
 from kleinkram.utils import format_traceback
 
@@ -73,38 +75,40 @@ def _get_api_key_from_action_env_vars() -> Optional[str]:
     return os.getenv(ACTION_API_KEY)
 
 
-def _get_default_selected_endpoint() -> Optional[str]:
+def _get_env_override() -> Optional[Tuple[Endpoint, Optional[Credentials]]]:
     """\
-    there is no built-in server: a fresh config only knows the server of the
-    action it runs in (if any), everything else is added with `klein login <url>`
+    the server (and API key) given by the environment, or None
+
+    The API key alone does not say which server it belongs to and is ignored.
     """
-    env_endpoint = _get_endpoint_from_action_env_vars()
-    if env_endpoint is not None:
-        return env_endpoint.name
-    return None
-
-
-def _get_default_endpoints() -> Dict[str, Endpoint]:
-    env_endpoint = _get_endpoint_from_action_env_vars()
-    if env_endpoint is not None:
-        return {env_endpoint.name: env_endpoint}
-    return {}
-
-
-def _get_default_credentials() -> Dict[str, Credentials]:
     endpoint = _get_endpoint_from_action_env_vars()
+    if endpoint is None:
+        return None
     api_key = _get_api_key_from_action_env_vars()
-    if endpoint is not None and api_key is not None:
-        return {endpoint.name: Credentials(api_key=api_key)}
-    return {}
+    return endpoint, Credentials(api_key=api_key) if api_key is not None else None
+
+
+@dataclass(frozen=True)
+class EnvOverride:
+    """\
+    what the environment replaced in a loaded config, so that saving the
+    config writes back what was there before instead of the environment
+    """
+
+    name: str
+    previous_selected_endpoint: Optional[str]
+    previous_endpoint: Optional[Endpoint]
+    previous_credentials: Optional[Credentials]
 
 
 @dataclass
 class Config:
     version: str = __version__
-    selected_endpoint: Optional[str] = field(default_factory=_get_default_selected_endpoint)
-    endpoints: Dict[str, Endpoint] = field(default_factory=_get_default_endpoints)
-    endpoint_credentials: Dict[str, Credentials] = field(default_factory=_get_default_credentials)
+    selected_endpoint: Optional[str] = None
+    endpoints: Dict[str, Endpoint] = field(default_factory=dict)
+    endpoint_credentials: Dict[str, Credentials] = field(default_factory=dict)
+    # set when KLEINKRAM_* environment variables override this config; never saved
+    env_override: Optional[EnvOverride] = field(default=None, compare=False, repr=False)
 
     @property
     def has_endpoint(self) -> bool:
@@ -135,7 +139,64 @@ class Config:
         self.endpoint_credentials[self.selected_endpoint] = value
 
 
+def _apply_env_override(config: Config) -> Config:
+    """\
+    let KLEINKRAM_API_ENDPOINT, KLEINKRAM_S3_ENDPOINT and KLEINKRAM_API_KEY
+    win over the saved config, for this process only
+    """
+    override = _get_env_override()
+    if override is None:
+        return config
+    endpoint, credentials = override
+    config.env_override = EnvOverride(
+        name=endpoint.name,
+        previous_selected_endpoint=config.selected_endpoint,
+        previous_endpoint=config.endpoints.get(endpoint.name),
+        previous_credentials=config.endpoint_credentials.get(endpoint.name),
+    )
+    config.endpoints[endpoint.name] = endpoint
+    if credentials is None:
+        config.endpoint_credentials.pop(endpoint.name, None)
+    else:
+        config.endpoint_credentials[endpoint.name] = credentials
+    config.selected_endpoint = endpoint.name
+    logger.info(f"using the server {endpoint.api} from {ACTION_API} instead of the saved config")
+    return config
+
+
+def refuse_with_env_override(config: Config, command: str) -> None:
+    """\
+    stop commands that change the saved login while the environment overrides
+    it: they would report success but their change would not be saved
+    """
+    if config.env_override is not None:
+        raise EnvOverrideActive(command)
+
+
+def _without_env_override(config: Config) -> Config:
+    """the config as it was before the environment overrode it (see `_apply_env_override`)"""
+    override = config.env_override
+    if override is None:
+        return config
+    endpoints = dict(config.endpoints)
+    credentials = dict(config.endpoint_credentials)
+    endpoints.pop(override.name, None)
+    credentials.pop(override.name, None)
+    if override.previous_endpoint is not None:
+        endpoints[override.name] = override.previous_endpoint
+    if override.previous_credentials is not None:
+        credentials[override.name] = override.previous_credentials
+    selected = config.selected_endpoint
+    if selected == override.name:
+        selected = override.previous_selected_endpoint
+    if selected is not None and selected not in endpoints:
+        # the previously selected host was removed while the override was active
+        selected = next(iter(endpoints), None)
+    return Config(config.version, selected, endpoints, credentials)
+
+
 def _config_to_dict(config: Config) -> Dict[str, Any]:
+    config = _without_env_override(config)
     return {
         "version": config.version,
         "endpoints": {key: value._asdict() for key, value in config.endpoints.items()},
@@ -216,7 +277,7 @@ LOADED_CONFIGS: Dict[Path, Config] = {}
 
 def get_config(path: Path = CONFIG_PATH) -> Config:
     if path not in LOADED_CONFIGS:
-        LOADED_CONFIGS[path] = _load_config(path=path)
+        LOADED_CONFIGS[path] = _apply_env_override(_load_config(path=path))
     return LOADED_CONFIGS[path]
 
 
@@ -273,7 +334,15 @@ def update_saved_credentials(
     return new
 
 
+def _refuse_changing_overridden_host(config: Config, name: str, command: str) -> None:
+    # the saved host with this name (if any) is hidden by the environment, and
+    # saving would undo the change
+    if config.env_override is not None and name == config.env_override.name:
+        raise EnvOverrideActive(command)
+
+
 def select_endpoint(config: Config, name: str, path: Path = CONFIG_PATH) -> None:
+    _refuse_changing_overridden_host(config, name, "host use")
     if name not in config.endpoints:
         raise ValueError(f"Endpoint {name} not found.")
     config.selected_endpoint = name
@@ -287,6 +356,7 @@ def add_endpoint(config: Config, endpoint: Endpoint, path: Path = CONFIG_PATH) -
 
 
 def remove_endpoint(config: Config, name: str, path: Path = CONFIG_PATH) -> None:
+    _refuse_changing_overridden_host(config, name, "host remove")
     if name not in config.endpoints:
         raise ValueError(f"Host {name} not found.")
     del config.endpoints[name]

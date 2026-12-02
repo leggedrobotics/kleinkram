@@ -43,6 +43,7 @@ from kleinkram.config import Config
 from kleinkram.config import check_config_compatibility
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
+from kleinkram.config import refuse_with_env_override
 from kleinkram.config import save_config
 from kleinkram.config import update_saved_credentials
 from kleinkram.errors import InvalidCLIVersion
@@ -201,6 +202,7 @@ def login(
 def logout(all: bool = typer.Option(False, help="log out of all servers")) -> None:
     """Log out: ends the login on the server and removes it from this machine."""
     config = get_config()
+    refuse_with_env_override(config, "logout")
     names = list(config.endpoint_credentials) if all else [config.selected_endpoint]
     for name in names:
         if name is None:
