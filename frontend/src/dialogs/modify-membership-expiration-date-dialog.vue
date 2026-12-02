@@ -7,7 +7,7 @@
         :submit-disabled="!canSave || running"
         @submit="saveExpiration"
     >
-        <template #title>Membership Expiration</template>
+        <template #title>{{ title }}</template>
 
         <template #content>
             <div class="row q-gutter-sm">
@@ -79,10 +79,10 @@
                     </q-input>
                 </template>
                 <template v-else-if="expirationShortcutState === 'never'">
-                    Never expires
+                    {{ neverText }}
                 </template>
                 <template v-else>
-                    Expires <b>{{ datePart }}</b>
+                    {{ untilText }} <b>{{ datePart }}</b>
                 </template>
             </div>
         </template>
@@ -92,7 +92,7 @@
                 <q-btn
                     flat
                     no-caps
-                    label="Save"
+                    :label="okLabel"
                     class="bg-button-primary"
                     :disable="!canSave"
                     :loading="running"
@@ -105,30 +105,48 @@
 </template>
 
 <script setup lang="ts">
-import type { GroupMembershipDto } from '@kleinkram/api-dto/types/access-control/group-membership.dto';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { formatDate, parseDate } from 'src/services/date-formating';
 import { computed, ref } from 'vue';
 
-const properties = defineProps<{
-    agu: GroupMembershipDto;
-    /** Saves the date (null: never expires); the dialog closes on success */
-    action: (expirationDate: Date | null) => Promise<unknown>;
-}>();
+/**
+ * Picks an end date: of a group membership, or of a group's access to a
+ * project. The two use different words ("Expires" and "Access until") so
+ * they are not mixed up.
+ */
+const properties = withDefaults(
+    defineProps<{
+        /** The current end date, none: never */
+        expirationDate?: Date | string | null;
+        /** Saves the date (null: never expires); the dialog closes on success */
+        action: (expirationDate: Date | null) => Promise<unknown>;
+        title?: string;
+        neverText?: string;
+        untilText?: string;
+        okLabel?: string;
+    }>(),
+    {
+        expirationDate: null,
+        title: 'Membership Expiration',
+        neverText: 'Never expires',
+        untilText: 'Expires',
+        okLabel: 'Save',
+    },
+);
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
 /** 'DD.MM.YYYY HH:mm', the format of formatDate and parseDate */
 const expirationDate = ref<string | undefined>(
-    properties.agu.expirationDate
-        ? formatDate(new Date(properties.agu.expirationDate))
+    properties.expirationDate
+        ? formatDate(new Date(properties.expirationDate))
         : undefined,
 );
 
 const expirationShortcutState = ref<string>(
-    properties.agu.expirationDate ? 'custom' : 'never',
+    properties.expirationDate ? 'custom' : 'never',
 );
 
 const initialState = expirationShortcutState.value;

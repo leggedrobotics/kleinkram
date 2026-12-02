@@ -59,6 +59,9 @@ const pickName = (
 export const ACTIVE_MEMBERSHIP = (alias: string): string =>
     `(${alias}.expirationDate IS NULL OR ${alias}.expirationDate > NOW())`;
 
+/** SQL condition for a project access entry (grant) that has not ended. */
+export const ACTIVE_GRANT = ACTIVE_MEMBERSHIP;
+
 @Injectable()
 export class AccessQueryService {
     constructor(
@@ -113,6 +116,9 @@ export class AccessQueryService {
                     // without this, an expired membership in the target group
                     // itself counts as sharing one of its projects
                     .andWhere(ACTIVE_MEMBERSHIP('memberships'))
+                    // nor does a project whose grant to either group ended
+                    .andWhere(ACTIVE_GRANT('projectAccess'))
+                    .andWhere(ACTIVE_GRANT('allProjectAccesses'))
                     .getCount();
 
                 if (sharedProjectsCount === 0) {

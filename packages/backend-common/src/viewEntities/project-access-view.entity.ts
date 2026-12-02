@@ -9,6 +9,9 @@ import { ViewColumn, ViewEntity } from 'typeorm';
  *  - the `PUBLIC` access group, which every user implicitly belongs to. It
  *    has no membership rows, so it is joined with all users instead. Its
  *    rights are always READ, regardless of what is stored on the row.
+ *
+ * Grants past their `expirationDate` give no rights (the public group's
+ * grant cannot have one).
  */
 @ViewEntity({
     expression: `
@@ -24,6 +27,7 @@ import { ViewColumn, ViewEntity } from 'typeorm';
             FROM "project_access" "projectAccesses"
             INNER JOIN "access_group" "accessGroup" ON "accessGroup"."uuid" = "projectAccesses"."accessGroupUuid"
             INNER JOIN "group_membership" "memberships" ON "memberships"."accessGroupUuid" = "accessGroup"."uuid" AND ("memberships"."expirationDate" IS NULL OR "memberships"."expirationDate" > NOW())
+            WHERE "projectAccesses"."expirationDate" IS NULL OR "projectAccesses"."expirationDate" > NOW()
             UNION ALL
             SELECT
                 "projectAccesses"."projectUuid" AS "projectuuid",
@@ -32,6 +36,7 @@ import { ViewColumn, ViewEntity } from 'typeorm';
             FROM "project_access" "projectAccesses"
             INNER JOIN "access_group" "accessGroup" ON "accessGroup"."uuid" = "projectAccesses"."accessGroupUuid" AND "accessGroup"."type" = 'PUBLIC'
             CROSS JOIN "user" "user"
+            WHERE "projectAccesses"."expirationDate" IS NULL OR "projectAccesses"."expirationDate" > NOW()
         ) "access"
         GROUP BY "access"."projectuuid", "access"."useruuid"
     `,

@@ -2,10 +2,14 @@ import { projectAccessesToProjectDtos } from '@/serialization';
 import { ProjectAccessEntity } from '@kleinkram/backend-common/entities/auth/project-access.entity';
 import { AccessGroupRights } from '@kleinkram/shared';
 
-const access = (project: unknown): ProjectAccessEntity =>
+const access = (
+    project: unknown,
+    expirationDate: Date | null = null,
+): ProjectAccessEntity =>
     ({
         rights: AccessGroupRights.READ,
         project,
+        expirationDate,
     }) as ProjectAccessEntity;
 
 const project = {
@@ -30,7 +34,15 @@ describe('projectAccessesToProjectDtos', () => {
             updatedAt: project.updatedAt,
             autoConvert: true,
             rights: AccessGroupRights.READ,
+            expirationDate: null,
         });
+    });
+
+    test('keeps the end date of an access ("Access until")', () => {
+        const end = new Date('2027-05-13T00:00:00Z');
+        const dtos = projectAccessesToProjectDtos([access(project, end)]);
+
+        expect(dtos[0]?.expirationDate).toEqual(end);
     });
 
     // TypeORM resolves the relation to `null` when the project row is

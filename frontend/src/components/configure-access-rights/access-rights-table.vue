@@ -1,5 +1,9 @@
 <template>
-    <div v-if="accessRights.length > 0" class="row-grid">
+    <div
+        v-if="accessRights.length > 0"
+        class="row-grid"
+        :class="{ 'row-grid--with-end': allowExpiration }"
+    >
         <div
             v-for="(group, index) in accessRights"
             :key="group.uuid"
@@ -35,14 +39,76 @@
                             emit('update-rights', group, right)
                     "
                 >
+                    <template #selected>
+                        <span class="row-grid__selected">
+                            {{ getAccessRightDescription(group.rights) }}
+                            <span
+                                v-if="group.expirationDate"
+                                class="row-grid__until"
+                                :class="{
+                                    'row-grid__until--ended': hasEnded(group),
+                                }"
+                            >
+                                · {{ hasEnded(group) ? 'ended' : 'until' }}
+                                {{ formatDay(group.expirationDate) }}
+                            </span>
+                        </span>
+                    </template>
+                    <template v-if="allowExpiration" #before-options>
+                        <q-item-label header class="row-grid__menu-header">
+                            Rights
+                        </q-item-label>
+                    </template>
                     <template #option="scope">
                         <q-item v-bind="scope.itemProps">
                             <q-item-section>
                                 {{ scope.opt.label }}
                             </q-item-section>
                             <q-tooltip v-if="scope.opt.disable">
-                                Project must have at least one group with Delete
-                                rights.
+                                {{ lastOwnerMessage }}
+                            </q-tooltip>
+                        </q-item>
+                    </template>
+                    <template v-if="allowExpiration" #after-options>
+                        <q-separator />
+                        <q-item-label header class="row-grid__menu-header">
+                            Access until
+                        </q-item-label>
+                        <q-item
+                            v-close-popup
+                            clickable
+                            :active="!group.expirationDate"
+                            active-class="row-grid__menu-active"
+                            :disable="isEndDisabled(group)"
+                            @click="
+                                () => emit('update-expiration', group, null)
+                            "
+                        >
+                            <q-item-section>Never</q-item-section>
+                        </q-item>
+                        <q-item
+                            v-close-popup
+                            clickable
+                            :active="!!group.expirationDate"
+                            active-class="row-grid__menu-active"
+                            :disable="isEndDisabled(group)"
+                            @click="() => pickEnd(group)"
+                        >
+                            <q-item-section>
+                                {{
+                                    group.expirationDate
+                                        ? formatDay(group.expirationDate)
+                                        : 'Pick a date'
+                                }}
+                            </q-item-section>
+                            <q-item-section side>
+                                <q-icon
+                                    name="sym_o_edit_calendar"
+                                    size="18px"
+                                />
+                            </q-item-section>
+                            <q-tooltip v-if="isEndDisabled(group)">
+                                {{ lastOwnerMessage }}
                             </q-tooltip>
                         </q-item>
                     </template>
@@ -63,7 +129,7 @@
                     <q-tooltip>
                         {{
                             isDeleteDisabled(group)
-                                ? 'Cannot remove the last group with Delete rights.'
+                                ? lastOwnerMessage
                                 : 'Remove'
                         }}
                     </q-tooltip>
@@ -74,18 +140,23 @@
 </template>
 
 <script setup lang="ts">
-import type { DefaultRightDto } from '@kleinkram/api-dto/types/access-control/default-right.dto';
 import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
 import AccessGroupAvatar from 'components/configure-access-rights/access-group-avatar.vue';
+import type { AccessRightRow } from 'components/configure-access-rights/access-right-row';
+import { useQuasar } from 'quasar';
+import ExpirationDateDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import { accessGroupRightsList } from 'src/enums/access-group-rights-list';
+import { formatDate, isExpired } from 'src/services/date-formating';
 import { getAccessRightDescription } from 'src/services/generic';
 import { computed } from 'vue';
 
-/** An entry of the list; `avatarUrl` comes with the project's access list */
-type AccessRightRow = DefaultRightDto & { avatarUrl?: string | null };
-
 const properties = defineProps<{
     accessRights: AccessRightRow[];
+    /**
+     * Lets each entry have an end date ("Access until"), set in the rights
+     * menu. Off while creating a project.
+     */
+    allowExpiration?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -94,8 +165,56 @@ const emit = defineEmits<{
         group: AccessRightRow,
         right: AccessGroupRights,
     ): void;
+    (
+        event: 'update-expiration',
+        group: AccessRightRow,
+        expirationDate: Date | null,
+    ): void;
     (event: 'remove', group: AccessRightRow): void;
 }>();
+
+const $q = useQuasar();
+
+const lastOwnerMessage =
+    'Project must keep one group with Delete rights and no end date.';
+
+/** "13.05.2027"; the end date of an access (a string when read from JSON) */
+const formatDay = (date: Date | string): string =>
+    formatDate(new Date(date)).split(' ')[0] ?? '';
+
+const hasEnded = (group: AccessRightRow): boolean =>
+    isExpired(group.expirationDate);
+
+/** Asks for the end date; it is saved with the other changes */
+const isSameMinute = (
+    before: Date | null | undefined,
+    after: Date | null,
+): boolean => {
+    if (!before || !after) return !before && !after;
+    return formatDate(new Date(before)) === formatDate(after);
+};
+
+const pickEnd = (group: AccessRightRow): void => {
+    $q.dialog({
+        component: ExpirationDateDialog,
+        componentProps: {
+            expirationDate: group.expirationDate ?? null,
+            title: `Access until · ${group.name}`,
+            neverText: 'Access does not end',
+            untilText: 'Access until',
+            okLabel: 'Done',
+            action: (expirationDate: Date | null) => {
+                // the dialog works in minutes; keep the stored value if the
+                // date wasn't changed, so an ended entry isn't sent as a change
+                if (isSameMinute(group.expirationDate, expirationDate)) {
+                    return Promise.resolve();
+                }
+                emit('update-expiration', group, expirationDate);
+                return Promise.resolve();
+            },
+        },
+    });
+};
 
 /** "USER" for a user's own group, "GROUP · 12" for other groups */
 const typeLine = (group: AccessRightRow): string =>
@@ -110,12 +229,13 @@ const typeLine = (group: AccessRightRow): string =>
  * The same global rule is enforced in the backend (see access.service.ts). We implement it here as well to provide immediate feedback to the user and prevent unnecessary API calls that would be rejected by the backend.
  */
 
-// Count how many groups currently have DELETE rights
-const deleteGroupCount = computed(() => {
-    return properties.accessRights.filter(
-        (g) => g.rights === AccessGroupRights.DELETE,
-    ).length;
-});
+// Delete rights that do not end: the backend requires at least one
+const isLastingOwner = (group: AccessRightRow): boolean =>
+    group.rights === AccessGroupRights.DELETE && !group.expirationDate;
+
+const deleteGroupCount = computed(
+    () => properties.accessRights.filter((g) => isLastingOwner(g)).length,
+);
 
 //Prevent downgrading the last group with DELETE rights
 const isDisabledRightOption = (
@@ -123,10 +243,7 @@ const isDisabledRightOption = (
     rightOption: AccessGroupRights,
 ): boolean => {
     // If they are trying to select a right lower than DELETE...
-    if (
-        group.rights === AccessGroupRights.DELETE &&
-        rightOption < AccessGroupRights.DELETE
-    ) {
+    if (isLastingOwner(group) && rightOption < AccessGroupRights.DELETE) {
         // ...disable it if this is the ONLY group with DELETE rights
         return deleteGroupCount.value <= 1;
     }
@@ -143,12 +260,12 @@ const rightOptions = (
     }));
 
 //Prevent removing the last group with DELETE rights
-const isDeleteDisabled = (group: AccessRightRow): boolean => {
-    if (group.rights === AccessGroupRights.DELETE) {
-        return deleteGroupCount.value <= 1;
-    }
-    return false;
-};
+const isDeleteDisabled = (group: AccessRightRow): boolean =>
+    isLastingOwner(group) && deleteGroupCount.value <= 1;
+
+// Prevent giving the last lasting owner an end date
+const isEndDisabled = (group: AccessRightRow): boolean =>
+    isDeleteDisabled(group);
 </script>
 
 <style scoped>
@@ -211,6 +328,38 @@ const isDeleteDisabled = (group: AccessRightRow): boolean => {
 /* $icon-secondary */
 .row-grid__remove {
     color: #525252;
+}
+
+/* the rights select also shows the end date: "Write · until 13.05.2027" */
+.row-grid--with-end {
+    grid-template-columns: minmax(0, 1fr) minmax(112px, auto) 32px;
+}
+
+.row-grid__selected {
+    white-space: nowrap;
+}
+
+/* $text-secondary */
+.row-grid__until {
+    color: #525252;
+}
+
+/* $text-error */
+.row-grid__until--ended {
+    color: #da1e28;
+}
+
+/* $text-secondary */
+.row-grid__menu-header {
+    padding: 8px 16px 4px;
+    color: #525252;
+    font-size: 12px;
+}
+
+/* $layer-selected-01 */
+.row-grid__menu-active {
+    background: #e0e0e0;
+    color: inherit;
 }
 
 @media (max-width: 599px) {

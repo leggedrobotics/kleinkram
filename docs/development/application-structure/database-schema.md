@@ -569,11 +569,12 @@ Defined in: `auth/project-access.entity.ts`
 
 ### Columns
 
-| Column        | Type                                                 | Constraints  | Description |
-| :------------ | :--------------------------------------------------- | :----------- | :---------- |
-| `rights`      | `enum`                                               | Not Null     |             |
-| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Not Null |             |
-| `project`     | [ProjectEntity](#projectentity-project)              | FK, Not Null |             |
+| Column           | Type                                                 | Constraints  | Description                                                                                                                                                                                                                                                                                                                  |
+| :--------------- | :--------------------------------------------------- | :----------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rights`         | `enum`                                               | Not Null     |                                                                                                                                                                                                                                                                                                                              |
+| `accessGroup`    | [AccessGroupEntity](#accessgroupentity-access_group) | FK, Not Null |                                                                                                                                                                                                                                                                                                                              |
+| `project`        | [ProjectEntity](#projectentity-project)              | FK, Not Null |                                                                                                                                                                                                                                                                                                                              |
+| `expirationDate` | `timestamp`                                          | Nullable     | When the access group's access to this project ends. `null` keeps it until it is removed. This is the end of the grant, separate from the end of a membership (`GroupMembershipEntity.expirationDate`): a member loses access at the earlier of the two. Expired grants stay in the table, the permission view ignores them. |
 
 ---
 

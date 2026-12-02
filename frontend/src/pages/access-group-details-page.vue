@@ -232,9 +232,7 @@
                                         text-color="grey-9"
                                         class="q-ma-none"
                                     >
-                                        {{
-                                            AccessGroupRights[props.row.rights]
-                                        }}
+                                        {{ projectRightsLabel(props.row) }}
                                     </q-chip>
                                 </div>
                             </q-card-section>
@@ -925,6 +923,7 @@
 </template>
 <script setup lang="ts">
 import type { GroupMembershipDto } from '@kleinkram/api-dto/types/access-control/group-membership.dto';
+import type { ProjectWithAccessRightsDto } from '@kleinkram/api-dto/types/project/project-access.dto';
 import {
     AccessGroupRights,
     AccessGroupType,
@@ -1156,7 +1155,7 @@ const openSetExpirationDialog = (agu: GroupMembershipDto): void => {
     $q.dialog({
         component: SetAccessGroupExpirationDialog,
         componentProps: {
-            agu: agu,
+            expirationDate: agu.expirationDate,
             action: (expirationDate: Date | null) =>
                 setAccessGroup({
                     uuid: accessGroup.value?.uuid ?? '',
@@ -1165,6 +1164,18 @@ const openSetExpirationDialog = (agu: GroupMembershipDto): void => {
                 }),
         },
     });
+};
+
+/** "Write", "Write · until 13.05.2027" or "Write · ended" (see "Access until") */
+const projectRightsLabel = (row: {
+    rights: AccessGroupRights;
+    expirationDate?: Date | string | null;
+}): string => {
+    const rights = AccessGroupRights[row.rights];
+    if (!row.expirationDate) return rights;
+    if (isExpired(row.expirationDate)) return `${rights} · ended`;
+    const day = formatDate(new Date(row.expirationDate)).split(' ')[0] ?? '';
+    return `${rights} · until ${day}`;
 };
 
 const projectCols = computed(() => {
@@ -1182,8 +1193,7 @@ const projectCols = computed(() => {
             label: 'Group Rights',
             style: 'max-width: 100px',
             align: 'left',
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access
-            field: (row: any) => AccessGroupRights[row.rights],
+            field: (row: ProjectWithAccessRightsDto) => projectRightsLabel(row),
         });
         return defaultCols;
     }
