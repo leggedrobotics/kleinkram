@@ -234,4 +234,61 @@ describe('Mission move with metadata', () => {
         );
         expect(mission.project.uuid).toBe(sourceProject);
     });
+
+    test('should move two missions at once that both need a new field', async () => {
+        const secondMission = await createMissionUsingPost(
+            {
+                name: 'moved_mission_2',
+                projectUUID: sourceProject,
+                metadata: {
+                    [await getProjectMetadataTypeUuid(
+                        sourceProject,
+                        'robot',
+                        user,
+                    )]: 'ANYmal D',
+                    [await getProjectMetadataTypeUuid(
+                        sourceProject,
+                        'speed',
+                        user,
+                    )]: '2',
+                },
+            },
+            user,
+        );
+        const targetProject = await createProjectUsingPost(
+            {
+                name: 'move_parallel',
+                description: 'd',
+                metadataTypes: [{ name: 'robot', type: DataType.STRING }],
+            },
+            user,
+        );
+
+        // both moves create `speed` in the target
+        const responses = await Promise.all(
+            [missionUuid, secondMission].map(async (uuid) =>
+                move(user, uuid, targetProject),
+            ),
+        );
+        expect(responses.map((response) => response.status)).toEqual([
+            201, 201,
+        ]);
+
+        const target = await getJson<TestProject>(
+            user,
+            `/projects/${targetProject}`,
+        );
+        const speed = target.metadataTypes.filter((t) => t.name === 'speed');
+        expect(speed).toHaveLength(1);
+        for (const uuid of [missionUuid, secondMission]) {
+            const mission = await getJson<TestMission>(
+                user,
+                `/missions/${uuid}`,
+            );
+            expect(
+                mission.metadata.find((m) => m.type.name === 'speed')?.type
+                    .uuid,
+            ).toBe(speed[0]?.uuid);
+        }
+    });
 });

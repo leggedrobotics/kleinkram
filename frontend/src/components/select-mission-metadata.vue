@@ -247,10 +247,16 @@ watch(
     { deep: true },
 );
 
-// another project's fields: drop the values of the previous one
-watch(fieldUuids, () => {
-    emit('update:metadataValues', filled(localMetadataValues.value));
-});
+// another project's fields: drop the values of the previous one. Immediate,
+// as the form is mounted again for the new project, whose fields may
+// already be cached, so they never change after mounting.
+watch(
+    fieldUuids,
+    () => {
+        emit('update:metadataValues', filled(localMetadataValues.value));
+    },
+    { immediate: true },
+);
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
 const DataType_InputType = {

@@ -441,16 +441,10 @@ export class MetadataService {
                 if (!source) continue;
                 let target = byName.get(source.name.toLowerCase());
                 if (!target) {
-                    target = await this.saveUnique(
+                    target = await this.createFieldForMove(
                         manager,
-                        manager.create(MetadataTypeEntity, {
-                            name: source.name,
-                            datatype: source.datatype,
-                            description: source.description,
-                            required: false,
-                            project: { uuid: targetProjectUUID },
-                        }),
-                        source.name,
+                        targetProjectUUID,
+                        source,
                     );
                     byName.set(target.name.toLowerCase(), target);
                 }
@@ -467,6 +461,50 @@ export class MetadataService {
                 .of(missionUUID)
                 .set(targetProjectUUID);
         });
+    }
+
+    /**
+     * Creates a field a moved value needs in the target project. Another
+     * move may create the same field at the same time: the insert then
+     * waits for it and does nothing, and the field it created is used, if
+     * it has the same datatype.
+     */
+    private async createFieldForMove(
+        manager: EntityManager,
+        targetProjectUUID: string,
+        source: MetadataTypeEntity,
+    ): Promise<MetadataTypeEntity> {
+        await manager
+            .createQueryBuilder()
+            .insert()
+            .into(MetadataTypeEntity)
+            .values({
+                name: source.name,
+                datatype: source.datatype,
+                description: source.description,
+                required: false,
+                project: { uuid: targetProjectUUID },
+            })
+            .orIgnore()
+            .execute();
+        const target = await manager
+            .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+            .where('metadataType.projectUuid = :targetProjectUUID', {
+                targetProjectUUID,
+            })
+            .andWhere('lower(metadataType.name) = lower(:name)', {
+                name: source.name,
+            })
+            .setLock('pessimistic_read')
+            .getOne();
+        if (target?.datatype !== source.datatype) {
+            throw new ConflictException(
+                `Can't move the mission: "${source.name}" is ` +
+                    `${source.datatype} here but ` +
+                    `${String(target?.datatype)} in the target project.`,
+            );
+        }
+        return target;
     }
 
     async addMetadata(

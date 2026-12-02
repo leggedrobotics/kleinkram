@@ -97,7 +97,9 @@ Leaving an optional field empty removes its value.
 
 Moving a mission to another project moves its metadata to the target project's fields of the same name (ignoring case).
 A field the target project doesn't have is created there as an optional field. If the target project has the name with
-another datatype, the mission is not moved (`409`).
+another datatype, the mission is not moved (`409`). The **Move Mission** dialog shows this for the selected project
+before you move: which values fit, which fields will be added, which required fields of the target will have no value
+(the mission is still moved and shows as _Metadata missing_), and a datatype clash, which disables the button.
 
 Values have to match their datatype. This matters most in metadata files for the CLI (`--metadata`), since the web UI
 uses a matching input for each type:
