@@ -24,6 +24,7 @@ from kleinkram.config import Endpoint
 from kleinkram.config import add_endpoint
 from kleinkram.config import find_endpoint_by_api
 from kleinkram.config import get_config
+from kleinkram.config import refuse_with_env_override
 from kleinkram.config import save_config
 from kleinkram.discovery import CLI_VERSION_HEADER
 from kleinkram.discovery import ServerInfo
@@ -433,6 +434,7 @@ def login_flow(
     user: Optional[str] = None,
 ) -> None:
     config = get_config()
+    refuse_with_env_override(config, "login")
     _resolve_server(url, config)
 
     # use cli key login

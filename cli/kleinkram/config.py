@@ -27,6 +27,7 @@ from rich.text import Text
 
 from kleinkram._version import __version__
 from kleinkram.discovery import canonical_url
+from kleinkram.errors import EnvOverrideActive
 from kleinkram.errors import NoEndpointConfigured
 from kleinkram.utils import format_traceback
 
@@ -161,6 +162,15 @@ def _apply_env_override(config: Config) -> Config:
     config.selected_endpoint = endpoint.name
     logger.info(f"using the server {endpoint.api} from {ACTION_API} instead of the saved config")
     return config
+
+
+def refuse_with_env_override(config: Config, command: str) -> None:
+    """\
+    stop commands that change the saved login while the environment overrides
+    it: they would report success but their change would not be saved
+    """
+    if config.env_override is not None:
+        raise EnvOverrideActive(command)
 
 
 def _without_env_override(config: Config) -> Config:

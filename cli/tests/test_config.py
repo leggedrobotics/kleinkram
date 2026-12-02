@@ -25,6 +25,7 @@ from kleinkram.config import get_shared_state
 from kleinkram.config import remove_endpoint
 from kleinkram.config import save_config
 from kleinkram.config import select_endpoint
+from kleinkram.errors import EnvOverrideActive
 from kleinkram.errors import NoEndpointConfigured
 
 CONFIG_FILENAME = ".kleinkram.json"
@@ -326,3 +327,26 @@ def test_check_config_compatiblity(config_path):
     with open(config_path, "w") as f:
         f.write("foo")  # invalid config
     assert not check_config_compatibility(path=config_path)
+
+
+@pytest.mark.parametrize("command", ["login", "logout"])
+def test_login_and_logout_refuse_while_env_vars_override_config(config_path, set_api_key_env, monkeypatch, command):
+    from typer.testing import CliRunner
+
+    import kleinkram.auth
+    import kleinkram.cli.app
+    from kleinkram.cli.app import app
+
+    saved = _save_logged_in_config(config_path)
+    monkeypatch.setenv(ACTION_API, TEST_API)
+    monkeypatch.setenv(ACTION_S3, TEST_S3)
+    config = get_config(path=config_path)
+    monkeypatch.setattr(kleinkram.auth, "get_config", lambda: config)
+    monkeypatch.setattr(kleinkram.cli.app, "get_config", lambda: config)
+
+    args = [command, "--key", "new-key"] if command == "login" else [command]
+    result = CliRunner().invoke(app, args)
+
+    assert isinstance(result.exception, EnvOverrideActive)
+    assert f"klein {command}" in str(result.exception)
+    assert _load_config(path=config_path) == saved

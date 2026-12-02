@@ -99,7 +99,8 @@ export KLEINKRAM_API_KEY=<API_KEY>
 
 `KLEINKRAM_API_KEY` alone is not enough: without the two addresses it is ignored. When the addresses are set, they
 win over a saved `~/.kleinkram.json` (shown as the host `action`), for this process only: the CLI does not write them
-to the file, and the saved servers and logins stay as they were. `klein login <url>` prints both addresses, or open
+to the file, and the saved servers and logins stay as they were. While they are set, `klein login` and `klein logout`
+stop with an error instead of changing a login the CLI would not use; unset the variables first. `klein login <url>` prints both addresses, or open
 `<api address>/cli/config` in a browser.
 
 Inside an action you need none of this: the action container sets all three variables for you (see below).
