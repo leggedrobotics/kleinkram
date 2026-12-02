@@ -535,8 +535,13 @@ export class FileController {
     })
     async getEvents(
         @ParameterUID('uuid') uuid: string,
+        @AddUser() auth: AuthHeader,
     ): Promise<FileEventsDto> {
-        return this.fileQueryService.getFileEvents(uuid);
+        return this.fileQueryService.getFileEvents(
+            uuid,
+            auth.user,
+            auth.apiKey,
+        );
     }
 
     @Post('reextractTopics')
@@ -609,7 +614,13 @@ export class FileController {
                     : FileSource.CLI;
             }
         }
-        await this.queueService.confirmUpload(uuid, md5, auth.user, _source);
+        await this.queueService.confirmUpload(
+            uuid,
+            md5,
+            auth.user,
+            _source,
+            auth.apiKey?.action,
+        );
         return {
             success: true,
         };

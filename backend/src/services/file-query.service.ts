@@ -3,8 +3,10 @@ import {
     addAccessConstraintsToMissionQuery,
     addAccessConstraintsToProjectQuery,
 } from '@/endpoints/auth/auth-helper';
+import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { fileEntityToDto, fileEntityToDtoWithTopic } from '@/serialization';
 import {
+    FileEventMissionDto,
     FileEventsDto,
     FileExistsResponseDto,
     FileQueryDto,
@@ -12,6 +14,7 @@ import {
     FileWithTopicDto,
     SortOrder,
 } from '@kleinkram/api-dto';
+import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import {
     isConfirmed,
@@ -37,6 +40,7 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
 import {
@@ -142,6 +146,7 @@ export class FileQueryService {
         private metadataTypeRepository: Repository<MetadataTypeEntity>,
         @InjectRepository(FileEventEntity)
         private eventRepo: Repository<FileEventEntity>,
+        private readonly missionGuardService: MissionGuardService,
     ) {}
 
     /**
@@ -717,7 +722,55 @@ export class FileQueryService {
         }
     }
 
-    async getFileEvents(fileUuid: string): Promise<FileEventsDto> {
+    /**
+     * The missions that events refer to by uuid. Whoever reads a file does not
+     * have to have access to the missions it was in before, so the ones out of
+     * reach are left out.
+     */
+    private async findEventMissions(
+        events: FileEventEntity[],
+        user: UserEntity,
+        apiKey?: ApiKeyEntity,
+    ): Promise<Map<string, FileEventMissionDto>> {
+        const uuids = new Set(
+            events
+                .flatMap(({ details }) => [
+                    details.fromMission as unknown,
+                    details.toMission as unknown,
+                ])
+                .filter(
+                    (uuid): uuid is string =>
+                        typeof uuid === 'string' && isUUID(uuid),
+                ),
+        );
+        const result = new Map<string, FileEventMissionDto>();
+        for (const uuid of uuids) {
+            const mission = await this.missionRepository.findOne({
+                where: { uuid },
+                relations: { project: true },
+            });
+            if (!mission) {
+                result.set(uuid, { missionName: null, projectName: null });
+                continue;
+            }
+            const readable = apiKey
+                ? apiKey.mission.uuid === uuid
+                : await this.missionGuardService.canAccessMission(user, uuid);
+            if (readable) {
+                result.set(uuid, {
+                    missionName: mission.name,
+                    projectName: mission.project?.name ?? null,
+                });
+            }
+        }
+        return result;
+    }
+
+    async getFileEvents(
+        fileUuid: string,
+        user: UserEntity,
+        apiKey?: ApiKeyEntity,
+    ): Promise<FileEventsDto> {
         const events = await this.eventRepo.find({
             where: {
                 file: { uuid: fileUuid },
@@ -733,6 +786,10 @@ export class FileQueryService {
             order: { createdAt: 'DESC' },
         });
 
+        const missions = await this.findEventMissions(events, user, apiKey);
+        const missionOf = (uuid: unknown): FileEventMissionDto | undefined =>
+            typeof uuid === 'string' ? missions.get(uuid) : undefined;
+
         return {
             count: events.length,
             data:
@@ -742,6 +799,8 @@ export class FileQueryService {
                     type: event.type,
                     createdAt: event.createdAt,
                     details: event.details,
+                    fromMission: missionOf(event.details.fromMission),
+                    toMission: missionOf(event.details.toMission),
                     actor: event.actor
                         ? {
                               uuid: event.actor.uuid,

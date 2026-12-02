@@ -56,6 +56,7 @@ from kleinkram.errors import InvalidProjectQuery
 from kleinkram.errors import MissionExists
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import MissionValidationError
+from kleinkram.errors import NotSupportedByServer
 from kleinkram.errors import ProjectExists
 from kleinkram.errors import ProjectNotFound
 from kleinkram.errors import ProjectValidationError
@@ -87,6 +88,9 @@ __all__ = [
     "_delete_files",
     "_delete_mission",
     "_delete_project",
+    "get_project_readme",
+    "_update_project_readme",
+    "_delete_project_readme",
     "get_files",
     "get_missions",
     "get_projects",
@@ -813,6 +817,39 @@ PROJECT_DELETE_ONE = "/projects/{}"
 def _delete_project(client: AuthenticatedClient, project_id: UUID) -> None:
     resp = client.delete(PROJECT_DELETE_ONE.format(project_id))
     resp.raise_for_status()
+
+
+PROJECT_README = "/projects/{}/readme"
+
+
+def _check_readme_response(resp: httpx.Response, project_id: UUID) -> None:
+    if resp.status_code == 404:
+        # an unknown route is also a 404, with a message of its own
+        if resp.text and "Cannot " in resp.text:
+            raise NotSupportedByServer("the server does not support project READMEs, it has to be updated first")
+        raise ProjectNotFound(f"Project not found: {project_id}")
+    if resp.status_code == 403:
+        raise AccessDenied(f"cannot access the README of project: {project_id}")
+    resp.raise_for_status()
+
+
+def get_project_readme(client: AuthenticatedClient, project_id: UUID) -> Optional[str]:
+    """\
+    the README of a project in Markdown, `None` if it has none
+    """
+    resp = client.get(PROJECT_README.format(project_id))
+    _check_readme_response(resp, project_id)
+    return resp.json()["content"]
+
+
+def _update_project_readme(client: AuthenticatedClient, project_id: UUID, *, content: str) -> None:
+    resp = client.put(PROJECT_README.format(project_id), json={"content": content})
+    _check_readme_response(resp, project_id)
+
+
+def _delete_project_readme(client: AuthenticatedClient, project_id: UUID) -> None:
+    resp = client.delete(PROJECT_README.format(project_id))
+    _check_readme_response(resp, project_id)
 
 
 TEMPLATE_DELETE_ONE = "/templates/{}"

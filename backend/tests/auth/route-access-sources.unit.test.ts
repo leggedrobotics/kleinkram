@@ -83,6 +83,9 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['ProjectController.updateMetadataTypes', fromParameter('uuid')],
     ['ProjectController.starProject', fromParameter('uuid')],
     ['ProjectController.unstarProject', fromParameter('uuid')],
+    ['ProjectController.getProjectReadme', fromParameter('uuid')],
+    ['ProjectController.updateProjectReadme', fromParameter('uuid')],
+    ['ProjectController.deleteProjectReadme', fromParameter('uuid')],
     ['ProjectController.getProjectAccess', fromParameter('uuid')],
     ['ProjectController.updateProjectAccess', fromParameter('uuid')],
 

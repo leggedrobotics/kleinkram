@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import List
 from typing import Optional
 
 import typer
+from rich.console import Console
+from rich.markdown import Markdown
 
 import kleinkram.api.routes
 import kleinkram.core
@@ -31,6 +35,23 @@ CREATE_HELP = "create a project"
 INFO_HELP = "get information about a project"
 UPDATE_HELP = "update a project"
 DELETE_HELP = "delete a project"
+
+
+README_HELP = "show, set or delete the README of a project"
+README_SHOW_HELP = """\
+Show the README of a project.
+
+Rendered in a terminal; raw Markdown if the output is piped or with --no-verbose.
+"""
+README_SET_HELP = """\
+Set the README of a project from a Markdown file, replacing the current one.
+
+Pass `-` to read from stdin.
+"""
+README_DELETE_HELP = "delete the README of a project"
+
+readme_typer = typer.Typer(no_args_is_help=True, context_settings={"help_option_names": ["-h", "--help"]})
+project_typer.add_typer(readme_typer, name="readme", help=README_HELP)
 
 
 PROJECT_ARG_HELP = "project id or name"
@@ -125,3 +146,56 @@ def list_projects(
     client = AuthenticatedClient()
     parsed_projects = list(get_projects(client, project_query=project_query))
     print_projects(parsed_projects, pprint=get_shared_state().verbose)
+
+
+def _read_readme(file: Path) -> str:
+    try:
+        if str(file) == "-":
+            data = typer.get_binary_stream("stdin").read()
+        else:
+            data = file.read_bytes()
+    except OSError as e:
+        raise typer.BadParameter(f"cannot read {file}: {e.strerror or e}", param_hint="FILE")
+    try:
+        # files written on Windows may start with a byte order mark
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise typer.BadParameter(f"{file} is not UTF-8 text", param_hint="FILE")
+
+
+@readme_typer.command(name="show", help=README_SHOW_HELP)
+def readme_show(project: str = typer.Argument(..., help=PROJECT_ARG_HELP)) -> None:
+    client = AuthenticatedClient()
+    project_parsed = get_project(client=client, query=_project_query(project), strict=True)
+    content = kleinkram.api.routes.get_project_readme(client, project_parsed.id)
+    if content is None:
+        typer.echo(f"project {project_parsed.name} has no README", err=True)
+        raise typer.Exit(1)
+
+    if get_shared_state().verbose and sys.stdout.isatty():
+        Console().print(Markdown(content))
+    else:
+        print(content, end="" if content.endswith("\n") else "\n")
+
+
+@readme_typer.command(name="set", help=README_SET_HELP)
+def readme_set(
+    project: str = typer.Argument(..., help=PROJECT_ARG_HELP),
+    file: Path = typer.Argument(..., help="Markdown file, `-` for stdin", allow_dash=True),
+) -> None:
+    content = _read_readme(file)
+    client = AuthenticatedClient()
+    project_parsed = get_project(client=client, query=_project_query(project), strict=True)
+    kleinkram.core.update_project_readme(client=client, project_id=project_parsed.id, content=content)
+    typer.echo(f"updated the README of {project_parsed.name}", err=True)
+
+
+@readme_typer.command(name="delete", help=README_DELETE_HELP)
+def readme_delete(
+    project: str = typer.Argument(..., help=PROJECT_ARG_HELP),
+    yes: bool = typer.Option(False, "--yes", "-y", help="delete without asking for confirmation"),
+) -> None:
+    client = AuthenticatedClient()
+    project_parsed = get_project(client=client, query=_project_query(project), strict=True)
+    confirm_deletion(f"delete the README of project {project_parsed.name} ({project_parsed.id})", yes=yes)
+    kleinkram.api.routes._delete_project_readme(client, project_parsed.id)

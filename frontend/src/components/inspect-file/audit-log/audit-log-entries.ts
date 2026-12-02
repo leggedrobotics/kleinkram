@@ -1,0 +1,348 @@
+import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
+import { FileEventType, VERSION_RETENTION_DAYS } from '@kleinkram/shared';
+import { formatDate } from 'src/services/date-formating';
+
+export type AuditLogFilter = 'all' | 'changes' | 'downloads';
+
+/** One row: the event itself and the ones it stands for, newest first. */
+export interface AuditLogEntry {
+    event: FileEventDto;
+    events: FileEventDto[];
+}
+
+export interface AuditLogDay {
+    day: string;
+    entries: AuditLogEntry[];
+}
+
+export interface AuditLogDescription {
+    label: string;
+    icon: string;
+    color: string;
+    /** Shown as `from → to` */
+    change?: { from: string; to: string };
+    notes: string[];
+}
+
+const DOWNLOADS = new Set<FileEventType>([
+    FileEventType.DOWNLOADED,
+    FileEventType.FOXGLOVE_URL_GENERATED,
+]);
+
+/** Done by Kleinkram itself, whoever uploaded the file. */
+const AUTOMATIC = new Set<FileEventType>([
+    FileEventType.TOPICS_EXTRACTED,
+    FileEventType.FILE_CONVERTED,
+    FileEventType.FILE_CONVERTED_FROM,
+]);
+
+/** Repeated often and rarely of interest one by one. */
+const REPEATABLE = new Set<FileEventType>([
+    ...DOWNLOADS,
+    FileEventType.TOPICS_EXTRACTED,
+]);
+
+interface Details {
+    copiedFrom?: string;
+    error?: string;
+    expiresIn?: string;
+    fromMission?: string;
+    generatedFilename?: string;
+    newFilename?: string;
+    oldFilename?: string;
+    reason?: string;
+    restoredVersionNumber?: number;
+    source?: string;
+    sourceFilename?: string;
+    topicCount?: number;
+    toMission?: string;
+    versionNumber?: number;
+}
+
+export const detailsOf = (event: FileEventDto): Details =>
+    event.details as Details;
+
+export const isUpload = (event: FileEventDto): boolean =>
+    event.type === FileEventType.UPLOAD_COMPLETED ||
+    event.type === FileEventType.VERSION_UPLOADED;
+
+export const isAutomatic = (event: FileEventDto): boolean =>
+    AUTOMATIC.has(event.type) || (!event.actor && !event.action);
+
+export const isDownload = (event: FileEventDto): boolean =>
+    DOWNLOADS.has(event.type);
+
+const dayOf = (event: FileEventDto): string =>
+    formatDate(event.createdAt).split(' ')[0] ?? '';
+
+export const timeOf = (event: FileEventDto): string =>
+    formatDate(event.createdAt).split(' ')[1] ?? '';
+
+/** Who did what to which version of which file. */
+const uploadKey = (event: FileEventDto): string =>
+    [
+        event.file?.uuid,
+        event.actor?.uuid,
+        // not the action: older events name it on the start of an upload only
+        detailsOf(event).versionNumber ?? 1,
+    ].join('|');
+
+const repeatKey = (event: FileEventDto): string =>
+    [event.type, dayOf(event), event.action?.uuid, uploadKey(event)].join('|');
+
+/**
+ * An upload is logged up to three times: when it starts, when it completes and
+ * as a new version of the file. That is one row, and so are repeated downloads
+ * in a row.
+ *
+ * @param events newest first
+ */
+export const toEntries = (events: FileEventDto[]): AuditLogEntry[] => {
+    const entries: AuditLogEntry[] = [];
+    const uploads = new Map<string, AuditLogEntry>();
+
+    for (const event of events) {
+        const uploaded = isUpload(event);
+        if (uploaded || event.type === FileEventType.UPLOAD_STARTED) {
+            const upload = uploads.get(uploadKey(event));
+            if (upload) {
+                upload.events.push(event);
+                if (uploaded) upload.event = event;
+                // an earlier start is an attempt that was canceled
+                else uploads.delete(uploadKey(event));
+                continue;
+            }
+            const entry = { event, events: [event] };
+            if (uploaded) uploads.set(uploadKey(event), entry);
+            entries.push(entry);
+            continue;
+        }
+
+        const last = entries.at(-1);
+        if (
+            last &&
+            REPEATABLE.has(event.type) &&
+            repeatKey(last.event) === repeatKey(event)
+        ) {
+            last.events.push(event);
+        } else {
+            entries.push({ event, events: [event] });
+        }
+    }
+    return entries;
+};
+
+export const filterEvents = (
+    events: FileEventDto[],
+    filter: AuditLogFilter,
+): FileEventDto[] =>
+    filter === 'all'
+        ? events
+        : events.filter(
+              (event) => isDownload(event) === (filter === 'downloads'),
+          );
+
+export const groupByDay = (entries: AuditLogEntry[]): AuditLogDay[] => {
+    const days: AuditLogDay[] = [];
+    for (const entry of entries) {
+        const day = dayOf(entry.event);
+        const last = days.at(-1);
+        if (last?.day === day) last.entries.push(entry);
+        else days.push({ day, entries: [entry] });
+    }
+    return days;
+};
+
+const missionName = (
+    mission: FileEventDto['fromMission'],
+    withProject: boolean,
+): string => {
+    if (!mission) return 'another mission';
+    if (mission.missionName === null) return 'deleted mission';
+    return withProject && mission.projectName !== null
+        ? `${mission.projectName} / ${mission.missionName}`
+        : mission.missionName;
+};
+
+const versionSuffix = (versionNumber: number | undefined): string =>
+    versionNumber !== undefined && versionNumber > 1
+        ? ` v${versionNumber.toString()}`
+        : '';
+
+const sourceNote = (source: string | undefined): string[] =>
+    // the action itself is named next to the event
+    source === undefined || source === 'Action' ? [] : [`via ${source}`];
+
+// eslint-disable-next-line complexity
+const describeType = (
+    event: FileEventDto,
+    count: number,
+): Omit<AuditLogDescription, 'notes'> & { notes?: string[] } => {
+    const details = detailsOf(event);
+    const times = count > 1 ? ` ${count.toString()} times` : '';
+    const version = versionSuffix(details.versionNumber);
+
+    switch (event.type) {
+        case FileEventType.CREATED: {
+            return details.copiedFrom === undefined
+                ? { label: 'Created', icon: 'sym_o_add', color: 'positive' }
+                : {
+                      label: 'Copied',
+                      icon: 'sym_o_content_copy',
+                      color: 'positive',
+                      notes: [`from ${missionName(event.fromMission, true)}`],
+                  };
+        }
+        case FileEventType.DELETED: {
+            return {
+                label: 'Deleted',
+                icon: 'sym_o_delete',
+                color: 'negative',
+            };
+        }
+        case FileEventType.UPLOAD_STARTED: {
+            return {
+                label: `Upload${version} started`,
+                icon: 'sym_o_upload',
+                color: 'grey-7',
+                notes: sourceNote(details.source),
+            };
+        }
+        case FileEventType.UPLOAD_COMPLETED:
+        case FileEventType.VERSION_UPLOADED: {
+            return {
+                label: `Uploaded${version}`,
+                icon: 'sym_o_upload',
+                color: 'positive',
+                notes: sourceNote(details.source),
+            };
+        }
+        case FileEventType.VERSION_RESTORED: {
+            return {
+                label: `Restored v${String(details.restoredVersionNumber)} as v${String(details.versionNumber)}`,
+                icon: 'sym_o_settings_backup_restore',
+                color: 'primary',
+            };
+        }
+        case FileEventType.VERSION_DELETED: {
+            return {
+                label: `Deleted v${String(details.versionNumber)}`,
+                icon: 'sym_o_delete',
+                color: 'negative',
+                ...(details.reason === 'retention'
+                    ? {
+                          notes: [
+                              `after ${String(VERSION_RETENTION_DAYS)} days`,
+                          ],
+                      }
+                    : {}),
+            };
+        }
+        case FileEventType.DOWNLOADED: {
+            return {
+                label: `Downloaded${version}${times}`,
+                icon: 'sym_o_download',
+                color: 'grey-7',
+                notes:
+                    details.expiresIn === undefined
+                        ? []
+                        : [`link valid ${details.expiresIn}`],
+            };
+        }
+        case FileEventType.FOXGLOVE_URL_GENERATED: {
+            return {
+                label: `Created Foxglove link${times}`,
+                icon: 'sym_o_dataset_linked',
+                color: 'grey-7',
+            };
+        }
+        case FileEventType.RENAMED: {
+            return {
+                label: 'Renamed',
+                icon: 'sym_o_edit',
+                color: 'primary',
+                ...(details.oldFilename !== undefined &&
+                details.newFilename !== undefined
+                    ? {
+                          change: {
+                              from: details.oldFilename,
+                              to: details.newFilename,
+                          },
+                      }
+                    : {}),
+            };
+        }
+        case FileEventType.MOVED: {
+            const acrossProjects =
+                event.fromMission?.projectName !== event.toMission?.projectName;
+            return {
+                label: 'Moved',
+                icon: 'sym_o_drive_file_move',
+                color: 'primary',
+                ...(details.fromMission !== undefined &&
+                details.toMission !== undefined
+                    ? {
+                          change: {
+                              from: missionName(
+                                  event.fromMission,
+                                  acrossProjects,
+                              ),
+                              to: missionName(event.toMission, acrossProjects),
+                          },
+                      }
+                    : {}),
+            };
+        }
+        case FileEventType.TOPICS_EXTRACTED: {
+            return {
+                label: `Extracted topics${times}`,
+                icon: 'sym_o_topic',
+                color: 'grey-7',
+            };
+        }
+        case FileEventType.FILE_CONVERTED: {
+            return {
+                label: 'Converted',
+                icon: 'sym_o_transform',
+                color: 'grey-7',
+                notes:
+                    details.generatedFilename === undefined
+                        ? []
+                        : [`to ${details.generatedFilename}`],
+            };
+        }
+        case FileEventType.FILE_CONVERTED_FROM: {
+            return {
+                label: 'Converted',
+                icon: 'sym_o_transform',
+                color: 'grey-7',
+                notes:
+                    details.sourceFilename === undefined
+                        ? []
+                        : [`from ${details.sourceFilename}`],
+            };
+        }
+        default: {
+            return {
+                label: event.type,
+                icon: 'sym_o_history',
+                color: 'grey-7',
+            };
+        }
+    }
+};
+
+export const describe = (
+    event: FileEventDto,
+    count = 1,
+): AuditLogDescription => {
+    const description = describeType(event, count);
+    const { error } = detailsOf(event);
+    return {
+        ...description,
+        notes: [
+            ...(description.notes ?? []),
+            ...(error === undefined ? [] : [error]),
+        ],
+    };
+};
