@@ -110,7 +110,9 @@ whose name starts with a dot.
 When an `.mcap` file is marked [_Corrupted_](../files/files.md#file-states), for example because the recording was cut
 off, Kleinkram can start the `recover-mcap` system action on it. The action runs `mcap doctor` and `mcap recover`, and
 uploads what it could read as a [new version](../files/files.md#file-versions) of the same file. If the recovered
-version can be read, it becomes current; the corrupted version stays in the **Versions** tab.
+version can be read, it becomes current. The corrupted version stays in the **Versions** tab and is marked
+[**Keep forever**](../files/files.md#file-versions), so the original recording is never deleted automatically. Delete
+it by hand once you no longer need it.
 
 - The recovery is on by default. Turn it off with **Recover corrupted MCAP files** when creating or editing a project.
 - It runs with the access rights of whoever created the project, or of whoever turned the setting on.

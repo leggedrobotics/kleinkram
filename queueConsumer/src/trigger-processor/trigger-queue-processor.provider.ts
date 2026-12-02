@@ -5,6 +5,7 @@ import {
     FileEventEntity,
     MissionEntity,
 } from '@kleinkram/backend-common';
+import { setKeepForever } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
     ActionTriggerSource,
@@ -188,6 +189,25 @@ export class TriggerQueueProcessorProvider {
         }
     }
 
+    /**
+     * The recovery uploads its result as a new version. Raw recordings are
+     * never deleted automatically, so the corrupted version is kept forever.
+     */
+    private async keepCorruptedVersion(file: FileEntity): Promise<void> {
+        if (!file.activeVersion) return;
+        try {
+            await setKeepForever(
+                this.fileRepository.manager,
+                file.activeVersion,
+                true,
+            );
+        } catch (error) {
+            this.logger.warn(
+                `Could not keep version ${file.activeVersion.uuid} of file ${file.uuid}: ${String(error)}`,
+            );
+        }
+    }
+
     private async dispatchAction(
         trigger: ActionTriggerEntity,
         targetMission: MissionEntity,
@@ -207,6 +227,7 @@ export class TriggerQueueProcessorProvider {
             );
 
             if (file && trigger.type === TriggerType.CORRUPTED_FILE) {
+                await this.keepCorruptedVersion(file);
                 await this.fileEventRepository.save(
                     this.fileEventRepository.create({
                         type: FileEventType.RECOVERY_TRIGGERED,

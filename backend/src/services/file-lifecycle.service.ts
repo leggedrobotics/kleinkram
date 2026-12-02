@@ -20,6 +20,7 @@ import {
     lockFile,
     reserveVersion,
     schedulePurgeOfFiles,
+    setKeepForever,
     VersionConflictError,
 } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
@@ -845,6 +846,8 @@ export class FileLifecycleService implements OnModuleInit {
             { fileUuid: file.uuid },
         );
 
+        await this.keepCorruptedVersion(file);
+
         const action = await this.dataSource
             .getRepository(ActionEntity)
             .findOneBy({ uuid: actionUUID });
@@ -867,6 +870,27 @@ export class FileLifecycleService implements OnModuleInit {
         );
 
         return actionUUID;
+    }
+
+    /**
+     * The recovery uploads its result as a new version. Raw recordings are
+     * never deleted automatically, so the corrupted version is kept forever
+     * instead of expiring with the version retention.
+     */
+    private async keepCorruptedVersion(file: FileEntity): Promise<void> {
+        if (!file.activeVersion) return;
+        try {
+            await setKeepForever(
+                this.dataSource.manager,
+                file.activeVersion,
+                true,
+            );
+        } catch (error) {
+            // the action is already running, do not fail the request
+            logger.warn(
+                `Could not keep version ${file.activeVersion.uuid} of file ${file.uuid}: ${String(error)}`,
+            );
+        }
     }
 
     async isUploading(userUUID: string): Promise<boolean> {

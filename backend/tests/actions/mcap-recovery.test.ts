@@ -105,6 +105,12 @@ const createFile = (
         }),
     );
 
+const isKeptForever = (fileUuid: string): Promise<boolean | undefined> =>
+    database
+        .getRepository(FileEntity)
+        .findOneByOrFail({ uuid: fileUuid })
+        .then((file) => file.activeVersion?.keepForever);
+
 const recover = (user: UserEntity, fileUuid: string): Promise<Response> =>
     fetch(`${DEFAULT_URL}/files/${fileUuid}/recover`, {
         method: 'POST',
@@ -267,6 +273,8 @@ describe('MCAP recovery', () => {
                 .getRepository(FileEntity)
                 .findOneByOrFail({ filename: 'corrupted.mcap' });
             expect(file.state).toBe(FileState.CORRUPTED);
+            // the raw recording outlives the version retention
+            expect(file.activeVersion?.keepForever).toBe(true);
             const action = await database
                 .getRepository(ActionEntity)
                 .findOneOrFail({
@@ -290,6 +298,7 @@ describe('MCAP recovery', () => {
                 FileState.OK,
             );
             expect(await recoverStatus(user, healthy.uuid)).toBe(400);
+            expect(await isKeptForever(healthy.uuid)).toBe(false);
 
             const bag = await createFile(
                 missionUuid,
@@ -342,6 +351,8 @@ describe('MCAP recovery', () => {
             expect(action.fileUuid).toBe(file.uuid);
             expect(action.template?.uuid).toBe(RECOVER_MCAP_TEMPLATE_UUID);
             expect(action.mission?.uuid).toBe(missionUuid);
+            // the corrupted version is kept when the recovery replaces it
+            expect(await isKeptForever(file.uuid)).toBe(true);
 
             const events = await database.getRepository(FileEventEntity).find({
                 where: {

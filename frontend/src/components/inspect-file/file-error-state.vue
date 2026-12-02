@@ -42,7 +42,7 @@
                         Kleinkram can run <code>mcap recover</code> on this
                         recording and upload the messages that are still
                         readable as a new version of this file. The corrupted
-                        version stays in the version history.
+                        version is kept forever in the version history.
                     </p>
                     <div class="row items-center q-gutter-sm">
                         <!--
