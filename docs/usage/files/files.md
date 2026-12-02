@@ -71,6 +71,12 @@ the upload dialog offers **Upload as new version**. With the CLI, use `klein upl
 Uploading or restoring a version and keeping one forever need the same rights as renaming the file, deleting one the same
 as deleting the file, see [File access](../access-control/file.md).
 
+## Audit Log
+
+The **Audit Log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
+by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
+expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
+
 ## File States
 
 In the Kleinkram UI the file states are displayed as icons. Hovering over the icon shows the state and, for errors,

@@ -1,0 +1,219 @@
+<template>
+    <div class="audit-row">
+        <span class="audit-row__time">{{ timeOf(entry.event) }}</span>
+        <q-icon
+            :name="description.icon"
+            :color="description.color"
+            size="xs"
+            class="audit-row__icon"
+        />
+        <div class="audit-row__event">
+            <span>{{ description.label }}</span>
+            <span v-if="description.change" class="audit-row__change">
+                <span class="audit-row__chip">
+                    {{ description.change.from }}
+                </span>
+                &rarr;
+                <span class="audit-row__chip">{{ description.change.to }}</span>
+            </span>
+            <span v-if="description.notes.length > 0" class="audit-row__muted">
+                {{ description.notes.join(' · ') }}
+            </span>
+            <span v-if="unreadable" class="text-negative">
+                could not be read
+            </span>
+            <router-link
+                v-if="entry.event.file"
+                :to="{
+                    name: 'FilePage',
+                    params: {
+                        projectUuid: entry.event.file.projectUuid,
+                        missionUuid: entry.event.file.missionUuid,
+                        file_uuid: entry.event.file.uuid,
+                    },
+                }"
+                class="audit-row__link"
+            >
+                {{ entry.event.file.filename }}
+            </router-link>
+        </div>
+        <div v-if="!hideAction" class="audit-row__by">
+            <span v-if="isAutomatic(entry.event)" class="audit-row__muted">
+                System
+            </span>
+            <template v-else-if="action">
+                <router-link
+                    :to="{
+                        name: 'AnalysisDetailsPage',
+                        params: { id: action.uuid },
+                    }"
+                    class="audit-row__link"
+                >
+                    {{ action.name ?? 'Action' }}
+                </router-link>
+                <span v-if="action.creator" class="audit-row__muted">
+                    &middot; {{ action.creator.name }}
+                </span>
+            </template>
+            <span v-else>{{ entry.event.actor?.name }}</span>
+        </div>
+        <q-btn
+            v-if="expandable"
+            flat
+            dense
+            round
+            size="sm"
+            :icon="expanded ? 'sym_o_expand_less' : 'sym_o_expand_more'"
+            :aria-expanded="expanded"
+            :aria-label="expanded ? 'Hide events' : 'Show events'"
+            class="audit-row__toggle"
+            @click="toggle"
+        />
+        <span v-else class="audit-row__toggle" />
+
+        <ul v-if="expanded" class="audit-row__events">
+            <li v-for="event in entry.events" :key="event.uuid">
+                <span class="audit-row__events-time">
+                    {{ formatDate(event.createdAt, true).slice(0, -4) }}
+                </span>
+                {{ rawLabel(event) }}
+            </li>
+        </ul>
+    </div>
+</template>
+
+<script setup lang="ts">
+import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
+import { FileEventType } from '@kleinkram/shared';
+import { formatDate } from 'src/services/date-formating';
+import { computed, ref } from 'vue';
+import {
+    AuditLogEntry,
+    describe,
+    detailsOf,
+    isAutomatic,
+    isUpload,
+    timeOf,
+} from './audit-log-entries';
+
+const { entry, unreadableVersions, hideAction } = defineProps<{
+    entry: AuditLogEntry;
+    /** Versions whose content could not be read */
+    unreadableVersions: Set<number>;
+    /** Every event is from the same action */
+    hideAction: boolean;
+}>();
+
+const description = computed(() => describe(entry.event, entry.events.length));
+const unreadable = computed(
+    () =>
+        isUpload(entry.event) &&
+        unreadableVersions.has(detailsOf(entry.event).versionNumber ?? 1),
+);
+const action = computed(
+    () => entry.events.find((event) => event.action)?.action,
+);
+
+const expandable = computed(() => entry.events.length > 1);
+const expanded = ref(false);
+const toggle = (): void => {
+    expanded.value = !expanded.value;
+};
+
+const rawLabel = (event: FileEventDto): string => {
+    if (event.type === FileEventType.UPLOAD_COMPLETED)
+        return 'Upload completed';
+    if (event.type === FileEventType.VERSION_UPLOADED) return 'Version added';
+    const { label, notes } = describe(event);
+    return [label, ...notes].join(' · ');
+};
+</script>
+
+<style scoped>
+.audit-row {
+    display: grid;
+    grid-template-columns: 44px 24px minmax(0, 1fr) auto 28px;
+    align-items: center;
+    column-gap: 8px;
+    padding: 8px 12px;
+}
+
+.audit-row + .audit-row {
+    border-top: 1px solid #eeeeee;
+}
+
+.audit-row__time,
+.audit-row__muted,
+.audit-row__events-time {
+    color: #6f6f6f;
+    font-size: 12px;
+}
+
+.audit-row__time,
+.audit-row__events-time {
+    font-variant-numeric: tabular-nums;
+}
+
+.audit-row__event {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    overflow-wrap: anywhere;
+}
+
+.audit-row__chip {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #f0f0f0;
+    font-size: 12px;
+}
+
+.audit-row__link {
+    color: #0f62fe;
+    text-decoration: none;
+}
+
+.audit-row__link:hover {
+    text-decoration: underline;
+}
+
+.audit-row__by {
+    text-align: right;
+}
+
+.audit-row__toggle {
+    margin: -4px 0;
+    width: 28px;
+}
+
+.audit-row__events {
+    grid-column: 3 / -1;
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 12px;
+}
+
+.audit-row__events li {
+    padding: 2px 0;
+}
+
+.audit-row__events-time {
+    margin-right: 8px;
+}
+
+@media (max-width: 599px) {
+    .audit-row__by {
+        grid-column: 3;
+        grid-row: 2;
+        text-align: left;
+        font-size: 12px;
+    }
+
+    .audit-row__toggle {
+        grid-column: 5;
+        grid-row: 1;
+    }
+}
+</style>
