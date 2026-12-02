@@ -18,6 +18,18 @@ export const FILE_COPY_CONCURRENCY = 4;
  */
 export const FILE_COPY_MAX_STALLED_COUNT = 5;
 
+/**
+ * States of a Bull job that will still run, or is running. A finished job
+ * that was kept (see `removeOnFail` below) is not one of them, but still makes
+ * Bull ignore a new job with the same id.
+ */
+export const PENDING_JOB_STATES: ReadonlySet<string> = new Set([
+    'waiting',
+    'active',
+    'delayed',
+    'paused',
+]);
+
 export interface FileCopyJob {
     /** The new file, created as `UPLOADING` before the job is queued. */
     copyUuid: string;

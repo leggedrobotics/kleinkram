@@ -189,7 +189,13 @@ export const cancelVersion = (
         const current = await lockFile(transaction, version.fileUuid);
         const { affected } = await transaction.update(
             FileVersionEntity,
-            { uuid: version.uuid, state: FileState.UPLOADING },
+            {
+                uuid: version.uuid,
+                state: FileState.UPLOADING,
+                // a copy is no upload: its file could be reused by one, which
+                // the copy would overwrite
+                copySourceVersionUuid: IsNull(),
+            },
             {
                 state: FileState.CANCELED,
                 // a file that was never uploaded is cleaned up as a whole
@@ -486,7 +492,8 @@ export const expireVersions = async (
  * Removes the objects that are due, one version at a time.
  *
  * An object is only removed if nothing can refer to it anymore: the version or
- * its file is deleted, and it is not the current version of a file.
+ * its file is deleted, it is not the current version of a file, and no pending
+ * copy needs its data.
  */
 export const purgeObjects = async (
     manager: EntityManager,
@@ -516,6 +523,17 @@ export const purgeObjects = async (
                     .andWhere('version.purgeAfter <= :now', { now })
                     .andWhere(
                         fileDeleted ? 'TRUE' : 'version.deletedAt IS NOT NULL',
+                    )
+                    // the state as well: a column that was not cleared must not
+                    // keep an object forever
+                    .andWhere(
+                        `NOT EXISTS (
+                            SELECT 1 FROM "file_version_entity" copy
+                            JOIN "file_entity" file ON file."uuid" = copy."fileUuid"
+                            WHERE copy."copySourceVersionUuid" = version."uuid"
+                              AND copy."state" = 'UPLOADING'
+                              AND copy."deletedAt" IS NULL
+                              AND file."deletedAt" IS NULL)`,
                     )
                     .getExists();
                 if (!removable || (!fileDeleted && current === uuid)) return;

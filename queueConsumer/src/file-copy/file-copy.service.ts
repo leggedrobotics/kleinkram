@@ -73,7 +73,11 @@ export class FileCopyService {
         await this.fileRepository.manager.update(
             FileVersionEntity,
             uploadingVersionOf(job),
-            { state: FileState.ERROR, stateComment },
+            {
+                state: FileState.ERROR,
+                stateComment,
+                copySourceVersionUuid: null,
+            },
         );
     }
 
@@ -121,7 +125,11 @@ export class FileCopyService {
             const update = await manager.update(
                 FileVersionEntity,
                 uploadingVersionOf(job),
-                { state: FileState.OK, stateComment: null },
+                {
+                    state: FileState.OK,
+                    stateComment: null,
+                    copySourceVersionUuid: null,
+                },
             );
             if (!update.affected) return false;
 

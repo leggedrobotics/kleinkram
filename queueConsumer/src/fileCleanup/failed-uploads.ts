@@ -1,13 +1,11 @@
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { PENDING_JOB_STATES } from '@kleinkram/backend-common/services/file-copy';
 import { FileState } from '@kleinkram/shared';
 import { IsNull, LessThanOrEqual, Repository } from 'typeorm';
 
 /** Uploads older than this are considered failed. */
 const STALE_UPLOAD_MS = 12 * 60 * 60 * 1000;
-
-/** States of a Bull job that will still run, or is running. */
-const PENDING_JOB_STATES = new Set(['waiting', 'active', 'delayed', 'paused']);
 
 interface CopyJob {
     getState: () => Promise<string>;
@@ -17,9 +15,10 @@ interface CopyJob {
  * Marks files that stayed `UPLOADING` for too long as `ERROR` and returns
  * them.
  *
- * Copies are `UPLOADING` too until their data is copied. A large batch of
- * copies can be queued for longer than an upload may take, so a copy whose
- * job still exists is left alone.
+ * Copies are `UPLOADING` too until their data is copied. They have a source
+ * and are left to the sweep of lost copies. Only copies from before that
+ * column existed are told apart by their job: a large batch can be queued for
+ * longer than an upload may take.
  */
 export const failStaleUploads = async (
     fileRepository: Repository<FileEntity>,
@@ -30,6 +29,7 @@ export const failStaleUploads = async (
         where: {
             activeVersion: {
                 state: FileState.UPLOADING,
+                copySourceVersionUuid: IsNull(),
                 updatedAt: LessThanOrEqual(
                     new Date(Date.now() - STALE_UPLOAD_MS),
                 ),

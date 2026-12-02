@@ -21,6 +21,9 @@ import { FileEntity } from './file.entity';
     where: '"deletedAt" IS NULL',
     unique: true,
 })
+@Index('file_version_copy_source', ['copySourceVersionUuid'], {
+    where: '"copySourceVersionUuid" IS NOT NULL',
+})
 /**
  * The content of a file at one point in time: the stored object and what was
  * read from it. The uuid is the name of the object in the storage.
@@ -139,6 +142,18 @@ export class FileVersionEntity extends BaseEntity {
     /** When the stored object was removed. */
     @Column({ type: 'timestamp', nullable: true })
     purgedAt?: Date | null;
+
+    /**
+     * The version a pending copy gets its data from, `null` for everything
+     * else. Set when the copy is accepted and cleared by the update that ends
+     * it. The object of the source is not removed before that.
+     */
+    @Column({ type: 'uuid', nullable: true })
+    copySourceVersionUuid?: string | null;
+
+    /** How often the sweep queued this copy again because its job was lost. */
+    @Column({ type: 'int', default: 0 })
+    copyRequeues!: number;
 
     @OneToMany(() => TopicEntity, (topic: TopicEntity) => topic.fileVersion)
     topics?: TopicEntity[];

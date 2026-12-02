@@ -666,6 +666,12 @@ export class FileLifecycleService implements OnModuleInit {
                         ...(source.origin ? { origin: source.origin } : {}),
                         categories: sameProject ? source.categories : [],
                     });
+                    // so that a lost job can be queued again, and the source
+                    // object is not removed before it is copied
+                    const copyVersion = copy.activeVersion;
+                    if (!copyVersion)
+                        throw new Error('The copy has no version');
+                    copyVersion.copySourceVersionUuid = source.storageUuid;
                     const saved = await insertFile(manager, copy);
                     if (source.topics && source.topics.length > 0) {
                         await manager.save(
@@ -731,8 +737,8 @@ export class FileLifecycleService implements OnModuleInit {
         if (notQueued.length === 0) return;
 
         // The copies exist and the caller needs their ids, so a failure here
-        // must not fail the request. The cleanup of failed uploads marks
-        // copies without a job later.
+        // must not fail the request. The sweep of lost copies finds copies
+        // without a job later.
         await this.fileRepository.manager
             .update(
                 FileVersionEntity,
@@ -744,6 +750,7 @@ export class FileLifecycleService implements OnModuleInit {
                 },
                 {
                     state: FileState.ERROR,
+                    copySourceVersionUuid: null,
                     stateComment:
                         'The copy could not be queued. Delete it and copy the file again.',
                 },

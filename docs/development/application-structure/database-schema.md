@@ -402,6 +402,7 @@ Defined in: `file/file-version.entity.ts`
 | Index Definition                                                                                                       |
 | :--------------------------------------------------------------------------------------------------------------------- |
 | `@Index('unique_file_version_number', ['fileUuid', 'versionNumber'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('file_version_copy_source', ['copySourceVersionUuid'], { where: '"copySourceVersionUuid" IS NOT NULL', })`     |
 
 ### Columns
 
@@ -427,6 +428,8 @@ Defined in: `file/file-version.entity.ts`
 | `keepForever`             | `boolean`                              | Not Null     | Excluded from the automatic deletion of versions.                                                                                                                                                                                                                                                                                                                              |
 | `purgeAfter`              | `timestamp`                            | Nullable     | When the stored object may be removed. Set by every deletion.                                                                                                                                                                                                                                                                                                                  |
 | `purgedAt`                | `timestamp`                            | Nullable     | When the stored object was removed.                                                                                                                                                                                                                                                                                                                                            |
+| `copySourceVersionUuid`   | `uuid`                                 | Nullable     | The version a pending copy gets its data from, `null` for everything else. Set when the copy is accepted and cleared by the update that ends it. The object of the source is not removed before that.                                                                                                                                                                          |
+| `copyRequeues`            | `integer`                              | Not Null     | How often the sweep queued this copy again because its job was lost.                                                                                                                                                                                                                                                                                                           |
 | `topics`                  | [TopicEntity](#topicentity-topic)[]    | OneToMany    |                                                                                                                                                                                                                                                                                                                                                                                |
 
 ---

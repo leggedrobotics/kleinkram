@@ -326,6 +326,9 @@ describe('Copy Files', () => {
 
         const accepted = await getFile(copyUuid);
         expect(accepted.state).toBe(FileState.UPLOADING);
+        expect(accepted.activeVersion?.copySourceVersionUuid).toBe(
+            original.uuid,
+        );
         expect(accepted.filename).toBe('copy_me.bag');
         expect(accepted.topics?.map((topic) => topic.name)).toEqual(['/imu']);
         expect(await objectExists(copyUuid)).toBe(false);
@@ -335,6 +338,7 @@ describe('Copy Files', () => {
         const copy = await waitForCopy(copyUuid);
 
         expect(copy.state).toBe(FileState.OK);
+        expect(copy.activeVersion?.copySourceVersionUuid).toBeNull();
         expect(copy.mission?.uuid).toBe(targetMissionUuid);
         expect(await missionOf(original.uuid)).toBe(sourceMissionUuid);
         expect(await contentOf(copyUuid)).toBe('copy me');
@@ -402,6 +406,7 @@ describe('Copy Files', () => {
 
         expect(copy.state).toBe(FileState.ERROR);
         expect(copy.stateComment).toContain('original');
+        expect(copy.activeVersion?.copySourceVersionUuid).toBeNull();
         expect(await createdEvents(copyUuid)).toHaveLength(0);
     }, 60_000);
 
@@ -427,6 +432,49 @@ describe('Copy Files', () => {
         const copy = await waitForCopy(copyUuid);
         expect(copy.state).toBe(FileState.OK);
         expect(await contentOf(copyUuid)).toBe('copy me');
+    }, 60_000);
+
+    test('should finish the copy if the source is moved and renamed before it is copied', async () => {
+        const original = await createFileWithData(
+            user,
+            sourceMissionUuid,
+            'moved.bag',
+        );
+        await copyQueue.pause();
+        const copyUuid = await copyFile(user, original.uuid, targetMissionUuid);
+
+        const response = await sendJson(user, 'PATCH', '/files', {
+            fileUUIDs: [original.uuid],
+            missionUUID: targetMissionUuid,
+            renames: { [original.uuid]: 'moved_and_renamed.bag' },
+        });
+        expect(response.status).toBe(200);
+        await copyQueue.resume();
+
+        const copy = await waitForCopy(copyUuid);
+        expect(copy.state).toBe(FileState.OK);
+        expect(await contentOf(copyUuid)).toBe('copy me');
+        expect(await missionOf(original.uuid)).toBe(targetMissionUuid);
+    }, 60_000);
+
+    test('should not cancel a copy whose job was lost', async () => {
+        const original = await createFileWithData(
+            user,
+            sourceMissionUuid,
+            'lost_job.bag',
+        );
+        await copyQueue.pause();
+        const copyUuid = await copyFile(user, original.uuid, targetMissionUuid);
+        const job = await copyQueue.getJob(fileCopyJobId(copyUuid));
+        await job?.remove();
+
+        const response = await sendJson(user, 'DELETE', '/files/uploads', {
+            uuids: [copyUuid],
+            missionUuid: targetMissionUuid,
+        });
+
+        expect(response.status).toBe(200);
+        expect(await stateOf(copyUuid)).toBe(FileState.UPLOADING);
     }, 60_000);
 
     test('should copy the version that was current when the copy was accepted', async () => {

@@ -5,6 +5,7 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
     FileCopyJob,
+    fileCopyJobId,
     fileCopyTriggerJobId,
 } from '@kleinkram/backend-common/services/file-copy';
 import { FileState, TriggerEvent } from '@kleinkram/shared';
@@ -12,6 +13,10 @@ import { Job, Queue } from 'bull';
 import { FindOperator, Repository } from 'typeorm';
 import { FileCopyProcessor } from '../src/file-copy/file-copy.processor';
 import { FileCopyService } from '../src/file-copy/file-copy.service';
+import {
+    MAX_COPY_REQUEUES,
+    requeueLostCopies,
+} from '../src/file-copy/lost-copies';
 import { failStaleUploads } from '../src/fileCleanup/failed-uploads';
 
 // The queue consumer logger ships to Loki, keep it out of unit tests.
@@ -54,12 +59,20 @@ interface Row {
     stateComment?: string | null;
     deletedAt?: Date | null;
     updatedAt?: Date;
+    createdAt?: Date;
+    copySourceVersionUuid?: string | null;
+    copyRequeues?: number;
+    fileUuid?: string;
+    file?: { creator: { uuid: string } } | null;
 }
 
 const matches = (row: Row, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([key, condition]) => {
         const value = row[key as keyof Row];
         if (!(condition instanceof FindOperator)) return value === condition;
+        if (condition.type === 'not') {
+            return !matches(row, { [key]: condition.child });
+        }
         if (condition.type === 'isNull') return !value;
         if (condition.type === 'lessThanOrEqual') {
             return (
@@ -95,7 +108,13 @@ const fakeRepository = (
     ): Promise<{ affected: number }> => {
         if (entity !== FileVersionEntity) throw new Error('unexpected');
         const affected = rows.filter((row) => matches(row, where));
-        for (const row of affected) Object.assign(row, changes);
+        for (const row of affected) {
+            for (const [key, value] of Object.entries(changes)) {
+                // `KEEP_UPDATED_AT`
+                if (typeof value === 'function') continue;
+                Object.assign(row, { [key]: value });
+            }
+        }
         return Promise.resolve({ affected: affected.length });
     };
     return {
@@ -105,6 +124,11 @@ const fakeRepository = (
             Promise.resolve(read(where)[0] ?? null),
         manager: {
             update,
+            find: (
+                _entity: unknown,
+                { where }: { where: Record<string, unknown> },
+            ) => Promise.resolve(read(where)),
+            findOne: () => Promise.resolve({ fileUuid: SOURCE }),
             exists: (entity: unknown) => {
                 if (entity !== FileEventEntity) throw new Error('unexpected');
                 return Promise.resolve(events.length > 0);
@@ -143,6 +167,7 @@ const setup = (overrides: Partial<Row> = {}) => {
     const copy: Row = {
         uuid: COPY,
         state: FileState.UPLOADING,
+        copySourceVersionUuid: SOURCE_VERSION,
         ...overrides,
     };
     const rows = [copy];
@@ -208,6 +233,7 @@ describe('File Copy Service', () => {
         await world.service.copy(JOB, false);
 
         expect(world.copy.state).toBe(FileState.OK);
+        expect(world.copy.copySourceVersionUuid).toBeNull();
         expect(world.objects).toContain(COPY);
         expect(world.events).toHaveLength(1);
         expect([...world.triggers]).toEqual([
@@ -309,9 +335,11 @@ describe('File Copy Service', () => {
 
         await expect(world.service.copy(JOB, false)).rejects.toThrow();
         expect(world.copy.state).toBe(FileState.UPLOADING);
+        expect(world.copy.copySourceVersionUuid).toBe(SOURCE_VERSION);
 
         await expect(world.service.copy(JOB, true)).rejects.toThrow();
         expect(world.copy.state).toBe(FileState.ERROR);
+        expect(world.copy.copySourceVersionUuid).toBeNull();
         expect(world.copy.stateComment).toBe(
             'Copying the data failed: slow down',
         );
@@ -450,6 +478,22 @@ describe('Cleanup of Failed Uploads', () => {
         ).toEqual(['upload', 'dead']);
     });
 
+    test('should leave copies with a source to the sweep of lost copies', async () => {
+        const copy = {
+            ...stale('copy'),
+            copySourceVersionUuid: SOURCE_VERSION,
+        };
+
+        const failed = await failStaleUploads(
+            fakeRepository([copy], []),
+            () => Promise.resolve(null),
+            log,
+        );
+
+        expect(failed).toEqual([]);
+        expect(copy.state).toBe(FileState.UPLOADING);
+    });
+
     test('should not touch a copy that finishes meanwhile', async () => {
         const copy = stale('copy');
 
@@ -464,5 +508,147 @@ describe('Cleanup of Failed Uploads', () => {
 
         expect(failed).toEqual([]);
         expect(copy.state).toBe(FileState.OK);
+    });
+});
+
+/** Keeps ended jobs and ignores a job whose id is taken: as Bull does. */
+const fakeQueue = (states: Record<string, string> = {}) => {
+    const jobs = new Map(
+        Object.entries(states).map(([uuid, state]) => [
+            fileCopyJobId(uuid),
+            state,
+        ]),
+    );
+    const added: FileCopyJob[] = [];
+    const queue = {
+        getJob: (id: string) => {
+            const state = jobs.get(id);
+            return Promise.resolve(
+                state === undefined
+                    ? null
+                    : {
+                          getState: () => Promise.resolve(state),
+                          remove: () => {
+                              jobs.delete(id);
+                              return Promise.resolve();
+                          },
+                      },
+            );
+        },
+        add: jest.fn((data: FileCopyJob, options: { jobId: string }) => {
+            if (jobs.has(options.jobId)) return Promise.resolve();
+            jobs.set(options.jobId, 'waiting');
+            added.push(data);
+            return Promise.resolve();
+        }),
+    };
+    return {
+        queue: queue as unknown as Queue<FileCopyJob>,
+        add: queue.add,
+        jobs,
+        added,
+    };
+};
+
+describe('Sweep of Lost Copies', () => {
+    const lostCopy = (overrides: Partial<Row> = {}): Row => ({
+        uuid: COPY,
+        state: FileState.UPLOADING,
+        copySourceVersionUuid: SOURCE_VERSION,
+        fileUuid: COPY,
+        copyRequeues: 0,
+        file: { creator: { uuid: 'actor' } },
+        createdAt: new Date(Date.now() - 60 * 60 * 1000),
+        ...overrides,
+    });
+
+    const log = { error: jest.fn() };
+    const sweep = (rows: Row[], queue: Queue<FileCopyJob>) =>
+        requeueLostCopies(fakeRepository(rows, []).manager, queue, log);
+
+    test('should queue a copy without a job again, once', async () => {
+        const copy = lostCopy();
+        const { queue, added } = fakeQueue();
+
+        expect(await sweep([copy], queue)).toEqual({ requeued: 1, failed: 0 });
+        expect(await sweep([copy], queue)).toEqual({ requeued: 0, failed: 0 });
+
+        expect(added).toEqual([
+            {
+                copyUuid: COPY,
+                sourceUuid: SOURCE,
+                sourceVersionUuid: SOURCE_VERSION,
+                actorUuid: 'actor',
+            },
+        ]);
+        expect(copy.state).toBe(FileState.UPLOADING);
+        expect(copy.copySourceVersionUuid).toBe(SOURCE_VERSION);
+    });
+
+    test.each(['waiting', 'active', 'delayed', 'paused'])(
+        'should leave a copy with a job that is %s alone',
+        async (state) => {
+            const copy = lostCopy();
+            const { queue, added, jobs } = fakeQueue({ [COPY]: state });
+
+            await sweep([copy], queue);
+
+            expect(added).toEqual([]);
+            expect(copy.copyRequeues).toBe(0);
+            expect(jobs.get(fileCopyJobId(COPY))).toBe(state);
+        },
+    );
+
+    test('should replace a kept job that failed', async () => {
+        const copy = lostCopy();
+        const { queue, added } = fakeQueue({ [COPY]: 'failed' });
+
+        await sweep([copy], queue);
+
+        expect(added).toHaveLength(1);
+    });
+
+    test.each([
+        ['just accepted', { createdAt: new Date() }],
+        ['finished', { state: FileState.OK }],
+        ['deleted', { file: null }],
+        ['an upload', { copySourceVersionUuid: null }],
+    ])(
+        'should leave a file that is %s alone',
+        async (_what, overrides: Partial<Row>) => {
+            const { queue, added } = fakeQueue();
+
+            await sweep([lostCopy(overrides)], queue);
+
+            expect(added).toEqual([]);
+        },
+    );
+
+    test('should mark a copy that is lost too often as ERROR', async () => {
+        const copy = lostCopy();
+        const { queue, jobs, added } = fakeQueue();
+        for (let round = 0; round < MAX_COPY_REQUEUES; round++) {
+            await sweep([copy], queue);
+            jobs.clear();
+        }
+        expect(added).toHaveLength(MAX_COPY_REQUEUES);
+        expect(copy.state).toBe(FileState.UPLOADING);
+
+        expect(await sweep([copy], queue)).toEqual({ requeued: 0, failed: 1 });
+
+        expect(added).toHaveLength(MAX_COPY_REQUEUES);
+        expect(copy.state).toBe(FileState.ERROR);
+        expect(copy.stateComment).toContain('interrupted');
+        expect(copy.copySourceVersionUuid).toBeNull();
+    });
+
+    test('should continue with the other copies if one fails', async () => {
+        const { queue, add, added } = fakeQueue();
+        add.mockRejectedValueOnce(new Error('redis is gone'));
+
+        await sweep([lostCopy(), lostCopy({ uuid: 'other-copy' })], queue);
+
+        expect(added.map((job) => job.copyUuid)).toEqual(['other-copy']);
+        expect(log.error).toHaveBeenCalled();
     });
 });
