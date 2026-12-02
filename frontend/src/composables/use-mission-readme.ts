@@ -126,5 +126,9 @@ export function useReadmeContent(readme: Ref<FileDto | undefined>) {
         ),
         isLoading: contentQuery.isLoading,
         error: contentQuery.error,
+        isRetrying: contentQuery.isFetching,
+        retry: async (): Promise<void> => {
+            await contentQuery.refetch();
+        },
     };
 }

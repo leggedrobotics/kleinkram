@@ -3,6 +3,7 @@
         :readme="readme"
         :is-loading="isPending"
         :has-error="hasError"
+        :error="error"
         :is-retrying="isRetrying"
         :retry="retry"
         :can-edit="canEdit"
@@ -37,7 +38,7 @@ function forwardEditing(value: boolean): void {
 }
 
 const queryClient = useQueryClient();
-const { readme, isPending, hasError, isRetrying, retry, refetch } =
+const { readme, isPending, hasError, error, isRetrying, retry, refetch } =
     useProjectReadme(toRef(properties, 'projectUuid'));
 
 async function save(

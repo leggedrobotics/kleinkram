@@ -20,25 +20,12 @@
             <span>Loading README...</span>
         </div>
 
-        <div
+        <ReadmeErrorState
             v-else-if="hasError"
-            class="row items-center q-gutter-x-md text-negative q-pa-md"
-        >
-            <span>
-                <q-icon name="sym_o_warning" /> Could not load the README.
-            </span>
-            <q-btn
-                v-if="retry"
-                flat
-                dense
-                no-caps
-                label="Retry"
-                class="button-border q-px-sm"
-                color="primary"
-                :loading="isRetrying"
-                @click="retry"
-            />
-        </div>
+            :error="error"
+            :retry="retry"
+            :is-retrying="isRetrying"
+        />
 
         <template v-else-if="readme">
             <div
@@ -102,15 +89,17 @@ import {
 import { Readme, ReadmeVersion } from 'src/types/readme';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import ReadmeEditor from './readme-editor.vue';
+import ReadmeErrorState from './readme-error-state.vue';
 
 const properties = defineProps<{
     /** Undefined while loading or if there is none. */
     readme: Readme | undefined;
     isLoading: boolean;
     hasError: boolean;
+    /** What loading failed with, shown in small type for bug reports. */
+    error?: unknown;
     isRetrying?: boolean;
     /** Loads the README again after it could not be loaded. */
-
     retry?: () => Promise<void>;
     canEdit: boolean;
     /**
