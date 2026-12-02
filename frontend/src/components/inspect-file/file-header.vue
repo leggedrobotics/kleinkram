@@ -182,7 +182,7 @@
                     <dd>
                         v{{ file.versionNumber }}
                         <span class="file-header__secondary">
-                            of {{ versionCount }}
+                            · {{ versionCount }} versions
                         </span>
                     </dd>
                 </div>
@@ -265,6 +265,8 @@ const duration = computed(() => {
         : formatDuration(seconds);
 });
 
+// The number of versions that still exist. Deleted versions keep their
+// number, so this can be smaller than the current version number.
 const versionCount = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     () => properties.file?.versions?.length ?? 1,
