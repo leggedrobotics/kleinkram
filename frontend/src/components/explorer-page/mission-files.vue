@@ -210,7 +210,6 @@ import CreateFileDialog from 'src/dialogs/create-file-dialog.vue';
 import {
     canCreateInMission,
     canModifyFiles,
-    registerNoPermissionErrorHandler,
     useHandler,
     useMission,
     usePermissionsQuery,
@@ -254,34 +253,8 @@ const canUploadFiles = computed(() =>
  */
 const isMobile = computed(() => $q.screen.lt.md);
 
-const {
-    data: missionData,
-    isLoadingError,
-    error: missionError,
-} = useMission(
-    missionUuid,
-    (error: unknown) => {
-        const errorMessage =
-            (error as { response?: { data?: { message?: string } } }).response
-                ?.data?.message ?? 'Unknown error';
-
-        Notify.create({
-            message: `Error fetching Mission: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-        handler.value.setMissionUUID(undefined);
-        return false;
-    },
-    200,
-);
-registerNoPermissionErrorHandler(
-    isLoadingError,
-    missionUuid,
-    'mission',
-    missionError,
-);
+// The page shows why the mission could not be loaded.
+const { data: missionData } = useMission(missionUuid);
 
 // --- Filter Logic ---
 const missionFileFilter = useMissionFileFilter();

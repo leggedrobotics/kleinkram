@@ -36,9 +36,6 @@ import {
     useQuery,
     UseQueryReturnType,
 } from '@tanstack/vue-query';
-import { AxiosError } from 'axios';
-import { useQuasar } from 'quasar';
-import ROUTES from 'src/router/routes';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
@@ -77,7 +74,7 @@ import {
 } from 'src/services/queries/user';
 import { allWorkers } from 'src/services/queries/worker';
 import { QueryURLHandler } from 'src/services/query-handler';
-import { computed, ComputedRef, MaybeRef, ref, Ref, unref, watch } from 'vue';
+import { computed, ComputedRef, MaybeRef, ref, Ref, unref } from 'vue';
 import { useRouter } from 'vue-router';
 
 export const usePermissionsQuery = (): UseQueryReturnType<
@@ -480,41 +477,6 @@ export const useManyMissions = (
  * @param resourceName
  * @param error
  */
-export const registerNoPermissionErrorHandler = (
-    isLoadingError: Ref<false | true>,
-    uuid: ComputedRef<undefined | string> | string,
-    resourceName: 'project' | 'mission' | 'file',
-    error: Ref<Error, Error> | Ref<null, null>,
-): void => {
-    const $router = useRouter();
-    const $q = useQuasar();
-
-    watch([isLoadingError], async () => {
-        if (error.value instanceof AxiosError) {
-            const statusCode =
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                Boolean(error.value.response?.data?.statusCode) ||
-                `Could not load the ${resourceName}`;
-
-            if (statusCode === '403')
-                await $router.push({
-                    name: ROUTES.ERROR_403.routeName,
-                    query: {
-                        message: `You are not authorized to access this ${resourceName}!`,
-                        uuid: unref(uuid),
-                    },
-                });
-        } else {
-            $q.notify({
-                message: `Could not load the ${resourceName}, please try again!`,
-                color: 'negative',
-                position: 'top',
-                timeout: 2000,
-            });
-        }
-    });
-};
-
 export const useHandler = (): Ref<QueryURLHandler, QueryURLHandler> => {
     const handler: Ref<QueryURLHandler> = ref(
         new QueryURLHandler(),

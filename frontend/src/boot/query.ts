@@ -1,11 +1,14 @@
 // src/boot/vue-query.js
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { shouldRetryQuery } from 'src/services/error-handling';
 
 const queryClient = new QueryClient({
     defaultOptions: {
         queries: {
             refetchOnWindowFocus: true,
             staleTime: 1000 * 60,
+            // 403 or 404 come back the same however often they are asked
+            retry: shouldRetryQuery,
         },
     },
 });
