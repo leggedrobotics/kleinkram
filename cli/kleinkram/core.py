@@ -14,16 +14,19 @@ this file contains the main functionality of kleinkram cli
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import tarfile
 import tempfile
+import time
 import warnings
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Collection
 from typing import Dict
+from typing import Iterator
 from typing import List
 from typing import Mapping
 from typing import Optional
@@ -56,6 +59,7 @@ from kleinkram.errors import TemplateNotFound
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import ArtifactState
 from kleinkram.models import Diagnostic
+from kleinkram.models import File
 from kleinkram.models import FileConfig
 from kleinkram.models import FileState
 from kleinkram.models import FileVerificationStatus
@@ -85,6 +89,8 @@ from kleinkram.utils import get_verify_filename_map
 from kleinkram.utils import is_valid_uuid4
 from kleinkram.utils import split_args
 
+logger = logging.getLogger(__name__)
+
 # naming rules (projects, missions, templates, triggers, files): see `kleinkram/naming.py`
 # same limit as the server
 PROJECT_README_MAX_LENGTH = 256 * 1024
@@ -92,6 +98,13 @@ DOCKER_IMAGE_REGEX = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._\-/]*(?::[a-zA-Z0-9._\
 DOCKER_IMAGE_MAX_LENGTH = 256
 DOCKER_HUB_NAMESPACE_REGEX = re.compile(r"^[a-z0-9]+(?:[_-]+[a-z0-9]+)*$")
 ALLOWED_ACCESS_RIGHTS = {0, 10, 20, 30}  # READ  # CREATE  # WRITE  # DELETE
+
+COPY_POLL_MIN_SECONDS = 1.0
+COPY_POLL_MAX_SECONDS = 10.0
+# files asked for in one request; also keeps each answer on a single page
+COPY_POLL_BATCH_SIZE = 100
+# polls that may fail in a row while the server is away
+COPY_POLL_MAX_ERRORS = 5
 
 
 def download_artifact(
@@ -807,16 +820,78 @@ def copy_files(
     file_ids: Collection[UUID],
     mission_id: UUID,
     renames: Optional[Mapping[UUID, str]] = None,
+    wait: bool = True,
 ) -> List[UUID]:
     """\
     copies files into another mission, the originals stay where they are
 
-    the data is copied on the server. returns the ids of the copies in the
-    order of `file_ids`
+    the server copies the data in the background. returns the ids of the
+    copies in the order of `file_ids`, with `wait` once all are finished
     """
     if not file_ids:
         return []
-    return kleinkram.api.routes._copy_files(client, list(file_ids), mission_id, renames or {})
+    copies = kleinkram.api.routes._copy_files(client, list(file_ids), mission_id, renames or {})
+    if wait:
+        wait_for_copies(client=client, file_ids=copies)
+    return copies
+
+
+def wait_for_copies(*, client: AuthenticatedClient, file_ids: Sequence[UUID]) -> None:
+    """\
+    waits until the copies made by `copy_files` are finished
+
+    raises `FileCopyError` if some failed and `FileCopyStatusUnknown` if the
+    server cannot be asked. Ctrl+C only stops the waiting
+    """
+    try:
+        failed = _poll_copies(client, file_ids)
+    except KeyboardInterrupt:
+        raise kleinkram.errors.copy_interrupted(file_ids) from None
+    except Exception as e:
+        raise kleinkram.errors.FileCopyStatusUnknown(file_ids) from e
+    if failed:
+        raise kleinkram.errors.FileCopyError(file_ids, failed)
+
+
+def _poll_copies(client: AuthenticatedClient, file_ids: Sequence[UUID]) -> Dict[UUID, str]:
+    """returns the reasons of the copies that failed once none is pending"""
+    pending = list(file_ids)
+    failed: Dict[UUID, str] = {}
+    delay = COPY_POLL_MIN_SECONDS
+    errors = 0
+
+    while True:
+        try:
+            found = {file.id: file for file in _get_copies(client, pending)}
+            errors = 0
+        except (httpx.TransportError, httpx.HTTPStatusError) as e:
+            # the server can be briefly away, e.g. for an update
+            if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
+                raise
+            errors += 1
+            if errors >= COPY_POLL_MAX_ERRORS:
+                raise
+            logger.warning("could not check the copies, trying again: %s", e)
+        else:
+            for file_id in pending:
+                file = found.get(file_id)
+                if file is None:
+                    failed[file_id] = "the copy was deleted or is not accessible"
+                elif file.state not in (FileState.UPLOADING, FileState.OK):
+                    failed[file_id] = f"{file.name}: {file.state_comment or file.state.value}"
+            pending = [file_id for file_id in pending if file_id in found and found[file_id].state == FileState.UPLOADING]
+            if not pending:
+                return failed
+
+        time.sleep(delay)
+        delay = min(delay * 2, COPY_POLL_MAX_SECONDS)
+
+
+def _get_copies(client: AuthenticatedClient, file_ids: Sequence[UUID]) -> Iterator[File]:
+    # the ids are part of the URL, whose length is limited
+    for start in range(0, len(file_ids), COPY_POLL_BATCH_SIZE):
+        end = start + COPY_POLL_BATCH_SIZE
+        yield from kleinkram.api.routes.get_files(client, FileQuery(ids=list(file_ids[start:end])))
 
 
 def delete_mission(*, client: AuthenticatedClient, mission_id: UUID) -> None:

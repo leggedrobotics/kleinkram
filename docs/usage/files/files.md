@@ -149,4 +149,10 @@ Both are all-or-nothing: if a name conflict is left, Kleinkram rejects the reque
 changes nothing. A copy keeps the topics, dates and hash of its original. Categories belong to a project, so a copy into
 another project has none.
 
+The data of a copy is copied in the background. Until then the copy is listed as `UPLOADING` and its name is taken; the
+file table refreshes itself while a listed file is `UPLOADING`. Closing the page or stopping `klein file copy` does not
+stop the copy. If it fails, also after two retries, the copy is marked as failed with a reason: delete it and copy the
+file again. Deleting a copy that is not finished stops it. The audit log entry and the upload
+[trigger](../actions/triggers.md) follow once the copy is finished.
+
 To share only a subset of a mission with other people, copy the files into a new mission of a project they can access.

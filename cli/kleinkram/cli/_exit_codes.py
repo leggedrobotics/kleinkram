@@ -1,5 +1,5 @@
 """\
-exit codes of `klein upload`, `klein download` and `klein verify`
+exit codes of `klein upload`, `klein download`, `klein verify` and `klein file copy`
 
 Like cp, rsync, gsutil or `sha256sum -c`: every file is processed, each
 problem is reported on stderr, and the exit code says whether everything

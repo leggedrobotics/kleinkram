@@ -4,6 +4,8 @@ from kleinkram._version import __version__
 from kleinkram.api.file_transfer import DownloadResult
 from kleinkram.api.file_transfer import UploadResult
 from kleinkram.api.mcap_summary import McapInfo
+from kleinkram.errors import FileCopyError
+from kleinkram.errors import FileCopyStatusUnknown
 from kleinkram.errors import McapSummaryUnavailable
 from kleinkram.wrappers import copy_files
 from kleinkram.wrappers import create_mission
@@ -100,6 +102,8 @@ __all__ = [
     "delete_trigger",
     "UploadResult",
     "DownloadResult",
+    "FileCopyError",
+    "FileCopyStatusUnknown",
     "McapInfo",
     "McapSummaryUnavailable",
 ]

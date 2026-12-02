@@ -19,6 +19,7 @@ from kleinkram.cli._deprecation import prefer_new
 from kleinkram.cli._deprecation import prefer_new_list
 from kleinkram.cli._deprecation import require
 from kleinkram.cli._deprecation import warn_deprecated
+from kleinkram.cli._exit_codes import EXIT_INTERRUPTED
 from kleinkram.config import get_shared_state
 from kleinkram.models import FileState
 from kleinkram.printing import print_file_info
@@ -128,6 +129,7 @@ def _transfer(
     to_mission: str,
     to_project: Optional[str],
     renames: List[str],
+    wait: bool = True,
 ) -> None:
     client = AuthenticatedClient()
     # resolve every file on its own and strictly, so that each argument names
@@ -158,8 +160,19 @@ def _transfer(
 
     file_ids = [f.id for f in files_parsed]
     if copy:
-        copies = kleinkram.core.copy_files(client=client, file_ids=file_ids, mission_id=target.id, renames=rename_map)
-        print(f"copied {len(copies)} file(s) to {target.project_name}/{target.name}")
+        destination = f"{target.project_name}/{target.name}"
+        copies = kleinkram.core.copy_files(
+            client=client, file_ids=file_ids, mission_id=target.id, renames=rename_map, wait=False
+        )
+        print(f"copying {len(copies)} file(s) to {destination} on the server")
+        if not wait:
+            return
+        try:
+            kleinkram.core.wait_for_copies(client=client, file_ids=copies)
+        except KeyboardInterrupt:
+            typer.echo("stopped waiting, the copy continues on the server", err=True)
+            raise typer.Exit(EXIT_INTERRUPTED) from None
+        print(f"copied {len(copies)} file(s) to {destination}")
     else:
         kleinkram.core.move_files(client=client, file_ids=file_ids, mission_id=target.id, renames=rename_map)
         print(f"moved {len(file_ids)} file(s) to {target.project_name}/{target.name}")
@@ -173,6 +186,7 @@ _TO_PROJECT_OPT = typer.Option(None, "--to-project", help="target project id or 
 _RENAME_OPT = typer.Option(
     None, "--rename", help="FILE=NEW_NAME, give a file a new name in the target mission. Repeat for several files"
 )
+_WAIT_OPT = typer.Option(True, "--wait/--no-wait", help="wait until the server copied the data")
 
 
 @file_typer.command(help=MOVE_HELP)
@@ -203,6 +217,7 @@ def copy(
     to_mission: str = _TO_MISSION_OPT,
     to_project: Optional[str] = _TO_PROJECT_OPT,
     rename: Optional[List[str]] = _RENAME_OPT,
+    wait: bool = _WAIT_OPT,
 ) -> None:
     _transfer(
         copy=True,
@@ -212,6 +227,7 @@ def copy(
         to_mission=to_mission,
         to_project=to_project,
         renames=rename or [],
+        wait=wait,
     )
 
 

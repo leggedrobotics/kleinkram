@@ -44,6 +44,16 @@ const SINGLE_COPY_LIMIT_BYTES = 5 * 1024 ** 3;
 const COPY_PART_SIZE_BYTES = 512 * 1024 ** 2;
 const COPY_PART_CONCURRENCY = 4;
 
+/**
+ * Upper bound for a single copy request (a whole object or one part). Only
+ * there so a dead connection cannot block a copy forever.
+ */
+const COPY_REQUEST_TIMEOUT_MS = 60 * 60 * 1000;
+
+const copyRequestOptions = (): { abortSignal: AbortSignal } => ({
+    abortSignal: AbortSignal.timeout(COPY_REQUEST_TIMEOUT_MS),
+});
+
 export class S3StorageBucket implements IStorageBucket {
     constructor(
         private readonly bucketName: string,
@@ -253,6 +263,7 @@ export class S3StorageBucket implements IStorageBucket {
                     Key: targetObjectName,
                     CopySource: copySource,
                 }),
+                copyRequestOptions(),
             );
             return;
         }
@@ -262,6 +273,7 @@ export class S3StorageBucket implements IStorageBucket {
                 Bucket: this.bucketName,
                 Key: targetObjectName,
             }),
+            metadataRequestOptions(),
         );
         if (!uploadId) throw new Error('S3 returned no multipart upload id');
 
@@ -286,7 +298,9 @@ export class S3StorageBucket implements IStorageBucket {
                     index,
                     index + COPY_PART_CONCURRENCY,
                 );
-                const results = await Promise.all(
+                // wait for every part, also if one fails: a part that is
+                // stored after the abort below would be left behind
+                const results = await Promise.allSettled(
                     batch.map(async ({ partNumber, start, end }) => {
                         const result = await this.clients.internal.send(
                             new UploadPartCopyCommand({
@@ -297,6 +311,7 @@ export class S3StorageBucket implements IStorageBucket {
                                 CopySource: copySource,
                                 CopySourceRange: `bytes=${String(start)}-${String(end)}`,
                             }),
+                            copyRequestOptions(),
                         );
                         const entityTag = result.CopyPartResult?.ETag;
                         if (!entityTag) {
@@ -305,7 +320,10 @@ export class S3StorageBucket implements IStorageBucket {
                         return { ETag: entityTag, PartNumber: partNumber };
                     }),
                 );
-                parts.push(...results);
+                for (const result of results) {
+                    if (result.status === 'rejected') throw result.reason;
+                    parts.push(result.value);
+                }
             }
 
             await this.clients.internal.send(
@@ -315,6 +333,7 @@ export class S3StorageBucket implements IStorageBucket {
                     UploadId: uploadId,
                     MultipartUpload: { Parts: parts },
                 }),
+                copyRequestOptions(),
             );
         } catch (error) {
             await this.clients.internal
@@ -324,6 +343,7 @@ export class S3StorageBucket implements IStorageBucket {
                         Key: targetObjectName,
                         UploadId: uploadId,
                     }),
+                    metadataRequestOptions(),
                 )
                 .catch((abortError: unknown) => {
                     Logger.warn(

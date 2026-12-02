@@ -1,4 +1,9 @@
-import { ApiCreatedResponse, ApiOkResponse, OutputDto } from '@/decorators';
+import {
+    ApiAcceptedResponse,
+    ApiCreatedResponse,
+    ApiOkResponse,
+    OutputDto,
+} from '@/decorators';
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
 import { FileQueryService } from '@/services/file-query.service';
 import { FileStorageService } from '@/services/file-storage.service';
@@ -66,6 +71,8 @@ import {
     Controller,
     Delete,
     Get,
+    HttpCode,
+    HttpStatus,
     NotFoundException,
     Patch,
     Post,
@@ -238,9 +245,12 @@ export class FileController {
     }
 
     @Post('copy')
+    @HttpCode(HttpStatus.ACCEPTED)
     @CanCopyFiles()
-    @ApiCreatedResponse({
-        description: 'UUIDs of the copies',
+    @ApiAcceptedResponse({
+        description:
+            'UUIDs of the copies. They are UPLOADING until their data is ' +
+            'copied in the background, then OK or ERROR.',
         type: CopyFilesResponseDto,
     })
     async copyFiles(
