@@ -7,6 +7,7 @@ import {
     getProjectMetadataTypeUuid,
 } from '../../utils/api-calls';
 import {
+    database,
     getUserFromDatabase,
     mockDatabaseUser,
 } from '../../utils/database-utilities';
@@ -179,5 +180,58 @@ describe('Mission move with metadata', () => {
             `/projects/${targetProject}`,
         );
         expect(target.metadataTypes.map((t) => t.name)).toEqual(['speed']);
+    });
+
+    test('should wait for a type change of a target field that is in progress', async () => {
+        const targetProject = await createProjectUsingPost(
+            {
+                name: 'move_racing',
+                description: 'd',
+                metadataTypes: [{ name: 'speed', type: DataType.NUMBER }],
+            },
+            user,
+        );
+        const targetSpeed = await getProjectMetadataTypeUuid(
+            targetProject,
+            'speed',
+            user,
+        );
+
+        // a type change in progress: it holds the field's row lock and
+        // has counted no values yet
+        const change = database.createQueryRunner();
+        await change.connect();
+        await change.startTransaction();
+        let moving: Promise<Response> | undefined;
+        try {
+            await change.query(
+                'SELECT uuid FROM metadata_type WHERE uuid = $1 FOR UPDATE',
+                [targetSpeed],
+            );
+            moving = move(user, missionUuid, targetProject);
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            const counted = (await change.query(
+                'SELECT count(*)::int AS count FROM metadata WHERE "metadataTypeUuid" = $1',
+                [targetSpeed],
+            )) as { count: number }[];
+            expect(counted[0]?.count).toBe(0);
+            await change.query(
+                `UPDATE metadata_type SET datatype = 'STRING' WHERE uuid = $1`,
+                [targetSpeed],
+            );
+            await change.commitTransaction();
+        } finally {
+            if (change.isTransactionActive) await change.rollbackTransaction();
+            await change.release();
+        }
+
+        // the move waited and saw the new type: NUMBER values don't fit
+        const response = await moving;
+        expect(response.status).toBe(409);
+        const mission = await getJson<TestMission>(
+            user,
+            `/missions/${missionUuid}`,
+        );
+        expect(mission.project.uuid).toBe(sourceProject);
     });
 });

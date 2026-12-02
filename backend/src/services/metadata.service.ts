@@ -304,18 +304,45 @@ export class MetadataService {
     private async lockForValues(
         manager: EntityManager,
         metadataTypeUUID: string,
+        projectUUID: string,
     ): Promise<MetadataTypeEntity> {
         const metadataType = await manager
             .createQueryBuilder(MetadataTypeEntity, 'metadataType')
             .where('metadataType.uuid = :metadataTypeUUID', {
                 metadataTypeUUID,
             })
+            .andWhere('metadataType.projectUuid = :projectUUID', {
+                projectUUID,
+            })
             .setLock('pessimistic_read')
             .getOne();
         if (!metadataType) {
-            throw new NotFoundException('Metadata field not found');
+            throw new NotFoundException(
+                "Metadata field not found in the mission's project",
+            );
         }
         return metadataType;
+    }
+
+    /**
+     * Locks the mission row until the transaction ends and returns its
+     * project. A move locks it for update and value writes lock it for
+     * share, so a value is never written for the old project's field
+     * while the mission moves.
+     */
+    private async lockMission(
+        manager: EntityManager,
+        missionUUID: string,
+        mode: 'pessimistic_read' | 'pessimistic_write',
+    ): Promise<string> {
+        const row = await manager
+            .createQueryBuilder(MissionEntity, 'mission')
+            .select('mission.projectUuid', 'projectUuid')
+            .where('mission.uuid = :missionUUID', { missionUUID })
+            .setLock(mode)
+            .getRawOne<{ projectUuid: string }>();
+        if (!row) throw new NotFoundException('Mission not found');
+        return row.projectUuid;
     }
 
     private async assertNameIsFree(
@@ -371,13 +398,20 @@ export class MetadataService {
         targetProjectUUID: string,
     ): Promise<void> {
         await this.dataSource.transaction(async (manager) => {
+            // no value is written to the mission while it moves, and the
+            // target's fields keep their type and stay until it has moved
+            await this.lockMission(manager, missionUUID, 'pessimistic_write');
             const values = await manager.find(MetadataEntity, {
                 where: { mission: { uuid: missionUUID } },
                 relations: { metadataType: true },
             });
-            const targetFields = await manager.find(MetadataTypeEntity, {
-                where: { project: { uuid: targetProjectUUID } },
-            });
+            const targetFields = await manager
+                .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+                .where('metadataType.projectUuid = :targetProjectUUID', {
+                    targetProjectUUID,
+                })
+                .setLock('pessimistic_read')
+                .getMany();
             const byName = new Map(
                 targetFields.map((field) => [field.name.toLowerCase(), field]),
             );
@@ -470,8 +504,18 @@ export class MetadataService {
         }
 
         await this.dataSource.transaction(async (manager) => {
-            // parse with the type as it is while the value is saved
-            const locked = await this.lockForValues(manager, metadataType.uuid);
+            // parse with the type as it is while the value is saved, for
+            // the project the mission is in while it is saved
+            const projectUUID = await this.lockMission(
+                manager,
+                missionUUID,
+                'pessimistic_read',
+            );
+            const locked = await this.lockForValues(
+                manager,
+                metadataType.uuid,
+                projectUUID,
+            );
             const metadata = manager.create(MetadataEntity, {
                 metadataType: locked,
                 mission,
@@ -487,32 +531,40 @@ export class MetadataService {
         metadataTypeUUID: string,
         value: string | number | boolean,
     ): Promise<MetadataEntity> {
-        const existingMetadata = await this.metadataRepository.findOne({
-            where: {
-                metadataType: { uuid: metadataTypeUUID },
-                mission: { uuid: missionUUID },
-            },
-            relations: {
-                metadataType: true,
-                mission: true,
-            },
-        });
-
-        if (!existingMetadata) {
-            throw new ConflictException("Metadata hasn't been set yet");
-        }
-
         return this.dataSource.transaction(async (manager) => {
-            // parse with the type as it is while the value is saved
+            // parse with the type as it is while the value is saved, for
+            // the project the mission is in while it is saved
+            const projectUUID = await this.lockMission(
+                manager,
+                missionUUID,
+                'pessimistic_read',
+            );
             const metadataType = await this.lockForValues(
                 manager,
                 metadataTypeUUID,
+                projectUUID,
             );
-            Object.assign(
-                existingMetadata,
-                parseOrReject(metadataType.name, metadataType.datatype, value),
+            const existingMetadata = await manager.findOne(MetadataEntity, {
+                where: {
+                    metadataType: { uuid: metadataTypeUUID },
+                    mission: { uuid: missionUUID },
+                },
+            });
+            if (!existingMetadata) {
+                throw new ConflictException("Metadata hasn't been set yet");
+            }
+            const parsed = parseOrReject(
+                metadataType.name,
+                metadataType.datatype,
+                value,
             );
-            return manager.save(existingMetadata);
+            // only the value columns: the row keeps its field and mission
+            await manager.update(
+                MetadataEntity,
+                { uuid: existingMetadata.uuid },
+                parsed,
+            );
+            return Object.assign(existingMetadata, parsed, { metadataType });
         });
     }
 
