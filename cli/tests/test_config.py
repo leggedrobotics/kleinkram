@@ -54,6 +54,13 @@ def set_endpoint_env(monkeypatch):
         yield  # This is the magical bit which restore the environment after
 
 
+@pytest.fixture(autouse=True)
+def isolated_config_cache(monkeypatch):
+    # tests set KLEINKRAM_* variables: a config loaded with them must not stay
+    # cached for the tests that run after this file
+    monkeypatch.setattr(kleinkram.config, "LOADED_CONFIGS", {})
+
+
 @pytest.fixture
 def config_path():
     with TemporaryDirectory() as tmpdir:
