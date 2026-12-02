@@ -98,12 +98,12 @@
 
 <script setup lang="ts">
 import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { ProjectWithRequiredMetadataTypesDto } from '@kleinkram/api-dto/types/project/project-with-required-metadata-types.dto';
 import { useQueryClient } from '@tanstack/vue-query';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import { Notify, QForm, useDialogPluginComponent } from 'quasar';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { useMission, useProjectQuery } from 'src/hooks/query-hooks';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import {
     formatMoveValue,
@@ -112,7 +112,9 @@ import {
     planMetadataMove,
 } from 'src/services/mission-move-metadata';
 import { moveMission } from 'src/services/mutations/mission';
-import { computed, ref } from 'vue';
+import { getMission } from 'src/services/queries/mission';
+import { getProject } from 'src/services/queries/project';
+import { computed, onMounted, ref, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
@@ -135,14 +137,51 @@ const alreadyThere = computed(
 );
 const formReference = ref<QForm>();
 
-// the mission with its values and the target project with its fields
-const { data: missionWithMetadata } = useMission(
-    computed(() => properties.mission?.uuid),
-);
+/*
+ * The mission with its values and the target project with its fields,
+ * fetched fresh: a cached copy can be up to a minute old, and a field
+ * deleted or renamed since then would show a wrong preview and could block
+ * a move the server accepts. the query also updates the shared cache.
+ */
+const missionWithMetadata = ref<MissionWithFilesDto>();
+const targetProject = ref<ProjectWithRequiredMetadataTypesDto>();
 const targetProjectUuid = computed(() =>
     alreadyThere.value ? undefined : selectedProjectUuid.value,
 );
-const { data: targetProject } = useProjectQuery(targetProjectUuid);
+
+onMounted(async () => {
+    const uuid = properties.mission?.uuid;
+    if (uuid === undefined) return;
+    try {
+        missionWithMetadata.value = await queryClient.query({
+            queryKey: ['mission', uuid],
+            queryFn: () => getMission(uuid),
+            staleTime: 0,
+        });
+    } catch {
+        // no preview; the server still checks the move
+    }
+});
+
+watch(
+    targetProjectUuid,
+    async (uuid) => {
+        targetProject.value = undefined;
+        if (uuid === undefined) return;
+        try {
+            const project = await queryClient.query({
+                queryKey: ['project', uuid],
+                queryFn: () => getProject(uuid),
+                staleTime: 0,
+            });
+            // another project may have been picked meanwhile
+            if (targetProjectUuid.value === uuid) targetProject.value = project;
+        } catch {
+            // no preview; the server still checks the move
+        }
+    },
+    { immediate: true },
+);
 
 /** what happens to each value, worked out as the server will do it */
 const plan = computed<MoveMetadataPlan | undefined>(() => {
