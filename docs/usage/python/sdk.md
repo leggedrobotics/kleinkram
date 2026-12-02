@@ -28,6 +28,9 @@ when it expires. See [Authentication](./setup.md#authentication) for headless ma
 [Servers](./setup.md#servers) to talk to another Kleinkram instance. Inside a Kleinkram
 action, the SDK is already authenticated, like the CLI.
 
+The environment variables `KLEINKRAM_API_ENDPOINT`, `KLEINKRAM_S3_ENDPOINT` and `KLEINKRAM_API_KEY` win over the
+saved config, for the current process only (see [API keys for scripts and CI](./setup.md#authentication)).
+
 If you are not logged in, every call raises `kleinkram.errors.NotAuthenticated`.
 
 ### Reusing a Client

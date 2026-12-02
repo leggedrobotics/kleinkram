@@ -97,9 +97,10 @@ export KLEINKRAM_S3_ENDPOINT=https://s3.datasets.example.org
 export KLEINKRAM_API_KEY=<API_KEY>
 ```
 
-All three are required; `KLEINKRAM_API_KEY` alone is not enough. Like inside actions, the variables are only used when
-there is no saved `~/.kleinkram.json`. `klein login <url>` prints both addresses, or open `<api address>/cli/config` in
-a browser.
+`KLEINKRAM_API_KEY` alone is not enough: without the two addresses it is ignored. When the addresses are set, they
+win over a saved `~/.kleinkram.json` (shown as the host `action`), for this process only: the CLI does not write them
+to the file, and the saved servers and logins stay as they were. `klein login <url>` prints both addresses, or open
+`<api address>/cli/config` in a browser.
 
 Inside an action you need none of this: the action container sets all three variables for you (see below).
 :::
@@ -107,7 +108,7 @@ Inside an action you need none of this: the action container sets all three vari
 ::: details Authentication inside Actions
 Inside a Kleinkram action you don't need to run `klein login`. The action container sets `KLEINKRAM_API_KEY` (together with `KLEINKRAM_API_ENDPOINT` and `KLEINKRAM_S3_ENDPOINT`), and the CLI picks these up automatically, so commands like `klein upload` or `klein download` work out of the box.
 
-These variables are only used when there is no saved `~/.kleinkram.json`. If your action image ships one, remove it before running CLI commands, otherwise the CLI uses the saved endpoint and credentials instead.
+These variables win over a saved `~/.kleinkram.json`, so an action image that ships one still talks to the server that started the action. The CLI does not write the variables to the file.
 
 :::
 

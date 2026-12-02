@@ -12,6 +12,7 @@ from kleinkram.config import ACTION_API
 from kleinkram.config import ACTION_API_KEY
 from kleinkram.config import ACTION_S3
 from kleinkram.config import Config
+from kleinkram.config import Credentials
 from kleinkram.config import Endpoint
 from kleinkram.config import _load_config
 from kleinkram.config import _load_config_if_compatible
@@ -84,7 +85,7 @@ def test_load_default_config_with_env_var_api_key_only(config_path, set_api_key_
     assert set_api_key_env is None
 
     # an API key alone does not say which server it belongs to
-    config = _load_config(path=config_path)
+    config = get_config(path=config_path)
     assert config.endpoint_credentials == {}
 
 
@@ -93,7 +94,7 @@ def test_load_default_config_with_env_var_api_key_specified(config_path, set_api
     monkeypatch.setenv(ACTION_API, TEST_API)
     monkeypatch.setenv(ACTION_S3, TEST_S3)
 
-    config = _load_config(path=config_path)
+    config = get_config(path=config_path)
 
     creds = config.endpoint_credentials[config.selected_endpoint]
     assert creds.auth_token is None
@@ -105,12 +106,84 @@ def test_load_default_config_with_env_var_api_key_specified(config_path, set_api
 
 def test_load_default_config_with_env_var_endpoints_specified(config_path, set_endpoint_env):
     assert set_endpoint_env is None
-    config = _load_config(path=config_path)
+    config = get_config(path=config_path)
 
     assert config.selected_endpoint == "action"
     assert config.endpoint == Endpoint("action", TEST_API, TEST_S3)
 
     assert not config_path.exists()
+
+
+def _save_logged_in_config(config_path: Path) -> Config:
+    saved = Config()
+    add_endpoint(saved, Endpoint("prod", "https://api.example.org", "https://s3.example.org"), path=config_path)
+    saved.credentials = Credentials(auth_token="auth", refresh_token="refresh")
+    save_config(saved, path=config_path)
+    return saved
+
+
+def test_env_vars_override_saved_config(config_path, set_api_key_env, monkeypatch):
+    saved = _save_logged_in_config(config_path)
+    monkeypatch.setenv(ACTION_API, TEST_API)
+    monkeypatch.setenv(ACTION_S3, TEST_S3)
+
+    config = get_config(path=config_path)
+
+    assert config.selected_endpoint == "action"
+    assert config.endpoint == Endpoint("action", TEST_API, TEST_S3)
+    assert config.credentials == Credentials(api_key=TEST_API_KEY)
+    # the saved file is not changed
+    assert _load_config(path=config_path) == saved
+
+
+def test_env_vars_without_api_key_override_saved_credentials(config_path, set_endpoint_env):
+    _save_logged_in_config(config_path)
+
+    config = get_config(path=config_path)
+
+    assert config.endpoint == Endpoint("action", TEST_API, TEST_S3)
+    # the saved login belongs to another server
+    assert config.credentials is None
+
+
+def test_api_key_env_var_alone_does_not_override_saved_config(config_path, set_api_key_env):
+    saved = _save_logged_in_config(config_path)
+
+    config = get_config(path=config_path)
+
+    assert config == saved
+    assert config.env_override is None
+
+
+def test_saving_overridden_config_does_not_write_env_vars(config_path, set_api_key_env, monkeypatch):
+    saved = _save_logged_in_config(config_path)
+    # a saved host that happens to have the same name as the override
+    add_endpoint(saved, Endpoint("action", "https://old.example.org", "https://s3.old.example.org"), path=config_path)
+    saved.credentials = Credentials(api_key="old-key")
+    select_endpoint(saved, "prod", path=config_path)
+    monkeypatch.setenv(ACTION_API, TEST_API)
+    monkeypatch.setenv(ACTION_S3, TEST_S3)
+
+    config = get_config(path=config_path)
+    add_endpoint(config, Endpoint("other", "https://other.example.org", "https://s3.other.example.org"), path=config_path)
+
+    on_disk = _load_config(path=config_path)
+    assert on_disk.endpoints["action"] == Endpoint("action", "https://old.example.org", "https://s3.old.example.org")
+    assert on_disk.endpoint_credentials["action"] == Credentials(api_key="old-key")
+    assert on_disk.endpoint_credentials["prod"] == Credentials(auth_token="auth", refresh_token="refresh")
+    # a choice made while the override is active is saved
+    assert on_disk.selected_endpoint == "other"
+
+
+def test_saving_overridden_config_keeps_saved_selection(config_path, set_api_key_env, monkeypatch):
+    saved = _save_logged_in_config(config_path)
+    monkeypatch.setenv(ACTION_API, TEST_API)
+    monkeypatch.setenv(ACTION_S3, TEST_S3)
+
+    config = get_config(path=config_path)
+    save_config(config, path=config_path)
+
+    assert _load_config(path=config_path) == saved
 
 
 def test_save_and_load_config(config_path):
