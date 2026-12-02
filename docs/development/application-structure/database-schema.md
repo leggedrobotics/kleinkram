@@ -582,6 +582,36 @@ Defined in: `project/project.entity.ts`
 
 ---
 
+<h2 id="projectreadmeentity-project_readme">ProjectReadmeEntity (project_readme)</h2>
+
+Defined in: `project/project-readme.entity.ts`
+
+One version of the README of a project, in Markdown. The README of a
+project is its newest version; a project without one has no rows.
+
+Saving always adds a row. The unique index decides between two people who
+edit at the same time: both try to add the same version and one fails.
+
+The text lives here rather than on the project so that listing projects
+never loads it.
+
+### Indices
+
+| Index Definition                                                                     |
+| :----------------------------------------------------------------------------------- |
+| `@Index('unique_project_readme_version', ['project', 'version'], { unique: true, })` |
+
+### Columns
+
+| Column    | Type                                    | Constraints  | Description                                                                                                                |
+| :-------- | :-------------------------------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------- |
+| `project` | [ProjectEntity](#projectentity-project) | FK, Not Null |                                                                                                                            |
+| `version` | `integer`                               | Not Null     | Starts at 1 and goes up with every save, also after the README was deleted: a number never stands for two different texts. |
+| `content` | `text`                                  | Not Null     |                                                                                                                            |
+| `author`  | [UserEntity](#userentity-user)          | FK, Not Null | The user who saved this version.                                                                                           |
+
+---
+
 <h2 id="projectstarentity-project_star">ProjectStarEntity (project_star)</h2>
 
 Defined in: `project/project-star.entity.ts`

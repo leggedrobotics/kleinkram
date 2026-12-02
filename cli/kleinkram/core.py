@@ -92,6 +92,8 @@ from kleinkram.utils import split_args
 logger = logging.getLogger(__name__)
 
 # naming rules (projects, missions, templates, triggers, files): see `kleinkram/naming.py`
+# same limit as the server
+PROJECT_README_MAX_LENGTH = 256 * 1024
 DOCKER_IMAGE_REGEX = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._\-/]*(?::[a-zA-Z0-9._\-]+)?(?:@sha256:[a-fA-F0-9]{64})?$")
 DOCKER_IMAGE_MAX_LENGTH = 256
 DOCKER_HUB_NAMESPACE_REGEX = re.compile(r"^[a-z0-9]+(?:[_-]+[a-z0-9]+)*$")
@@ -913,6 +915,16 @@ def delete_project(*, client: AuthenticatedClient, project_id: UUID) -> None:
 
     # delete the project
     kleinkram.api.routes._delete_project(client, project_id)
+
+
+def update_project_readme(*, client: AuthenticatedClient, project_id: UUID, content: str) -> None:
+    if not content.strip():
+        raise kleinkram.errors.ProjectValidationError("The README is empty, delete it instead")
+    if len(content) > PROJECT_README_MAX_LENGTH:
+        raise kleinkram.errors.ProjectValidationError(
+            f"The README has {len(content)} characters, at most {PROJECT_README_MAX_LENGTH} are allowed"
+        )
+    kleinkram.api.routes._update_project_readme(client, project_id, content=content)
 
 
 def delete_template(*, client: AuthenticatedClient, template_id: UUID) -> bool:

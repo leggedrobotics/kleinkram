@@ -123,7 +123,9 @@ const ROUTES = {
             { displayName: 'All Projects', to: '/projects' },
             { displayName: ':project_name', to: undefined },
         ],
-        path: '/project/:projectUuid/missions',
+        // not `tab`: the router hands optional parameters of the same name on
+        // to the mission page, whose tabs are different ones
+        path: '/project/:projectUuid/:projectTab(info|missions)?',
         component: () => import('pages/missions-explorer-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),

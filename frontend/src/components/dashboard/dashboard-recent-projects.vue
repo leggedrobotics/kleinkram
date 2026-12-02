@@ -196,7 +196,7 @@ function checkScroll(): void {
 }
 
 async function goToProject(uuid: string): Promise<void> {
-    await router.push(`/project/${uuid}/missions`);
+    await router.push(`/project/${uuid}`);
 }
 
 const timeAgo = (project: ResentProjectDto): string => {

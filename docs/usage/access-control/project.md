@@ -8,6 +8,7 @@ The valid operations that can be performed on a project are:
 | create          | Create a new project                          | <Create hint="The create rights need to be from an affiliation group"/> |
 | add Metadata    | Require a metadata type on the project        | <Write/>                                                                |
 | remove Metadata | Stop requiring a metadata type on the project | <Write/>                                                                |
+| edit README     | Set or delete the README of the project       | <Write/>                                                                |
 | rename          | Rename the project                            | <Write/>                                                                |
 | delete          | Delete the project                            | <Delete/>                                                               |
 

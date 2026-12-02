@@ -18,6 +18,7 @@ from kleinkram.wrappers import delete_file
 from kleinkram.wrappers import delete_files
 from kleinkram.wrappers import delete_mission
 from kleinkram.wrappers import delete_project
+from kleinkram.wrappers import delete_project_readme
 from kleinkram.wrappers import delete_template
 from kleinkram.wrappers import delete_trigger
 from kleinkram.wrappers import download
@@ -27,6 +28,7 @@ from kleinkram.wrappers import get_execution
 from kleinkram.wrappers import get_file
 from kleinkram.wrappers import get_mission
 from kleinkram.wrappers import get_project
+from kleinkram.wrappers import get_project_readme
 from kleinkram.wrappers import get_template
 from kleinkram.wrappers import get_template_revisions
 from kleinkram.wrappers import get_trigger
@@ -45,6 +47,7 @@ from kleinkram.wrappers import run_script
 from kleinkram.wrappers import update_file
 from kleinkram.wrappers import update_mission
 from kleinkram.wrappers import update_project
+from kleinkram.wrappers import update_project_readme
 from kleinkram.wrappers import update_trigger
 from kleinkram.wrappers import upload
 from kleinkram.wrappers import verify
@@ -64,6 +67,7 @@ __all__ = [
     "get_file",
     "get_mission",
     "get_project",
+    "get_project_readme",
     "get_template",
     "get_template_revisions",
     "get_trigger",
@@ -76,12 +80,14 @@ __all__ = [
     "update_file",
     "update_mission",
     "update_project",
+    "update_project_readme",
     "move_files",
     "copy_files",
     "delete_files",
     "delete_file",
     "delete_mission",
     "delete_project",
+    "delete_project_readme",
     "delete_template",
     "delete_execution",
     "create_mission",

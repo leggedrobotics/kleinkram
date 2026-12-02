@@ -346,6 +346,21 @@ soon as the server accepted the copies. Ctrl+C stops the waiting (exit code 130)
 reached while waiting, the command fails with the ids of the copies; they continue on the server, so check them with
 `klein file info` instead of copying again.
 
+#### Project README
+
+The README of a project is shown on its **Project Info** tab. It is written in Markdown and can have up to 262,144 characters.
+
+```bash
+klein project readme set testProject README.md         # replaces the current one
+./make_overview.sh | klein project readme set testProject -   # from stdin
+klein project readme show testProject
+klein project readme show testProject > README.md
+klein project readme delete testProject
+```
+
+`show` renders the README in a terminal and prints the raw Markdown if the output is piped. It exits with code 1 if the
+project has no README. `klein download` does not download the README of the project.
+
 ### Running a Python Script as an Action
 
 Use `klein action run-script` to run a single `.py` file on a mission without building or pushing a Docker image. The
