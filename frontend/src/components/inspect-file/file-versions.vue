@@ -553,4 +553,24 @@ const download = async (version: FileVersionDto): Promise<void> => {
         text-align: left;
     }
 }
+
+/*
+ * Small phones: next to the three round buttons, a tag such as "Kept forever"
+ * no longer fits on the first line, and tags don't wrap. Give them a line of
+ * their own.
+ */
+@media (max-width: 399px) {
+    .version-row__tags {
+        grid-row: 2;
+        grid-column: 2 / -1;
+    }
+
+    .version-row__meta {
+        grid-row: 3;
+    }
+
+    .version-row__by {
+        grid-row: 4;
+    }
+}
 </style>
