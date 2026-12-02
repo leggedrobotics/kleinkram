@@ -334,4 +334,75 @@ describe('Project Access End Date', () => {
         const project = await request(guest, 'GET', `/projects/${projectUuid}`);
         expect(project.status).toBe(200);
     });
+
+    test('should let a writer add a user again whose delete access ended', async () => {
+        const { owner, writer, guest, projectUuid, guestGroup } =
+            await setupProject();
+
+        const entries = await getProjectAccess(owner, projectUuid);
+        const promote = await request(
+            owner,
+            'POST',
+            `/projects/${projectUuid}/access`,
+            withEntry(entries, guestGroup.uuid, {
+                rights: AccessGroupRights.DELETE,
+                expirationDate: inDays(1),
+            }),
+        );
+        expect(promote.status).toBe(201);
+        await endAccess(projectUuid, guestGroup.uuid);
+
+        // the ended delete entry gives no rights, so the writer only needs
+        // the rights it adds
+        const response = await request(
+            writer,
+            'POST',
+            `/projects/${projectUuid}/users`,
+            { userUuid: guest.uuid, rights: AccessGroupRights.READ },
+        );
+
+        expect(response.status).toBe(201);
+        const access = await storedAccess(projectUuid, guestGroup.uuid);
+        expect(access?.rights).toBe(AccessGroupRights.READ);
+        expect(access?.expirationDate).toBeNull();
+    });
+
+    test('should not delete a group if the other delete entries end', async () => {
+        const { owner, projectUuid, ownerGroup } = await setupProject();
+        const created = await request(owner, 'POST', '/access-groups', {
+            name: 'lasting-owners',
+        });
+        const group = (await created.json()) as { uuid: string };
+        const groupUuid = group.uuid;
+
+        // the new group becomes the only owner without an end date
+        const entries = await getProjectAccess(owner, projectUuid);
+        const handover = await request(
+            owner,
+            'POST',
+            `/projects/${projectUuid}/access`,
+            [
+                ...withEntry(entries, ownerGroup.uuid, {
+                    expirationDate: inDays(30),
+                }),
+                {
+                    uuid: groupUuid,
+                    name: 'lasting-owners',
+                    type: AccessGroupType.CUSTOM,
+                    memberCount: 1,
+                    rights: AccessGroupRights.DELETE,
+                },
+            ],
+        );
+        expect(handover.status).toBe(201);
+
+        const response = await request(
+            owner,
+            'DELETE',
+            `/access-groups/${groupUuid}`,
+        );
+
+        expect(response.status).toBe(409);
+        expect(await storedAccess(projectUuid, groupUuid)).not.toBeNull();
+    });
 });

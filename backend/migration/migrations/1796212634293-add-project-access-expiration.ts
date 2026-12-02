@@ -17,7 +17,7 @@ export class AddProjectAccessExpiration1796212634293 implements MigrationInterfa
         await queryRunner.query(
             `ALTER TABLE "project_access" ADD "expirationDate" TIMESTAMP`,
         );
-        await queryRunner.query(`CREATE VIEW "project_access_view_entity" AS 
+        await queryRunner.query(`CREATE VIEW "project_access_view_entity" AS
         SELECT
             "access"."projectuuid" AS "projectuuid",
             "access"."useruuid" AS "useruuid",

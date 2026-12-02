@@ -179,6 +179,14 @@ const hasEnded = (group: AccessRightRow): boolean =>
     isExpired(group.expirationDate);
 
 /** Asks for the end date; it is saved with the other changes */
+const isSameMinute = (
+    before: Date | null | undefined,
+    after: Date | null,
+): boolean => {
+    if (!before || !after) return !before && !after;
+    return formatDate(new Date(before)) === formatDate(after);
+};
+
 const pickEnd = (group: AccessRightRow): void => {
     $q.dialog({
         component: ExpirationDateDialog,
@@ -189,6 +197,11 @@ const pickEnd = (group: AccessRightRow): void => {
             untilText: 'Access until',
             okLabel: 'Done',
             action: (expirationDate: Date | null) => {
+                // the dialog works in minutes; keep the stored value if the
+                // date wasn't changed, so an ended entry isn't sent as a change
+                if (isSameMinute(group.expirationDate, expirationDate)) {
+                    return Promise.resolve();
+                }
                 emit('update-expiration', group, expirationDate);
                 return Promise.resolve();
             },

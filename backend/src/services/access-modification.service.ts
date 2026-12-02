@@ -187,7 +187,10 @@ export class AccessModificationService {
                 auth,
                 personalAccessGroup.uuid,
                 rights,
-                existingAccess?.rights,
+                // an ended entry gives no rights, so it is like a new one
+                existingAccess && !hasEnded(existingAccess)
+                    ? existingAccess.rights
+                    : undefined,
             );
 
             if (existingAccess) {
@@ -697,6 +700,7 @@ export class AccessModificationService {
             const remaining = await transaction.count(ProjectAccessEntity, {
                 where: {
                     rights: AccessGroupRights.DELETE,
+                    expirationDate: IsNull(),
                     project: { uuid: projectUuid },
                 },
             });
@@ -706,7 +710,7 @@ export class AccessModificationService {
                     select: { name: true },
                 });
                 throw new ConflictException(
-                    `"${accessGroup.name}" is the only group with delete rights on project "${project.name}". Give another group delete rights first.`,
+                    `"${accessGroup.name}" is the only group with delete rights that do not end on project "${project.name}". Give another group delete rights without an end date first.`,
                 );
             }
         }
