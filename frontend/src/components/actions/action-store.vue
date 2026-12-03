@@ -35,8 +35,9 @@
             <q-spinner color="primary" size="3em" />
         </div>
 
-        <q-table
+        <app-table
             v-else-if="filteredTemplates.length > 0"
+            table-id="action-templates"
             :rows="filteredTemplates"
             :columns="columns"
             row-key="uuid"
@@ -44,7 +45,6 @@
             bordered
             separator="none"
             virtual-scroll
-            :pagination="{ rowsPerPage: DEFAULT_PAGINATION_SIZE }"
             class="bg-white"
         >
             <template #body="props">
@@ -173,7 +173,7 @@
                     </q-td>
                 </q-tr>
             </template>
-        </q-table>
+        </app-table>
 
         <div v-else class="flex flex-center q-pa-xl text-grey col-grow">
             <div class="column items-center text-center">
@@ -206,10 +206,10 @@ import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-
 import ButtonGroup from 'components/buttons/button-group.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
+import AppTable from 'components/common/app-table.vue';
 import { Dialog, Notify } from 'quasar';
 import { useDeleteTemplate } from 'src/composables/use-action-mutations';
 import { useTemplateList } from 'src/composables/use-actions-queries';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 import DeleteActionTemplateDialog from 'src/dialogs/delete-action-template-dialog.vue';
 import {
     canCreateActionTemplate,

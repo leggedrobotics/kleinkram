@@ -85,9 +85,10 @@
             @clear="deselectAccessGroups"
         />
 
-        <q-table
+        <app-table
             v-model:pagination="pagination"
             v-model:selected="selectedAccessGroups"
+            table-id="access-groups"
             flat
             bordered
             wrap-cells
@@ -436,11 +437,12 @@
                     </q-btn>
                 </q-td>
             </template>
-        </q-table>
+        </app-table>
     </div>
 </template>
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query';
+import AppTable from 'components/common/app-table.vue';
 
 import { formatDate, isExpired } from 'src/services/date-formating';
 import { computed, Ref, ref, watch } from 'vue';
@@ -457,8 +459,9 @@ import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
-import { QTable, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
+import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 import {
     canCreateProject,
     usePermissionsQuery,
@@ -613,19 +616,18 @@ const pagination = ref({
     sortBy: 'name',
     descending: false,
     page: 1,
-    rowsPerPage: 30,
+    rowsPerPage: DEFAULT_PAGINATION_SIZE,
 });
-const accessGroupKey = computed(() => [
-    'accessGroups',
-    filterOptions.value,
-    pagination.value,
-]);
+const accessGroupKey = computed(() => ['accessGroups', filterOptions.value]);
+
+// The endpoints cannot sort, so the table sorts and pages on the client and
+// needs every matching group, not just the rows of the current page.
+const ALL_ACCESS_GROUPS = { skip: 0, take: 10_000 }; // the backend's MAX_TAKE
 
 const { data: foundAccessGroups, refetch } = useQuery<AccessGroupsDto>({
     queryKey: accessGroupKey,
     queryFn: () => {
-        const skip = (pagination.value.page - 1) * pagination.value.rowsPerPage;
-        const take = pagination.value.rowsPerPage;
+        const { skip, take } = ALL_ACCESS_GROUPS;
         return isMine.value
             ? listMyAccessGroups(filterOptions.value.search, skip, take)
             : searchAccessGroups(
