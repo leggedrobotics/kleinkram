@@ -9,6 +9,7 @@ import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/acc
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import { Notify } from 'quasar';
 import { canDeleteProject, usePermissionsQuery } from 'src/hooks/query-hooks';
+import { getErrorMessage } from 'src/services/error-handling';
 import { removeAccessGroupFromProject } from 'src/services/mutations/access';
 import { computed } from 'vue';
 
@@ -41,9 +42,9 @@ const { mutate: _removeProject } = useMutation({
             position: 'bottom',
         });
     },
-    onError: () => {
+    onError: (error: unknown) => {
         Notify.create({
-            message: `Error removing project from access group.`,
+            message: `Error removing project from access group: ${getErrorMessage(error)}`,
             color: 'negative',
             position: 'bottom',
         });
