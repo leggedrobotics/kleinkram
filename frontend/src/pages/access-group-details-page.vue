@@ -33,6 +33,21 @@
                         {{ accessGroup?.name ?? 'Loading...' }}
                     </h1>
                     <q-chip
+                        v-if="viewOnly"
+                        dense
+                        square
+                        size="sm"
+                        icon="sym_o_visibility"
+                        color="grey-3"
+                        text-color="grey-8"
+                        class="q-ma-none q-mt-xs text-weight-medium"
+                    >
+                        View only
+                        <q-tooltip class="bg-grey-9 text-body2">
+                            You are not a member of this group
+                        </q-tooltip>
+                    </q-chip>
+                    <q-chip
                         v-if="
                             accessGroup?.type === AccessGroupType.AFFILIATION &&
                             accessGroup?.emailPattern
@@ -150,7 +165,7 @@
                             bordered
                             class="ag-card"
                             :class="{ 'ag-card--selected': props.selected }"
-                            @click="() => rowClick(props.row.uuid)"
+                            @click="() => openProject(props.row.uuid)"
                         >
                             <q-card-section class="q-px-md q-py-sm">
                                 <div class="row items-center no-wrap">
@@ -168,8 +183,23 @@
                                     >
                                         <div
                                             class="text-weight-medium ellipsis"
+                                            :class="{
+                                                'text-grey-6': !canOpenProject(
+                                                    props.row.uuid,
+                                                ),
+                                            }"
                                         >
                                             {{ props.row.name }}
+                                            <q-icon
+                                                v-if="
+                                                    !canOpenProject(
+                                                        props.row.uuid,
+                                                    )
+                                                "
+                                                name="sym_o_lock"
+                                                size="16px"
+                                                aria-label="No access to this project"
+                                            />
                                         </div>
                                         <div
                                             class="text-caption text-grey-7 ellipsis"
@@ -194,9 +224,14 @@
                                                     v-ripple
                                                     style="width: 180px"
                                                     clickable
+                                                    :disable="
+                                                        !canOpenProject(
+                                                            props.row.uuid,
+                                                        )
+                                                    "
                                                     @click="
                                                         () =>
-                                                            rowClick(
+                                                            openProject(
                                                                 props.row.uuid,
                                                             )
                                                     "
@@ -283,6 +318,24 @@
                         class="checkbox-with-hitbox"
                     />
                 </template>
+                <template #body-cell-name="props">
+                    <q-td
+                        :props="props"
+                        :class="{
+                            'text-grey-6': !canOpenProject(props.row.uuid),
+                        }"
+                    >
+                        {{ props.value }}
+                        <q-icon
+                            v-if="!canOpenProject(props.row.uuid)"
+                            name="sym_o_lock"
+                            size="16px"
+                            class="q-ml-xs"
+                        >
+                            <q-tooltip>No access to this project</q-tooltip>
+                        </q-icon>
+                    </q-td>
+                </template>
                 <template #body-cell-project-action="props">
                     <q-td :props="props">
                         <q-btn
@@ -301,7 +354,12 @@
                                         v-ripple
                                         style="width: 180px"
                                         clickable
-                                        @click="() => rowClick(props.row.uuid)"
+                                        :disable="
+                                            !canOpenProject(props.row.uuid)
+                                        "
+                                        @click="
+                                            () => openProject(props.row.uuid)
+                                        "
                                     >
                                         <q-item-section>
                                             View Project Details
@@ -1235,6 +1293,20 @@ const currentUserCanEdit = computed(() => {
     );
 });
 
+/**
+ * Opened by someone who is neither a member nor allowed to edit it, e.g. from
+ * the list of all groups. The page then only shows what the list shows.
+ */
+const viewOnly = computed(() => {
+    if (accessGroup.value === undefined || currentUserCanEdit.value)
+        return false;
+    return !accessGroup.value.memberships.some(
+        (m) =>
+            m.user.uuid === user.data.value?.uuid &&
+            !isExpired(m.expirationDate),
+    );
+});
+
 // Adding a project to a group needs WRITE on that project
 // (CanWriteProject in the backend).
 const { data: permissions } = usePermissionsQuery();
@@ -1304,12 +1376,24 @@ const activeUserCols = computed(() =>
     $q.screen.sm ? userCols.filter((col) => col.name !== 'email') : userCols,
 );
 
-const rowClick = async (_uuid: string): Promise<void> => {
+/**
+ * Whether the user can open the project. Seeing a group does not mean seeing
+ * its projects: opening them would only end on the "No access" page.
+ */
+const canOpenProject = (projectUuid: string): boolean => {
+    if (permissions.value === undefined) return true;
+    if (permissions.value.role === UserRole.ADMIN) return true;
+    // READ is 0, so the rights alone cannot tell "read" from "none"
+    return permissions.value.projects.some(
+        (project) => project.uuid === projectUuid,
+    );
+};
+
+const openProject = async (projectUuid: string): Promise<void> => {
+    if (!canOpenProject(projectUuid)) return;
     await router.push({
         name: ROUTES.MISSIONS.routeName,
-        params: {
-            projectUuid: _uuid,
-        },
+        params: { projectUuid },
     });
 };
 

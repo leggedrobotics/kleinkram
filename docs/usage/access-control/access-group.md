@@ -4,7 +4,7 @@ The valid operations that can be performed on an access group are:
 
 | **Operation**  | **Description**                        | **Access Level**                                                                                                  |
 | -------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| view           | View the Access Group                  | <Any hint="Members of the group, and users who share a project with it" />                                        |
+| view           | View the Access Group                  | <Any hint="Members of the group, users who share a project with it, and users with create rights" />              |
 | create         | Create a new Access Group              | <Create hint="The create rights need to be from an affiliation group"/>                                           |
 | add user       | Add a user to Access Group             | <CanEdit/>                                                                                                        |
 | remove user    | Remove a user from the Access Group    | <CanEdit/>                                                                                                        |
@@ -16,6 +16,11 @@ You can add several users, or add the group to several projects, in one step. Kl
 if one user is already a member, or you lack the rights on one of the projects, nothing changes and the dialog shows
 the reason, so you can correct the selection and try again. One step takes at most 100 users or projects; the
 dialog stops at 100, so add those first and then the rest.
+
+Users with create rights can list all access groups (and all users) under **Access Control** and open each of them. A
+group you are not a member of is marked _View only_: you see its members and projects, but not the members' email
+addresses or the audit log. Projects of the group that you have no access to are shown with a lock and cannot be
+opened. The system group behind public projects cannot be opened.
 
 ## Group Types
 
