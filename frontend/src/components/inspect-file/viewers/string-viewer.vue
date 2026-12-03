@@ -7,20 +7,21 @@
                         {{ messages.length }} messages
                     </q-badge>
                     <q-badge
-                        v-if="
-                            messages.length > 0 &&
-                            parseContent(messages[0].data.data).isXml
-                        "
+                        v-if="entries[0]?.parsed.urdf"
+                        color="orange-1"
+                        text-color="orange-9"
+                    >
+                        URDF
+                    </q-badge>
+                    <q-badge
+                        v-else-if="entries[0]?.parsed.isXml"
                         color="orange-1"
                         text-color="orange-9"
                     >
                         XML
                     </q-badge>
                     <q-badge
-                        v-else-if="
-                            messages.length > 0 &&
-                            parseContent(messages[0].data.data).isJson
-                        "
+                        v-else-if="entries[0]?.parsed.isJson"
                         color="teal-1"
                         text-color="teal-9"
                     >
@@ -42,27 +43,33 @@
 
             <q-list separator>
                 <q-item
-                    v-for="(msg, idx) in messages"
+                    v-for="(entry, idx) in entries"
                     :key="idx"
                     class="q-py-sm"
                 >
                     <q-item-section>
                         <div class="column q-gutter-y-xs">
                             <div class="text-caption text-grey-6 font-mono">
-                                {{ formatTime(msg.logTime) }}
+                                {{ formatTime(entry.message.logTime) }}
                             </div>
 
+                            <UrdfView
+                                v-if="entry.parsed.urdf"
+                                :summary="entry.parsed.urdf"
+                                :formatted="entry.parsed.formatted"
+                                @copy="copyText"
+                            />
+
                             <div
-                                v-if="
-                                    parseContent(msg.data.data).isJson ||
-                                    parseContent(msg.data.data).isXml
+                                v-else-if="
+                                    entry.parsed.isJson || entry.parsed.isXml
                                 "
                             >
                                 <div
-                                    v-if="parseContent(msg.data.data).prefix"
+                                    v-if="entry.parsed.prefix"
                                     class="text-body2 text-grey-9 break-word q-mb-xs"
                                 >
-                                    {{ parseContent(msg.data.data).prefix }}
+                                    {{ entry.parsed.prefix }}
                                 </div>
 
                                 <div
@@ -70,7 +77,7 @@
                                     style="max-height: 300px"
                                 >
                                     <pre class="q-ma-none text-break">{{
-                                        parseContent(msg.data.data).formatted
+                                        entry.parsed.formatted
                                     }}</pre>
                                     <q-btn
                                         icon="sym_o_content_copy"
@@ -82,14 +89,11 @@
                                         class="absolute-top-right q-ma-xs bg-white"
                                         @click="
                                             () =>
-                                                copyText(
-                                                    parseContent(msg.data.data)
-                                                        .formatted,
-                                                )
+                                                copyText(entry.parsed.formatted)
                                         "
                                     >
                                         <q-tooltip>{{
-                                            parseContent(msg.data.data).isJson
+                                            entry.parsed.isJson
                                                 ? 'Copy JSON'
                                                 : 'Copy XML'
                                         }}</q-tooltip>
@@ -97,10 +101,10 @@
                                 </div>
 
                                 <div
-                                    v-if="parseContent(msg.data.data).suffix"
+                                    v-if="entry.parsed.suffix"
                                     class="text-body2 text-grey-9 break-word q-mt-xs"
                                 >
-                                    {{ parseContent(msg.data.data).suffix }}
+                                    {{ entry.parsed.suffix }}
                                 </div>
                             </div>
 
@@ -109,7 +113,7 @@
                                 v-else
                                 class="text-body2 text-grey-9 break-word"
                             >
-                                {{ getDisplayText(msg.data.data) }}
+                                {{ getDisplayText(entry.message.data.data) }}
                             </div>
                         </div>
                     </q-item-section>
@@ -140,9 +144,12 @@
 
 <script setup lang="ts">
 import { Notify, copyToClipboard as quasarCopy } from 'quasar';
-import { onMounted } from 'vue';
+import { computed, onMounted } from 'vue';
+import type { UrdfSummary } from '../../../utils/urdf';
+import { parseUrdf } from '../../../utils/urdf';
 import xmlFormat from '../../../utils/xml-formatter';
 import SmoothLoading from '../../common/smooth-loading.vue';
+import UrdfView from './urdf-view.vue';
 
 const properties = defineProps<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -167,6 +174,8 @@ interface ParsedContent {
     suffix: string;
     isJson: boolean;
     isXml: boolean;
+    /** Set when the XML is a URDF robot description. */
+    urdf?: UrdfSummary;
 }
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -281,6 +290,20 @@ const parseContent = (string_: string): ParsedContent => {
         };
     }
 };
+
+// Parsed once per message list; the template reads it many times per render.
+const entries = computed(() =>
+    properties.messages.map((message) => {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument
+        const parsed = parseContent(message.data.data);
+        const urdf = parsed.isXml
+            ? // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument
+              parseUrdf(message.data.data)
+            : undefined;
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        return { message, parsed: urdf ? { ...parsed, urdf } : parsed };
+    }),
+);
 
 // --- Truncation Logic ---
 const MAX_LENGTH = 300;
