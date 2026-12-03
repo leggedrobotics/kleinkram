@@ -11,6 +11,7 @@ import { DecodingStrategy } from './index';
 import {
     LogMessage,
     MessageSink,
+    OpenProgress,
     ReadOptions,
     STANDARD_ROS2_DEFINITIONS,
     YieldBudget,
@@ -23,9 +24,12 @@ export class Db3Strategy extends DecodingStrategy {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private decoders = new Map<string, any>(); // key: topic_type
 
-    async init(httpReader: UniversalHttpReader): Promise<void> {
+    async init(
+        httpReader: UniversalHttpReader,
+        onProgress?: OpenProgress,
+    ): Promise<void> {
         // sql.js requires the whole file in memory
-        const data = await httpReader.read(0n, BigInt(httpReader.sizeBytes));
+        const data = await readWhole(httpReader, onProgress);
 
         const SQL = await initSqlJs({
             // sql.js default; required by @types/sql.js >= 1.16
@@ -37,36 +41,44 @@ export class Db3Strategy extends DecodingStrategy {
 
         this.db = new SQL.Database(data);
 
-        // Try to load definitions from 'schemas' table if it exists
+        // rosbag2 from Iron on stores each topic type's definition in
+        // `message_definitions`; older files have none, and the decoder
+        // falls back to STANDARD_ROS2_DEFINITIONS.
+        this.loadDefinitions(
+            "SELECT topic_type AS name, encoded_message_definition AS data FROM message_definitions WHERE encoding = 'ros2msg'",
+        );
+        // Files written by other tools may keep them in `schemas`
+        this.loadDefinitions('SELECT name, data FROM schemas');
+    }
+
+    /** Parse the definitions a query returns as `name` and `data` rows. */
+    private loadDefinitions(query: string): void {
+        if (!this.db) return;
+        let statement;
         try {
-            const schemasStmt = this.db.prepare(
-                'SELECT name, data FROM schemas',
-            );
-            while (schemasStmt.step()) {
-                const row = schemasStmt.getAsObject();
-                const name = row.name as string;
-
-                // eslint-disable-next-line @typescript-eslint/naming-convention
-                const row_data = row.data as string;
-
-                if (name && row_data) {
-                    try {
-                        const parsedDefs = parseMessageDefer(row_data, {
-                            ros2: true,
-                        });
-                        this.definitions.set(name, parsedDefs);
-                    } catch (error) {
-                        console.warn(
-                            `Failed to parse schema definition for ${name}`,
-                            error,
-                        );
-                    }
-                }
-            }
-            schemasStmt.free();
+            statement = this.db.prepare(query);
         } catch {
-            // schemas table might not exist, which is standard for rosbag2
+            // The table does not exist in this file
+            return;
         }
+        while (statement.step()) {
+            const row = statement.getAsObject();
+            const name = row.name as string;
+            const definition = row.data as string;
+            if (!name || !definition || this.definitions.has(name)) continue;
+            try {
+                this.definitions.set(
+                    name,
+                    parseMessageDefer(definition, { ros2: true }),
+                );
+            } catch (error) {
+                console.warn(
+                    `Failed to parse the definition of ${name}`,
+                    error,
+                );
+            }
+        }
+        statement.free();
     }
 
     async getMessages(
@@ -240,4 +252,37 @@ export class Db3Strategy extends DecodingStrategy {
         stmt.free();
         return schemas.join(';\n\n');
     }
+}
+
+/** Size of the range requests a `.db3` is downloaded in. */
+const READ_CHUNK_BYTES = 8 * 1024 * 1024;
+/** Range requests in flight at once. */
+const READ_PARALLEL = 4;
+
+/**
+ * Download the whole file in chunks, reporting the bytes received, so the
+ * preview can say how far a large `.db3` is.
+ */
+async function readWhole(
+    reader: UniversalHttpReader,
+    onProgress?: OpenProgress,
+): Promise<Uint8Array> {
+    const total = reader.sizeBytes;
+    const data = new Uint8Array(total);
+    let loaded = 0;
+    onProgress?.(0, total);
+    let next = 0;
+    const worker = async (): Promise<void> => {
+        while (next < total) {
+            const offset = next;
+            const length = Math.min(READ_CHUNK_BYTES, total - offset);
+            next += length;
+            const chunk = await reader.read(BigInt(offset), BigInt(length));
+            data.set(chunk.subarray(0, length), offset);
+            loaded += length;
+            onProgress?.(loaded, total);
+        }
+    };
+    await Promise.all(Array.from({ length: READ_PARALLEL }, () => worker()));
+    return data;
 }

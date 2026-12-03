@@ -1,16 +1,116 @@
 <template>
-    <div class="grid-map-viewer">
-        <div class="bg-white rounded-borders border-color q-pa-md">
-            <div class="row justify-between items-center q-mb-md">
-                <div class="row items-center q-gutter-x-sm">
-                    <q-badge color="grey-3" text-color="black">
-                        <q-icon name="sym_o_layers" size="xs" class="q-mr-xs" />
-                        {{ layers.length }} Layers
-                    </q-badge>
-                    <q-badge color="deep-purple-1" text-color="deep-purple-9">
-                        {{ info.resolution?.toFixed(3) }}m Res
-                    </q-badge>
+    <div class="grid-map-viewer bg-white rounded-borders q-pa-md">
+        <div class="row q-col-gutter-lg">
+            <div class="col-12 col-md-7">
+                <div
+                    class="row items-center justify-between no-wrap q-mb-sm grid-map-viewer__toolbar"
+                >
+                    <q-btn-toggle
+                        v-if="layers.length > 0"
+                        v-model="selectedLayer"
+                        :options="layerOptions"
+                        unelevated
+                        no-caps
+                        dense
+                        padding="2px 12px"
+                        toggle-color="dark"
+                        class="grid-map-viewer__layers"
+                    />
+                    <q-skeleton
+                        v-else
+                        type="QBtn"
+                        width="220px"
+                        height="26px"
+                    />
                 </div>
+
+                <div class="grid-map-viewer__map">
+                    <canvas
+                        v-if="image"
+                        ref="canvasReference"
+                        class="grid-map-viewer__canvas"
+                        :aria-label="`Layer ${selectedLayer}`"
+                    ></canvas>
+                    <div
+                        v-else-if="loading"
+                        class="column flex-center text-grey-8 text-body2"
+                    >
+                        <q-spinner size="2em" color="grey-8" :thickness="3" />
+                        <div class="q-mt-md">{{ loading.label }}</div>
+                        <q-linear-progress
+                            v-if="loading.fraction !== null"
+                            :value="loading.fraction"
+                            color="grey-9"
+                            track-color="grey-4"
+                            rounded
+                            class="q-mt-sm"
+                            style="width: 160px; height: 3px"
+                        />
+                    </div>
+                    <div v-else class="text-grey-7 text-body2">
+                        No data in this layer
+                    </div>
+                </div>
+
+                <div
+                    v-if="image && image.min !== null && image.max !== null"
+                    class="row items-center no-wrap q-mt-sm text-caption text-grey-8 grid-map-viewer__legend"
+                >
+                    <span>{{
+                        formatValue(image.min, image.min, image.max)
+                    }}</span>
+                    <div
+                        class="col q-mx-sm grid-map-viewer__ramp"
+                        :style="{ background: TURBO_GRADIENT }"
+                    ></div>
+                    <span>{{
+                        formatValue(image.max, image.min, image.max)
+                    }}</span>
+                    <span
+                        v-if="image.known < 1"
+                        class="row items-center no-wrap q-ml-md"
+                    >
+                        <span class="grid-map-viewer__swatch q-mr-xs"></span>
+                        no data
+                    </span>
+                </div>
+
+                <PlaybackControls
+                    v-if="messages.length > 1"
+                    v-model="currentIndex"
+                    class="q-mt-sm"
+                    :max="messages.length - 1"
+                    :is-playing="isPlaying"
+                    @toggle="togglePlay"
+                    @next="nextStep"
+                    @prev="previousStep"
+                />
+            </div>
+
+            <div class="col-12 col-md-5">
+                <!-- Not a <table>: the topic table's cell styles would apply -->
+                <dl class="q-ma-none grid-map-viewer__facts">
+                    <div
+                        v-for="fact in facts"
+                        :key="fact.label"
+                        class="row no-wrap justify-between q-gutter-x-md"
+                    >
+                        <dt>{{ fact.label }}</dt>
+                        <dd class="q-ma-none">{{ fact.value }}</dd>
+                    </div>
+                </dl>
+            </div>
+        </div>
+
+        <q-expansion-item
+            v-if="hasMessage"
+            dense
+            dense-toggle
+            label="Message fields"
+            header-class="text-grey-8 q-px-none"
+            class="q-mt-md grid-map-viewer__fields"
+        >
+            <div class="relative-position">
                 <q-btn
                     icon="sym_o_content_copy"
                     flat
@@ -18,168 +118,63 @@
                     dense
                     size="sm"
                     color="grey-7"
-                    @click="copyRaw"
+                    class="absolute-top-right q-ma-xs"
+                    @click="copyFields"
                 >
                     <q-tooltip>Copy JSON</q-tooltip>
                 </q-btn>
+                <pre
+                    class="q-ma-none q-pa-sm bg-grey-1 rounded-borders text-code"
+                    >{{ fieldsJson }}</pre>
             </div>
-
-            <div class="row q-col-gutter-md">
-                <!-- Info Panel -->
-                <div class="col-12 col-md-4">
-                    <div class="text-subtitle2 q-mb-sm text-grey-8">
-                        Grid Map Info
-                    </div>
-                    <q-list dense bordered separator class="rounded-borders">
-                        <q-item>
-                            <q-item-section>Frame ID</q-item-section>
-                            <q-item-section side>{{
-                                info.header?.frame_id || '-'
-                            }}</q-item-section>
-                        </q-item>
-                        <q-item>
-                            <q-item-section>Resolution</q-item-section>
-                            <q-item-section side
-                                >{{ info.resolution }} m</q-item-section
-                            >
-                        </q-item>
-                        <q-item>
-                            <q-item-section>Size (LxW)</q-item-section>
-                            <q-item-section side>
-                                {{ info.length_x?.toFixed(2) }} x
-                                {{ info.length_y?.toFixed(2) }} m
-                            </q-item-section>
-                        </q-item>
-                        <q-item>
-                            <q-item-section>Position</q-item-section>
-                            <q-item-section side class="text-caption">
-                                [{{ info.pose?.position?.x?.toFixed(2) }},
-                                {{ info.pose?.position?.y?.toFixed(2) }},
-                                {{ info.pose?.position?.z?.toFixed(2) }}]
-                            </q-item-section>
-                        </q-item>
-                    </q-list>
-                </div>
-
-                <!-- Layers List -->
-                <div class="col-12 col-md-8">
-                    <div class="row items-center justify-between q-mb-sm">
-                        <div class="text-subtitle2 text-grey-8">Layers</div>
-                        <q-select
-                            v-model="selectedLayer"
-                            :options="layers"
-                            dense
-                            outlined
-                            options-dense
-                            label="Preview Layer"
-                            class="col-6"
-                        />
-                    </div>
-
-                    <div class="row q-gutter-sm q-mb-md">
-                        <q-chip
-                            v-for="layer in layers"
-                            :key="layer"
-                            :color="
-                                layer === selectedLayer ? 'primary' : 'grey-3'
-                            "
-                            :text-color="
-                                layer === selectedLayer ? 'white' : 'black'
-                            "
-                            icon="sym_o_layers"
-                            size="sm"
-                            clickable
-                            @click="() => selectLayer(layer)"
-                        >
-                            {{ layer }}
-                        </q-chip>
-                    </div>
-
-                    <!-- Canvas Preview -->
-                    <div
-                        class="bg-grey-2 rounded-borders flex flex-center q-pa-sm"
-                        style="min-height: 200px"
-                    >
-                        <canvas
-                            ref="canvasReference"
-                            style="
-                                max-width: 100%;
-                                max-height: 300px;
-                                image-rendering: pixelated;
-                            "
-                        ></canvas>
-                    </div>
-
-                    <!-- Playback Controls -->
-                    <div v-if="messages.length > 1" class="q-mt-md">
-                        <PlaybackControls
-                            v-model="currentIndex"
-                            :max="messages.length - 1"
-                            :is-playing="isPlaying"
-                            @toggle="togglePlay"
-                            @next="nextStep"
-                            @prev="previousStep"
-                        />
-                    </div>
-
-                    <div v-if="basicLayers.length > 0" class="q-mt-md">
-                        <div class="text-caption text-grey-7 q-mb-xs">
-                            Basic Layers
-                        </div>
-                        <div class="row q-gutter-sm">
-                            <q-chip
-                                v-for="layer in basicLayers"
-                                :key="layer"
-                                outline
-                                color="secondary"
-                                size="sm"
-                            >
-                                {{ layer }}
-                            </q-chip>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="q-mt-lg">
-                <div class="text-subtitle2 q-mb-sm">Latest Message Data</div>
-                <div class="bg-grey-1 q-pa-sm rounded-borders text-code">
-                    <pre class="q-ma-none" style="overflow-x: auto">{{
-                        latestMessageJson
-                    }}</pre>
-                </div>
-            </div>
-        </div>
+        </q-expansion-item>
     </div>
 </template>
 
 <script setup lang="ts">
 import { Notify, copyToClipboard as quasarCopy } from 'quasar';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import type { GridMapLayer } from './grid-map';
+import { formatValue, layerImage, TURBO_GRADIENT } from './grid-map';
+import type { LoadingProgress } from './loading-progress';
 import PlaybackControls from './playback-controls.vue';
 
+interface GridMapMessage {
+    header?: { frame_id?: string };
+    info?: {
+        resolution?: number;
+        length_x?: number;
+        length_y?: number;
+        pose?: { position?: { x?: number; y?: number; z?: number } };
+    };
+    layers?: string[];
+    basic_layers?: string[];
+    data?: GridMapLayer[];
+    outer_start_index?: number;
+    inner_start_index?: number;
+}
+
 const properties = defineProps<{
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    messages: any[];
+    messages: { data?: GridMapMessage }[];
     totalCount: number;
     topicName: string;
+    /** Set while the first message loads. */
+    loading?: LoadingProgress;
 }>();
 
-// --- Playback State ---
+// --- Playback ---
 const currentIndex = ref(0);
 const isPlaying = ref(false);
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let intervalId: any = null;
+let intervalId: ReturnType<typeof setInterval> | undefined;
 
-// Initialize index to last message when messages change (if not playing)
+// Follow the newest message unless the user moved away from it
 watch(
     () => properties.messages.length,
-    (newLength, oldLength) => {
+    (newLength, previous = 0) => {
         if (
             newLength > 0 &&
-            (oldLength === 0 || !isPlaying.value) && // If it's the first load or we are just viewing the latest, update index
-            (currentIndex.value === (oldLength ?? 0) - 1 ||
-                (oldLength ?? 0) === 0)
+            (previous === 0 ||
+                (!isPlaying.value && currentIndex.value === previous - 1))
         ) {
             currentIndex.value = newLength - 1;
         }
@@ -187,226 +182,252 @@ watch(
     { immediate: true },
 );
 
-const currentMessage = computed(
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-    () => properties.messages[currentIndex.value] ?? {},
+const message = computed<GridMapMessage | undefined>(
+    () => properties.messages[currentIndex.value]?.data,
 );
-// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
-const info = computed(() => currentMessage.value.data?.info ?? {});
-// eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
-const layers = computed(() => currentMessage.value.data?.layers ?? []);
-const basicLayers = computed(
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
-    () => currentMessage.value.data?.basic_layers ?? [],
+const hasMessage = computed(() => message.value !== undefined);
+const layers = computed(() => message.value?.layers ?? []);
+const layerOptions = computed(() =>
+    layers.value.map((layer) => ({ label: layer, value: layer })),
 );
 
-const latestMessageJson = computed(() => {
-    if (properties.messages.length === 0) return '{}';
-
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const message = properties.messages.at(-1);
-    // Create a shallow copy to modify for display
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const displayMessage = { ...message };
-
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    if (displayMessage.data?.data) {
-        // Truncate data arrays in the display copy
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-        displayMessage.data = { ...displayMessage.data };
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-        displayMessage.data.data = displayMessage.data.data.map(
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-return
-            (layer: any) => ({
-                ...layer,
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/restrict-template-expressions
-                data: `[Array(${layer.data?.length ?? 0}) - Truncated]`,
-            }),
-        );
-    }
-
-    // Format BigInts for JSON stringify
-    return JSON.stringify(
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-        displayMessage.data ?? {},
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-        (_, v) => (typeof v === 'bigint' ? v.toString() : v),
-        2,
-    );
-});
-
-const selectedLayer = ref<string>('');
-const canvasReference = ref<HTMLCanvasElement | null>(null);
-
-// Initialize selected layer
+const selectedLayer = ref('');
 watch(
     layers,
-    (newLayers) => {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-        if (newLayers.length > 0 && !selectedLayer.value) {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            selectedLayer.value = newLayers[0];
+    (names) => {
+        const first = names[0];
+        if (first !== undefined && !names.includes(selectedLayer.value)) {
+            selectedLayer.value = first;
         }
     },
     { immediate: true },
 );
 
-// Render map when layer or message changes
+const image = computed(() => {
+    const current = message.value;
+    if (!current) return null;
+    const layer = current.data?.[layers.value.indexOf(selectedLayer.value)];
+    if (!layer) return null;
+    return layerImage(
+        layer,
+        current.outer_start_index ?? 0,
+        current.inner_start_index ?? 0,
+    );
+});
+
+const canvasReference = ref<HTMLCanvasElement | null>(null);
 watch(
-    [selectedLayer, currentMessage],
-    () => {
-        renderMap();
+    [image, canvasReference],
+    ([current, canvas]) => {
+        if (!current || !canvas) return;
+        canvas.width = current.cols;
+        canvas.height = current.rows;
+        canvas
+            .getContext('2d')
+            ?.putImageData(
+                new ImageData(
+                    current.pixels as Uint8ClampedArray<ArrayBuffer>,
+                    current.cols,
+                    current.rows,
+                ),
+                0,
+                0,
+            );
     },
     { flush: 'post' },
 );
 
-// eslint-disable-next-line complexity
-function renderMap() {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    if (!canvasReference.value || !currentMessage.value.data) return;
+// --- Facts ---
+const metres = (value: number | undefined, digits = 2): string =>
+    value === undefined ? '–' : `${value.toFixed(digits)} m`;
 
-    const context = canvasReference.value.getContext('2d');
-    if (!context) return;
+const orDash = (value: string | undefined): string =>
+    value === undefined || value === '' ? '–' : value;
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-    const layerIndex = layers.value.indexOf(selectedLayer.value);
-    if (layerIndex === -1) return;
-
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    const gridData = currentMessage.value.data.data[layerIndex];
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    if (!gridData?.data) return;
-
-    // Calculate dimensions
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    const resolution = info.value.resolution ?? 0.1;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const rawWidth = Math.round((info.value.length_x ?? 10) / resolution);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const rawHeight = Math.round((info.value.length_y ?? 10) / resolution);
-
-    // Subsampling Logic: Limit to max 200x200
-    const MAX_DIM = 200;
-    let width = rawWidth;
-    let height = rawHeight;
-    let scale = 1;
-
-    if (width > MAX_DIM || height > MAX_DIM) {
-        scale = Math.min(MAX_DIM / width, MAX_DIM / height);
-        width = Math.round(rawWidth * scale);
-        height = Math.round(rawHeight * scale);
-    }
-
-    // Resize canvas
-    canvasReference.value.width = width;
-    canvasReference.value.height = height;
-
-    // Find min/max for normalization
-    let min = Infinity;
-    let max = -Infinity;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    const data = gridData.data;
-    for (const value of data) {
-        if (!Number.isNaN(value) && Number.isFinite(value)) {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            if (value < min) min = value;
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            if (value > max) max = value;
-        }
-    }
-
-    // Draw
-    const imgData = context.createImageData(width, height);
-    const range = max - min || 1;
-
-    // We need to sample the raw data to the new resolution
-    // Simple nearest neighbor or stepping
-    const stepX = rawWidth / width;
-    const stepY = rawHeight / height;
-
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            // Map to raw coordinates
-            const rawX = Math.floor(x * stepX);
-            const rawY = Math.floor(y * stepY);
-            const rawIndex = rawY * rawWidth + rawX; // Assuming row-major
-
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = data[rawIndex];
-            let color = 0; // Black for NaN/Infinity
-
-            if (!Number.isNaN(value) && Number.isFinite(value)) {
-                const norm = (value - min) / range;
-                color = Math.floor(norm * 255);
-            }
-
-            const index = (y * width + x) * 4;
-            imgData.data[index] = color; // R
-            imgData.data[index + 1] = color; // G
-            imgData.data[index + 2] = color; // B
-            imgData.data[index + 3] = 255; // Alpha
-        }
-    }
-
-    context.putImageData(imgData, 0, 0);
+function sizeOf(info: GridMapMessage['info']): string | undefined {
+    if (info?.length_x === undefined || info.length_y === undefined) return;
+    return `${info.length_x.toFixed(2)} × ${info.length_y.toFixed(2)} m`;
 }
 
-// --- Playback Controls ---
-const togglePlay = (): void => {
+function cellsOf(current: GridMapMessage | undefined): string | undefined {
+    const dims = current?.data?.[0]?.layout?.dim;
+    if (dims?.length !== 2) return;
+    return `${String(dims[1]?.size ?? 0)} × ${String(dims[0]?.size ?? 0)}`;
+}
+
+function centerOf(info: GridMapMessage['info']): string | undefined {
+    const position = info?.pose?.position;
+    if (!position) return;
+    return [position.x, position.y, position.z]
+        .map((value) => (value ?? 0).toFixed(2))
+        .join(', ');
+}
+
+const facts = computed(() => {
+    const current = message.value;
+    const info = current?.info;
+    const known = image.value?.known;
+    return [
+        { label: 'Frame', value: orDash(current?.header?.frame_id) },
+        {
+            label: 'Resolution',
+            value: metres(info?.resolution, resolutionDigits(info?.resolution)),
+        },
+        { label: 'Size', value: orDash(sizeOf(info)) },
+        { label: 'Cells', value: orDash(cellsOf(current)) },
+        { label: 'Center', value: orDash(centerOf(info)) },
+        {
+            label: 'With data',
+            value: orDash(
+                known === undefined
+                    ? undefined
+                    : `${String(Math.round(known * 100))} %`,
+            ),
+        },
+        {
+            label: 'Basic layers',
+            value: orDash(current?.basic_layers?.join(', ')),
+        },
+    ];
+});
+
+function resolutionDigits(resolution: number | undefined): number {
+    if (!resolution) return 2;
+    return Math.min(4, Math.max(2, 1 - Math.floor(Math.log10(resolution))));
+}
+
+// --- Message fields ---
+// The layers' values are summarised: a 200 × 200 map is 40 000 numbers each.
+const fieldsJson = computed(() => {
+    const current = message.value;
+    if (!current) return '';
+    const summary = {
+        ...current,
+        data: current.data?.map((layer, index) => ({
+            layer: current.layers?.[index],
+            layout: layer.layout,
+            data: `Float32[${String(layer.data?.length ?? 0)}]`,
+        })),
+    };
+    return JSON.stringify(
+        summary,
+        (_, value: unknown) =>
+            typeof value === 'bigint' ? value.toString() : value,
+        2,
+    );
+});
+
+async function copyFields(): Promise<void> {
+    await quasarCopy(fieldsJson.value);
+    Notify.create({ message: 'Copied', color: 'positive', timeout: 1000 });
+}
+
+// --- Playback controls ---
+function step(direction: number): void {
+    const count = properties.messages.length;
+    if (count === 0) return;
+    currentIndex.value = (currentIndex.value + direction + count) % count;
+}
+
+function togglePlay(): void {
     isPlaying.value = !isPlaying.value;
+    clearInterval(intervalId);
     if (isPlaying.value) {
         intervalId = setInterval(() => {
             step(1);
-        }, 100); // 10 FPS
-    } else {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-        clearInterval(intervalId);
+        }, 100);
     }
-};
-
-const step = (direction: number): void => {
-    let next = currentIndex.value + direction;
-    if (next >= properties.messages.length) {
-        next = 0; // Loop
-    } else if (next < 0) {
-        next = properties.messages.length - 1;
-    }
-    currentIndex.value = next;
-};
-
-onUnmounted(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-    clearInterval(intervalId);
-});
-
-async function copyRaw(): Promise<void> {
-    await quasarCopy(latestMessageJson.value);
-    Notify.create({
-        message: 'Data copied',
-        color: 'positive',
-        timeout: 1000,
-    });
 }
 
-function selectLayer(layer: string) {
-    selectedLayer.value = layer;
-}
-
-function nextStep() {
+function nextStep(): void {
     step(1);
 }
 
-function previousStep() {
+function previousStep(): void {
     step(-1);
 }
+
+onUnmounted(() => {
+    clearInterval(intervalId);
+});
 </script>
 
 <style scoped>
-.border-color {
+.grid-map-viewer__layers {
     border: 1px solid #e0e0e0;
+    flex-wrap: wrap;
 }
+
+.grid-map-viewer__map {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 320px;
+    padding: 8px;
+    border-radius: 4px;
+    /* Unknown cells are transparent and show this checkerboard */
+    background: repeating-conic-gradient(#ececec 0 25%, #f8f8f8 0 50%) 0 0 /
+        12px 12px;
+}
+
+.grid-map-viewer__canvas {
+    max-width: 100%;
+    max-height: 100%;
+    aspect-ratio: auto;
+    image-rendering: pixelated;
+    /* Scale the canvas up to fill the area, keeping its aspect ratio */
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.grid-map-viewer__legend {
+    font-variant-numeric: tabular-nums;
+}
+
+.grid-map-viewer__ramp {
+    height: 8px;
+    border-radius: 2px;
+}
+
+.grid-map-viewer__swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border: 1px solid #ccc;
+    background: repeating-conic-gradient(#ddd 0 25%, #fff 0 50%) 0 0 / 5px 5px;
+}
+
+.grid-map-viewer__facts {
+    font-size: 13px;
+}
+
+.grid-map-viewer__facts > div {
+    padding: 7px 0;
+    border-bottom: 1px solid #f0f0f0;
+}
+
+.grid-map-viewer__facts > div:last-child {
+    border-bottom: 0;
+}
+
+.grid-map-viewer__facts dd {
+    text-align: right;
+    color: #6b6b70;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
 .text-code {
     font-family: monospace;
     font-size: 11px;
+    overflow-x: auto;
+    max-height: 360px;
+}
+
+@media (max-width: 599px) {
+    .grid-map-viewer__map {
+        height: 240px;
+    }
 }
 </style>

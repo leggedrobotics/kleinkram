@@ -62,10 +62,10 @@ export function servePreview(endpoint: Endpoint): void {
         generation++;
     }
 
-    async function open({
-        url,
-        kind,
-    }: PreviewCalls['open']['params']): Promise<OpenedFile> {
+    async function open(
+        id: number,
+        { url, kind }: PreviewCalls['open']['params'],
+    ): Promise<OpenedFile> {
         // A new file: nothing of the previous one is wanted any more.
         close();
         const current = generation;
@@ -73,7 +73,16 @@ export function servePreview(endpoint: Endpoint): void {
         const reader = new UniversalHttpReader(url);
         await Promise.all([reader.init(), decompressors]);
         const opened = createStrategy(kind);
-        await opened.init(reader);
+        // Reported at most every 100 ms: each one is a task on the page.
+        let lastReport = 0;
+        await opened.init(reader, (loaded, total) => {
+            const now = performance.now();
+            if (loaded < total && now - lastReport < 100) return;
+            lastReport = now;
+            if (current === generation) {
+                post({ type: 'progress', id, loaded, total });
+            }
+        });
         if (current !== generation) {
             throw new Error('Another file was opened in the meantime');
         }
@@ -148,7 +157,7 @@ export function servePreview(endpoint: Endpoint): void {
     ): Promise<{ value: unknown; transfer: Transferable[] }> {
         switch (request.call) {
             case 'open': {
-                const value = await open(request.params);
+                const value = await open(request.id, request.params);
                 const transfer: Transferable[] = [];
                 for (const model of Object.values(value.sampleCostModels)) {
                     if (model) transfer.push(...costModelBuffers(model));

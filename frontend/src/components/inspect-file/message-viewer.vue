@@ -37,18 +37,50 @@
             <q-icon name="sym_o_error" /> Failed to load: {{ error }}
         </div>
 
+        <!-- Viewers that draw their own loading layout get the label -->
+        <component
+            :is="activeComponent"
+            v-else-if="isLoading && !hasData && ownsLoadingState"
+            :messages="[]"
+            :topic-name="topicName"
+            :total-count="totalCount"
+            :loading="loadingProgress"
+        />
+
         <div
             v-else-if="isLoading && !hasData"
             class="column flex-center q-pa-lg text-grey-7 bg-white rounded-borders"
             style="min-height: 200px"
         >
-            <q-spinner-dots size="3em" color="primary" />
-            <div class="text-subtitle1 q-mt-md">
-                Fetching {{ messageType }}...
+            <q-spinner size="2em" color="grey-8" :thickness="3" />
+            <div class="text-body2 q-mt-md">{{ loadingProgress.label }}</div>
+            <q-linear-progress
+                v-if="loadingProgress.fraction !== null"
+                :value="loadingProgress.fraction"
+                color="grey-9"
+                track-color="grey-3"
+                rounded
+                class="q-mt-sm"
+                style="width: 160px; height: 3px"
+            />
+        </div>
+
+        <div v-else-if="undecoded" class="bg-white rounded-borders q-pa-md">
+            <div
+                class="row no-wrap items-start q-gutter-x-sm q-pa-sm rounded-borders bg-amber-1 text-amber-10"
+            >
+                <q-icon name="sym_o_warning" size="sm" />
+                <div>
+                    <div>No definition for {{ messageType }} in this file</div>
+                    <div class="text-caption">
+                        Showing the raw bytes ·
+                        {{ formatSize(undecoded.length, 1000, 1) }} per message
+                    </div>
+                </div>
             </div>
-            <div class="text-caption q-mt-xs">
-                Loaded {{ messages.length }} / {{ totalCount }} messages
-            </div>
+            <pre class="q-mt-sm q-mb-none text-grey-8 raw-bytes">{{
+                hexDump(undecoded)
+            }}</pre>
         </div>
 
         <div v-else-if="hasData || isLoading" class="relative-position">
@@ -114,12 +146,15 @@
 </template>
 
 <script setup lang="ts">
+import type { OpenProgressState } from 'src/composables/use-rosmsg-preview';
+import { formatSize } from 'src/services/general-formatting';
 import { computed, onErrorCaptured, ref, watch } from 'vue';
 import {
     detectPreviewType,
     getViewerComponent,
     PreviewType,
 } from '../../services/message-factory';
+import type { LoadingProgress } from './viewers/loading-progress';
 
 const properties = defineProps<{
     topicName: string;
@@ -137,6 +172,8 @@ const properties = defineProps<{
     canRefine?: boolean;
     /** Messages of the topic in the recording, loaded or not */
     topicMessageCount?: number;
+    /** Download progress while a file that is read whole opens. */
+    openProgress?: OpenProgressState | null;
 }>();
 
 const emit = defineEmits([
@@ -161,6 +198,55 @@ const currentPreviewType = computed(() => {
 const activeComponent = computed(() => {
     return getViewerComponent(currentPreviewType.value);
 });
+
+/** Viewers that show their own layout while the first message loads. */
+const VIEWERS_WITH_LOADING_STATE = new Set<PreviewType>([PreviewType.GRID_MAP]);
+const ownsLoadingState = computed(() =>
+    VIEWERS_WITH_LOADING_STATE.has(currentPreviewType.value),
+);
+
+const loadingProgress = computed<LoadingProgress>(() => {
+    const progress = properties.openProgress;
+    if (progress && progress.total > 0 && progress.loaded < progress.total) {
+        return {
+            label: `Reading file · ${formatSize(progress.loaded, 1000, 1)} of ${formatSize(progress.total, 1000, 1)}`,
+            fraction: progress.loaded / progress.total,
+        };
+    }
+    return { label: 'Loading messages', fraction: null };
+});
+
+/** A message the file has no definition for stays a byte array. */
+const undecoded = computed<Uint8Array | null>(() => {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+    const sample = properties.messages[0]?.data;
+    return sample instanceof Uint8Array ? sample : null;
+});
+
+const HEX_DUMP_BYTES = 256;
+
+function hexDump(bytes: Uint8Array): string {
+    const lines: string[] = [];
+    const shown = bytes.subarray(0, HEX_DUMP_BYTES);
+    for (let offset = 0; offset < shown.length; offset += 16) {
+        const row = shown.subarray(offset, offset + 16);
+        const hex = [...row]
+            .map((byte) => byte.toString(16).padStart(2, '0'))
+            .join(' ');
+        const text = [...row]
+            .map((byte) =>
+                byte >= 0x20 && byte < 0x7f ? String.fromCodePoint(byte) : '.',
+            )
+            .join('');
+        lines.push(
+            `${offset.toString(16).padStart(4, '0')}  ${hex.padEnd(47)}  ${text}`,
+        );
+    }
+    if (bytes.length > HEX_DUMP_BYTES) {
+        lines.push(`… ${String(bytes.length - HEX_DUMP_BYTES)} more bytes`);
+    }
+    return lines.join('\n');
+}
 const fallbackComponent = getViewerComponent(PreviewType.JSON);
 
 // --- Error Boundary ---
@@ -211,6 +297,12 @@ const emitPausePreview = (): void => {
 <style scoped>
 .message-viewer {
     min-width: 0;
+}
+
+.raw-bytes {
+    font-family: monospace;
+    font-size: 11px;
+    overflow-x: auto;
 }
 
 @media (max-width: 599px) {

@@ -22,6 +22,7 @@ interface PendingCall {
     resolve: (value: unknown) => void;
     reject: (error: Error) => void;
     onBatch?: (messages: LogMessage[]) => void;
+    onProgress?: (loaded: number, total: number) => void;
 }
 
 const abortError = (): DOMException =>
@@ -125,6 +126,10 @@ export class PreviewClient {
                 call.onBatch?.(response.messages);
                 break;
             }
+            case 'progress': {
+                call.onProgress?.(response.loaded, response.total);
+                break;
+            }
             case 'result': {
                 this.pending.delete(response.id);
                 call.resolve(response.value);
@@ -154,11 +159,12 @@ export class PreviewClient {
         options: {
             signal?: AbortSignal;
             onBatch?: (messages: LogMessage[]) => void;
+            onProgress?: (loaded: number, total: number) => void;
             transfer?: Transferable[];
         } = {},
     ): Promise<PreviewCalls[K]['result']> {
         if (this.disposed) throw new Error('The preview was closed');
-        const { signal, onBatch, transfer = [] } = options;
+        const { signal, onBatch, onProgress, transfer = [] } = options;
         if (signal?.aborted) throw abortError();
         const endpoint = await this.endpoint;
         // Closed while the worker was starting: `dispose` has already failed
@@ -173,6 +179,7 @@ export class PreviewClient {
                 reject,
             };
             if (onBatch) pending.onBatch = onBatch;
+            if (onProgress) pending.onProgress = onProgress;
             this.pending.set(id, pending);
             signal?.addEventListener(
                 'abort',
@@ -193,10 +200,12 @@ export class PreviewClient {
         });
     }
 
+    /** Open a file; `onProgress` hears how much of it is downloaded. */
     open(
         params: PreviewCalls['open']['params'],
+        onProgress?: (loaded: number, total: number) => void,
     ): Promise<PreviewCalls['open']['result']> {
-        return this.send('open', params);
+        return this.send('open', params, onProgress ? { onProgress } : {});
     }
 
     /**

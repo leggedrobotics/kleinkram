@@ -283,6 +283,7 @@
                 :loading-state="preview.topicLoadingState"
                 :topic-errors="preview.topicErrors"
                 :sample-cost="preview.sampleCost"
+                :open-progress="preview.openProgress.value"
                 @load-preview="preview.fetchTopicMessages"
                 @pause-preview="preview.cancelTopic"
                 @load-window="preview.fetchTopicWindow"
