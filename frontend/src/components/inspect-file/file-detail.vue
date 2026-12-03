@@ -299,7 +299,16 @@
         />
     </div>
 
-    <div v-if="!file" class="text-center q-pa-md">
+    <PageErrorState
+        v-if="loadError"
+        :error="loadError"
+        resource="file"
+        :back-to="backTo.to"
+        :back-label="backTo.label"
+        :is-retrying="isRefetching"
+        :retry="refetch"
+    />
+    <div v-else-if="!file" class="text-center q-pa-md">
         <q-spinner size="3em" color="primary" />
         <div class="text-grey q-mt-sm">Loading file...</div>
     </div>
@@ -314,13 +323,19 @@ import {
     storedFileTopicStats,
 } from '@kleinkram/shared';
 import { copyToClipboard, Notify } from 'quasar';
+import PageErrorState from 'src/components/common/page-error-state.vue';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import {
-    registerNoPermissionErrorHandler,
     useFile,
     useFileEvents,
+    useMission,
+    useProjectQuery,
 } from 'src/hooks/query-hooks';
-import { useFileUUID } from 'src/hooks/router-hooks';
+import {
+    useFileUUID,
+    useMissionUUID,
+    useProjectUUID,
+} from 'src/hooks/router-hooks';
 import { _downloadFile } from 'src/services/generic';
 import { detectRemoteLogFormat } from 'src/services/log-preview';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
@@ -342,8 +357,47 @@ import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumViewer from './viewers/tum-viewer.vue';
 
 const fileUuid = useFileUUID();
-const { isLoading, data: file, error, isLoadingError } = useFile(fileUuid);
-registerNoPermissionErrorHandler(isLoadingError, fileUuid, 'file', error);
+const {
+    isLoading,
+    data: file,
+    error: fileError,
+    isRefetching,
+    refetch,
+} = useFile(fileUuid);
+
+/** A failed refresh keeps the file on screen, only a failed load does not. */
+const loadError = computed(() =>
+    file.value === undefined ? fileError.value : null,
+);
+
+// loaded by the breadcrumbs as well; the way back if the file is gone
+const projectUuid = useProjectUUID();
+const missionUuid = useMissionUUID();
+const { data: project } = useProjectQuery(projectUuid);
+const { data: mission } = useMission(missionUuid);
+const backTo = computed(() => {
+    if (mission.value && projectUuid.value && missionUuid.value)
+        return {
+            to: {
+                name: 'FilesPage',
+                params: {
+                    projectUuid: projectUuid.value,
+                    missionUuid: missionUuid.value,
+                    tab: 'files',
+                },
+            },
+            label: mission.value.name,
+        };
+    if (project.value && projectUuid.value)
+        return {
+            to: {
+                name: 'MissionsPage',
+                params: { projectUuid: projectUuid.value },
+            },
+            label: project.value.name,
+        };
+    return { to: { name: 'ProjectsPage' }, label: 'All projects' };
+});
 const { data: events } = useFileEvents(fileUuid);
 
 const preview = useRosmsgPreview();
