@@ -32,17 +32,31 @@ accepted. See [MCAP Chunking and Compression](./compression.md).
 ## Log Files
 
 `.log` is used by many tools for unrelated formats, so Kleinkram looks at the content of a `.log` file to pick its
-preview:
+preview. A log's page is laid out like the page of a recording: a **Messages** tab with a short summary and a table,
+and the **Audit Log**.
 
-| Content                                     | Preview                                                                                                                                                |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| NovAtel OEM7 receiver log (binary or ASCII) | Receiver, recording time, position solution, a map of the track and a table of the logged messages with their count and rate.                          |
-| Text                                        | The lines, with the level (`ERROR`, `WARN`, `INFO`, `DEBUG`) detected per line. Filter by level or search. Large logs show the first or the last 2 MB. |
-| Anything else (another vendor's binary log) | None. The file is kept and can be downloaded.                                                                                                          |
+| Content                                     | Messages tab                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NovAtel OEM7 receiver log (binary or ASCII) | Receiver, position solution, message count and track length, then one row per log type (`INSPVAX`, `BESTPOS`, …) with its format, coverage, count and rate. Open a row to see its messages: positions and `VERSION` decoded, ASCII logs as text, other binary logs as the first bytes. A **Track** tab shows the track on a map.                                |
+| Text                                        | Entries, errors and warnings, and the time of the first and last entry, then one row per level (`FATAL`, `ERROR`, `WARN`, `INFO`, `DEBUG`, `no level`) with its coverage, count and rate per minute. Open a row to see its entries. **All lines** below the table shows the file itself: filter by level or search; large logs show the first or the last 2 MB. |
+| Anything else (another vendor's binary log) | None. The file is kept and can be downloaded.                                                                                                                                                                                                                                                                                                                   |
 
-A NovAtel log is recognised by its message frames and their CRC-32 checksums; it needs no special name. The preview
-reads only parts of the file: the message table covers the first 4 MB, and the track is sampled across the whole file.
+A NovAtel log is recognised by its message frames and their CRC-32 checksums; it needs no special name. The map and the
+summary are read in the browser: the track is sampled across the whole file.
+
+When a log is uploaded, Kleinkram reads it once in full and stores its log types or levels as the file's topics. This
+sets the file's recording time to the first and last time stamp found:
+
+- NovAtel: the GPS time of each message.
+- Text: a date and time near the start of an entry (`2024-12-03 13:12:05.123`, ISO 8601 with `T` and a time zone, or
+  ROS-style `[1733231525.123]`). A time without a time zone is read as UTC.
+
+An entry is a line with a level or a time stamp, together with the lines that follow it without one, such as a
+traceback. A log without any time stamp has no recording time and no coverage, but its levels are still counted.
 Only an empty `.log` file is marked as corrupted.
+
+Logs uploaded before this were not indexed: their table shows what the browser found in the first 4 MB until an
+administrator runs the topic stats backfill.
 
 NovAtel receivers name their logs with an uppercase extension (`.LOG`). File names are stored with a lowercase
 extension: the upload dialog renames such a file to `.log` for you, and `klein upload` does so with `--fix-filenames`.

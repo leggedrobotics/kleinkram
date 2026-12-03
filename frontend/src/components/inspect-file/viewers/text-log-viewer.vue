@@ -144,7 +144,12 @@
 </template>
 
 <script setup lang="ts">
-import { detectLineLevels, LogLevel } from '@kleinkram/shared';
+import {
+    ANSI_ESCAPE,
+    detectLineLevels,
+    LogEntryReader,
+    LogLevel,
+} from '@kleinkram/shared';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import {
     Notify,
@@ -201,10 +206,9 @@ interface LogLine {
     number: number;
     text: string;
     level: LogLevel | undefined;
+    /** First line of an entry; a traceback's other lines are not. */
+    startsEntry: boolean;
 }
-
-// Terminal loggers colour their output; the escape codes are noise here.
-const ANSI_ESCAPE = /\u001B\[[0-9;?]*[ -/]*[@-~]/g;
 
 const lines = computed<LogLine[]>(() => {
     const text = window.value?.text;
@@ -212,10 +216,12 @@ const lines = computed<LogLine[]>(() => {
     const raw = text.replaceAll(ANSI_ESCAPE, '').split(/\r?\n/);
     if (raw.at(-1) === '') raw.pop();
     const levels = detectLineLevels(raw);
+    const reader = new LogEntryReader();
     return raw.map((line, index) => ({
         number: index + 1,
         text: line,
         level: levels[index],
+        startsEntry: reader.next(line).startsEntry,
     }));
 });
 
@@ -251,10 +257,11 @@ const LEVELS_BY_SEVERITY: LogLevel[] = [
     'DEBUG',
 ];
 
+// Counts entries, as the level table above does, not lines.
 const levelSummary = computed(() => {
     const counts = new Map<LogLevel, number>();
     for (const line of lines.value) {
-        if (line.level)
+        if (line.level && line.startsEntry)
             counts.set(line.level, (counts.get(line.level) ?? 0) + 1);
     }
     return LEVELS_BY_SEVERITY.filter((label) => counts.has(label)).map(

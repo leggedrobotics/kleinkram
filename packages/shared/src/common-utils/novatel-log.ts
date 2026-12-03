@@ -25,6 +25,17 @@
 
 export type NovatelFraming = 'binary' | 'shortBinary' | 'ascii' | 'abbreviated';
 
+/** How the log page and the stored topic type name a framing. */
+export const NOVATEL_FRAMING_LABELS: Readonly<Record<NovatelFraming, string>> =
+    {
+        binary: 'binary',
+        shortBinary: 'binary · short',
+        // NovAtel's name for the framing, not a text encoding
+        // eslint-disable-next-line unicorn/text-encoding-identifier-case
+        ascii: 'ASCII',
+        abbreviated: 'abbrev. ASCII',
+    };
+
 /** One message located in a byte window. */
 export interface NovatelFrame {
     framing: NovatelFraming;

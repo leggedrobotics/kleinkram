@@ -20,9 +20,9 @@ events (`text/event-stream`) are never compressed, and a client can opt out for 
 
 ## Background Jobs
 
-| Variable               | Description                                                                                                                                                                                                                                           | Default |
-| :--------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| `TOPIC_STATS_BACKFILL` | Optional. Set to `true` to let the queue consumer compute per-topic statistics (first and last seen, coverage, frequency) for files ingested before they were stored, 1,000 files per hour. See [Cron Jobs](./cron/CronJobs.md#topic-stats-backfill). | `false` |
+| Variable               | Description                                                                                                                                                                                                                                                                                                        | Default |
+| :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| `TOPIC_STATS_BACKFILL` | Optional. Set to `true` to let the queue consumer compute per-topic statistics (first and last seen, coverage, frequency) for files ingested before they were stored, and to index `.log` files uploaded before logs were indexed, 1,000 files per hour. See [Cron Jobs](./cron/CronJobs.md#topic-stats-backfill). | `false` |
 
 ## Service URLs
 

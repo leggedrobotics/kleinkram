@@ -1,4 +1,4 @@
-import { FileState } from '@kleinkram/shared';
+import { FileState, FileType } from '@kleinkram/shared';
 import { In, LessThan, Repository } from 'typeorm';
 import { FileEntity } from '../entities/file/file.entity';
 import { RECORDING_FILE_TYPES } from './recording-times-backfill';
@@ -37,7 +37,8 @@ export const topicStatsBackfillJobOptions = (
 /**
  * Selects files whose topic statistics are older than
  * {@link TOPIC_STATS_VERSION}: healthy, not deleted, and of a type that has
- * topics.
+ * topics. `.log` files uploaded before their messages were indexed have no
+ * topics yet; the backfill reads them in full.
  *
  * A file leaves the selection as soon as it has been looked at, whether or not
  * its index could be read, so there is no retry rotation to manage. Newest
@@ -52,7 +53,7 @@ export const findFilesNeedingTopicStats = async (
         where: {
             activeVersion: {
                 state: FileState.OK,
-                type: In(RECORDING_FILE_TYPES),
+                type: In([...RECORDING_FILE_TYPES, FileType.LOG]),
                 topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
             },
         },

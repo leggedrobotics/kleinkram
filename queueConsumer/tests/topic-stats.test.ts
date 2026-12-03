@@ -8,6 +8,7 @@ import { McapWriter, TempBuffer } from '@mcap/core';
 import * as http from 'node:http';
 import { AddressInfo } from 'node:net';
 import { Repository } from 'typeorm';
+import { LogMetadataService } from '../src/file-processor/handlers/log-metadata.service';
 import { McapMetadataService } from '../src/file-processor/handlers/mcap-metadata.service';
 import { RosBagMetadataService } from '../src/file-processor/handlers/rosbag-metadata.service';
 import { TopicStatsBackfillService } from '../src/file-processor/topic-stats-backfill.service';
@@ -238,6 +239,9 @@ const mcapService = new McapMetadataService(
     noRepository,
     noRepository,
 );
+/** Logs are read by their own service, which these tests never reach. */
+const logService = {} as unknown as LogMetadataService;
+
 const bagService = new RosBagMetadataService(
     noRepository,
     noRepository,
@@ -437,12 +441,14 @@ function fakeDatabase(file: FakeFile, topics: FakeTopic[]) {
                     : null,
             ),
         manager: {
+            update: manager.update,
             transaction: (run: (m: typeof manager) => Promise<void>) =>
                 run(manager),
         },
     } as unknown as Repository<FileEntity>;
 
     const topicRepo = {
+        count: () => Promise.resolve(topics.length),
         find: () =>
             Promise.resolve(topics.map(({ uuid, name }) => ({ uuid, name }))),
     } as unknown as Repository<TopicEntity>;
@@ -489,6 +495,7 @@ describe('TopicStatsBackfillService', () => {
             storageServing('backfill.bag').storage,
             mcapService,
             bagService,
+            logService,
         );
 
         expect(await service.backfillFile(file.uuid)).toBe('updated');
@@ -538,6 +545,7 @@ describe('TopicStatsBackfillService', () => {
             storageServing('single.mcap').storage,
             mcapService,
             bagService,
+            logService,
         );
 
         expect(await service.backfillFile(file.uuid)).toBe('updated');
@@ -567,6 +575,7 @@ describe('TopicStatsBackfillService', () => {
             storage,
             mcapService,
             bagService,
+            logService,
         );
 
         // Two workers that both picked the file up before either finished.
@@ -597,6 +606,7 @@ describe('TopicStatsBackfillService', () => {
             storageServing('broken.bag').storage,
             mcapService,
             bagService,
+            logService,
         );
 
         expect(await service.backfillFile(file.uuid)).toBe('marked');
@@ -622,6 +632,7 @@ describe('TopicStatsBackfillService', () => {
                 storage,
                 mcapService,
                 bagService,
+                logService,
             );
 
             expect(await service.backfillFile(file.uuid)).toBe('marked');
@@ -629,5 +640,45 @@ describe('TopicStatsBackfillService', () => {
             expect(writes.map((write) => write.entity)).toEqual(['version']);
             expect(file.topicStatsVersion).toBe(TOPIC_STATS_VERSION);
         }
+    });
+
+    test('should read a log without topics in full, and only mark one with', async () => {
+        const extractFromUrl = jest.fn(() => Promise.resolve());
+        const logs = {
+            extractFromUrl,
+        } as unknown as LogMetadataService;
+        const file = {
+            ...bagFile(),
+            filename: 'receiver.log',
+            type: FileType.LOG,
+        };
+        const { fileRepo, topicRepo } = fakeDatabase(file, []);
+        const { storage } = storageServing('receiver.log');
+        const service = new TopicStatsBackfillService(
+            fileRepo,
+            topicRepo,
+            storage,
+            mcapService,
+            bagService,
+            logs,
+        );
+
+        expect(await service.backfillFile(file.uuid)).toBe('updated');
+        expect(extractFromUrl).toHaveBeenCalledTimes(1);
+
+        // Topics already there (a concurrent run): nothing is read again.
+        const indexed = { ...file, topicStatsVersion: 0 };
+        const database = fakeDatabase(indexed, legacyTopics());
+        const again = new TopicStatsBackfillService(
+            database.fileRepo,
+            database.topicRepo,
+            storage,
+            mcapService,
+            bagService,
+            logs,
+        );
+        expect(await again.backfillFile(indexed.uuid)).toBe('marked');
+        expect(extractFromUrl).toHaveBeenCalledTimes(1);
+        expect(indexed.topicStatsVersion).toBe(TOPIC_STATS_VERSION);
     });
 });
