@@ -52,6 +52,7 @@
                         <q-menu v-if="file" auto-close>
                             <q-list>
                                 <q-item
+                                    v-if="opensInFoxglove"
                                     v-ripple
                                     clickable
                                     :disable="isInvalid"
@@ -238,7 +239,7 @@
 
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import { FileState } from '@kleinkram/shared';
+import { FileState, FileType } from '@kleinkram/shared';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import EditFileButton from 'components/buttons/edit-file-button.vue';
@@ -311,6 +312,16 @@ const isDownloadDisabled = computed(() =>
         properties.file?.state ?? FileState.LOST,
     ),
 );
+
+/** Foxglove opens only recordings; the server refuses links for other types */
+const opensInFoxglove = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        properties.file?.type === FileType.MCAP ||
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        properties.file?.type === FileType.BAG,
+);
+
 const isInvalid = computed(
     () =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
