@@ -20,14 +20,9 @@ export class SystemSettingsDto {
     dockerHubNamespace!: string;
 }
 
-/** Moved to `@kleinkram/validation`; re-exported so existing imports keep working. */
-
-
 /** Changes to the instance-wide settings; omitted fields stay as they are. */
 export class UpdateSystemSettingsDto {
     @ApiProperty({ required: false })
     @IsOptionalStrictBoolean()
     foxglovePreviewEnabled?: boolean;
 }
-
-export {IsOptionalStrictBoolean} from '@kleinkram/validation';
