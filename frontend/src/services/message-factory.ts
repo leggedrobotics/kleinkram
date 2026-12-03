@@ -120,9 +120,20 @@ export const detectPreviewType = (
     if (typeLower.includes('elevation_map_msgs/statistics'))
         return PreviewType.STATISTICS;
     if (typeLower.includes('nav_msgs/odometry')) return PreviewType.ODOMETRY;
-    if (typeLower.includes('geometry_msgs/posestamped'))
+    // PoseWithCovarianceStamped nests the pose one level deeper
+    // (`pose.pose.position`); the viewer reads both shapes.
+    if (
+        typeLower.includes('geometry_msgs/posestamped') ||
+        typeLower.includes('geometry_msgs/posewithcovariancestamped')
+    )
         return PreviewType.POSE_STAMPED;
-    if (typeLower.includes('nav_msgs/path')) return PreviewType.PATH;
+    // PoseArray holds bare poses where Path holds stamped ones; the path
+    // viewer reads both.
+    if (
+        typeLower.includes('nav_msgs/path') ||
+        typeLower.includes('geometry_msgs/posearray')
+    )
+        return PreviewType.PATH;
     if (typeLower.includes('geometry_msgs/transformstamped'))
         return PreviewType.TRANSFORM_STAMPED;
     if (typeLower.includes('sensor_msgs/navsatfix'))
