@@ -15,19 +15,7 @@ import type {
 import type { MoveFilesResponseDto } from '@kleinkram/api-dto/types/file/move-files-response.dto';
 import type { TemporaryAccessRequestDto } from '@kleinkram/api-dto/types/file/temporary-access-request.dto';
 import type { CopyFilesResponseDto } from '@kleinkram/api-dto/types/file/transfer-files.dto';
-import type { StopJobResponseDto } from '@kleinkram/api-dto/types/queue/stop-job-response.dto';
 import axios from 'src/api/axios';
-
-// define type for generateTemporaryCredentials 'files' return
-export type GenerateTemporaryCredentialsResponse = {
-    bucket: string;
-    fileUUID: string;
-    accessCredentials: {
-        accessKey: string;
-        secretKey: string;
-        sessionToken: string;
-    } | null;
-}[];
 
 /**
  * Asks the backend to run the MCAP recovery action on a corrupted file and
@@ -206,15 +194,6 @@ export const cancelProcessing = async (
         {
             missionUUID,
         },
-    );
-    return response.data;
-};
-
-export const stopQueueItem = async (
-    queueUUID: string,
-): Promise<StopJobResponseDto> => {
-    const response = await axios.post<StopJobResponseDto>(
-        `/files/queue/${queueUUID}/stop`,
     );
     return response.data;
 };

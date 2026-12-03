@@ -2,25 +2,20 @@ import { BullModule } from '@nestjs/bull';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
-import { ActionDispatcherModule } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.module';
 import { FileIngestionService } from './file-ingestion.service';
 import { FILE_HANDLER, FileHandler } from './handlers/file-handler.interface';
 import { McapHandler } from './handlers/mcap.handler';
 import { GoogleDriveStrategy } from './strategies/google-drive.strategy';
 import { S3Strategy } from './strategies/s3.strategy';
 
-import { ApiKeyEntity } from '@kleinkram/backend-common';
-import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
-import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
-import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
 import { FileQueueProcessorProvider } from './file-queue-processor.provider';
 import { FileRepairProcessor } from './file-repair.consumer';
-import { RosBagHandler } from './handlers/bag.hander';
+import { RosBagHandler } from './handlers/bag.handler';
 import { METRIC_PROVIDERS } from './handlers/file-processor.metrics';
 import { McapMetadataService } from './handlers/mcap-metadata.service';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
@@ -41,16 +36,11 @@ import { TumHandler } from './handlers/tum.handler';
             FileEntity,
             IngestionJobEntity,
             TopicEntity,
-            ActionEntity,
-            ActionTemplateEntity,
             FileEventEntity,
-            WorkerEntity,
-            ApiKeyEntity,
         ]),
         BullModule.registerQueue({ name: 'file-queue' }),
         BullModule.registerQueue({ name: 'trigger-queue' }),
         StorageModule,
-        ActionDispatcherModule,
     ],
     providers: [
         FileQueueProcessorProvider,

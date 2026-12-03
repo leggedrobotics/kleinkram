@@ -8,6 +8,5 @@ export interface FileSourceResult {
 }
 
 export interface FileSourceStrategy {
-    supports(location: string): boolean;
     fetch(identifier: string): Promise<FileSourceResult>;
 }

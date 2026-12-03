@@ -43,16 +43,6 @@ export function useActionList(
     });
 }
 
-export function useTemplateRevisions(
-    uuid: MaybeRef<string>,
-): UseQueryReturnType<ActionTemplatesDto, Error> {
-    return useQuery({
-        queryKey: computed(() => actionKeys.templates.revisions(uuid)),
-        queryFn: () => ActionService.getTemplateRevisions(unref(uuid)),
-        enabled: computed(() => !!unref(uuid)),
-    });
-}
-
 const MAX_TEMPLATES = 1000;
 
 export function useTemplateList(

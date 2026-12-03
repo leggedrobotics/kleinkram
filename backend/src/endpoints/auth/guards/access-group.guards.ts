@@ -6,46 +6,9 @@ import {
 } from '@nestjs/common';
 import { BaseGuard } from './base.guards';
 
-interface AccessGroupBody {
-    projectAccessUUID?: string;
-}
-
 interface AccessGroupParameters {
     projectAccessUUID?: string;
     uuid?: string;
-}
-
-@Injectable()
-export class IsAccessGroupCreatorByProjectAccessGuard extends BaseGuard {
-    constructor(private authGuardService: AuthGuardService) {
-        super();
-    }
-
-    async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { user, apiKey, request } = await this.getUser(context);
-
-        if (apiKey) {
-            throw new UnauthorizedException(
-                'CLI Keys cannot check access group creator',
-            );
-        }
-
-        // The route parameter wins: a body value must never be able to point the
-        // guard at a different project access than the one in the path.
-        const body = request.body as AccessGroupBody | undefined;
-        const params = request.params as AccessGroupParameters | undefined;
-        const projectAccessUUID =
-            params?.projectAccessUUID ?? body?.projectAccessUUID;
-
-        if (!projectAccessUUID) {
-            return false; // Deny access if UUID not provided
-        }
-
-        return this.authGuardService.canEditAccessGroupByProjectUuid(
-            user,
-            projectAccessUUID,
-        );
-    }
 }
 
 @Injectable()

@@ -54,34 +54,6 @@ export class MissionAccessGuard extends BaseGuard {
 }
 
 @Injectable()
-export class CanReadManyMissionsGuard extends BaseGuard {
-    constructor(private missionGuardService: MissionGuardService) {
-        super();
-    }
-
-    async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { user, apiKey, request } = await this.getUser(context);
-        if (apiKey) {
-            throw new UnauthorizedException(
-                'CLI Keys cannot read many missions',
-            );
-        }
-
-        const missionUUIDs = request.query.uuids as unknown as
-            string[] | undefined;
-
-        if (!missionUUIDs || missionUUIDs.length === 0) {
-            return false; // Deny access if UUIDs not provided
-        }
-
-        return await this.missionGuardService.canReadManyMissions(
-            user,
-            missionUUIDs,
-        );
-    }
-}
-
-@Injectable()
 export class DeleteMetadataGuard extends BaseGuard {
     constructor(
         private missionGuardService: MissionGuardService,

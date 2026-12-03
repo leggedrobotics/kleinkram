@@ -19,7 +19,6 @@ import {
     CancelActionGuard,
     CanEditGroupByGroupUuid,
     CanModifyTriggerGuard,
-    CanReadManyMissionsGuard,
     CanReadTriggerGuard,
     CopyFilesGuard,
     CreateActionGuard,
@@ -538,19 +537,6 @@ export function CanEditGroup() {
             type: UnauthorizedExceptionDto,
             description:
                 'User does not have Edit permissions on the specified group.',
-        }),
-    );
-}
-
-export function CanReadManyMissions() {
-    return applyDecorators(
-        SetMetadata('CanReadManyMissions', true),
-        UseGuards(CanReadManyMissionsGuard),
-        ApiResponse({
-            status: 401,
-            type: UnauthorizedExceptionDto,
-            description:
-                'User does not have Read permissions on the specified project.',
         }),
     );
 }

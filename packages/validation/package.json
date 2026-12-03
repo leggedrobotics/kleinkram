@@ -29,5 +29,8 @@
     "devDependencies": {
         "@nestjs/common": "^12.6.3",
         "typescript": "^5.9.3"
+    },
+    "peerDependencies": {
+        "@nestjs/common": "^12.0.0"
     }
 }

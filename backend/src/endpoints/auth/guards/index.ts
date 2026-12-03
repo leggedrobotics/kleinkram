@@ -12,7 +12,6 @@ export { CreateGuard, ProjectAccessGuard } from './project.guards';
 
 // Mission guards
 export {
-    CanReadManyMissionsGuard,
     DeleteMetadataGuard,
     MissionAccessGuard,
     MoveMissionToProjectGuard,
@@ -38,7 +37,4 @@ export {
 } from './action.guards';
 
 // Access group guards
-export {
-    CanEditGroupByGroupUuid,
-    IsAccessGroupCreatorByProjectAccessGuard,
-} from './access-group.guards';
+export { CanEditGroupByGroupUuid } from './access-group.guards';
