@@ -145,7 +145,31 @@ describe('File list topics', () => {
     });
 
     test('should count distinct topic names and types', async () => {
-        const { user } = await setup();
+        const { user, missionUuid } = await setup();
+
+        // a second file version with /odom: names and types repeat across files
+        const otherFile = await insertFile(
+            database.getRepository(FileEntity).manager,
+            buildFile({
+                filename: 'other_topics.bag',
+                mission: { uuid: missionUuid },
+                creator: { uuid: user.uuid },
+                date: new Date(),
+                type: FileType.BAG,
+                size: 100,
+            }),
+        );
+        const topicRepository = database.getRepository(TopicEntity);
+        await topicRepository.save(
+            topicRepository.create({
+                name: '/odom',
+                type: 'nav_msgs/Odometry',
+                fileVersionUuid: otherFile.activeVersionUuid ?? undefined,
+                nrMessages: 10n,
+                frequency: 1,
+                messageEncoding: 'none',
+            }),
+        );
 
         for (const [path, expected] of [
             ['names', ['/camera/depth', '/camera/image', '/odom']],
