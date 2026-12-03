@@ -70,6 +70,12 @@ jobs:
 
                   echo "CLI installed successfully"
 
+            - name: Check that every CLI option is documented
+              # offline: inspects the typer app only
+              run: cli/.venv/bin/python .github/scripts/check_docs_drift.py cli
+              env:
+                  HOME: ${{ runner.temp }}/docs-drift-home
+
             - name: Wait for backend and Loki to be ready
               run: |
                   SECONDS=0

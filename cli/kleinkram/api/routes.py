@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import tempfile
 from datetime import datetime
 from datetime import timezone
@@ -131,19 +130,6 @@ class Params(str, Enum):
     PROJECT_IDS = "projectUuids"
     INCLUDE_STATES = "includeStates"
     EXCLUDE_STATES = "excludeStates"
-
-
-def _handle_list_params(params: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    json dumps lists
-    """
-    new_params = {}
-    for k, v in params.items():
-        if not isinstance(v, list):
-            new_params[k] = v
-        else:
-            new_params[k] = json.dumps(v)
-    return new_params
 
 
 def _project_query_to_params(

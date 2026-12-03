@@ -30,12 +30,12 @@ jobs:
                   python -m pip install --upgrade pip
                   pip install build twine
 
-            - name: Run release script in dev mode to set __local__ False
+            - name: Run release script in dev mode to add -dev<timestamp> to the version
               if: github.ref == 'refs/heads/dev'
               run: |
                   python .github/scripts/release.py --dev
 
-            - name: Run release script to set __local__ False
+            - name: Run release script
               if: github.ref == 'refs/heads/main'
               run: |
                   python .github/scripts/release.py
