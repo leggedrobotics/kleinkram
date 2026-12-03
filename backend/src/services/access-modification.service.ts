@@ -72,8 +72,6 @@ export class AccessModificationService {
         private groupMembershipRepository: Repository<GroupMembershipEntity>,
         @InjectRepository(ProjectEntity)
         private projectRepository: Repository<ProjectEntity>,
-        @InjectRepository(ProjectAccessEntity)
-        private projectAccessRepository: Repository<ProjectAccessEntity>,
         private readonly entityManager: EntityManager,
         private readonly accessGroupAuditService: AccessGroupAuditService,
         private readonly accessQueryService: AccessQueryService,
@@ -577,25 +575,35 @@ export class AccessModificationService {
         projectUUID: string,
         accessGroupUUID: string,
         auth: AuthHeader,
-    ) {
-        const canDelete = await this.accessQueryService.hasProjectRights(
-            projectUUID,
-            auth,
-            AccessGroupRights.DELETE,
-        );
-        if (!canDelete) {
-            throw new ConflictException(
-                'User cannot remove access group without having delete rights himself/herself',
-            );
-        }
+    ): Promise<void> {
+        await this.entityManager.transaction(async (transaction) => {
+            await this.lockProjectForAccessChange(transaction, projectUUID);
 
-        const projectAccess = await this.projectAccessRepository.find({
-            where: {
+            // the route guard checked this before the lock; check again
+            // under it, so two owners can't remove each other at once
+            const canDelete = await this.accessQueryService.hasProjectRights(
+                projectUUID,
+                auth,
+                AccessGroupRights.DELETE,
+                transaction,
+            );
+            if (!canDelete) {
+                throw new ForbiddenException(
+                    'You need delete rights on the project to remove an access group from it',
+                );
+            }
+
+            await transaction.delete(ProjectAccessEntity, {
                 project: { uuid: projectUUID },
                 accessGroup: { uuid: accessGroupUUID },
-            },
+            });
+
+            await this.checkProjectAccessModificationPostConditions(
+                transaction,
+                projectUUID,
+            );
         });
-        await this.projectAccessRepository.remove(projectAccess);
+
         this.accessGroupAuditService
             .log(
                 accessGroupUUID,
