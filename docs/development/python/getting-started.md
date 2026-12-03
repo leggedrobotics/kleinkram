@@ -99,7 +99,8 @@ cli/
 
 - The `kleinkram` module contains the actual implementation of the CLI.
 - The `tests` module contains the tests for the CLI, we use the `pytest` framework for this. Fixtures live in
-  `tests/conftest.py`.
+  `tests/conftest.py` and `tests/backend_fixtures.py`. `pytest tests` runs the unit tests offline; the end-to-end tests
+  need the testing stack and `--run-e2e`, see [Testing](/development/testing/getting-started#cli-tests).
 - The `scripts` folder contains scripts for manual testing; they are not part of the package.
 
 ### Packaging

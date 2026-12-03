@@ -24,6 +24,9 @@ from kleinkram.models import FileVerificationStatus
 from kleinkram.models import UploadAction
 from tests.backend_fixtures import DATA_FILES
 
+# needs the testing stack, runs only with --run-e2e
+pytestmark = pytest.mark.e2e
+
 
 def _create_test_template(client: AuthenticatedClient, *, name: str, description: str) -> kleinkram.models.ActionTemplate:
     template_id = kleinkram.core.create_template(
