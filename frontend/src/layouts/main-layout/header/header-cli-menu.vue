@@ -43,7 +43,22 @@
                                     {{ step.title }}
                                 </span>
                                 <div class="cli-menu__command">
-                                    <code>{{ step.command }}</code>
+                                    <code
+                                        :ref="
+                                            (element) =>
+                                                observeCommand(element, index)
+                                        "
+                                        :class="{
+                                            'fade-start':
+                                                overflow[index]?.start,
+                                            'fade-end': overflow[index]?.end,
+                                        }"
+                                        :tabindex="
+                                            overflow[index] ? 0 : undefined
+                                        "
+                                        @scroll="() => updateOverflow(index)"
+                                        >{{ step.command }}</code
+                                    >
                                     <q-btn
                                         flat
                                         dense
@@ -89,7 +104,7 @@
 import { useQuery } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { getCliConfig } from 'src/services/queries/cli';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import ENV from '../../../environment';
 
 const $q = useQuasar();
@@ -119,6 +134,58 @@ const steps = computed(() => [
     },
     { title: 'Try it', command: 'klein project list' },
 ]);
+
+/*
+ * Long commands (e.g. `klein login` with a long host) stay on one line and
+ * scroll without a visible scroll bar; a fade at the cut-off edge shows that
+ * there is more. Copy always copies the full command.
+ */
+const commandElements: (HTMLElement | undefined)[] = [];
+const overflow = reactive<
+    Record<number, { start: boolean; end: boolean } | undefined>
+>({});
+
+const updateOverflow = (index: number): void => {
+    const element = commandElements[index];
+    if (!element) return;
+    const hidden = element.scrollWidth - element.clientWidth;
+    overflow[index] =
+        hidden > 1
+            ? {
+                  start: element.scrollLeft > 1,
+                  end: element.scrollLeft < hidden - 1,
+              }
+            : undefined;
+};
+
+const resizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+        const index = commandElements.indexOf(entry.target as HTMLElement);
+        if (index !== -1) updateOverflow(index);
+    }
+});
+
+const observeCommand = (element: unknown, index: number): void => {
+    const previous = commandElements[index];
+    if (previous === element) return;
+    if (previous) resizeObserver.unobserve(previous);
+    commandElements[index] =
+        element instanceof HTMLElement ? element : undefined;
+    if (element instanceof HTMLElement) resizeObserver.observe(element);
+};
+
+// the login URL arrives with the CLI config, possibly while the menu is open
+watch(
+    steps,
+    () => {
+        for (const index of commandElements.keys()) updateOverflow(index);
+    },
+    { flush: 'post' },
+);
+
+onBeforeUnmount(() => {
+    resizeObserver.disconnect();
+});
 
 const copied = ref<number | undefined>(undefined);
 
@@ -209,6 +276,38 @@ const copy = async (text: string, index: number): Promise<void> => {
     overflow-x: auto;
     font-size: 13px;
     white-space: nowrap;
+    scrollbar-width: none;
+    --fade-start: 0px;
+    --fade-end: 0px;
+    mask-image: linear-gradient(
+        to right,
+        transparent,
+        #000 var(--fade-start),
+        #000 calc(100% - var(--fade-end)),
+        transparent
+    );
+}
+
+.cli-menu__command code::-webkit-scrollbar {
+    display: none;
+}
+
+.cli-menu__command code.fade-start {
+    --fade-start: 24px;
+}
+
+.cli-menu__command code.fade-end {
+    --fade-end: 24px;
+}
+
+/* the mask would clip an outline on the code itself, so ring the box */
+.cli-menu__command code:focus-visible {
+    outline: none;
+}
+
+.cli-menu__command:has(code:focus-visible) {
+    outline: 2px solid #0f62fe;
+    outline-offset: 2px;
 }
 
 .cli-menu__hint {
