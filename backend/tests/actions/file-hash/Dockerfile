@@ -1,4 +1,6 @@
-FROM python:latest
+# Pinned: `latest` moved to Python 3.15, where lz4 and zstandard ship no wheels
+# yet, so pip compiled them from source for ~150 s on every CI run.
+FROM python:3.14-slim
 
 # COPY CLI code to the container
 COPY ./../../../../cli /cli
