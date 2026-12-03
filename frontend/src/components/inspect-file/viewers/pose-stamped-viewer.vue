@@ -109,8 +109,11 @@ const updateCharts = debounce(() => {
         const logTime = message.logTime as bigint;
         t[index] = Number(logTime - (logStartTime as bigint)) / 1_000_000_000;
 
+        // PoseWithCovarianceStamped nests the pose one level deeper
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-        const pos = message.data.pose?.position ?? {};
+        const pose = message.data.pose?.pose ?? message.data.pose;
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+        const pos = pose?.position ?? {};
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
         px[index] = pos.x ?? 0;
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
