@@ -23,6 +23,26 @@
                     style="color: #222"
                 />
                 <q-tab
+                    v-if="tumPreview?.trajectory.count"
+                    name="poses"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Poses</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="
+                                tumPreview.trajectory.count.toLocaleString(
+                                    'en-US',
+                                )
+                            "
+                        />
+                    </div>
+                </q-tab>
+                <q-tab
                     v-if="attachments.length > 0"
                     name="attachments"
                     no-caps
@@ -96,26 +116,17 @@
 
         <!-- TUM Preview -->
         <div v-else-if="isTum" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md flex items-center">
-                Trajectory Preview
-                <q-badge
-                    color="orange-7"
-                    text-color="white"
-                    label="BETA"
-                    class="text-weight-bold cursor-help q-ml-sm"
-                    style="
-                        font-size: 10px;
-                        padding: 2px 6px;
-                        vertical-align: middle;
-                    "
-                >
-                    <q-tooltip>
-                        Preview functionality is currently in beta.
-                    </q-tooltip>
-                </q-badge>
-            </h2>
-            <div v-if="tumContent">
-                <TumViewer :content="tumContent ?? ''" />
+            <h2 class="text-h5 text-md-h4 q-mb-md">Trajectory</h2>
+            <TumViewer
+                v-if="tumPreview"
+                :trajectory="tumPreview.trajectory"
+                :truncated="tumPreview.truncated"
+                :loaded-bytes="tumPreview.loadedBytes"
+                :size="file.size"
+            />
+            <div v-else-if="tumPreview === null" class="text-negative">
+                <q-icon name="sym_o_warning" /> The trajectory could not be
+                loaded.
             </div>
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
@@ -270,6 +281,14 @@
         </div>
     </div>
 
+    <div v-if="tumPreview && activeTab === 'poses'" class="q-my-lg">
+        <TumPosesTable
+            :trajectory="tumPreview.trajectory"
+            :truncated="tumPreview.truncated"
+            :loaded-bytes="tumPreview.loadedBytes"
+        />
+    </div>
+
     <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
         <FileAttachments
             :attachments="attachments"
@@ -340,6 +359,8 @@ import { _downloadFile } from 'src/services/generic';
 import { detectRemoteLogFormat } from 'src/services/log-preview';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
+import type { TumPreview } from 'src/services/tum-preview';
+import { fetchTumPreview } from 'src/services/tum-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import AuditLog from './audit-log.vue';
 import FileAttachments from './file-attachments.vue';
@@ -354,6 +375,7 @@ import MarkdownViewer from './viewers/markdown-viewer.vue';
 import NovatelLogViewer from './viewers/novatel-log-viewer.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
+import TumPosesTable from './viewers/tum-poses-table.vue';
 import TumViewer from './viewers/tum-viewer.vue';
 
 const fileUuid = useFileUUID();
@@ -403,7 +425,7 @@ const { data: events } = useFileEvents(fileUuid);
 const preview = useRosmsgPreview();
 
 type FileTab =
-    'content' | 'attachments' | 'metadata' | 'versions' | 'audit-log';
+    'content' | 'poses' | 'attachments' | 'metadata' | 'versions' | 'audit-log';
 const tab = ref<FileTab>('content');
 
 // Most files only ever have one version: the tab shows up with the second.
@@ -456,6 +478,8 @@ const activeTab = computed<FileTab>(() => {
     if (tab.value === 'versions' && !hasMultipleVersions.value) {
         return 'content';
     }
+    if (tab.value === 'poses' && !tumPreview.value?.trajectory.count)
+        return 'content';
     return tab.value;
 });
 // The file whose metadata tab has been opened; another file starts closed.
@@ -475,7 +499,8 @@ watch(fileUuid, () => {
     metadataOpenedFor.value = undefined;
 });
 const yamlContent = ref<string | undefined>(undefined);
-const tumContent = ref<string | undefined>(undefined);
+// `null`: the file could not be read
+const tumPreview = ref<TumPreview | null | undefined>(undefined);
 const textContent = ref<string | undefined>(undefined);
 const textTruncated = ref(false);
 const svo2Url = ref<string | undefined>(undefined);
@@ -557,7 +582,7 @@ watch(
         if (currentFile?.uuid !== loadedFileUuid.value) {
             loadedFileUuid.value = currentFile?.uuid;
             yamlContent.value = undefined;
-            tumContent.value = undefined;
+            tumPreview.value = undefined;
             textContent.value = undefined;
             textTruncated.value = false;
             svo2Url.value = undefined;
@@ -584,9 +609,9 @@ watch(
                 if (isStale()) return;
                 yamlContent.value = loaded?.text ?? 'Error loading content';
             } else if (isTum.value) {
-                const loaded = await fetchTextPreview(url);
+                const loaded = await fetchTumPreview(url);
                 if (isStale()) return;
-                tumContent.value = loaded?.text ?? 'Error loading content';
+                tumPreview.value = loaded ?? null;
             } else if (isMarkdown.value || isCsv.value) {
                 const loaded = await fetchTextPreview(url);
                 if (isStale()) return;
