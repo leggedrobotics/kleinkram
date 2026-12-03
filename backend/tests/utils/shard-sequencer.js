@@ -8,9 +8,10 @@
  * shard with the least total time. Every shard sees the same file list and
  * sorts it the same way, so each file runs in exactly one shard.
  *
- * SLOW_FILES holds the files that took 5 s or more in CI (jest prints their
- * time next to PASS/FAIL). Any other file counts as DEFAULT_SECONDS. An
- * outdated list only makes the shards less even; it never skips a test.
+ * SLOW_FILES holds the files that take 5 s or more in CI, as typical values
+ * over several runs (jest prints the time of such files next to PASS/FAIL).
+ * Any other file counts as DEFAULT_SECONDS. An outdated list only makes the
+ * shards less even; it never skips a test.
  */
 
 const path = require('node:path');
@@ -18,10 +19,11 @@ const path = require('node:path');
 const DEFAULT_SECONDS = 2;
 
 const SLOW_FILES = {
-    'tests/auth/access-groups/access-groups.test.ts': 85,
-    'tests/files/file-version-transitions.test.ts': 25,
-    'tests/functional/uuid-normalization.unit.test.ts': 14,
+    'tests/auth/access-groups/access-groups.test.ts': 65,
+    'tests/files/file-version-transitions.test.ts': 20,
     'tests/files/file-versions.test.ts': 12,
+    'tests/topic-stats.test.ts': 11,
+    'tests/functional/uuid-normalization.unit.test.ts': 10,
     'tests/auth/auth-flow/restrict-external-users.test.ts': 9,
     'tests/auth/missions/mission-access.test.ts': 8,
     'tests/files/file-copy.test.ts': 7,
