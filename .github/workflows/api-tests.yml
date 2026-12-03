@@ -7,15 +7,57 @@ on:
             - main
             - dev
 
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    # Cancel superseded runs of a pull request, never runs of a push to a branch.
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-    test-api:
+    # Decides which suites this pull request needs. The filters list what does
+    # NOT affect the suite, so a path nobody thought of still runs everything.
+    # A job skipped by `if:` reports success, which is why the gate job at the
+    # end, not the test jobs, carries the required check name.
+    changes:
         runs-on: ubuntu-latest
+        permissions:
+            pull-requests: read
+        outputs:
+            run: ${{ github.base_ref == 'main' || steps.filter.outputs.api == 'true' || steps.filter.outputs.api_data == 'true' }}
+        steps:
+            - id: filter
+              uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+              with:
+                  predicate-quantifier: every
+                  filters: |
+                      api: ['**', '!frontend/**', '!docs/**', '!examples/**', '!openjournals/**', '!*.md', '!cli/**']
+                      # The API tests upload the bags this script generates.
+                      api_data: ['cli/tests/generate_test_data.py']
+
+    test-api-shard:
+        name: test-api (shard ${{ matrix.shard }}/2)
+        needs: changes
+        if: needs.changes.outputs.run == 'true'
+        runs-on: ubuntu-latest
+
+        strategy:
+            fail-fast: false
+            matrix:
+                # Each shard runs its share of the test files against its own
+                # stack; tests/utils/shard-sequencer.js balances them by time.
+                shard: [1, 2]
 
         permissions:
             contents: read
 
         steps:
             - uses: actions/checkout@v7
+
+            # The image build does not depend on the host steps below, so it
+            # runs in the background while they do.
+            - name: Start building the test stack
+              uses: ./.github/actions/test-stack
+              with:
+                  command: build-background
 
             - uses: pnpm/action-setup@v6
               with:
@@ -34,6 +76,7 @@ jobs:
               run: pnpm -r run build
 
             - name: Queue consumer unit tests
+              if: matrix.shard == 1
               working-directory: ./queueConsumer
               run: pnpm test --ci
 
@@ -47,67 +90,58 @@ jobs:
                   pip install rosbags
                   python3 cli/tests/generate_test_data.py
 
-            - name: build_stack
-              run: docker compose -f docker-compose.testing.yml build
-              env:
-                  BACKEND_URL: 'http://localhost:3000'
-                  GIT_BRANCH: ${{ github.head_ref || github.ref_name }}
-                  GIT_COMMIT: ${{ github.sha }}
-
-            - name: clear previous volumes
-              run: docker compose -f docker-compose.testing.yml down -v
-
             - name: Pre-generate endpoints
               working-directory: ./backend
               run: |
                   mkdir -p .endpoints
                   npm run gen:docs -- .endpoints
 
-            - name: launch_stack
+            - name: Wait for the test stack build
+              uses: ./.github/actions/test-stack
+              with:
+                  command: wait-for-build
+
+            - name: Start the test stack
+              uses: ./.github/actions/test-stack
+              with:
+                  command: up
+
+            - name: Run API tests
               working-directory: ./backend
+              run: pnpm test --ci --shard=${{ matrix.shard }}/2 --testSequencer=./tests/utils/shard-sequencer.js
+
+            - name: Print container logs
+              if: failure()
+              uses: ./.github/actions/test-stack
+              with:
+                  command: logs
+
+            - name: Stop the test stack
+              if: always()
+              uses: ./.github/actions/test-stack
+              with:
+                  command: down
+
+    # Branch protection requires a check named `test-api`. It passes when the
+    # tests passed, or were skipped because the pull request does not touch
+    # anything they cover; it fails if deciding that failed.
+    test-api:
+        needs: [changes, test-api-shard]
+        if: always()
+        runs-on: ubuntu-latest
+        permissions: {}
+        steps:
+            - name: Check results
+              env:
+                  CHANGES: ${{ needs.changes.result }}
+                  TESTS: ${{ needs.test-api-shard.result }}
               run: |
-                  docker compose -f ../docker-compose.testing.yml up -d
-                  SECONDS=0
-                  TIMEOUT=180
-                  while ! curl -s -f http://localhost:3000/auth/available-providers > /dev/null; do
-                    if [ $SECONDS -ge $TIMEOUT ]; then
-                        echo "Timeout reached: API not reachable"
-                        docker logs kleinkram-api-server-test
-                        docker compose -f ../docker-compose.testing.yml down
-                        exit 1
-                    fi
-                    sleep 1
-                    echo "waiting for API to be reachable..."
-                  done
-
-                  echo "API is up. Waiting for Loki to be ready..."
-
-                  while ! curl -s -f http://localhost:3100/ready > /dev/null; do
-                    if [ $SECONDS -ge $TIMEOUT ]; then
-                        echo "Timeout reached: Loki not ready"
-                        docker compose -f ../docker-compose.testing.yml logs loki
-                        docker compose -f ../docker-compose.testing.yml down
-                        exit 1
-                    fi
-                    sleep 2
-                    echo "Waiting for Loki... ($SECONDS seconds elapsed)"
-                  done
-
-                  echo "All services are up. Running tests..."
-
-                  # This will now cause the step to fail immediately if tests fail.
-                  pnpm test --ci
-
-                  echo "Tests passed successfully."
-
-            - name: Clean up
-              if: always()
-              run: echo "Cleanup done"
-
-            - name: Stop Docker stack
-              if: always()
-              run: docker compose -f docker-compose.testing.yml down
-
-            - name: Delete Docker volumes
-              if: always()
-              run: docker volume prune -f
+                  echo "changes: $CHANGES, tests: $TESTS"
+                  if [ "$CHANGES" != "success" ]; then
+                    echo "::error::Could not decide which tests to run"
+                    exit 1
+                  fi
+                  if [ "$TESTS" != "success" ] && [ "$TESTS" != "skipped" ]; then
+                    echo "::error::API tests failed: $TESTS"
+                    exit 1
+                  fi
