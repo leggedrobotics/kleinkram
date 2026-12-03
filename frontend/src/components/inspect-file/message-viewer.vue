@@ -27,17 +27,6 @@
                         keep the preview responsive.
                     </q-tooltip>
                 </q-badge>
-                <q-badge
-                    color="orange-7"
-                    text-color="white"
-                    label="BETA"
-                    class="text-weight-bold cursor-help"
-                    style="font-size: 10px; padding: 2px 6px"
-                >
-                    <q-tooltip>
-                        Preview functionality is currently in beta.
-                    </q-tooltip>
-                </q-badge>
             </div>
         </div>
 
@@ -225,7 +214,7 @@ const emitPausePreview = (): void => {
 }
 
 @media (max-width: 599px) {
-    /* Topic name, type badge, sampling badge and BETA wrap onto their own
+    /* Topic name, type badge and sampling badge wrap onto their own
        lines instead of pushing each other out of the viewport */
     .message-viewer__header {
         flex-wrap: wrap;

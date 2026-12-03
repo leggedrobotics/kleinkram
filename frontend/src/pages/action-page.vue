@@ -16,26 +16,7 @@
                     label="Executions"
                     style="color: #222"
                 />
-                <q-tab name="triggers" style="color: #222">
-                    <div class="row items-center no-wrap">
-                        <span>Triggers</span>
-                        <q-badge
-                            color="orange-7"
-                            text-color="white"
-                            label="BETA"
-                            class="text-weight-bold cursor-help q-ml-xs"
-                            style="
-                                font-size: 9px;
-                                padding: 2px 4px;
-                                vertical-align: middle;
-                            "
-                        >
-                            <q-tooltip>
-                                Trigger system is currently in beta.
-                            </q-tooltip>
-                        </q-badge>
-                    </div>
-                </q-tab>
+                <q-tab name="triggers" label="Triggers" style="color: #222" />
             </q-tabs>
         </template>
     </title-section>
