@@ -33,6 +33,7 @@ import { Db3MetadataService } from './handlers/db3-metadata.service';
 import { Db3Handler } from './handlers/db3.handler';
 import { LogMetadataService } from './handlers/log-metadata.service';
 import { LogHandler } from './handlers/log.handler';
+import { TumHandler } from './handlers/tum.handler';
 
 @Module({
     imports: [
@@ -70,6 +71,7 @@ import { LogHandler } from './handlers/log.handler';
         RosBagHandler,
         Db3Handler,
         LogHandler,
+        TumHandler,
 
         ...METRIC_PROVIDERS,
 
@@ -80,8 +82,15 @@ import { LogHandler } from './handlers/log.handler';
                 mcap: McapHandler,
                 db3: Db3Handler,
                 log: LogHandler,
-            ): FileHandler[] => [bag, mcap, db3, log],
-            inject: [McapHandler, RosBagHandler, Db3Handler, LogHandler],
+                tum: TumHandler,
+            ): FileHandler[] => [bag, mcap, db3, log, tum],
+            inject: [
+                McapHandler,
+                RosBagHandler,
+                Db3Handler,
+                LogHandler,
+                TumHandler,
+            ],
         },
     ],
 })

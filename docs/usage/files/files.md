@@ -8,7 +8,7 @@ Kleinkram supports a variety of robotics data formats. All other files should be
 | `.bag`           | Legacy ROS1 bag file. Optionally converted to MCAP on upload.    |
 | `.db3`           | ROS2 bag file (SQLite3).                                         |
 | `.svo2`          | ZED camera recording (v2)                                        |
-| `.tum`           | TUM dataset format                                               |
+| `.tum`           | TUM trajectory, see [TUM trajectories](#tum-trajectories)        |
 | `.yaml` / `.yml` | YAML configuration files                                         |
 | `.md`            | Markdown notes, rendered in the file preview                     |
 | `.csv`           | Comma/semicolon/tab separated tables, shown as a table preview   |
@@ -61,6 +61,32 @@ log's table shows what the browser found in the first 4 MB, and a text log shows
 
 NovAtel receivers name their logs with an uppercase extension (`.LOG`). File names are stored with a lowercase
 extension: the upload dialog renames such a file to `.log` for you, and `klein upload` does so with `--fix-filenames`.
+
+## TUM Trajectories
+
+A `.tum` file holds one pose per line in the format of the
+[TUM RGB-D benchmark](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats): `timestamp tx ty tz qx qy qz qw`,
+separated by spaces. The timestamp is in seconds, the position in metres, and the orientation is a unit quaternion.
+Lines starting with `#` are comments. This is the format that `evo_traj tum` reads.
+
+```text
+# timestamp tx ty tz qx qy qz qw
+1787732218.377612352 -2.699688906 0.232149800 0.421528603 0.999822080 0.000768671 -0.001089515 0.018815322
+```
+
+The upload is rejected if the first pose line has fewer than eight columns. The file page shows:
+
+- **Preview**: the number of poses and their rate, the duration, the path length with mean and peak speed, the extent,
+  and checks for gaps in the timestamps (steps more than three times as long as the usual one), timestamps out of order,
+  quaternions that are not of unit length and lines that are not poses. Below them, the trajectory seen from the top
+  (XY), the side (XZ) or the front (YZ) at equal scale, colored by time, and position, speed and yaw over time. Hovering
+  the trajectory or a chart marks the same pose in all of them.
+- **Poses**: a table of all poses.
+
+The preview reads the first 32 MB of the file (about 300 000 poses); for a larger file it says so.
+
+If the timestamps are Unix time, the first and the last pose set the recording time of the file, as for a bag. Timestamps
+that count from zero or from the time since boot leave the recording time empty.
 
 ## File Versions
 

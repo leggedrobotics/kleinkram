@@ -14,6 +14,7 @@ import { Db3MetadataService } from './handlers/db3-metadata.service';
 import { McapMetadataService } from './handlers/mcap-metadata.service';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
 import { RecordingTimes } from './handlers/time';
+import { readTumRecordingTimesFromUrl } from './helper/tum-recording-times';
 
 const PRESIGNED_URL_TTL_SECONDS = 60 * 60;
 
@@ -138,6 +139,15 @@ export class RecordingTimesBackfillService {
                 }
                 case FileType.DB3: {
                     return await this.probeDb3(file);
+                }
+                case FileType.TUM: {
+                    // the ranges are read from both ends, so the size is needed
+                    const size = file.size;
+                    if (!size) return undefined;
+                    return await readTumRecordingTimesFromUrl(
+                        await this.presignedUrl(file),
+                        size,
+                    );
                 }
                 default: {
                     return undefined;

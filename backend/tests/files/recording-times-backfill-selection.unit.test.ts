@@ -42,7 +42,7 @@ const versionConditions = (where: unknown): Record<string, unknown>[] =>
 describe('findFilesMissingRecordingTimes', () => {
     const now = new Date('2026-09-12T12:00:00.000Z');
 
-    test('only considers healthy files that can hold a recording', async () => {
+    test('only considers healthy files that can hold a recording or a trajectory', async () => {
         const { repository, options } = captureFindOptions();
         await findFilesMissingRecordingTimes(repository, 10, now);
 
@@ -53,7 +53,12 @@ describe('findFilesMissingRecordingTimes', () => {
             expect(branch.recordingStartDate).toBeDefined();
             expect(branch.type).toEqual(
                 expect.objectContaining({
-                    value: [FileType.BAG, FileType.MCAP, FileType.DB3],
+                    value: [
+                        FileType.BAG,
+                        FileType.MCAP,
+                        FileType.DB3,
+                        FileType.TUM,
+                    ],
                 }),
             );
         }
