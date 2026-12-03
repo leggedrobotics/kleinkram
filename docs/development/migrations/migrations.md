@@ -53,6 +53,10 @@ pnpm run migration:check
 
 Note that some dependency upgrades change the schema TypeORM derives from unchanged entities (for example, TypeORM 1 changed the default `ON DELETE`/`ON UPDATE` behaviour of many-to-many junction tables). In that case the check fails without any entity change; commit the generated migration under a descriptive name.
 
+Read every generated migration before you commit it. An index that exists in the database but is not declared with
+`@Index` on the entity shows up as a `DROP INDEX` in `up`. This is how `1767946605375-recreate-indexes.ts` dropped the
+index on `file_entity."missionUuid"` (see below).
+
 ### Fallback: Standard Generation
 
 If Docker is unavailable or you prefer to generate migrations based on your local database state, you can use the standard TypeORM CLI commands. _Use with caution._
@@ -140,6 +144,20 @@ A value added with `ALTER TYPE ... ADD VALUE` cannot be used before the transact
 
 The migration was tested (up, down and a case clash) on a local database with mock data. Deploy it together with the backend that
 rejects clients older than 0.67.0.
+
+### File Mission Index (`1796500000000`)
+
+`1796500000000-add-file-mission-index.ts` restores `IDX_cff24fb6f37558b50778134d28` on `file_entity."missionUuid"`.
+`1766151003272-add-indexes.ts` created it, but `1767946605375-recreate-indexes.ts` dropped it again together with
+`IDX_6d71c0142267fbeaba6cae0e5d` on `mission."projectUuid"`. Despite its name and commit message ("add back missing
+indexes"), that migration was generated from entities that did not declare these indexes, so its `up` drops them.
+Without the index, the file count and size of every mission in the mission list scanned all of `file_entity`.
+`FileEntity` now declares the index, so generated migrations keep it.
+
+Every Kleinkram instance that ran `1767946605375` lacks the index and gets it from this migration. It uses
+`CREATE INDEX IF NOT EXISTS` only because the index was created by hand (`CONCURRENTLY`) on the RSL instance
+(datasets.leggedrobotics.com) on 2026-12-03; there the migration changes nothing. The plain `CREATE INDEX` blocks writes
+to `file_entity` while it builds (1.6 s for 28,000 files on the RSL instance).
 
 ## Release Checklist
 

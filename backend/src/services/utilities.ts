@@ -6,6 +6,7 @@ import { MethodNotAllowedException } from '@nestjs/common';
 import { isValid, parseISO } from 'date-fns';
 import {
     Brackets,
+    EntityManager,
     ObjectLiteral,
     Repository,
     SelectQueryBuilder,
@@ -204,29 +205,52 @@ export const getFilteredFileIdSubQuery = (
     return query;
 };
 
-export const addFileStats = (
-    query: SelectQueryBuilder<MissionEntity>,
-): SelectQueryBuilder<MissionEntity> => {
-    query
-        .addSelect((subQuery) => {
-            return subQuery
-                .select('COUNT(file.uuid)', 'count')
-                .from('file_entity', 'file')
-                .where('file."missionUuid" = mission.uuid');
-        }, 'fileCount')
-        .addSelect((subQuery) => {
-            return subQuery
-                .select('COALESCE(SUM(version.size), 0)', 'sum')
-                .from('file_entity', 'file')
-                .leftJoin(
-                    'file_version_entity',
-                    'version',
-                    'version.uuid = file."activeVersionUuid" AND version."deletedAt" IS NULL',
-                )
-                .where('file."missionUuid" = mission.uuid');
-        }, 'fileSize');
+export interface MissionFileStats {
+    fileCount: number;
+    fileSize: number;
+}
 
-    return query;
+/**
+ * Number of files and total size of the active versions per mission, in one
+ * grouped query. Missions without files are missing from the map.
+ *
+ * A grouped query instead of correlated subqueries in the mission query: that
+ * query joins the metadata of each mission, so subqueries there would run once
+ * per metadata row, not once per mission.
+ */
+export const getMissionFileStats = async (
+    manager: EntityManager,
+    missionUuids: string[],
+): Promise<Map<string, MissionFileStats>> => {
+    const stats = new Map<string, MissionFileStats>();
+    if (missionUuids.length === 0) return stats;
+
+    const rows = await manager
+        .createQueryBuilder()
+        .select('file."missionUuid"', 'missionUuid')
+        .addSelect('COUNT(file.uuid)', 'fileCount')
+        .addSelect('COALESCE(SUM(version.size), 0)', 'fileSize')
+        .from('file_entity', 'file')
+        .leftJoin(
+            'file_version_entity',
+            'version',
+            'version.uuid = file."activeVersionUuid" AND version."deletedAt" IS NULL',
+        )
+        .where('file."missionUuid" IN (:...missionUuids)', { missionUuids })
+        .groupBy('file."missionUuid"')
+        .getRawMany<{
+            missionUuid: string;
+            fileCount: string;
+            fileSize: string;
+        }>();
+
+    for (const row of rows) {
+        stats.set(row.missionUuid, {
+            fileCount: Number.parseInt(row.fileCount) || 0,
+            fileSize: Number.parseInt(row.fileSize) || 0,
+        });
+    }
+    return stats;
 };
 
 export const addProjectCreatorFilter = <T extends ObjectLiteral>(

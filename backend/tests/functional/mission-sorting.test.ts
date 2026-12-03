@@ -202,6 +202,40 @@ describe('Mission sorting', () => {
         ]);
     });
 
+    test('should return the file count and size of each mission, also with several metadata values', async () => {
+        const fixture = await setup();
+        const { user, projectUuid, empty, partial, complete } = fixture;
+
+        const response = await fetch(
+            `${DEFAULT_URL}/missions?take=10&skip=0&projectUuid=${projectUuid}&sortBy=name&sortDirection=ASC`,
+            { method: 'GET', headers: getAuthHeaders(user) },
+        );
+        expect(response.status).toBe(200);
+        const json = (await response.json()) as {
+            count: number;
+            data: {
+                uuid: string;
+                filesCount: number;
+                size: number;
+                metadata: unknown[];
+            }[];
+        };
+
+        expect(json.count).toBe(3);
+        expect(
+            json.data.map(({ uuid, filesCount, size, metadata }) => ({
+                uuid,
+                filesCount,
+                size,
+                metadataCount: metadata.length,
+            })),
+        ).toEqual([
+            { uuid: empty, filesCount: 0, size: 0, metadataCount: 0 },
+            { uuid: partial, filesCount: 2, size: 200, metadataCount: 1 },
+            { uuid: complete, filesCount: 1, size: 1000, metadataCount: 2 },
+        ]);
+    });
+
     test('sorts missions by creator (sortBy=creator)', async () => {
         const fixture = await setup();
         const { empty, partial, complete } = fixture;

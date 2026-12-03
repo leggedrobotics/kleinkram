@@ -34,10 +34,10 @@ import { MetadataService } from './metadata.service';
 import { updateStorageTags } from './storage-tags';
 import { UserService } from './user.service';
 import {
-    addFileStats,
     addMissionFilters,
     addProjectFilters,
     addSort,
+    getMissionFileStats,
 } from './utilities';
 
 import { SortOrder } from '@kleinkram/api-dto';
@@ -49,13 +49,13 @@ import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types'
 
 /**
  * Number of files of a mission, same definition as the `fileCount` of
- * {@link addFileStats}, so that the sort order matches the displayed value.
+ * {@link getMissionFileStats}, so that the sort order matches the displayed value.
  */
 const MISSION_FILE_COUNT_SQL = `(SELECT COUNT(file.uuid) FROM file_entity file WHERE file."missionUuid" = "mission"."uuid")`;
 
 /**
  * Total file size of a mission, same definition as the `fileSize` of
- * {@link addFileStats}.
+ * {@link getMissionFileStats}.
  */
 const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(version.size), 0) FROM file_entity file JOIN file_version_entity version ON version.uuid = file."activeVersionUuid" WHERE file."missionUuid" = "mission"."uuid")`;
 
@@ -396,7 +396,7 @@ export class MissionService {
         }
 
         // Full projection logic (similar to standard findMany/findMissionByProject)
-        let dataQuery = this.missionRepository
+        const dataQuery = this.missionRepository
             .createQueryBuilder('mission')
             .leftJoinAndSelect('mission.project', 'project')
             .leftJoinAndSelect('mission.creator', 'creator')
@@ -406,42 +406,19 @@ export class MissionService {
                 mappedMissionIds,
             });
 
-        dataQuery = addFileStats(dataQuery);
+        const [entities, statsMap] = await Promise.all([
+            dataQuery.getMany(),
+            getMissionFileStats(
+                this.missionRepository.manager,
+                mappedMissionIds,
+            ),
+        ]);
+        const missions = sortLikeIds(entities, mappedMissionIds);
 
-        const result = await dataQuery.getRawAndEntities();
-        const missions = sortLikeIds(result.entities, mappedMissionIds);
-        const rawResults = result.raw;
-
-        // Create a map for quick lookup of file stats by mission UUID
-        const statsMap = new Map<
-            string,
-            { fileCount: number; fileSize: number }
-        >();
-        for (const raw of rawResults) {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const mUuid = raw.mission_uuid;
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            if (!statsMap.has(mUuid)) {
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-                statsMap.set(mUuid, {
-                    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
-                    fileCount: Number.parseInt(raw.fileCount) || 0,
-                    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
-                    fileSize: Number.parseInt(raw.fileSize) || 0,
-                });
-            }
-        }
-
-        // Assign file stats to missions
         for (const mission of missions) {
             const stats = statsMap.get(mission.uuid);
-            if (stats) {
-                mission.fileCount = stats.fileCount;
-                mission.size = stats.fileSize;
-            } else {
-                mission.fileCount = 0;
-                mission.size = 0;
-            }
+            mission.fileCount = stats?.fileCount ?? 0;
+            mission.size = stats?.fileSize ?? 0;
         }
 
         return {
