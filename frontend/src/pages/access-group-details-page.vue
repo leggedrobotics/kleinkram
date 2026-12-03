@@ -142,10 +142,11 @@
                 @clear="deselectProjects"
             />
 
-            <q-table
+            <app-table
                 ref="tableRef"
                 v-model:pagination="pagination"
                 v-model:selected="selectedProjects"
+                table-id="access-group-projects"
                 flat
                 bordered
                 separator="none"
@@ -394,7 +395,7 @@
                         </q-btn>
                     </q-td>
                 </template>
-            </q-table>
+            </app-table>
         </q-tab-panel>
         <q-tab-panel v-if="!personal" name="members">
             <div
@@ -436,9 +437,10 @@
                     Delete
                 </q-btn>
             </table-selection-bar>
-            <q-table
+            <app-table
                 v-model:pagination="pagination2"
                 v-model:selected="selectedUsers"
+                table-id="access-group-members"
                 :rows="accessGroup?.memberships || []"
                 :columns="activeUserCols as any"
                 :grid="$q.screen.xs"
@@ -775,21 +777,18 @@
                         </q-btn>
                     </q-td>
                 </template>
-            </q-table>
+            </app-table>
         </q-tab-panel>
         <q-tab-panel v-if="!personal && currentUserCanEdit" name="auditLogs">
-            <q-table
+            <app-table
+                table-id="access-group-audit-log"
                 flat
                 bordered
                 :wrap-cells="$q.screen.xs"
                 :rows="auditLogs?.data || []"
                 :columns="activeAuditLogCols as any"
                 row-key="uuid"
-                :pagination="{
-                    rowsPerPage: 50,
-                    sortBy: 'createdAt',
-                    descending: true,
-                }"
+                :pagination="{ sortBy: 'createdAt', descending: true }"
             >
                 <template #no-data>
                     <div class="full-width row flex-center q-pa-xl text-grey-8">
@@ -990,7 +989,7 @@
                         </div>
                     </q-td>
                 </template>
-            </q-table>
+            </app-table>
         </q-tab-panel>
     </q-tab-panels>
 </template>
@@ -1011,12 +1010,14 @@ import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
+import AppTable from 'components/common/app-table.vue';
 import PageErrorState from 'components/common/page-error-state.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
-import { Notify, QTable, useQuasar } from 'quasar';
+import { Notify, useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
+import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 import AddProjectToAccessGroupDialog from 'src/dialogs/add-project-access-group-dialog.vue';
 import SetAccessGroupExpirationDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import {
@@ -1055,14 +1056,14 @@ const pagination = ref({
     sortBy: 'name',
     descending: false,
     page: 1,
-    rowsPerPage: 30,
+    rowsPerPage: DEFAULT_PAGINATION_SIZE,
 });
 
 const pagination2 = ref({
     sortBy: 'name',
     descending: false,
     page: 1,
-    rowsPerPage: 30,
+    rowsPerPage: DEFAULT_PAGINATION_SIZE,
 });
 
 const queryClient = useQueryClient();

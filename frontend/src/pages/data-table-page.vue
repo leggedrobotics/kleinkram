@@ -48,14 +48,14 @@
         </q-btn-dropdown>
     </div>
 
-    <q-table
+    <app-table
         ref="tableReference"
         v-model:pagination="pagination"
         v-model:selected="selected"
+        table-id="datatable"
         flat
         bordered
         separator="none"
-        :rows-per-page-options="[5, 10, 20, 50, 100]"
         :rows="data"
         :columns="columnLayout.columns as QTableColumn<FileWithTopicDto>[]"
         row-key="uuid"
@@ -64,7 +64,6 @@
         binary-state-sort
         :grid="isPhone"
         :wrap-cells="isCompact"
-        :rows-per-page-label="isPhone ? 'Rows' : undefined"
         :class="{ 'files-table--grid': isPhone }"
         @row-click="onRowClick"
         @request="setPagination"
@@ -274,7 +273,7 @@
                 @reset="resetSearch"
             />
         </template>
-    </q-table>
+    </app-table>
 </template>
 
 <script setup lang="ts">
@@ -288,6 +287,7 @@ import {
 } from '@tanstack/vue-query';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
+import AppTable from 'components/common/app-table.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import TableEmptyState from 'components/common/table-empty-state.vue';

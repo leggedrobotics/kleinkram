@@ -41,7 +41,7 @@ export class FoxgloveService {
         const allowedTypes = [FileType.MCAP, FileType.BAG];
         if (!allowedTypes.includes(file.type)) {
             throw new BadRequestException(
-                `Foxglove URLs can only be generated for MCAP or BAG files. Found file type: ${FileType[file.type]}`,
+                'Foxglove opens only MCAP and bag files',
             );
         }
 
@@ -53,7 +53,7 @@ export class FoxgloveService {
             )
         ) {
             throw new BadRequestException(
-                `Foxglove URLs can only be generated for files with .mcap or .bag extension. Found file: ${file.filename}`,
+                'Foxglove opens only files ending in .mcap or .bag',
             );
         }
 

@@ -407,6 +407,7 @@ import {
     useMissionUUID,
     useProjectUUID,
 } from 'src/hooks/router-hooks';
+import { getErrorMessage } from 'src/services/error-handling';
 import { _downloadFile } from 'src/services/generic';
 import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
@@ -773,7 +774,10 @@ async function copyFoxgloveLink(): Promise<void> {
     } catch (foxgloveLinkError: unknown) {
         console.error(foxgloveLinkError);
         Notify.create({
-            message: 'Failed to generate Foxglove link',
+            message: getErrorMessage(
+                foxgloveLinkError,
+                'Failed to generate Foxglove link',
+            ),
             color: 'negative',
             icon: 'sym_o_warning',
         });

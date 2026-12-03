@@ -56,16 +56,15 @@
         <div v-if="mode === 'source'" class="code-block bg-grey-1 q-pa-md">
             <pre class="q-ma-none text-code">{{ content }}</pre>
         </div>
-        <q-table
+        <app-table
             v-else-if="columns.length > 0"
+            table-id="csv-rows"
             flat
             bordered
             dense
             :rows="rows"
             :columns="columns"
             row-key="rowIndex"
-            :pagination="{ rowsPerPage: 25 }"
-            :rows-per-page-options="[25, 50, 100, 0]"
             class="csv-table"
         />
         <div v-else class="text-grey-6 text-center q-pa-lg">
@@ -75,6 +74,7 @@
 </template>
 
 <script setup lang="ts">
+import AppTable from 'components/common/app-table.vue';
 import { Notify, QTableColumn, copyToClipboard } from 'quasar';
 import { computed, ref } from 'vue';
 
