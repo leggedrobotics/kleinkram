@@ -7,12 +7,14 @@ import type { TemporaryFileAccessesDto } from '@kleinkram/api-dto/types/file/acc
 import type { CancelUploadResponseDto } from '@kleinkram/api-dto/types/file/cancel-upload-response.dto';
 import type { DeleteFileResponseDto } from '@kleinkram/api-dto/types/file/delete-file-response.dto';
 import type { FileQueueEntriesDto } from '@kleinkram/api-dto/types/file/file-queue-entry.dto';
+import type { FileVersionResponseDto } from '@kleinkram/api-dto/types/file/file-version.dto';
 import type {
     FileDto,
     FileWithTopicDto,
 } from '@kleinkram/api-dto/types/file/file.dto';
 import type { MoveFilesResponseDto } from '@kleinkram/api-dto/types/file/move-files-response.dto';
 import type { TemporaryAccessRequestDto } from '@kleinkram/api-dto/types/file/temporary-access-request.dto';
+import type { CopyFilesResponseDto } from '@kleinkram/api-dto/types/file/transfer-files.dto';
 import type { StopJobResponseDto } from '@kleinkram/api-dto/types/queue/stop-job-response.dto';
 import axios from 'src/api/axios';
 
@@ -26,6 +28,19 @@ export type GenerateTemporaryCredentialsResponse = {
         sessionToken: string;
     } | null;
 }[];
+
+/**
+ * Asks the backend to run the MCAP recovery action on a corrupted file and
+ * returns the action it started.
+ */
+export const recoverMcapFile = async (
+    fileUuid: string,
+): Promise<{ actionUUID: string }> => {
+    const response = await axios.post<{ actionUUID: string }>(
+        `/files/${fileUuid}/recover`,
+    );
+    return response.data;
+};
 
 /**
  * Updates a file. Passing a `missionUuid` of another mission moves the file
@@ -53,10 +68,25 @@ export const updateFile = async ({
 export const moveFiles = async (
     fileUUIDs: string[],
     missionUUID: string,
+    renames: Record<string, string> = {},
 ): Promise<MoveFilesResponseDto> => {
     const response = await axios.patch<MoveFilesResponseDto>('/files', {
         fileUUIDs,
         missionUUID,
+        renames,
+    });
+    return response.data;
+};
+
+export const copyFiles = async (
+    fileUUIDs: string[],
+    missionUUID: string,
+    renames: Record<string, string> = {},
+): Promise<CopyFilesResponseDto> => {
+    const response = await axios.post<CopyFilesResponseDto>('/files/copy', {
+        fileUUIDs,
+        missionUUID,
+        renames,
     });
     return response.data;
 };
@@ -66,6 +96,38 @@ export const deleteFile = async (
 ): Promise<DeleteFileResponseDto> => {
     const response = await axios.delete<DeleteFileResponseDto>(
         `/files/${file.uuid}`,
+    );
+    return response.data;
+};
+
+export const restoreFileVersion = async (
+    fileUuid: string,
+    versionUuid: string,
+): Promise<FileVersionResponseDto> => {
+    const response = await axios.post<FileVersionResponseDto>(
+        `/files/${fileUuid}/versions/${versionUuid}/restore`,
+    );
+    return response.data;
+};
+
+export const keepFileVersion = async (
+    fileUuid: string,
+    versionUuid: string,
+    keepForever: boolean,
+): Promise<FileVersionResponseDto> => {
+    const response = await axios.put<FileVersionResponseDto>(
+        `/files/${fileUuid}/versions/${versionUuid}/keep`,
+        { keepForever },
+    );
+    return response.data;
+};
+
+export const deleteFileVersion = async (
+    fileUuid: string,
+    versionUuid: string,
+): Promise<FileVersionResponseDto> => {
+    const response = await axios.delete<FileVersionResponseDto>(
+        `/files/${fileUuid}/versions/${versionUuid}`,
     );
     return response.data;
 };

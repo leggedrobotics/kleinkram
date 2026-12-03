@@ -40,8 +40,9 @@ entrypoint/command. You can create your own custom action templates or use the p
 
 ::: tip How to Create Custom Action Templates
 Please refer to the [Writing Custom Actions](write-actions.md) guide for detailed instructions on creating your own
-action templates. By default, Kleinkram comes with several pre-defined action templates that you can use
-out of the box to try out the functionality of the Kleinkram Actions system.
+action templates. To try out the Kleinkram Actions system, register one of the
+[example action images](examples.md) as a template. Every instance already has the `script-runner` template, which
+runs a single Python file (see [Run a Script](run-script.md)).
 :::
 
 ::: info Who Can Launch an Action
@@ -59,6 +60,10 @@ a specific version of the template, ensuring consistency and reproducibility.
 Only the creator of a template (the person who saved its first version) and administrators can save new versions of it
 or delete it. If you want to change a template someone else made, save your changes as a new template with its own
 name. See [Access Control for Actions](../access-control/action.md#action-template).
+
+Deleting a template removes it if it never ran. A template with executions is archived instead, so the executions keep
+their template. A template that a [trigger](triggers.md) still runs can't be deleted or archived: delete the trigger or
+change it to another template first.
 
 ::: tip
 We recommend using version tags while specifying Docker images in your action templates. This ensures that your actions

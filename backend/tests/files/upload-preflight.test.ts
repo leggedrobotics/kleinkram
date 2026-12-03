@@ -7,12 +7,14 @@ jest.mock('@kleinkram/backend-common/environment', () => ({
 }));
 
 import {
+    ActionTemplateEntity,
     CategoryEntity,
     FileEntity,
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
+import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
@@ -49,6 +51,15 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             generateTemporaryCredential: jest.fn().mockResolvedValue({}),
         } as unknown as jest.Mocked<IStorageBucket>;
 
+        const nestedManager = {
+            create: jest.fn((_entity: unknown, data: object) => data),
+            save: jest.fn((_entity: unknown, data: object) =>
+                Promise.resolve(data),
+            ),
+            transaction: (
+                callback: (m: unknown) => Promise<unknown>,
+            ): Promise<unknown> => callback(nestedManager),
+        };
         mockDataSource = {
             transaction: jest
                 .fn()
@@ -63,16 +74,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
                                         callback2: (
                                             mgr2: unknown,
                                         ) => Promise<unknown>,
-                                    ) =>
-                                        callback2({
-                                            save: jest.fn().mockResolvedValue({
-                                                uuid: 'file-uuid',
-                                                filename: 'test.bag',
-                                            }),
-                                            create: jest
-                                                .fn()
-                                                .mockReturnValue({}),
-                                        }),
+                                    ) => callback2(nestedManager),
                                 ),
                         }),
                 ),
@@ -92,6 +94,12 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             {
                 canAccessMission: jest.fn().mockResolvedValue(true),
             } as unknown as jest.Mocked<MissionGuardService>,
+            {
+                findOne: jest.fn(),
+            } as unknown as Repository<ActionTemplateEntity>,
+            {
+                dispatch: jest.fn(),
+            } as unknown as ActionDispatcherService,
         );
     });
 
@@ -204,6 +212,12 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             {
                 canAccessMission: jest.fn().mockResolvedValue(true),
             } as unknown as jest.Mocked<MissionGuardService>,
+            {
+                findOne: jest.fn(),
+            } as unknown as Repository<ActionTemplateEntity>,
+            {
+                dispatch: jest.fn(),
+            } as unknown as ActionDispatcherService,
         );
 
         const result = await serviceNoMetrics.getTemporaryAccess(

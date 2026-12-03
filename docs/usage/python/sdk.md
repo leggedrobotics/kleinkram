@@ -2,15 +2,52 @@
 
 Installing `kleinkram` using `pip` installs both the CLI and a Python package. The `kleinkram` Python package provides programmatic access to Kleinkram, mirroring most of the CLI's capabilities.
 
+::: tip Summary
+
+| Task                      | Functions                                                                                         |
+| ------------------------- | ------------------------------------------------------------------------------------------------- |
+| Find data                 | `list_projects`, `list_missions`, `list_files`, `get_project`, `get_mission`, `get_file`          |
+| Move data                 | `upload`, `download` (also [part of an `.mcap`](#downloading-part-of-a-recording)), `verify`      |
+| Create, change and delete | `create_project`, `create_mission`, `update_project`, `update_mission`, `delete_*`                |
+| Actions                   | `*_template*`, `launch_execution`, `run_script`, `*_execution`, `download_artifact`, `*_trigger*` |
+| Inside an action          | `warn`, `fail`, `info`, `list_diagnostics`                                                        |
+
+Every function is imported from `kleinkram` and accepts an optional `client=` keyword argument (see below).
+:::
+
 ## Authentication
 
-Before using the SDK, make sure to authenticate your environment using the CLI:
+The SDK uses the login of the CLI. Log in once on the machine:
 
 ```bash
-klein login
+klein login https://datasets.example.org
 ```
 
-Currently, authentication is only possible by running this CLI command. Once authenticated, the SDK will automatically pick up your credentials.
+The SDK then reads the saved credentials and the active server from `~/.kleinkram.json`, and refreshes the login
+when it expires. See [Authentication](./setup.md#authentication) for headless machines and other providers, and
+[Servers](./setup.md#servers) to talk to another Kleinkram instance. Inside a Kleinkram
+action, the SDK is already authenticated, like the CLI.
+
+The environment variables `KLEINKRAM_API_ENDPOINT`, `KLEINKRAM_S3_ENDPOINT` and `KLEINKRAM_API_KEY` win over the
+saved config, for the current process only (see [API keys for scripts and CI](./setup.md#authentication)).
+
+If you are not logged in, every call raises `kleinkram.errors.NotAuthenticated`.
+
+### Reusing a Client
+
+Each call creates its own HTTP client unless you pass one. To make many calls, create one client and pass it as
+`client=`, so the connection and the login are reused:
+
+```python
+import kleinkram
+from kleinkram.api.client import AuthenticatedClient
+
+client = AuthenticatedClient()
+for mission in kleinkram.list_missions(project_names=["testProject"], client=client):
+    files = kleinkram.list_files(mission_ids=[mission.id], client=client)
+```
+
+`AuthenticatedClient(config_path=...)` reads the endpoint and credentials from another file than `~/.kleinkram.json`.
 
 ## Core Usage
 
@@ -65,6 +102,39 @@ kleinkram.download(
 See [Partial Download](../files/partial-download.md) for what actually saves
 bandwidth.
 
+### Inspecting a Recording Without Downloading It
+
+`inspect_file` reads the header and summary section of a remote `.mcap` through
+range requests and returns a `McapInfo`.
+
+```python
+info = kleinkram.inspect_file("38d7e53e-64d6-434e-a21a-f02017dc6290")
+
+info.start_time, info.end_time      # nanoseconds, as `download` takes them
+info.message_count
+for topic in info.topics:
+    print(topic.name, topic.message_type, topic.message_count, topic.frequency)
+    topic.first_seen, topic.last_seen   # nanoseconds, the topic's own span
+    topic.chunk_count                   # chunks that hold the topic
+    topic.coverage                      # [(start, end), ...] where it has data
+
+info.schemas                        # message definitions
+info.attachments                    # name, media type, size
+info.compression                    # chunk count per compression
+```
+
+`frequency` is the message count over the topic's own span, not over the whole
+recording. It is `None` for a single message and, in a file of five or more
+chunks, for a topic found in fewer than five (a one-shot topic such as
+`/tf_static`). `first_seen`, `last_seen`, `chunk_count` and
+`coverage` come from the chunk index, at chunk resolution, and are all `None`
+when any chunk lacks a message index.
+
+Pass `metadata=True` to also read the metadata records. Only `.mcap` files can
+be inspected; other types raise `FileTypeNotSupported`. A file without a
+readable summary section (never closed, not an MCAP, or with a summary that
+fails its checksum) raises `kleinkram.McapSummaryUnavailable`.
+
 ### Getting Resources by ID
 
 If you already know the unique identifier for a resource, you can fetch it directly.
@@ -86,8 +156,8 @@ access rules, in particular the caveat on webhook trigger uuids.
 Programmatically set up your workspace by creating new projects and missions. Names must follow the [naming rules](../getting-started.md#naming-rules).
 
 ```python
-# Create a new project
-kleinkram.create_project(
+# Create a new project, returns its id
+project_id = kleinkram.create_project(
     project_name="new-project",
     description="My new project description"
 )
@@ -99,6 +169,9 @@ kleinkram.create_mission(
     metadata={"sensor": "lidar"}
 )
 ```
+
+The keys of `metadata` are names of metadata fields of the project, matched ignoring case. A name the project has no
+field for raises `InvalidMissionMetadata`.
 
 ### File Transfer (Upload/Download)
 
@@ -123,6 +196,13 @@ kleinkram.download(
 )
 ```
 
+A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
+[new version](../files/files.md#file-versions) if its content changed:
+
+```python
+kleinkram.upload(project_name="testProject", mission_name="testMission", files=["data.bag"], new_version=True)
+```
+
 ### Verifying Files
 
 Check the verification status of your uploaded files.
@@ -136,20 +216,90 @@ status = kleinkram.verify(
 )
 ```
 
+### Checking the Result of a Transfer
+
+Like the CLI, `upload`, `download` and `verify` handle every file and report problems per file instead of raising on
+the first one. Check what they return:
+
+```python
+from kleinkram.api.file_transfer import DOWNLOAD_STATES_NOT_DONE
+from kleinkram.models import FileVerificationStatus
+
+result = kleinkram.upload(project_name="testProject", mission_name="testMission", files=["data.bag"])
+# conflicts: the name is taken in the mission by a file with different content
+# unchecked: the name is taken, and the content could not be compared yet
+not_uploaded = result.failed + len(result.conflicts) + len(result.unchecked)
+
+result = kleinkram.download(project_name="testProject", mission_name="testMission", dest="./data")
+# skipped files, e.g. a local file with the same name but different content, count as not downloaded
+not_downloaded = result.failed + sum(result.state_counts.get(s, 0) for s in DOWNLOAD_STATES_NOT_DONE)
+
+status = kleinkram.verify(project_name="testProject", mission_name="testMission", files=["data.bag"])
+not_verified = [path for path, s in status.items() if s != FileVerificationStatus.UPLOADED]
+```
+
+These are the same checks that decide the [exit code](./cli.md#exit-codes) of the CLI.
+
+`verify` returns a status per local file: `uploaded`, `uploading`, `computing hash`, `missing`, `hash mismatch`,
+`size mismatch` or `unknown`. It compares the MD5 hash of each file (`check_file_hash=True`, the default); pass
+`check_file_size=True` to also compare the size, which is checked first, or `check_file_hash=False` to skip reading the
+local files. `skip_hash=True` still works but is deprecated. On Ctrl+C, `upload` and `download` raise `KeyboardInterrupt`;
+`kleinkram.errors.get_transfer_result(exc)` returns what finished before.
+
 ### Updating Resources
 
 Modify the metadata and descriptions of existing resources.
 
 ```python
-# Update a project's description
+# Read, replace or delete the README of a project (Markdown); None if it has none
+readme = kleinkram.get_project_readme(project_id="...")
+kleinkram.update_project_readme(project_id="...", content="# Alpine field tests")
+kleinkram.delete_project_readme(project_id="...")
+
+# Update a project's description, or rename it
 kleinkram.update_project(project_id="...", description="Updated Description")
+kleinkram.update_project(project_id="...", new_name="renamed-project")
 
 # Update a mission's metadata
 kleinkram.update_mission(mission_id="...", metadata={"status": "completed"})
 
-# Trigger a file update (re-process the file)
-kleinkram.update_file(file_id="...")
+# Rename a file
+kleinkram.update_file(file_id="...", new_name="run_2.bag")
+
+# Change a file's recording date
+from datetime import datetime, timezone
+kleinkram.update_file(file_id="...", date=datetime(2025, 6, 1, 8, 30, tzinfo=timezone.utc))
 ```
+
+`update_file` only changes the arguments you pass; everything else stays as it is. It does not re-process the file:
+the stored content and the extracted topics stay unchanged. To move files to another mission, use `move_files` (see
+below).
+
+### Moving and Copying Files
+
+Move or copy files into another mission, also of another project. Both are all-or-nothing: on a name conflict in the
+target mission the call raises and nothing changes. Use `renames` to give files a new name in the target mission.
+
+```python
+# move files; they leave their current mission
+kleinkram.move_files(file_ids=["..."], mission_id="...")
+
+# copy files; the originals stay and the ids of the copies are returned
+copies = kleinkram.copy_files(file_ids=["...", "..."], mission_id="...", renames={"<file id>": "data_1.bag"})
+
+# do not wait until the server copied the data
+copies = kleinkram.copy_files(file_ids=["..."], mission_id="...", wait=False)
+```
+
+The server copies the data in the background. `copy_files` waits for it and returns once every copy is `OK`:
+
+- `kleinkram.FileCopyError` is raised if some copies failed, after all others finished. `file_ids` has the ids of all
+  copies, `failed` maps the ids of the failed ones to the reason.
+- `kleinkram.FileCopyStatusUnknown` is raised if the server cannot be asked for the states. The copies continue on the
+  server; check the files in `file_ids` later instead of copying again.
+- Ctrl+C stops the waiting, not the copies. Their ids are available via `kleinkram.errors.get_transfer_result(exc)`.
+
+With `wait=False` the copies can still be `UPLOADING` when the call returns.
 
 ### Kleinkram Actions
 

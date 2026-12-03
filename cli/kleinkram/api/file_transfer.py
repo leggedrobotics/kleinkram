@@ -12,7 +12,9 @@ from dataclasses import field
 from enum import Enum
 from pathlib import Path
 from time import monotonic
+from typing import Any
 from typing import Callable
+from typing import Collection
 from typing import Dict
 from typing import List
 from typing import NamedTuple
@@ -29,6 +31,8 @@ from botocore.exceptions import ClientError
 from kleinkram.api.client import AuthenticatedClient
 from kleinkram.api.mcap_filter import filter_mcap_from_url
 from kleinkram.api.mcap_filter import is_mcap
+from kleinkram.api.mcap_summary import McapInfo
+from kleinkram.api.mcap_summary import read_mcap_info_from_url
 from kleinkram.api.retry import Retrier
 from kleinkram.api.retry import RetryPolicy
 from kleinkram.api.retry import describe_error
@@ -36,6 +40,7 @@ from kleinkram.api.retry import is_unsent
 from kleinkram.api.retry import retrying
 from kleinkram.config import get_config
 from kleinkram.errors import AccessDenied
+from kleinkram.errors import FileTypeNotSupported
 from kleinkram.errors import InsufficientStorageError
 from kleinkram.errors import TransferCancelledError
 from kleinkram.errors import transfer_interrupted
@@ -133,14 +138,17 @@ BUCKET_FIELD = "bucket"
 
 @retrying(UPLOAD_CREDENTIALS_RETRY)
 def _get_upload_creditials(
-    client: AuthenticatedClient, internal_filename: str, mission_id: UUID, file_size: int
+    client: AuthenticatedClient, internal_filename: str, mission_id: UUID, file_size: int, new_version: bool = False
 ) -> UploadCredentials:
-    dct = {
+    dct: Dict[str, Any] = {
         "filenames": [internal_filename],
         "missionUUID": str(mission_id),
         "source": "CLI",
         "fileSizes": [file_size],
     }
+    # only sent when needed: servers without file versions reject unknown fields
+    if new_version:
+        dct["newVersion"] = True
     resp = client.post(UPLOAD_CREDS, json=dct)
     if resp.status_code == 409:
         raise FileExistsError()
@@ -244,6 +252,7 @@ def upload_file(
     filename: str,
     path: Path,
     s3_endpoint: Optional[str] = None,
+    new_version: bool = False,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
@@ -251,6 +260,9 @@ def upload_file(
     """
     returns UploadState and bytes uploaded (0 if not uploaded)
     Starts again with fresh credentials when boto3 gives up (`UPLOAD_RESTART_RETRY`).
+
+    if `new_version` is set, a file that already exists is uploaded as a new
+    version of it instead of being skipped
     """
     if s3_endpoint is None:
         s3_endpoint = get_config().endpoint.s3
@@ -267,7 +279,13 @@ def upload_file(
 
         # get per file upload credentials
         try:
-            creds = _get_upload_creditials(client, internal_filename=filename, mission_id=mission_id, file_size=total_size)
+            creds = _get_upload_creditials(
+                client,
+                internal_filename=filename,
+                mission_id=mission_id,
+                file_size=total_size,
+                new_version=new_version,
+            )
         except FileExistsError:
             return UploadState.EXISTS, 0
 
@@ -787,6 +805,7 @@ def upload_files(
     mission_id: UUID,
     *,
     n_workers: int = 2,
+    new_versions: Collection[str] = (),
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -819,6 +838,7 @@ def upload_files(
                 mission_id=mission_id,
                 filename=name,
                 path=path,
+                new_version=name in new_versions,
                 on_file_start_cb=on_file_start_cb,
                 on_file_progress_cb=on_file_progress_cb,
                 cancel_event=cancel_event,
@@ -995,6 +1015,16 @@ def _resolve_download_future(
 
     if on_overall_progress_cb is not None:
         on_overall_progress_cb()
+
+
+def read_mcap_info(client: AuthenticatedClient, *, file: File, metadata: bool = False) -> McapInfo:
+    """Read what a remote MCAP says about itself, without downloading its messages."""
+    if not is_mcap(Path(file.name)):
+        # Only MCAP keeps its index in one place at a known offset. `.bag` and
+        # `.db3` would have to be downloaded whole to learn the same.
+        raise FileTypeNotSupported(f"only .mcap files can be inspected without downloading them, got {file.name}")
+
+    return read_mcap_info_from_url(_get_file_download(client, file.id), metadata=metadata)
 
 
 def download_files(

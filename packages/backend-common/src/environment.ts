@@ -1,3 +1,5 @@
+import { normalizeDockerNamespace } from '@kleinkram/validation';
+
 /**
  * Ensures extracted environment variable is a string
  *
@@ -121,12 +123,20 @@ export default {
     },
 
     /**
-     * @returns glob describing where typeorm entities are found
-     * @example dist/entities/*.entities.js
+     * Whether the queue consumer runs the hourly backfill of per-topic
+     * statistics (first and last seen, coverage, frequency) for files ingested
+     * before they were stored. Off unless set to `true`, so it can be rolled
+     * out one deployment at a time.
+     *
+     * @returns whether the topic stats backfill cron is enabled
      */
-    get ENTITIES(): string {
-        return asString('ENTITIES');
+    get TOPIC_STATS_BACKFILL(): boolean {
+        if (asOptionalString('TOPIC_STATS_BACKFILL') === undefined) {
+            return false;
+        }
+        return asBoolean('TOPIC_STATS_BACKFILL');
     },
+
     /**
      * @returns backend port for lambda functions
      */
@@ -157,12 +167,12 @@ export default {
         return asOptionalString('S3_ENDPOINT_INTERNAL');
     },
 
-    get S3_USER(): string {
-        return asString('S3_USER');
-    },
-
-    get S3_PASSWORD(): string {
-        return asString('S3_PASSWORD');
+    /**
+     * SeaweedFS filer, used to move uploads to their final key without copying
+     * them. Optional, see `filerEndpoint`.
+     */
+    get S3_FILER_ENDPOINT(): string | undefined {
+        return asOptionalString('S3_FILER_ENDPOINT');
     },
 
     get GOOGLE_CLIENT_ID(): string | undefined {
@@ -237,10 +247,19 @@ export default {
     },
 
     /**
-     * @returns Docker Hub namespace for image validation (optional)
-     * @example rslethz/
+     * The Docker Hub namespace action images must be in. Empty: no restriction.
+     *
+     * `VITE_DOCKER_HUB_NAMESPACE` is the old name. It also counts while the new
+     * one is set but blank, so a deployment that only sets the old name keeps
+     * its restriction.
+     *
+     * @returns Docker Hub namespace for image validation, normalized
+     * @example rslethz
      */
     get DOCKER_HUB_NAMESPACE(): string {
-        return process.env.VITE_DOCKER_HUB_NAMESPACE ?? '';
+        return (
+            normalizeDockerNamespace(process.env.DOCKER_HUB_NAMESPACE) ||
+            normalizeDockerNamespace(process.env.VITE_DOCKER_HUB_NAMESPACE)
+        );
     },
 };

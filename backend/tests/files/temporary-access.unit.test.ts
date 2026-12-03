@@ -8,12 +8,15 @@ jest.mock('@kleinkram/backend-common/environment', () => ({
 
 import { TemporaryAccessRequestDto } from '@kleinkram/api-dto';
 import {
+    ActionTemplateEntity,
     CategoryEntity,
     FileEntity,
+    FileVersionEntity,
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
+import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
 import { ConflictException } from '@nestjs/common';
@@ -80,31 +83,36 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
     let events: string[];
     let existingFiles: Partial<FileEntity>[];
     let generateTemporaryCredential: jest.Mock;
-    let fileRepositoryUpdate: jest.Mock;
+    let versionUpdate: jest.Mock;
     let service: FileLifecycleService;
 
     beforeEach(() => {
         events = [];
         existingFiles = [];
-        let counter = 0;
-
         generateTemporaryCredential = jest
             .fn()
             .mockImplementation((uuid: string) => {
                 events.push(`sts:${uuid}`);
                 return Promise.resolve({ accessKey: uuid });
             });
-        fileRepositoryUpdate = jest.fn().mockResolvedValue({});
+        versionUpdate = jest.fn().mockResolvedValue({ affected: 1 });
+        const locking = {
+            query: jest.fn().mockResolvedValue([{ activeVersionUuid: null }]),
+            update: versionUpdate,
+        };
 
+        let rows = 0;
         const nestedManager = {
             create: jest.fn((_entity: unknown, data: object) => data),
-            save: jest.fn((_entity: unknown, data: object) => {
-                counter += 1;
-                return Promise.resolve({
-                    ...data,
-                    uuid: `file-${counter.toString()}`,
-                });
-            }),
+            save: jest.fn((_entity: unknown, data: object) =>
+                // new rows get their uuid here, a new file brings its own
+                Promise.resolve(
+                    Object.assign(data, { uuid: `row-${String(++rows)}` }),
+                ),
+            ),
+            transaction: (
+                callback: (m: unknown) => Promise<unknown>,
+            ): Promise<unknown> => callback(nestedManager),
         };
         const manager = {
             find: jest.fn(() => Promise.resolve(existingFiles)),
@@ -125,7 +133,11 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
 
         service = new FileLifecycleService(
             {
-                update: fileRepositoryUpdate,
+                manager: {
+                    transaction: (
+                        callback: (m: unknown) => Promise<unknown>,
+                    ): Promise<unknown> => callback(locking),
+                },
             } as unknown as Repository<FileEntity>,
             {
                 findOneOrFail: jest
@@ -141,6 +153,8 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             { log: jest.fn() } as unknown as FileAuditService,
             {} as unknown as TriggerService,
             {} as unknown as MissionGuardService,
+            {} as unknown as Repository<ActionTemplateEntity>,
+            {} as unknown as ActionDispatcherService,
         );
     });
 
@@ -151,11 +165,13 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             'user',
         );
 
-        expect(events).toEqual(['commit', 'sts:file-1', 'sts:file-2']);
-        expect(result.data.map((entry) => entry.fileUUID)).toEqual([
-            'file-1',
-            'file-2',
+        const uuids = result.data.map((entry) => String(entry.fileUUID));
+        expect(new Set(uuids).size).toBe(2);
+        expect(events).toEqual([
+            'commit',
+            ...uuids.map((uuid) => `sts:${uuid}`),
         ]);
+        expect(events).toEqual(['commit', 'sts:row-3', 'sts:row-6']);
     });
 
     it('issues no credentials when a later file conflicts', async () => {
@@ -179,10 +195,10 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
         await expect(
             service.getTemporaryAccess(['first.bag'], MISSION_UUID, 'user'),
         ).rejects.toThrow('sts down');
-        expect(fileRepositoryUpdate).toHaveBeenCalledWith(
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            { uuid: expect.anything(), state: FileState.UPLOADING },
-            { state: FileState.CANCELED },
+        expect(versionUpdate).toHaveBeenCalledWith(
+            FileVersionEntity,
+            expect.objectContaining({ state: FileState.UPLOADING }),
+            expect.objectContaining({ state: FileState.CANCELED }),
         );
     });
 });

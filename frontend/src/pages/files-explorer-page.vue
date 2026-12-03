@@ -1,6 +1,15 @@
 <template>
     <div>
-        <title-section :title="mission?.name">
+        <PageErrorState
+            v-if="loadError"
+            :error="loadError"
+            resource="mission"
+            :back-to="backTo.to"
+            :back-label="backTo.label"
+            :is-retrying="isRefetching"
+            :retry="refetch"
+        />
+        <title-section v-else :title="mission?.name">
             <!--
                 On phones the chip does not fit next to the (already
                 ellipsized) mission name, so it is rendered underneath the
@@ -162,11 +171,13 @@
                     <q-tab
                         name="info"
                         label="Mission Info"
-                        :disable="!readme"
-                        :style="readme ? 'color: #222' : undefined"
+                        :disable="!isInfoAvailable"
+                        :style="isInfoAvailable ? 'color: #222' : undefined"
                     >
-                        <q-tooltip v-if="!readme && !isReadmeLookupPending">
-                            Add a README.md to this mission to describe it here
+                        <q-tooltip
+                            v-if="!isInfoAvailable && !isReadmeLookupPending"
+                        >
+                            This mission has no README
                         </q-tooltip>
                     </q-tab>
                     <q-tab name="files" label="Files" style="color: #222" />
@@ -175,22 +186,37 @@
                         label="Action Executions"
                         style="color: #222"
                     />
+                    <q-tab
+                        v-if="isPreviewEnabled"
+                        name="preview"
+                        label="Preview"
+                        style="color: #222"
+                    />
                 </q-tabs>
             </template>
         </title-section>
 
-        <div v-if="!activeTab" class="row justify-center q-mt-xl text-grey-7">
+        <div
+            v-if="!loadError && (!activeTab || !mission)"
+            class="row justify-center q-mt-xl text-grey-7"
+        >
             <q-spinner-dots size="2em" />
         </div>
 
         <q-tab-panels
-            v-else
+            v-else-if="!loadError"
             v-model="activeTab"
             class="q-mt-lg"
             style="background: transparent"
         >
             <q-tab-panel name="info" class="q-pa-none">
-                <MissionInfo :readme="readme" />
+                <!-- keyed: an edit must never end up in another mission -->
+                <MissionInfo
+                    :key="missionUuid ?? ''"
+                    :readme="readme"
+                    :can-edit="canEditReadme"
+                    @editing="setEditingReadme"
+                />
             </q-tab-panel>
 
             <q-tab-panel name="files" class="q-pa-none">
@@ -199,6 +225,15 @@
 
             <q-tab-panel name="actions" class="q-pa-none">
                 <MissionActions />
+            </q-tab-panel>
+
+            <q-tab-panel
+                v-if="isPreviewEnabled"
+                name="preview"
+                class="q-pa-none"
+            >
+                <!-- keyed: moving to another mission starts a fresh preview -->
+                <MissionPreview :key="missionUuid" />
             </q-tab-panel>
         </q-tab-panels>
 
@@ -216,19 +251,24 @@ import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dial
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import KleinDownloadMission from 'components/cli-links/klein-download-mission.vue';
+import PageErrorState from 'components/common/page-error-state.vue';
 import MissionActions from 'components/explorer-page/mission-actions.vue';
 import MissionFiles from 'components/explorer-page/mission-files.vue';
 import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
+import MissionPreview from 'components/explorer-page/mission-preview.vue';
 import TitleSection from 'components/title-section.vue';
-import { copyToClipboard, Notify, useQuasar } from 'quasar';
+import { copyToClipboard, useQuasar } from 'quasar';
+import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
 import {
-    registerNoPermissionErrorHandler,
+    canModifyMission,
     useMission,
+    usePermissionsQuery,
+    useProjectQuery,
 } from 'src/hooks/query-hooks';
-import { useMissionUUID } from 'src/hooks/router-hooks';
-import { computed, ref } from 'vue';
+import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
+import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const $router = useRouter();
@@ -236,6 +276,24 @@ const $route = useRoute();
 const $q = useQuasar();
 
 const missionUuid = useMissionUUID();
+const projectUuid = useProjectUUID();
+const { isEnabled: isPreviewEnabled, isDisabled: isPreviewDisabled } =
+    useFoxglovePreviewEnabled(missionUuid);
+
+// A bookmarked preview of a project (or instance) that turned it off opens
+// the file list instead.
+watch(
+    [isPreviewDisabled, () => $route.params.tab],
+    ([disabled, tab]) => {
+        if (!disabled || tab !== 'preview') return;
+        void $router.replace({
+            params: { ...$route.params, tab: 'files' },
+            query: {},
+        });
+    },
+    { immediate: true },
+);
+
 const isMetadataDrawerOpen = ref(false);
 
 /**
@@ -253,6 +311,21 @@ const openMetadataDrawer = () => {
 const { readme, isLookupPending: isReadmeLookupPending } =
     useMissionReadme(missionUuid);
 
+const { data: permissions } = usePermissionsQuery();
+const canEditReadme = computed(() =>
+    canModifyMission(missionUuid.value, projectUuid.value, permissions.value),
+);
+/** Without a README, the tab is where those who may can add one. */
+const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
+/**
+ * An open editor keeps Mission Info on screen, even if the README is deleted
+ * meanwhile: a refresh must never take away unsaved text.
+ */
+const isEditingReadme = ref(false);
+function setEditingReadme(value: boolean): void {
+    isEditingReadme.value = value;
+}
+
 /**
  * Without a tab in the URL the mission opens on its README, or on the file
  * list when it has none. Until the lookup answers there is no tab to show,
@@ -262,13 +335,14 @@ const activeTab = computed({
     get: (): string => {
         const requested = $route.params.tab as string | undefined;
         if (requested && requested !== 'info') return requested;
+        if (isEditingReadme.value) return 'info';
         // Query parameters only come from the file list (filters, paging,
         // sorting). A link carrying them is a saved file view, so it opens
         // on Files; showing Mission Info first would drop them on the way.
         if (!requested && Object.keys($route.query).length > 0) return 'files';
         if (isReadmeLookupPending.value) return '';
-        if (readme.value) return 'info';
-        return 'files';
+        const showInfo = requested ? isInfoAvailable.value : !!readme.value;
+        return showInfo ? 'info' : 'files';
     },
     set: (value: string) => {
         void $router.replace({
@@ -280,30 +354,28 @@ const activeTab = computed({
 
 const {
     data: mission,
-    isLoadingError,
     error: missionError,
-} = useMission(
-    missionUuid,
-    (error: unknown) => {
-        const errorMessage =
-            (error as { response?: { data?: { message?: string } } }).response
-                ?.data?.message ?? 'Unknown error';
+    isRefetching,
+    refetch,
+} = useMission(missionUuid);
 
-        Notify.create({
-            message: `Error fetching Mission: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-        return false;
-    },
-    200,
+/** A failed refresh keeps the mission on screen, only a failed load does not. */
+const loadError = computed(() =>
+    mission.value === undefined ? missionError.value : null,
 );
-registerNoPermissionErrorHandler(
-    isLoadingError,
-    missionUuid,
-    'mission',
-    missionError,
+
+// loaded by the breadcrumbs as well; the way back if the mission is gone
+const { data: project } = useProjectQuery(projectUuid);
+const backTo = computed(() =>
+    project.value && projectUuid.value
+        ? {
+              to: {
+                  name: 'MissionsPage',
+                  params: { projectUuid: projectUuid.value },
+              },
+              label: project.value.name,
+          }
+        : { to: { name: 'ProjectsPage' }, label: 'All projects' },
 );
 
 const copyMissionUuidToClipboard = async (): Promise<void> => {

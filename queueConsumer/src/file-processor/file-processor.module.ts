@@ -26,9 +26,14 @@ import { McapMetadataService } from './handlers/mcap-metadata.service';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
 import { RecordingTimesBackfillProvider } from './recording-times-backfill.provider';
 import { RecordingTimesBackfillService } from './recording-times-backfill.service';
+import { TopicStatsBackfillProvider } from './topic-stats-backfill.provider';
+import { TopicStatsBackfillService } from './topic-stats-backfill.service';
 
 import { Db3MetadataService } from './handlers/db3-metadata.service';
 import { Db3Handler } from './handlers/db3.handler';
+import { LogMetadataService } from './handlers/log-metadata.service';
+import { LogHandler } from './handlers/log.handler';
+import { TumHandler } from './handlers/tum.handler';
 
 @Module({
     imports: [
@@ -43,6 +48,7 @@ import { Db3Handler } from './handlers/db3.handler';
             ApiKeyEntity,
         ]),
         BullModule.registerQueue({ name: 'file-queue' }),
+        BullModule.registerQueue({ name: 'trigger-queue' }),
         StorageModule,
         ActionDispatcherModule,
     ],
@@ -52,15 +58,20 @@ import { Db3Handler } from './handlers/db3.handler';
         FileIngestionService,
         RecordingTimesBackfillService,
         RecordingTimesBackfillProvider,
+        TopicStatsBackfillService,
+        TopicStatsBackfillProvider,
         GoogleDriveStrategy,
         S3Strategy,
 
         RosBagMetadataService,
         McapMetadataService,
         Db3MetadataService,
+        LogMetadataService,
         McapHandler,
         RosBagHandler,
         Db3Handler,
+        LogHandler,
+        TumHandler,
 
         ...METRIC_PROVIDERS,
 
@@ -70,8 +81,16 @@ import { Db3Handler } from './handlers/db3.handler';
                 bag: RosBagHandler,
                 mcap: McapHandler,
                 db3: Db3Handler,
-            ): FileHandler[] => [bag, mcap, db3],
-            inject: [McapHandler, RosBagHandler, Db3Handler],
+                log: LogHandler,
+                tum: TumHandler,
+            ): FileHandler[] => [bag, mcap, db3, log, tum],
+            inject: [
+                McapHandler,
+                RosBagHandler,
+                Db3Handler,
+                LogHandler,
+                TumHandler,
+            ],
         },
     ],
 })

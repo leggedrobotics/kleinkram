@@ -56,8 +56,10 @@ approval, this is merged to create a new release.
       CLIs should notice.
     - **The API server** rejects requests with `426 Upgrade Required` if the `kleinkram-client-version` header is
       missing or not a valid version, or if the version is in `FORBIDDEN_RANGES` in
-      `backend/src/routing/middlewares/version-checker-middleware.service.ts` (currently `<0.58.0`). To stop older CLIs
-      and SDKs from talking to the new API, extend that list in the release.
+      `backend/src/routing/middlewares/version-checker-middleware.service.ts`. That list blocks everything below
+      `MIN_CLIENT_VERSION` (currently `0.67.0`, since older CLIs resolve metadata names globally), which the CLI also
+      reads from `GET /cli/config`. To stop older CLIs and SDKs from talking to the new API, raise
+      `MIN_CLIENT_VERSION` in the release.
 
 2. **Open a Pull Request from `dev` to `main`.** The `check-version-number` workflow fails if the versions do not match
    or the version was not bumped. Some required checks only run on `dev`, so the head commit of the Pull Request must
@@ -83,7 +85,7 @@ If you encounter a bug or have a feature request, please [open an issue on GitHu
 
 For help and support:
 
-1.  Check the [official documentation](https://docs.datasets.leggedrobotics.com/).
+1.  Check the [official documentation](https://kleinkram.dev/).
 2.  If you can't find an answer, [open an issue on GitHub](https://github.com/leggedrobotics/kleinkram/issues).
 
 ## Next Steps

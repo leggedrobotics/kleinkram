@@ -1,6 +1,12 @@
 import { StorageOverviewDto } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import {
+    isConfirmed,
+    resolveFileUuid,
+    saveVersionContent,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import {
@@ -22,6 +28,24 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import logger from '../logger';
 
+/**
+ * Superseded versions are downloaded under a suffixed name so that several
+ * versions of the same file do not overwrite each other on disk.
+ */
+const downloadFilename = (
+    file: FileEntity,
+    version?: FileVersionEntity,
+): string => {
+    if (!version || version.uuid === file.activeVersionUuid)
+        return file.filename;
+
+    const extensionAt = file.filename.lastIndexOf('.');
+    const suffix = `.v${version.versionNumber.toString()}`;
+    return extensionAt <= 0
+        ? `${file.filename}${suffix}`
+        : `${file.filename.slice(0, extensionAt)}${suffix}${file.filename.slice(extensionAt)}`;
+};
+
 @Injectable()
 export class FileStorageService {
     constructor(
@@ -32,6 +56,14 @@ export class FileStorageService {
         private readonly auditService: FileAuditService,
     ) {}
 
+    /**
+     * Builds a presigned download url for a file.
+     *
+     * Without `versionUuid` the active version is served. `versionUuid` picks
+     * one specific - possibly superseded - version of the *same* file; it is
+     * checked against the file so that an access check on the file uuid cannot
+     * be sidestepped by naming a version of some other file.
+     */
     async generateDownload(
         uuid: string,
         expires: boolean,
@@ -39,24 +71,27 @@ export class FileStorageService {
         preview_only: boolean,
         actor?: UserEntity,
         action?: ActionEntity,
+        versionUuid?: string,
     ): Promise<string> {
         // verify that an uuid is provided
         if (!uuid || uuid === '')
             throw new BadRequestException('UUID is required');
 
         const file = await this.fileRepository.findOneOrFail({
-            where: { uuid },
+            where: {
+                uuid: await resolveFileUuid(this.fileRepository.manager, uuid),
+            },
             relations: {
                 mission: true,
             },
         });
 
-        // verify that the file exists in DB
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (file.uuid === undefined || file.uuid !== uuid)
-            throw new BadRequestException('File not found');
+        const version = versionUuid
+            ? await this.resolveVersion(file, versionUuid)
+            : undefined;
+        const storageUuid = version?.uuid ?? file.storageUuid;
 
-        const stats = await this.dataStorage.getFileInfo(file.uuid);
+        const stats = await this.dataStorage.getFileInfo(storageUuid);
 
         // verify that the file exists in storage
         if (!stats) throw new NotFoundException('File not found');
@@ -70,7 +105,13 @@ export class FileStorageService {
                     fileUuid: file.uuid,
                     filename: file.filename,
                     missionUuid: file.mission?.uuid ?? '',
-                    details: { expiresIn: expires ? '4 hours' : '1 week' },
+                    details: {
+                        expiresIn: expires ? '4 hours' : '1 week',
+                        versionNumber:
+                            version?.versionNumber ??
+                            file.activeVersion?.versionNumber ??
+                            1,
+                    },
                     ...(actor ? { actor } : {}),
                     ...(action ? { action } : {}),
                 },
@@ -85,13 +126,33 @@ export class FileStorageService {
         // previews too: the frontend reads a preview through `fetch()`, which
         // neither of them affects, and nothing else should render these bytes.
         return await this.dataStorage.getPresignedDownloadUrl(
-            file.uuid,
+            storageUuid,
             expires ? 4 * 60 * 60 : 604_800,
             {
                 contentType: OPAQUE_CONTENT_TYPE,
-                contentDisposition: contentDisposition(file.filename),
+                contentDisposition: contentDisposition(
+                    downloadFilename(file, version),
+                ),
             },
         );
+    }
+
+    private async resolveVersion(
+        file: FileEntity,
+        versionUuid: string,
+    ): Promise<FileVersionEntity> {
+        const version = await this.fileRepository.manager.findOne(
+            FileVersionEntity,
+            { where: { uuid: versionUuid, fileUuid: file.uuid } },
+        );
+
+        // what is still being uploaded was not checked by anyone
+        if (!version || !isConfirmed(version))
+            throw new NotFoundException(
+                `File ${file.uuid} has no version ${versionUuid}`,
+            );
+
+        return version;
     }
 
     async getStorage(): Promise<StorageOverviewDto> {
@@ -108,9 +169,22 @@ export class FileStorageService {
         return metrics;
     }
 
+    /**
+     * Rewrites the tags of every object. The nightly storage reconciliation
+     * in the queue consumer does the same automatically (and only for
+     * objects whose tags drifted); this is the manual version.
+     */
     async renameTags(): Promise<void> {
         const filesList = await this.dataStorage.listFiles();
 
+        // the listing is complete (not just the first 1000 objects), so the
+        // objects are tagged a few at a time instead of all at once
+        for (let start = 0; start < filesList.length; start += 20) {
+            await this.renameTagsOf(filesList.slice(start, start + 20));
+        }
+    }
+
+    private async renameTagsOf(filesList: StorageItem[]): Promise<void> {
         await Promise.all(
             filesList.map(async (file: StorageItem): Promise<void> => {
                 if (!file.name) {
@@ -118,7 +192,12 @@ export class FileStorageService {
                     return;
                 }
                 const fileEntity = await this.fileRepository.findOne({
-                    where: { uuid: file.name },
+                    where: {
+                        uuid: await resolveFileUuid(
+                            this.fileRepository.manager,
+                            file.name,
+                        ),
+                    },
                     relations: {
                         mission: {
                             project: true,
@@ -151,12 +230,16 @@ export class FileStorageService {
     async recomputeFileSizes(): Promise<void> {
         const files = await this.fileRepository.find({
             where: {
-                state: In([FileState.OK, FileState.FOUND]),
+                activeVersion: {
+                    state: In([FileState.OK, FileState.FOUND]),
+                },
             },
         });
         await Promise.all(
             files.map(async (file) => {
-                const stats = await this.dataStorage.getFileInfo(file.uuid);
+                const stats = await this.dataStorage.getFileInfo(
+                    file.storageUuid,
+                );
 
                 if (stats) {
                     file.size = stats.size;
@@ -170,7 +253,7 @@ export class FileStorageService {
                     );
                     file.state = FileState.LOST;
                 }
-                await this.fileRepository.save(file);
+                await saveVersionContent(this.fileRepository.manager, file);
             }),
         );
     }

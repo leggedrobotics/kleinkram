@@ -1,6 +1,10 @@
 import { MissionQueryDto } from '@api-dto/mission/mission-query.dto';
 import { FileState, HealthStatus } from '@kleinkram/shared';
-import { TransformToBoolean } from '@kleinkram/validation';
+import {
+    NormalizeUuid,
+    normalizeUuidKeys,
+    TransformToBoolean,
+} from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -35,6 +39,7 @@ export class FileQueryDto extends MissionQueryDto {
     @ArrayNotEmpty()
     @IsUUID('4', { each: true })
     @ApiProperty({ required: false })
+    @NormalizeUuid()
     fileUuids?: string[];
 
     @IsOptional()
@@ -85,6 +90,7 @@ export class FileQueryDto extends MissionQueryDto {
         required: false,
         description: 'UUID of Project to filter by',
     })
+    @NormalizeUuid()
     projectUUID?: string;
 
     @IsOptional()
@@ -93,6 +99,7 @@ export class FileQueryDto extends MissionQueryDto {
         required: false,
         description: 'UUID of Mission to filter by',
     })
+    @NormalizeUuid()
     missionUUID?: string;
 
     @IsOptional()
@@ -156,7 +163,7 @@ export class FileQueryDto extends MissionQueryDto {
     matchAllTopics = false;
 
     @IsOptional()
-    @Transform(({ value }) => parseJsonObject(value))
+    @Transform(({ value }) => normalizeUuidKeys(parseJsonObject(value)))
     @IsObject()
     @ApiProperty({
         required: false,
@@ -168,7 +175,7 @@ export class FileQueryDto extends MissionQueryDto {
     metadataByTypeUuid?: Record<string, any>;
 
     @IsOptional()
-    @Transform(({ value }) => parseJsonObject(value))
+    @Transform(({ value }) => normalizeUuidKeys(parseJsonObject(value)))
     @IsObject()
     @ApiProperty({
         required: false,

@@ -15,16 +15,22 @@ export * from './entities/auth/api-key.entity';
 export * from './entities/auth/group-membership.entity';
 export * from './entities/auth/mission-access.entity';
 export * from './entities/auth/project-access.entity';
+export * from './entities/auth/session.entity';
 export * from './entities/base-entity.entity';
 export * from './entities/category/category.entity';
 export * from './entities/file/file-event.entity';
+export * from './entities/file/file-version.entity';
+export * from './entities/file/file-version.helpers';
 export * from './entities/file/file.entity';
 export * from './entities/file/ingestion-job.entity';
+export * from './entities/file/upload.entity';
 export * from './entities/metadata/metadata-type.entity';
 export * from './entities/metadata/metadata.entity';
 export * from './entities/mission/mission.entity';
+export * from './entities/project/project-readme.entity';
 export * from './entities/project/project-star.entity';
 export * from './entities/project/project.entity';
+export * from './entities/system/system-setting.entity';
 export * from './entities/topic/topic.entity';
 export * from './entities/user/user.entity';
 export * from './entities/worker/worker.entity';
@@ -46,6 +52,7 @@ export * from './seeds/user/seed-users';
 export * from './services/action-state-transition';
 export * from './services/affiliation-group.service';
 export * from './services/recording-times-backfill';
+export * from './services/topic-stats-backfill';
 export * from './typeorm-config';
 export * from './types';
 export * from './viewEntities/mission-access-view.entity';
@@ -63,15 +70,20 @@ import { ApiKeyEntity } from './entities/auth/api-key.entity';
 import { GroupMembershipEntity } from './entities/auth/group-membership.entity';
 import { MissionAccessEntity } from './entities/auth/mission-access.entity';
 import { ProjectAccessEntity } from './entities/auth/project-access.entity';
+import { SessionEntity } from './entities/auth/session.entity';
 import { CategoryEntity } from './entities/category/category.entity';
 import { FileEventEntity } from './entities/file/file-event.entity';
+import { FileVersionEntity } from './entities/file/file-version.entity';
 import { FileEntity } from './entities/file/file.entity';
 import { IngestionJobEntity } from './entities/file/ingestion-job.entity';
+import { UploadEntity } from './entities/file/upload.entity';
 import { MetadataTypeEntity } from './entities/metadata/metadata-type.entity';
 import { MetadataEntity } from './entities/metadata/metadata.entity';
 import { MissionEntity } from './entities/mission/mission.entity';
+import { ProjectReadmeEntity } from './entities/project/project-readme.entity';
 import { ProjectStarEntity } from './entities/project/project-star.entity';
 import { ProjectEntity } from './entities/project/project.entity';
+import { SystemSettingEntity } from './entities/system/system-setting.entity';
 import { TopicEntity } from './entities/topic/topic.entity';
 import { UserEntity } from './entities/user/user.entity';
 import { WorkerEntity } from './entities/worker/worker.entity';
@@ -93,14 +105,19 @@ export const ALL_ENTITIES = [
     ProjectAccessEntity,
     CategoryEntity,
     FileEventEntity,
+    FileVersionEntity,
     FileEntity,
     IngestionJobEntity,
     MetadataEntity,
     MissionEntity,
     ProjectEntity,
+    ProjectReadmeEntity,
     ProjectStarEntity,
     MetadataTypeEntity,
+    SessionEntity,
+    SystemSettingEntity,
     TopicEntity,
+    UploadEntity,
     UserEntity,
     WorkerEntity,
     MissionAccessViewEntity,

@@ -5,7 +5,10 @@ import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FilesDto } from '@kleinkram/api-dto/types/file/files.dto';
 import type { FoxgloveLinkResponseDto } from '@kleinkram/api-dto/types/file/foxglove-link-response.dto';
 import type { IsUploadingDto } from '@kleinkram/api-dto/types/file/is-uploading.dto';
+import type { ExistingFilenamesResponseDto } from '@kleinkram/api-dto/types/file/transfer-files.dto';
+import type { StorageInsightsDto } from '@kleinkram/api-dto/types/storage-insights.dto';
 import type { StorageOverviewDto } from '@kleinkram/api-dto/types/storage-overview.dto';
+import type { StorageUploadersDto } from '@kleinkram/api-dto/types/storage-uploaders.dto';
 import { FileState, FileType, HealthStatus } from '@kleinkram/shared';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
@@ -108,12 +111,17 @@ export const fetchFile = async (uuid: string): Promise<FileWithTopicDto> => {
         throw error; // Rethrow or handle as appropriate
     }
 };
+/**
+ * Resolves a download url for a file. `versionUuid` picks a specific - possibly
+ * superseded - version; without it the active version is served.
+ */
 export const downloadFile = async (
     uuid: string,
     expires: boolean,
 
     // eslint-disable-next-line @typescript-eslint/naming-convention
     preview_only = false,
+    versionUuid?: string,
 ): Promise<string> => {
     const response = await axios.get<DownloadResponseDto>(
         `/files/${uuid}/download`,
@@ -122,6 +130,7 @@ export const downloadFile = async (
                 expires,
                 // eslint-disable-next-line @typescript-eslint/naming-convention
                 preview_only,
+                ...(versionUuid ? { versionUuid } : {}),
             },
         },
     );
@@ -186,6 +195,22 @@ export const getStorage = async (): Promise<StorageOverviewDto> => {
     return response.data;
 };
 
+/** Stored data by month, project, file type and mission */
+export const getStorageInsights = async (): Promise<StorageInsightsDto> => {
+    const response: AxiosResponse<StorageInsightsDto> =
+        await axios.get<StorageInsightsDto>('files/storage/insights');
+    return response.data;
+};
+
+/** Stored data per user who uploaded it; admins only (403 otherwise) */
+export const getStorageUploaders = async (): Promise<StorageUploadersDto> => {
+    const response: AxiosResponse<StorageUploadersDto> =
+        await axios.get<StorageUploadersDto>(
+            'files/storage/insights/uploaders',
+        );
+    return response.data;
+};
+
 export const getIsUploading = async (): Promise<boolean> => {
     const response: AxiosResponse<IsUploadingDto> =
         await axios.get('files/isUploading');
@@ -223,3 +248,18 @@ export async function getFoxgloveLink(fileUuid: string): Promise<string> {
     );
     return response.data.url;
 }
+
+/**
+ * Returns which of the filenames already exist in the mission.
+ */
+export const existingFilenames = async (
+    missionUUID: string,
+    filenames: string[],
+): Promise<string[]> => {
+    if (filenames.length === 0) return [];
+    const response = await axios.post<ExistingFilenamesResponseDto>(
+        '/files/existingNames',
+        { missionUUID, filenames },
+    );
+    return response.data.filenames;
+};

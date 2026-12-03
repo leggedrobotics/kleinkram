@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import tempfile
+from datetime import datetime
+from datetime import timezone
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -9,6 +11,7 @@ from typing import Dict
 from typing import Generator
 from typing import Iterator
 from typing import List
+from typing import Mapping
 from typing import Optional
 from typing import Sequence
 from typing import Tuple
@@ -53,6 +56,7 @@ from kleinkram.errors import InvalidProjectQuery
 from kleinkram.errors import MissionExists
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import MissionValidationError
+from kleinkram.errors import NotSupportedByServer
 from kleinkram.errors import ProjectExists
 from kleinkram.errors import ProjectNotFound
 from kleinkram.errors import ProjectValidationError
@@ -84,6 +88,9 @@ __all__ = [
     "_delete_files",
     "_delete_mission",
     "_delete_project",
+    "get_project_readme",
+    "_update_project_readme",
+    "_delete_project_readme",
     "get_files",
     "get_missions",
     "get_projects",
@@ -109,7 +116,8 @@ PROJECT_ENDPOINT = "/projects"
 # the single file route, the only one returning the topics of a file
 FILE_BY_ID_ENDPOINT = "/files/{}"
 
-METADATA_TYPE_BY_NAME = "/metadata-types/filtered"
+# the metadata fields of one project; every project owns its fields
+PROJECT_METADATA_TYPES = "/projects/{}/metadata-types"
 
 ACTION_ENDPOINT = "/action"
 
@@ -642,6 +650,40 @@ def _update_mission(client: AuthenticatedClient, mission_id: UUID, *, metadata: 
     resp.raise_for_status()
 
 
+def _update_file(
+    client: AuthenticatedClient,
+    file_id: UUID,
+    *,
+    filename: str,
+    date: datetime,
+) -> None:
+    """\
+    replaces the file's name and date
+
+    the API requires both `filename` and `date` on every call, so callers have
+    to pass the current values for the fields they do not want to change (see
+    `kleinkram.core.update_file`, which merges partial updates)
+    """
+    if date.tzinfo is None:
+        # a naive datetime would be read in the server's local time zone
+        date = date.replace(tzinfo=timezone.utc)
+
+    body: Dict[str, Any] = {
+        "uuid": str(file_id),
+        "filename": filename,
+        "date": date.isoformat(),
+    }
+
+    resp = client.put(FILE_BY_ID_ENDPOINT.format(file_id), json=body)
+
+    if resp.status_code == 404:
+        raise kleinkram.errors.FileNotFound(f"File not found: {file_id}")
+    if resp.status_code == 403:
+        raise AccessDenied(f"cannot update file: {file_id}")
+
+    resp.raise_for_status()
+
+
 def _update_project(
     client: AuthenticatedClient,
     project_id: UUID,
@@ -733,6 +775,31 @@ def _delete_files(client: AuthenticatedClient, file_ids: Sequence[UUID], mission
     resp.raise_for_status()
 
 
+FILE_MOVE = "/files"
+FILE_COPY = "/files/copy"
+
+
+def _transfer_payload(file_ids: Sequence[UUID], mission_id: UUID, renames: Mapping[UUID, str]) -> Dict[str, Any]:
+    return {
+        "fileUUIDs": [str(file_id) for file_id in file_ids],
+        "missionUUID": str(mission_id),
+        "renames": {str(file_id): name for file_id, name in renames.items()},
+    }
+
+
+def _move_files(client: AuthenticatedClient, file_ids: Sequence[UUID], mission_id: UUID, renames: Mapping[UUID, str]) -> None:
+    resp = client.patch(FILE_MOVE, json=_transfer_payload(file_ids, mission_id, renames))
+    resp.raise_for_status()
+
+
+def _copy_files(
+    client: AuthenticatedClient, file_ids: Sequence[UUID], mission_id: UUID, renames: Mapping[UUID, str]
+) -> List[UUID]:
+    resp = client.post(FILE_COPY, json=_transfer_payload(file_ids, mission_id, renames))
+    resp.raise_for_status()
+    return [UUID(file_id) for file_id in resp.json()["fileUUIDs"]]
+
+
 MISSION_DELETE_ONE = "/missions/{}"
 
 
@@ -751,6 +818,39 @@ PROJECT_DELETE_ONE = "/projects/{}"
 def _delete_project(client: AuthenticatedClient, project_id: UUID) -> None:
     resp = client.delete(PROJECT_DELETE_ONE.format(project_id))
     resp.raise_for_status()
+
+
+PROJECT_README = "/projects/{}/readme"
+
+
+def _check_readme_response(resp: httpx.Response, project_id: UUID) -> None:
+    if resp.status_code == 404:
+        # an unknown route is also a 404, with a message of its own
+        if resp.text and "Cannot " in resp.text:
+            raise NotSupportedByServer("the server does not support project READMEs, it has to be updated first")
+        raise ProjectNotFound(f"Project not found: {project_id}")
+    if resp.status_code == 403:
+        raise AccessDenied(f"cannot access the README of project: {project_id}")
+    resp.raise_for_status()
+
+
+def get_project_readme(client: AuthenticatedClient, project_id: UUID) -> Optional[str]:
+    """\
+    the README of a project in Markdown, `None` if it has none
+    """
+    resp = client.get(PROJECT_README.format(project_id))
+    _check_readme_response(resp, project_id)
+    return resp.json()["content"]
+
+
+def _update_project_readme(client: AuthenticatedClient, project_id: UUID, *, content: str) -> None:
+    resp = client.put(PROJECT_README.format(project_id), json={"content": content})
+    _check_readme_response(resp, project_id)
+
+
+def _delete_project_readme(client: AuthenticatedClient, project_id: UUID) -> None:
+    resp = client.delete(PROJECT_README.format(project_id))
+    _check_readme_response(resp, project_id)
 
 
 TEMPLATE_DELETE_ONE = "/templates/{}"

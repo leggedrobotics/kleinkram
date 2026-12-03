@@ -1,3 +1,4 @@
+import { normalizeUuid } from '@kleinkram/validation';
 import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
@@ -100,5 +101,6 @@ export const resolveAccessUuid = (
     }
 
     const value = pickContainer(request, source.from)?.[source.key];
-    return typeof value === 'string' ? value : undefined;
+    // compared with uuids from the database, see `normalizeUuid`
+    return typeof value === 'string' ? normalizeUuid(value) : undefined;
 };

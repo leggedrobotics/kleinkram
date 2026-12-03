@@ -14,6 +14,19 @@ const isIsoDateString = (value: unknown): value is string => {
 };
 
 /**
+ * Whether an object is a metadata value (`MetadataDto`) whose type is not
+ * DATE. Its `value` is text the user typed and stays a string, even when it
+ * looks like an ISO date: `2024-05-13T10:30:00Z` must not come back as
+ * `…:00.000Z`, and `2024-13-01T00:00:00Z` not as an invalid `Date`.
+ */
+const isTextMetadataValue = (data: object): boolean => {
+    const type = (data as { type?: unknown }).type;
+    if (type === null || typeof type !== 'object') return false;
+    const datatype = (type as { datatype?: unknown }).datatype;
+    return typeof datatype === 'string' && datatype !== 'DATE';
+};
+
+/**
  * Recursively parse ISO strings to Date objects
  * while ignoring all other JSON fields.
  *
@@ -25,7 +38,9 @@ const handleDates = <T extends JSON | null | undefined>(data: T): T | Date => {
     if (isIsoDateString(data)) return parseISO(data);
     if (data === null || typeof data !== 'object') return data;
 
+    const keepValue = isTextMetadataValue(data);
     for (const [key, value] of Object.entries(data)) {
+        if (keepValue && key === 'value') continue;
         // @ts-expect-error this is a hack to make the type checker happy
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         if (isIsoDateString(value)) data[key] = parseISO(value);
@@ -62,6 +77,26 @@ type AxiosInterceptorParameters = Parameters<
     typeof axiosInstance.interceptors.response.use
 >;
 
+/**
+ * The refresh in flight, shared by all requests that fail at the same time.
+ * The server rotates the refresh token on each refresh, so one refresh for a
+ * burst of 401s keeps the browser on a single token.
+ */
+let refreshInFlight: Promise<unknown> | undefined;
+
+const refreshSession = async (): Promise<void> => {
+    refreshInFlight ??= axios
+        .post(
+            `${ENV.BACKEND_URL}/auth/refresh-token`,
+            {},
+            { withCredentials: true },
+        )
+        .finally(() => {
+            refreshInFlight = undefined;
+        });
+    await refreshInFlight;
+};
+
 const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
     error,
 ) => {
@@ -91,14 +126,12 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
     // and we refresh the access token
     originalRequest.isRetryWithRefreshedToken = true;
 
-    await axios.post(
-        `${ENV.BACKEND_URL}/auth/refresh-token`,
-        {},
-        { withCredentials: true },
-    );
+    await refreshSession();
 
-    // we retry the original request
-    return axios(originalRequest);
+    // retry through the instance, so the response gets the same handling
+    // (dates parsed, version read) as any other; the flag above prevents a
+    // second retry
+    return axiosInstance(originalRequest);
 };
 
 const parseResponse: AxiosInterceptorParameters[0] = (response) => {

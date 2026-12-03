@@ -3,7 +3,7 @@ import { AccessGroupEntity } from '@backend-common/entities/auth/access-group.en
 import { GroupMembershipEntity } from '@backend-common/entities/auth/group-membership.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
 import { AffiliationGroupService } from '@backend-common/services/affiliation-group.service';
-import { AccessGroupConfig } from '@kleinkram/shared';
+import { AccessGroupConfig, UserRole } from '@kleinkram/shared';
 
 import { systemUser } from '@backend-common/consts';
 import { DataSource, Not } from 'typeorm';
@@ -30,6 +30,12 @@ export default class CreateUsers implements Seeder {
         if (userCount > 0) {
             // eslint-disable-next-line no-console
             console.log('Users exist in DB, skipping seeding.');
+            // Templates added since the database was seeded (like the MCAP
+            // recovery) and their project triggers are still filled in.
+            const adminUser = await dataSource
+                .getRepository(UserEntity)
+                .findOne({ where: { role: UserRole.ADMIN } });
+            if (adminUser) await seedActionTemplates(dataSource, adminUser);
             return;
         }
 

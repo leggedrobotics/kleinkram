@@ -34,13 +34,27 @@ All commands follow the same conventions:
 - **Projects, missions and templates can be given by name or by ID.** Wherever a command expects one, both work.
 - **Deleting asks for confirmation.** Pass `--yes` (`-y`) to skip the prompt, e.g. in scripts. In a
   non-interactive session (no terminal attached), `--yes` is required.
-- **Short flags always mean the same thing:** `-p` is the project, `-m` the mission, `-y` confirms, `-f` follows
-  logs and `-h` shows the help of any command.
+- **Short flags mean the same thing across commands:** `-p` is the project, `-m` the mission, `-y` confirms, `-f`
+  follows logs and `-h` shows the help of any command. See below for the exceptions.
 
 ```bash
 klein mission info testMission -p testProject
 klein file delete data.bag -p testProject -m testMission --yes
 ```
+
+::: warning Exceptions to the short flags
+A few short flags still mean something else on some commands. The deprecated ones print a warning and are removed in
+version 1.0.0; use the long option instead.
+
+| Short flag | Usual meaning                      | Other meaning                                                            | Status     |
+| ---------- | ---------------------------------- | ------------------------------------------------------------------------ | ---------- |
+| `-r`       | `--recursive` (`upload`, `verify`) | `--max-runtime` on `template create` / `create-version`                  | Current    |
+| `-y`       | `--yes`                            | `--type` on `trigger create` / `update`                                  | Deprecated |
+| `-f`       | `--follow`                         | the file on `file info` / `delete`, `--filename` on `execution download` | Deprecated |
+| `-m`       | `--mission`                        | `--cpu-memory` on `template create` / `create-version`                   | Deprecated |
+| `-p`       | `--project`                        | `--oauth-provider` on `login`                                            | Deprecated |
+
+:::
 
 ## Global Options
 
@@ -92,6 +106,21 @@ klein --no-verbose upload -p testProject -m testMission -r ./recordings || exit 
 klein --no-verbose verify -p testProject -m testMission -r ./recordings || exit 1
 ```
 
+## Servers and Login
+
+| Command                    | What it does                                                                                                                    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `klein login <url>`        | Adds the server behind the web app address `<url>`, makes it active and logs in.                                                |
+| `klein login`              | Logs in to the active server again.                                                                                             |
+| `klein login --headless`   | Prints the login code instead of opening a browser.                                                                             |
+| `klein login --key <key>`  | Stores an API key for the active server (add `<url>` if none is set up yet).                                                    |
+| `klein host`               | Lists the saved servers and marks the active one.                                                                               |
+| `klein host use <name>`    | Makes a saved server the active one.                                                                                            |
+| `klein host remove <name>` | Forgets a server and its login.                                                                                                 |
+| `klein logout [--all]`     | Logs out of the active server (all servers with `--all`). The server ends the session, so copies of the token stop working too. |
+
+See the [Setup Guide](./setup.md#authentication) for how the login works.
+
 ## Core Workflows
 
 ### Listing Resources
@@ -126,6 +155,16 @@ For recordings with uncompressed chunks both `--topics` and the time window cut
 the transfer; with compressed chunks only the time window does. See
 [Partial Download](../files/partial-download.md) for the numbers and the
 caveats.
+
+To see what a recording holds before fetching any of it, read its summary:
+
+```bash
+klein file inspect <file>              # topics, counts, rates, coverage, time range, chunk layout
+klein file inspect --schemas <file>    # also the message definitions
+klein file inspect --metadata <file>   # also the content of the metadata records
+```
+
+This transfers the file's index only, usually well under a percent of it.
 
 ### Uploading Resources
 
@@ -176,14 +215,27 @@ klein upload --project testProject --mission testMission --dry-run --recursive .
 ```
 
 With `--no-verbose`, the dry run prints one tab-separated line per file instead of the table (`<action>`,
-`<local path>`, `<name in mission>`), with the action being one of `upload`, `skip-same`, `skip-different` or
+`<local path>`, `<name in mission>`), with the action being one of `upload`, `new-version`, `skip-same`, `skip-different` or
 `skip-unchecked`. Backslashes, tabs and line breaks in paths are escaped as `\\`, `\t`, `\n` and `\r`, so every file
 stays on one line.
 
-A file whose name is already used in the mission is always skipped, even if its content changed. The dry run compares
+A file whose name is already used in the mission is skipped, even if its content changed. The dry run compares
 the content and marks those files as `skip, name taken by a different file`. A real upload makes the same comparison
 afterwards: it lists such files as **NOT uploaded** and exits with code 1 (see [Exit Codes](#exit-codes)), so rename
-the local file or delete the file in the mission first.
+the local file or upload it as a new version.
+
+#### Uploading a New Version
+
+With `--new-version`, a file whose content differs from the file of the same name in the mission becomes a
+[new version](../files/files.md#file-versions) of it. Files with unchanged content are still skipped, so running the
+same command again uploads nothing.
+
+```bash
+klein upload --project testProject --mission testMission --new-version data.mcap
+```
+
+The new version becomes the current one once Kleinkram has read it. A run before that still compares with the version
+before. While a new version is uploading, further uploads of the file are refused.
 
 ::: tip Creating Missions on Upload
 To create a mission automatically during upload if it doesn't already exist, use the `--create` flag. Note that the target project must already exist.
@@ -196,12 +248,13 @@ klein upload --create --project testProject --mission testMission *.bag
 
 The other options of `upload`:
 
-| Option                      | Effect                                                                                                                                                                                                                                                                                                 |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--metadata <file>`         | A JSON or YAML file with the metadata of the mission, as `name: value` pairs. It is only used together with `--create`, when the mission is created; the metadata of an existing mission is not changed. To change it, use `klein mission update --metadata`.                                          |
-| `--ignore-missing-metadata` | Meant to create the mission (with `--create`) even if the project requires metadata that is not in `--metadata`. It currently has no effect: the CLI checks the required metadata itself before it creates the mission, so the upload still fails. Put all required metadata in the `--metadata` file. |
-| `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                                                                 |
-| `--skip`, `-s`              | Skip files that cannot be uploaded (unsupported type, bad name, directories) instead of failing, and upload the rest.                                                                                                                                                                                  |
+| Option                      | Effect                                                                                                                                                                                                                                                                                                                               |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--metadata <file>`         | A JSON or YAML file with the metadata of the mission, as `name: value` pairs, where each name is a [metadata field](#metadata-files) of the project. It is only used together with `--create`, when the mission is created; the metadata of an existing mission is not changed. To change it, use `klein mission update --metadata`. |
+| `--ignore-missing-metadata` | With `--create`: create the mission even if `--metadata` lacks metadata the project requires. Without it, the upload stops before anything is created.                                                                                                                                                                               |
+| `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                                                                                               |
+| `--new-version`             | Upload files whose content differs from the file of that name in the mission as a [new version](#uploading-a-new-version).                                                                                                                                                                                                           |
+| `--skip`, `-s`              | Skip files that cannot be uploaded (unsupported type, bad name, directories) instead of failing, and upload the rest.                                                                                                                                                                                                                |
 
 File names follow the [naming rules](../getting-started.md#naming-rules): the part before the extension is 3 to 50
 characters of letters, digits, `.`, `_` and `-`, not starting with `.` or `-`, and the extension is lowercase. The CLI
@@ -265,13 +318,65 @@ klein project update testProject --name renamedProject --description "New descri
 klein project delete renamedProject
 
 klein mission create testMission --project testProject --metadata metadata.yaml
+# a project can require metadata; add --ignore-missing-metadata to create the mission without it
 klein mission info testMission --project testProject
 klein mission update testMission --project testProject --metadata metadata.yaml
 klein mission delete testMission --project testProject
 
 klein file info data.bag --project testProject --mission testMission
 klein file delete data.bag other.bag --project testProject --mission testMission
+
+# move or copy files into another mission, also of another project
+klein file move data.bag --project testProject --mission testMission --to-project otherProject --to-mission otherMission
+klein file copy data.bag other.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission
+
+# resolve a name conflict in the target mission with a new name
+klein file copy data.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission --rename data.bag=data_1.bag
+
+# do not wait until the server copied the data
+klein file copy data.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission --no-wait
 ```
+
+`klein file move` and `klein file copy` are all-or-nothing: if a file name is already taken in the target mission, the
+command fails with the conflicting names and nothing is changed. The target mission must exist; create it first with
+`klein mission create`. A copy keeps the originals and is made on the server, nothing is downloaded.
+
+`klein file copy` waits until the server copied the data and exits with 1 if a copy failed. With `--no-wait` it exits as
+soon as the server accepted the copies. Ctrl+C stops the waiting (exit code 130), not the copy. If the server cannot be
+reached while waiting, the command fails with the ids of the copies; they continue on the server, so check them with
+`klein file info` instead of copying again.
+
+#### Metadata Files
+
+A metadata file (`--metadata`) maps names to values, in JSON or YAML:
+
+```yaml
+robot: anymal-d
+site: Zurich
+```
+
+Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
+defined on the project page in the web UI (**Metadata Fields**). A name the project does not have fails before
+anything is changed:
+
+```text
+not a metadata field of this project: robto (fields: robot, site)
+```
+
+#### Project README
+
+The README of a project is shown on its **Project Info** tab. It is written in Markdown and can have up to 262,144 characters.
+
+```bash
+klein project readme set testProject README.md         # replaces the current one
+./make_overview.sh | klein project readme set testProject -   # from stdin
+klein project readme show testProject
+klein project readme show testProject > README.md
+klein project readme delete testProject
+```
+
+`show` renders the README in a terminal and prints the raw Markdown if the output is piped. It exits with code 1 if the
+project has no README. `klein download` does not download the README of the project.
 
 ### Running a Python Script as an Action
 
@@ -378,10 +483,21 @@ follows:
 | `klein triggers create --name <name>` / `-n`                        | `klein trigger create <name>`                                    |
 | `klein triggers create/update -y <type>`                            | `klein trigger create/update --type <type>`                      |
 | `klein login -p <provider>`                                         | `klein login --oauth-provider <provider>`                        |
+| `klein endpoint`, `klein endpoint <name>`                           | `klein host`, `klein host use <name>`                            |
+| `klein endpoint <name> <api> <s3>`                                  | `klein login <url>`                                              |
 | `klein verify --skip-hash`                                          | `klein verify --no-check-file-hash`                              |
+| `--ignore-missing-tags` on `upload` / `mission create`              | `--ignore-missing-metadata`                                      |
+| `required_tags` in the JSON of `klein --no-verbose project info`    | `required_metadata_types`                                        |
 
 Deleting a project, template, execution or trigger without `--yes` in a non-interactive session still works for now
 (with a warning) but will fail from version 1.0.0 on.
+
+The Python SDK has deprecated names too. They emit a `DeprecationWarning` and are removed in version 1.0.0:
+
+| Deprecated               | Replacement                       |
+| ------------------------ | --------------------------------- |
+| `Project.required_tags`  | `Project.required_metadata_types` |
+| `verify(skip_hash=True)` | `verify(check_file_hash=False)`   |
 
 ## Additional Commands
 

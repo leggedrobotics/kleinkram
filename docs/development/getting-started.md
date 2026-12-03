@@ -111,11 +111,11 @@ machine. This is necessary for code completion and linting in your IDE.
 6. For installing the cli, you can use the following command:
 
     ```bash
-    cd kleinkram/cli
+    cd cli
 
     virtualenv -ppython3.10 .venv
     source .venv/bin/activate
-    pip install -e . -r requirements.txt
+    pip install -e . -r requirements.txt -r requirements-dev.txt
     ```
 
 ### Local Ports
@@ -167,20 +167,20 @@ Besides the services described in [Application Structure](./application-structur
 | `docker/`        | Dockerfiles of the services                                                                                                                                     |
 | `examples/`      | Source of the example actions in `examples/kleinkram-actions/`, including the image that runs `klein action run-script`                                         |
 
-### Enable Database Seeding
+### Database Seeding
 
-In order to seed the database with mock data, you can run the following command:
+The committed `.env` has `SEED=true`, so a fresh database is seeded with mock data on startup. To start over with a
+freshly seeded database, run:
 
 ```bash
 # This will remove the existing database
 docker compose down --volumes
 
-# enable seeding by changing SEED in the .env file to true
-sed -i 's/SEED=false/SEED=true/' .env
-
 # This will seed the database with mock data
 docker compose up --build --watch
 ```
+
+Set `SEED=false` in `.env` to start with an empty database instead.
 
 ### Seeded Entities
 
@@ -213,16 +213,16 @@ More info about actions can be found in the [actions](/usage/actions/use-actions
 
 The application can be configured using environment variables. For a complete list of available variables, see usage [Environment Variables](./environment-variables.md).
 
-- `VITE_DOCKER_HUB_NAMESPACE`: This variable restricts which Docker Hub namespaces can be used for actions. If set (e.g., `my-org`), only Docker Hub images of the form `my-org/<image>` will be allowed. If left empty, any image can be used. This is important for security in production environments.
+- `DOCKER_HUB_NAMESPACE`: This variable restricts which Docker Hub namespaces can be used for actions. If set (e.g., `my-org`), only Docker Hub images of the form `my-org/<image>` will be allowed. If left empty, any image can be used. This is important for security in production environments.
 
 ### Fake OAuth Provider
 
 For development purposes, Kleinkram includes a `fake-oauth` provider. This allows you to log in without setting up a real OAuth application with Google or GitHub.
 
-To use it with the CLI:
+To use it with the CLI, add the local server first (once) and log in:
 
 ```bash
-klein login --oauth-provider fake-oauth
+klein login http://localhost:3000 --oauth-provider fake-oauth
 ```
 
 This provider is only available when the application is running in development mode (i.e., when the API endpoint is set to a local instance).
@@ -257,3 +257,8 @@ The `--user` parameter only works with the `fake-oauth` provider. Using it with 
 ::: info
 When using `--user`, the authentication happens entirely programmatically without opening a browser, making it perfect for automated scripts and testing.
 :::
+
+To log in a fake user from your own script or test, start the login at the API like a browser does, then follow the
+redirects and keep the `oauthlogin` cookie: `GET /auth/fake-oauth?user=<id>` redirects to the fake provider, which
+redirects back to `/auth/fake-oauth/callback` with a code. Opening the callback with a code directly is refused, see
+[How a Login is Bound to the Browser](./access-control/base-concepts.md#how-a-login-is-bound-to-the-browser).

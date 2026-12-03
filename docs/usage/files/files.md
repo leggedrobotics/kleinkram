@@ -2,16 +2,17 @@
 
 Kleinkram supports a variety of robotics data formats. All other files should be stored in a different Cloud Storage Solution like Google Drive.
 
-| Extension        | Description                                                     |
-| :--------------- | :-------------------------------------------------------------- |
-| `.mcap`          | Standard container format for multimodal data (ROS2, Foxglove). |
-| `.bag`           | Legacy ROS1 bag file. Optionally converted to MCAP on upload.   |
-| `.db3`           | ROS2 bag file (SQLite3).                                        |
-| `.svo2`          | ZED camera recording (v2)                                       |
-| `.tum`           | TUM dataset format                                              |
-| `.yaml` / `.yml` | YAML configuration files                                        |
-| `.md`            | Markdown notes, rendered in the file preview                    |
-| `.csv`           | Comma/semicolon/tab separated tables, shown as a table preview  |
+| Extension        | Description                                                      |
+| :--------------- | :--------------------------------------------------------------- |
+| `.mcap`          | Standard container format for multimodal data (ROS2, Foxglove).  |
+| `.bag`           | Legacy ROS1 bag file. Optionally converted to MCAP on upload.    |
+| `.db3`           | ROS2 bag file (SQLite3).                                         |
+| `.svo2`          | ZED camera recording (v2)                                        |
+| `.tum`           | TUM trajectory, see [TUM trajectories](#tum-trajectories)        |
+| `.yaml` / `.yml` | YAML configuration files                                         |
+| `.md`            | Markdown notes, rendered in the file preview                     |
+| `.csv`           | Comma/semicolon/tab separated tables, shown as a table preview   |
+| `.log`           | Text logs and NovAtel receiver logs, see [Log files](#log-files) |
 
 ::: tip Requesting New File Types
 If you need support for additional file types, please [open a new issue](https://github.com/leggedrobotics/kleinkram/issues/new) on GitHub.
@@ -23,25 +24,178 @@ Auto-converting `.bag` to `.mcap` is disabled by default for all new projects. K
 Native translation of `.bag` files to `.mcap` (using `ros1msg` encoding) is supported but opt-in. We do not support native translation to `ros2msg`. Users are encouraged to use Actions for custom conversion needs.
 :::
 
+::: tip Compressing MCAP files
+Compress `.mcap` files inside the file (chunk compression), not as a whole: a `.mcap.zst` or `.mcap.gz` is not
+accepted. See [MCAP Chunking and Compression](./compression.md).
+:::
+
+## Log Files
+
+`.log` is used by many tools for unrelated formats, so Kleinkram looks at the content of a `.log` file to pick its
+preview. A log's page is laid out like the page of a recording: a **Messages** tab with a short summary and a table,
+and the **Audit Log**.
+
+| Content                                     | Messages tab                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| NovAtel OEM7 receiver log (binary or ASCII) | Receiver, position solution, message count and track length, then one row per log type (`INSPVAX`, `BESTPOS`, …) with its format, coverage, count and rate. Open a row to see its messages: positions and `VERSION` decoded, ASCII logs as text, other binary logs as the first bytes. A **Track** tab shows the track on a map.                                |
+| Text                                        | Entries, errors and warnings, and the time of the first and last entry, then one row per level (`FATAL`, `ERROR`, `WARN`, `INFO`, `DEBUG`, `no level`) with its coverage, count and rate per minute. Open a row to see its entries. **All lines** below the table shows the file itself: filter by level or search; large logs show the first or the last 2 MB. |
+| Anything else (another vendor's binary log) | None. The file is kept and can be downloaded.                                                                                                                                                                                                                                                                                                                   |
+
+A NovAtel log is recognised by its message frames and their CRC-32 checksums; it needs no special name. The map and the
+summary are read in the browser: the track is sampled across the whole file.
+
+When a log is uploaded, Kleinkram reads it once in full and stores its log types or levels as the file's topics. This
+sets the file's recording time to the first and last time stamp found:
+
+- NovAtel: the GPS time of each message.
+- Text: a date and time near the start of an entry (`2024-12-03 13:12:05.123`, ISO 8601 with `T` and a time zone, or
+  ROS-style `[1733231525.123]`). A time without a time zone is read as UTC.
+
+An entry is a line with a level or a time stamp, together with the lines that follow it without one, such as a
+traceback. A log without any time stamp has no recording time and no coverage, but its levels are still counted. A quiet
+stretch is not marked as missing data on a level's coverage bar: levels are events, not a stream.
+Only an empty `.log` file is marked as corrupted.
+
+Logs uploaded before this were not indexed until an administrator runs the topic stats backfill. Until then, a NovAtel
+log's table shows what the browser found in the first 4 MB, and a text log shows only **All lines**.
+
+NovAtel receivers name their logs with an uppercase extension (`.LOG`). File names are stored with a lowercase
+extension: the upload dialog renames such a file to `.log` for you, and `klein upload` does so with `--fix-filenames`.
+
+## TUM Trajectories
+
+A `.tum` file holds one pose per line in the format of the
+[TUM RGB-D benchmark](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats): `timestamp tx ty tz qx qy qz qw`,
+separated by spaces. The timestamp is in seconds, the position in metres, and the orientation is a unit quaternion.
+Lines starting with `#` are comments. This is the format that `evo_traj tum` reads.
+
+```text
+# timestamp tx ty tz qx qy qz qw
+1787732218.377612352 -2.699688906 0.232149800 0.421528603 0.999822080 0.000768671 -0.001089515 0.018815322
+```
+
+The upload is rejected if the first pose line has fewer than eight columns. The file page shows:
+
+- **Preview**: the number of poses and their rate, the duration, the path length with mean and peak speed, the extent,
+  and checks for gaps in the timestamps (steps more than three times as long as the usual one), timestamps out of order,
+  quaternions that are not of unit length and lines that are not poses. Below them, the trajectory seen from the top
+  (XY), the side (XZ) or the front (YZ) at equal scale, colored by time, and position, speed and yaw over time. Hovering
+  the trajectory or a chart marks the same pose in all of them.
+- **Poses**: a table of all poses.
+
+The preview reads the first 32 MB of the file (about 300 000 poses); for a larger file it says so.
+
+If the timestamps are Unix time, the first and the last pose set the recording time of the file, as for a bag. Timestamps
+that count from zero or from the time since boot leave the recording time empty.
+
+## File Versions
+
+A mission cannot hold two files with the same name, but a file can have several versions. If a file of that name exists,
+the upload dialog offers **Upload as new version**. With the CLI, use `klein upload --new-version` (see the
+[CLI reference](../python/cli.md#uploading-a-new-version)), with the SDK `new_version=True`.
+Editing the README of a mission in the web interface also creates a version.
+
+- The file keeps its UUID, links, name and categories. Everywhere else in Kleinkram it stands for its current version:
+  size, topics, recording times, previews and downloads.
+- A new version becomes current once it is completely uploaded and was read successfully. Until then, nothing changes. If
+  it cannot be read, the previous version stays current.
+- With more than one version, the file page shows a **Versions** tab to download, restore, keep or delete them. They are
+  downloaded as `name.v1.mcap`.
+- **Restore** copies an older version and makes the copy the current one. No other version is removed.
+- **Versions that are not current are deleted after 30 days**, unless you select **Keep forever**. The tab shows how many
+  days are left. Deselecting it starts another 30 days.
+- The current version is never deleted automatically, and cannot be deleted on its own. Deleting a file deletes all of its
+  versions.
+- Every version takes up its own storage space.
+- A moved or renamed file keeps its versions: whoever can read the target mission can read the older ones too. A copy
+  starts with the current version only.
+
+Uploading or restoring a version and keeping one forever need the same rights as renaming the file, deleting one the same
+as deleting the file, see [File access](../access-control/file.md).
+
+## Audit Log
+
+The **Audit Log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
+by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
+expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
+
 ## File States
 
-In the Kleinkram UI the filestates are displayed as Icons with a short explanation on hover. Here a more indepth explanation.
+In the Kleinkram UI the file states are displayed as icons. Hovering over the icon shows the state and, for errors,
+what went wrong.
 
-| Icon                                                                                          | Name             | Description                                                                                                                            |
-| --------------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| <span class="material-symbols-outlined" style="color: green">check_circle</span>              | OK               | Everything is OK                                                                                                                       |
-| <span class="material-symbols-outlined" style="color: orange">arrow_upload_progress</span>    | Uploading        | The File is being uploaded to the File Storage. Should switch to OK when completed. Will switch to ERROR after 12h in _Uploading_.     |
-| <span class="material-symbols-outlined" style="color: red">conversion_path_off</span>         | Conversion Error | The File was uploaded, the MD5 was correct but it is not a valid bag / mcap. Check locally if it is valid. If it is, contact an Admin! |
-| <span class="material-symbols-outlined" style="color: red">error</span>                       | Error            | Something went wrong. Contact an Admin to find out more.                                                                               |
-| <span class="material-symbols-outlined" style="color: red">sentiment_very_dissatisfied</span> | Corrupted        | The File was uploaded but its MD5 hash doesn't match. Delete it and upload it again. Contact an Admin.                                 |
+| Icon                                                                                          | Name             | Description                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span class="material-symbols-outlined" style="color: green">check_circle</span>              | OK               | The file is stored and was processed.                                                                                                                                                                                                                                                                                         |
+| <span class="material-symbols-outlined" style="color: orange">arrow_upload_progress</span>    | Uploading        | The file is being uploaded or processed. It switches to OK when done, and to Error if it is still uploading after 12 hours.                                                                                                                                                                                                   |
+| <span class="material-symbols-outlined" style="color: red">sentiment_very_dissatisfied</span> | Corrupted        | The content does not match the file type, or the file cannot be read (e.g. an `.mcap` without a summary section). Kleinkram tries to [recover](../actions/triggers.md#automatic-mcap-recovery) a corrupted `.mcap` file. Otherwise check the file locally, e.g. with `mcap doctor`, and upload a fixed copy as a new version. |
+| <span class="material-symbols-outlined" style="color: red">conversion_path_off</span>         | Conversion Error | The file was read, but converting it (`.bag` to `.mcap`) or saving the extracted topics failed. If the file is valid locally, contact an admin.                                                                                                                                                                               |
+| <span class="material-symbols-outlined" style="color: red">error</span>                       | Error            | Something else went wrong, e.g. the upload timed out. Contact an admin to find out more.                                                                                                                                                                                                                                      |
 
-::: details Advanced File States (Raw)
+::: info Checking the content of an upload
+The server does not compare the content of a file with what you uploaded. Use `klein verify` to check that the files
+in a mission have the same size and hash as your local files (see the [CLI reference](../python/cli.md#verifying-resources)).
+:::
+
+Once an upload is confirmed, its content is final: the credentials used for the upload can no longer change it.
+
+If an upload is confirmed but its data never reached the file storage (e.g. the transfer was interrupted), the upload
+fails with _File not found in storage. Upload it again._ Upload the file again; the CLI does the same with `klein upload`.
+
+::: details Advanced File States
 These states are typically only relevant for administrators or debugging purposes.
 
-| Icon                                                                           | Name   | Description                                                                                                                                    |
-| ------------------------------------------------------------------------------ | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| <span class="material-symbols-outlined" style="color: green">helicopter</span> | Found  | The File was found in the File storage but not in the database. It was then restored. This should not happen! Contact an Admin.                |
-| <span class="material-symbols-outlined" style="color: orange">move_up</span>   | Moving | The File is being moved within the File Storage. This can happen when a Mission is moved to another project or a project / mission is renamed. |
-| <span class="material-symbols-outlined" style="color: red">pulse_alert</span>  | Lost   | The File is registered within the database but cannot be found in the File Storage. This is bad. Contact an Admin!                             |
+| Icon                                                                           | Name       | Description                                                                                                             |
+| ------------------------------------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| —                                                                              | Converting | The `.mcap` that Kleinkram creates from an uploaded `.bag` is being written.                                            |
+| —                                                                              | Canceled   | The upload was canceled before it finished. Canceled uploads are removed after 24 hours.                                |
+| <span class="material-symbols-outlined" style="color: red">pulse_alert</span>  | Lost       | The file is in the database but cannot be found in the file storage (checked every night). Contact an admin.            |
+| <span class="material-symbols-outlined" style="color: green">helicopter</span> | Found      | The file was in the file storage but not in the database, and was restored. Older versions of Kleinkram set this state. |
 
 :::
+
+## Topics on the File Page
+
+The file page of a `.mcap`, `.bag` or `.db3` lists its topics. Next to the message count it shows:
+
+- **mean Hz**: the message count divided by the time between the first and the last chunk that holds the topic. A
+  topic that starts late or stops early gets its real rate, not one averaged over the whole recording. One-shot topics
+  such as `/tf_static` (seen in fewer than 5 chunks of a file with at least 5) and single messages have no rate and
+  show `—`.
+  `.db3` files, and `.bag` files that are not indexed for per-topic statistics yet, show the message count divided by
+  the duration of the whole recording instead.
+- **Coverage**: 20 slices of the recording, filled where the topic has data. Hover the strip for the first and last time
+  the topic was seen. A topic that stays silent for much longer than its own rate gets a warning under the strip;
+  hatched slices mark a pause of the whole recording.
+
+Both are read from the file's chunk index, so they are exact to one chunk. Kleinkram stores them when it processes a
+file and backfills them for older files. Until a `.mcap` has been backfilled, the page reads them from the file itself;
+a `.bag` shows them only once they are stored.
+
+## Moving and Copying Files
+
+To move or copy files into another mission, select them in the file table of a mission and click **Move**. The dialog
+lets you:
+
+- choose **Move** or **Copy**. A copy keeps the originals; the data is copied on the server, nothing is downloaded.
+- pick any mission you may add files to, also of another project, or create a **new mission** in place (with the
+  metadata the project requires).
+- resolve name conflicts. A mission cannot hold two files with the same name. Files whose name is taken in the target
+  mission are marked; give them a new name or skip them.
+- copy the equivalent `klein file move` / `klein file copy` command.
+
+Moving needs <Delete /> rights on the files, copying <Read /> rights; both need <Create /> rights on the target
+mission. API keys cannot move or copy files.
+
+Both are all-or-nothing: if a name conflict is left, Kleinkram rejects the request, lists the conflicting names and
+changes nothing. A copy keeps the topics, dates and hash of its original. Categories belong to a project, so a copy into
+another project has none.
+
+The data of a copy is copied in the background. Until then the copy is listed as `UPLOADING` and its name is taken; the
+file table refreshes itself while a listed file is `UPLOADING`. Closing the page or stopping `klein file copy` does not
+stop the copy. If it fails, also after two retries, the copy is marked as failed with a reason: delete it and copy the
+file again. Deleting a copy that is not finished stops it. Deleting, moving
+or renaming the original in the meantime does not affect the copy. The audit log entry and the upload
+[trigger](../actions/triggers.md) follow once the copy is finished.
+
+To share only a subset of a mission with other people, copy the files into a new mission of a project they can access.

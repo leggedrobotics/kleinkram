@@ -23,6 +23,8 @@ import pLimit from 'p-limit';
 import { Dialog, Notify } from 'quasar';
 import SparkMD5 from 'spark-md5';
 import RenameFilesDialog from 'src/components/rename-files-dialog.vue';
+import ExistingFilesDialog from 'src/dialogs/existing-files-dialog.vue';
+import { getErrorMessage } from 'src/services/error-handling';
 import {
     cancelUploads,
     confirmUpload,
@@ -133,6 +135,48 @@ const hasValidFileSize = (file: File): boolean => {
 const isValidNameFilter = (filename: string): boolean =>
     isValidFileName(filename);
 
+type ExistingFilesChoice =
+    'cancel' | 'skip' | 'new-version' | { renames: Record<string, string> };
+
+const askAboutExistingFiles = async (
+    files: FileErrorItem[],
+): Promise<ExistingFilesChoice> => {
+    const choice = await new Promise<ExistingFilesChoice | 'rename'>(
+        (resolve) => {
+            Dialog.create({
+                component: ExistingFilesDialog,
+                componentProps: { filenames: files.map((f) => f.filename) },
+            })
+                .onOk(resolve)
+                .onCancel(() => {
+                    resolve('cancel');
+                });
+        },
+    );
+    if (choice !== 'rename') return choice;
+    return new Promise<ExistingFilesChoice>((resolve) => {
+        Dialog.create({
+            component: RenameFilesDialog,
+            componentProps: {
+                title: 'Rename Files',
+                message: 'The names are taken in this mission.',
+                invalidFiles: files.map(({ filename }) => ({
+                    filename,
+                    error: '',
+                })),
+                // the names are checked again with the retry that follows
+                action: () => Promise.resolve(),
+            },
+        })
+            .onOk((renames: Record<string, string>) => {
+                resolve({ renames });
+            })
+            .onCancel(() => {
+                resolve('cancel');
+            });
+    });
+};
+
 // eslint-disable-next-line complexity
 async function _createFileAction(
     selectedMission: FlatMissionDto,
@@ -222,12 +266,13 @@ async function _createFileAction(
         return;
     }
 
-    const fileItems = validFiles.map((file) => ({
+    let fileItems = validFiles.map((file) => ({
         file,
         virtualName: file.name,
     }));
 
     let temporaryCredentials: TemporaryFileAccessesDto | undefined;
+    let newVersion = false;
 
     while (!temporaryCredentials) {
         const filenames = fileItems.map((item) => item.virtualName);
@@ -237,6 +282,7 @@ async function _createFileAction(
                 filenames,
                 missionUUID: selectedMission.uuid,
                 fileSizes,
+                newVersion,
             });
         } catch (error: unknown) {
             let handled = false;
@@ -248,31 +294,63 @@ async function _createFileAction(
                     responseData.message === 'Validation failed'
                 ) {
                     try {
-                        const renameMap: Record<string, string> =
-                            await new Promise((resolve, reject) => {
+                        // the dialog retries with the new names itself and
+                        // stays open (showing the errors) until it succeeds
+                        temporaryCredentials = await new Promise(
+                            (resolve, reject) => {
+                                let retried:
+                                    TemporaryFileAccessesDto | undefined;
                                 Dialog.create({
                                     component: RenameFilesDialog,
                                     componentProps: {
                                         invalidFiles: responseData.errors,
+                                        action: async (
+                                            renameMap: Record<string, string>,
+                                        ) => {
+                                            const names = fileItems.map(
+                                                (item) =>
+                                                    renameMap[
+                                                        item.virtualName
+                                                    ] ?? item.virtualName,
+                                            );
+                                            retried =
+                                                await generateTemporaryCredentials(
+                                                    {
+                                                        filenames: names,
+                                                        missionUUID:
+                                                            selectedMission.uuid,
+                                                        fileSizes,
+                                                        newVersion,
+                                                    },
+                                                );
+                                            for (const [
+                                                index,
+                                                item,
+                                            ] of fileItems.entries()) {
+                                                item.virtualName =
+                                                    names[index] ??
+                                                    item.virtualName;
+                                            }
+                                        },
                                     },
                                 })
-                                    .onOk(resolve)
-                                    .onCancel(reject)
-                                    .onDismiss(reject);
-                            });
-
-                        // Update virtual names
-                        for (const item of fileItems) {
-                            if (renameMap[item.virtualName]) {
-                                item.virtualName =
-                                    renameMap[item.virtualName] ??
-                                    item.virtualName;
-                            }
-                        }
+                                    .onOk(() => {
+                                        if (retried) resolve(retried);
+                                        else reject(new Error('No retry'));
+                                    })
+                                    .onCancel(reject);
+                            },
+                        );
                         handled = true;
-                        // Continue loop to retry
                     } catch {
-                        // User cancelled
+                        // the user closed the dialog instead of renaming
+                        Notify.create({
+                            message: 'Upload cancelled',
+                            color: 'grey',
+                            spinner: false,
+                            position: 'bottom',
+                            timeout: 3000,
+                        });
                         return;
                     }
                 }
@@ -282,11 +360,36 @@ async function _createFileAction(
             if (error instanceof AxiosError && error.response?.status === 409) {
                 const responseData: unknown = error.response.data;
                 if (isValidationErrorResponse(responseData)) {
-                    const filenames = responseData.errors
-                        .map((f) => f.filename)
-                        .join(', ');
+                    const existing = responseData.errors;
+                    if (
+                        !newVersion &&
+                        existing.every((f) => f.error === 'File already exists')
+                    ) {
+                        const choice = await askAboutExistingFiles(existing);
+                        if (choice === 'cancel') return;
+                        if (choice === 'new-version') newVersion = true;
+                        if (choice === 'skip') {
+                            const skipped = new Set(
+                                existing.map((f) => f.filename),
+                            );
+                            fileItems = fileItems.filter(
+                                (item) => !skipped.has(item.virtualName),
+                            );
+                            if (fileItems.length === 0) return;
+                        }
+                        if (typeof choice === 'object') {
+                            for (const item of fileItems) {
+                                item.virtualName =
+                                    choice.renames[item.virtualName] ??
+                                    item.virtualName;
+                            }
+                        }
+                        continue;
+                    }
                     Notify.create({
-                        message: `Upload failed: The following files already exist in this mission: ${filenames}`,
+                        message: `Upload failed: ${existing
+                            .map((f) => `${f.filename}: ${f.error}`)
+                            .join(', ')}`,
                         color: 'negative',
                         spinner: false,
                         position: 'bottom',
@@ -472,14 +575,9 @@ async function _createFileAction(
                             md5Hash,
                         );
                     } catch (error: unknown) {
-                        let errorMessage = '';
-                        if (error instanceof Error) {
-                            errorMessage = error.message;
-                        }
-
                         newFileUploadReference.value.canceled = true;
                         Notify.create({
-                            message: `Upload of File ${file.name} failed: ${errorMessage}`,
+                            message: `Upload of File ${file.name} failed: ${getErrorMessage(error)}`,
                             color: 'negative',
                             spinner: false,
                             timeout: 0,
@@ -488,6 +586,10 @@ async function _createFileAction(
                     } finally {
                         await queryClient.invalidateQueries({
                             queryKey: ['files'],
+                        });
+                        // a new version changes a file that may be cached
+                        await queryClient.invalidateQueries({
+                            queryKey: ['file'],
                         });
                     }
                     return;

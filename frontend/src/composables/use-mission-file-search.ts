@@ -95,6 +95,7 @@ export function useMissionFileSearch(
                 name: t.name,
                 uuid: t.uuid,
                 datatype: t.datatype,
+                projectUuid: t.projectUuid,
             })) ?? [],
         availableCategories: availableCategories.value,
         hasProjectSelected: true, // Always true in mission context

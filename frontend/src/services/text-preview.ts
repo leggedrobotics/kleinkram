@@ -17,19 +17,20 @@ const TEXT_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
  */
 const TEXT_PREVIEW_LOOKAHEAD_BYTES = 4;
 
-const TEXT_PREVIEW_FETCH_BYTES =
-    TEXT_PREVIEW_MAX_BYTES + TEXT_PREVIEW_LOOKAHEAD_BYTES;
-
 export interface TextPreview {
     text: string;
     truncated: boolean;
+    /** Bytes of the file that `text` was decoded from */
+    byteLength: number;
 }
 
 export async function fetchTextPreview(
     url: string,
+    maxBytes = TEXT_PREVIEW_MAX_BYTES,
 ): Promise<TextPreview | undefined> {
+    const fetchBytes = maxBytes + TEXT_PREVIEW_LOOKAHEAD_BYTES;
     const response = await fetch(url, {
-        headers: { Range: `bytes=0-${String(TEXT_PREVIEW_FETCH_BYTES - 1)}` },
+        headers: { Range: `bytes=0-${String(fetchBytes - 1)}` },
     });
     // 206 for an honoured range, 200 when the backend serves the whole object.
     if (!response.ok) return undefined;
@@ -39,7 +40,7 @@ export async function fetchTextPreview(
     const reader = response.body?.getReader();
 
     if (reader) {
-        while (received < TEXT_PREVIEW_FETCH_BYTES) {
+        while (received < fetchBytes) {
             const { done, value } = await reader.read();
             if (done) break;
             chunks.push(value);
@@ -60,11 +61,12 @@ export async function fetchTextPreview(
     }
 
     // Getting no further than the cap means the response reached end of file.
-    const truncated = received > TEXT_PREVIEW_MAX_BYTES;
+    const truncated = received > maxBytes;
     return {
         // Ingestion accepts latin-1 alongside UTF-8, so decode the same way it
         // validated rather than forcing UTF-8 and showing replacement chars.
         text: decodeTextSample(bytes, truncated),
         truncated,
+        byteLength: Math.min(received, maxBytes),
     };
 }

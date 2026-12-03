@@ -1,9 +1,11 @@
+import { ProjectReadmeService } from '@/services/project-readme.service';
 import { ProjectService } from '@/services/project.service';
 import {
     AccessGroupEntity,
     AccessGroupEventEntity,
     GroupMembershipEntity,
     ProjectEntity,
+    ProjectReadmeEntity,
     ProjectStarEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
@@ -13,12 +15,14 @@ import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessModule } from '../access/access.module';
+import { MetadataModule } from '../metadata/metadata.module';
 import { ProjectController } from './project.controller';
 
 @Module({
     imports: [
         TypeOrmModule.forFeature([
             ProjectEntity,
+            ProjectReadmeEntity,
             ProjectStarEntity,
             AccountEntity,
             AccessGroupEntity,
@@ -29,8 +33,9 @@ import { ProjectController } from './project.controller';
             GroupMembershipEntity,
         ]),
         AccessModule,
+        MetadataModule,
     ],
-    providers: [ProjectService],
+    providers: [ProjectService, ProjectReadmeService],
     exports: [ProjectService],
     controllers: [ProjectController],
 })

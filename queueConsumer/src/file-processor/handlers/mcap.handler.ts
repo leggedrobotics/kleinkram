@@ -1,3 +1,4 @@
+import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
@@ -27,7 +28,7 @@ export class McapHandler implements FileHandler {
         try {
             const presignedUrl =
                 await this.dataStorage.getInternalPresignedDownloadUrl(
-                    primaryFile.uuid,
+                    primaryFile.storageUuid,
                     15 * 60,
                 );
 
@@ -41,7 +42,7 @@ export class McapHandler implements FileHandler {
                 'Failed to read the MCAP file',
                 error,
             );
-            await this.fileRepo.save(primaryFile);
+            await saveVersionContent(this.fileRepo.manager, primaryFile);
             throw error;
         }
     }

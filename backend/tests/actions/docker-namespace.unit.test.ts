@@ -1,3 +1,4 @@
+import environment from '@kleinkram/backend-common/environment';
 import {
     isImageInDockerNamespace,
     normalizeDockerNamespace,
@@ -39,4 +40,34 @@ describe('normalizeDockerNamespace', () => {
     ])('normalizes %p to %p', (namespace, expected) => {
         expect(normalizeDockerNamespace(namespace)).toBe(expected);
     });
+});
+
+describe('environment.DOCKER_HUB_NAMESPACE', () => {
+    const original = process.env;
+
+    afterEach(() => {
+        process.env = original;
+    });
+
+    it.each([
+        [undefined, undefined, ''],
+        ['rslethz', undefined, 'rslethz'],
+        [' rslethz/ ', undefined, 'rslethz'],
+        // the old name still restricts, also while the new one is blank
+        [undefined, 'rslethz', 'rslethz'],
+        ['', 'rslethz', 'rslethz'],
+        [' ', 'rslethz', 'rslethz'],
+        ['new', 'old', 'new'],
+    ])(
+        'should read %p (old name: %p) as %p',
+        (namespace, oldNamespace, expected) => {
+            process.env = {
+                ...original,
+                DOCKER_HUB_NAMESPACE: namespace,
+                VITE_DOCKER_HUB_NAMESPACE: oldNamespace,
+            };
+
+            expect(environment.DOCKER_HUB_NAMESPACE).toBe(expected);
+        },
+    );
 });

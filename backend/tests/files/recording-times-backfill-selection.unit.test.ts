@@ -33,21 +33,32 @@ const captureFindOptions = (): {
     };
 };
 
+/** The recording window belongs to the active version of a file. */
+const versionConditions = (where: unknown): Record<string, unknown>[] =>
+    (where as { activeVersion: Record<string, unknown> }[]).map(
+        (branch) => branch.activeVersion,
+    );
+
 describe('findFilesMissingRecordingTimes', () => {
     const now = new Date('2026-09-12T12:00:00.000Z');
 
-    test('only considers healthy files that can hold a recording', async () => {
+    test('only considers healthy files that can hold a recording or a trajectory', async () => {
         const { repository, options } = captureFindOptions();
         await findFilesMissingRecordingTimes(repository, 10, now);
 
-        const where = options().where as Record<string, unknown>[];
+        const where = versionConditions(options().where);
 
         for (const branch of where) {
             expect(branch.state).toBe(FileState.OK);
             expect(branch.recordingStartDate).toBeDefined();
             expect(branch.type).toEqual(
                 expect.objectContaining({
-                    value: [FileType.BAG, FileType.MCAP, FileType.DB3],
+                    value: [
+                        FileType.BAG,
+                        FileType.MCAP,
+                        FileType.DB3,
+                        FileType.TUM,
+                    ],
                 }),
             );
         }
@@ -63,7 +74,9 @@ describe('findFilesMissingRecordingTimes', () => {
         await findFilesMissingRecordingTimes(repository, 10, now);
 
         expect(options().order).toEqual({
-            recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            activeVersion: {
+                recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            },
         });
     });
 
@@ -71,7 +84,7 @@ describe('findFilesMissingRecordingTimes', () => {
         const { repository, options } = captureFindOptions();
         await findFilesMissingRecordingTimes(repository, 10, now);
 
-        const where = options().where as Record<string, unknown>[];
+        const where = versionConditions(options().where);
         expect(where).toHaveLength(2);
 
         const retryBranch = where.find(

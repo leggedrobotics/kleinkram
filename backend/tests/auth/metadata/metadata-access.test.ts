@@ -10,6 +10,17 @@ import { database } from '../../utils/database-utilities';
 import { setupDatabaseHooks } from '../../utils/test-helpers';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../utilities';
 
+const createEmptyProject = async (
+    user: Awaited<ReturnType<typeof generateAndFetchDatabaseUser>>['user'],
+): Promise<string> =>
+    createProjectUsingPost(
+        {
+            name: `metadata_type_project_${String(Date.now())}`,
+            description: 'Test project',
+        },
+        user,
+    );
+
 /**
  * Helper: creates a project, mission, metadata type, and a metadata value on
  * the mission. Returns the metadata UUID (MetadataEntity) for use in DELETE
@@ -22,14 +33,6 @@ async function setupMissionWithMetadata(
     >['user'],
     rights: AccessGroupRights,
 ): Promise<{ metadataUuid: string; missionUuid: string }> {
-    const metadataTypeUuid = await createMetadataTypeUsingPost(
-        {
-            type: DataType.STRING,
-            name: `metadata_type_${String(Date.now())}`,
-        },
-        creator,
-    );
-
     const projectUuid = await createProjectUsingPost(
         {
             name: `metadata_project_${String(Date.now())}`,
@@ -43,6 +46,15 @@ async function setupMissionWithMetadata(
             ],
         },
         creator,
+    );
+
+    const metadataTypeUuid = await createMetadataTypeUsingPost(
+        {
+            type: DataType.STRING,
+            name: `metadata_type_${String(Date.now())}`,
+        },
+        creator,
+        projectUuid,
     );
 
     const missionUuid = await createMissionUsingPost(
@@ -109,10 +121,6 @@ describe('Verify Project Level Access', () => {
         );
 
         // Create metadata type
-        const metadataTypeUuid = await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'viewer_test_metadata_type' },
-            creator,
-        );
 
         const projectUuid = await createProjectUsingPost(
             {
@@ -127,6 +135,12 @@ describe('Verify Project Level Access', () => {
                 ],
             },
             creator,
+        );
+
+        const metadataTypeUuid = await createMetadataTypeUsingPost(
+            { type: DataType.STRING, name: 'viewer_test_metadata_type' },
+            creator,
+            projectUuid,
         );
 
         // Viewer tries to add metadata type to project (requires WRITE)
@@ -153,17 +167,17 @@ describe('Verify Project Level Access', () => {
             'user',
         );
 
-        // Create metadata type
-        const metadataTypeUuid = await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'viewer_remove_metadata_type' },
-            creator,
-        );
-
         const projectUuid = await createProjectUsingPost(
             {
                 name: 'viewer_remove_metadata_project',
                 description: 'Test project',
-                requiredMetadataTypes: [metadataTypeUuid],
+                metadataTypes: [
+                    {
+                        name: 'viewer_remove_metadata_type',
+                        type: DataType.STRING,
+                        required: true,
+                    },
+                ],
                 accessGroups: [
                     {
                         rights: AccessGroupRights.READ,
@@ -198,11 +212,6 @@ describe('Verify Project Level Access', () => {
             'user',
         );
 
-        const metadataTypeUuid = await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'editor_add_metadata_type' },
-            creator,
-        );
-
         const projectUuid = await createProjectUsingPost(
             {
                 name: 'editor_add_metadata_project',
@@ -216,6 +225,12 @@ describe('Verify Project Level Access', () => {
                 ],
             },
             creator,
+        );
+
+        const metadataTypeUuid = await createMetadataTypeUsingPost(
+            { type: DataType.STRING, name: 'editor_add_metadata_type' },
+            creator,
+            projectUuid,
         );
 
         // Editor adds metadata type to project
@@ -308,9 +323,11 @@ describe('Verify metadata type generation', () => {
     test('if internal user can add string metadata types', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
+        const projectUuid = await createEmptyProject(user);
         const metadataTypeUuid = await createMetadataTypeUsingPost(
             { type: DataType.STRING, name: 'test_metadata_string' },
             user,
+            projectUuid,
         );
 
         const metadataTypeRepo =
@@ -325,9 +342,11 @@ describe('Verify metadata type generation', () => {
     test('if internal user can add number metadata types', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
+        const projectUuid = await createEmptyProject(user);
         const metadataTypeUuid = await createMetadataTypeUsingPost(
             { type: DataType.NUMBER, name: 'test_metadata_number' },
             user,
+            projectUuid,
         );
 
         const metadataTypeRepo =
@@ -342,9 +361,11 @@ describe('Verify metadata type generation', () => {
     test('if internal user can add boolean metadata types', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
+        const projectUuid = await createEmptyProject(user);
         const metadataTypeUuid = await createMetadataTypeUsingPost(
             { type: DataType.BOOLEAN, name: 'test_metadata_boolean' },
             user,
+            projectUuid,
         );
 
         const metadataTypeRepo =
@@ -359,9 +380,11 @@ describe('Verify metadata type generation', () => {
     test('if internal user can add date metadata types', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
+        const projectUuid = await createEmptyProject(user);
         const metadataTypeUuid = await createMetadataTypeUsingPost(
             { type: DataType.DATE, name: 'test_metadata_date' },
             user,
+            projectUuid,
         );
 
         const metadataTypeRepo =
@@ -376,9 +399,11 @@ describe('Verify metadata type generation', () => {
     test('if internal user can add location metadata types', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
+        const projectUuid = await createEmptyProject(user);
         const metadataTypeUuid = await createMetadataTypeUsingPost(
             { type: DataType.LOCATION, name: 'test_metadata_location' },
             user,
+            projectUuid,
         );
 
         const metadataTypeRepo =
@@ -393,9 +418,11 @@ describe('Verify metadata type generation', () => {
     test('if internal user can add link metadata types', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
+        const projectUuid = await createEmptyProject(user);
         const metadataTypeUuid = await createMetadataTypeUsingPost(
             { type: DataType.LINK, name: 'test_metadata_link' },
             user,
+            projectUuid,
         );
 
         const metadataTypeRepo =
@@ -407,46 +434,73 @@ describe('Verify metadata type generation', () => {
         expect(metadataType.datatype).toBe(DataType.LINK);
     });
 
-    test('if internal user can add any metadata types', async () => {
+    // `ANY` only means "no type selected" (in the UI and as a search
+    // filter): a metadata type of type ANY couldn't hold any value
+    test('if a metadata type of type ANY is rejected', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
+        const projectUuid = await createEmptyProject(user);
 
-        const metadataTypeUuid = await createMetadataTypeUsingPost(
-            { type: DataType.ANY, name: 'test_metadata_any' },
-            user,
+        const headers = new HeaderCreator(user);
+        headers.addHeader('Content-Type', 'application/json');
+        const response = await fetch(
+            `${DEFAULT_URL}/projects/${projectUuid}/metadata-types`,
+            {
+                method: 'POST',
+                headers: headers.getHeaders(),
+                body: JSON.stringify({
+                    name: 'test_metadata_any',
+                    type: DataType.ANY,
+                }),
+            },
         );
 
-        const metadataTypeRepo =
-            database.getRepository<MetadataTypeEntity>(MetadataTypeEntity);
-        const metadataType = await metadataTypeRepo.findOneOrFail({
-            where: { uuid: metadataTypeUuid },
-        });
-        expect(metadataType.name).toBe('test_metadata_any');
-        expect(metadataType.datatype).toBe(DataType.ANY);
+        expect(response.status).toBe(400);
+        const metadataTypes = await database
+            .getRepository<MetadataTypeEntity>(MetadataTypeEntity)
+            .find({ where: { name: 'test_metadata_any' } });
+        expect(metadataTypes).toHaveLength(0);
     });
 
-    test('if internal user can not create metadata with the same name AND datatype', async () => {
+    test('if a project can not have two fields whose names differ only in case', async () => {
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
+        const projectUuid = await createEmptyProject(user);
 
-        // Create metadata type first time—should succeed
         await createMetadataTypeUsingPost(
             { type: DataType.STRING, name: 'duplicate_metadata_type' },
             user,
+            projectUuid,
         );
 
-        // Try to create same metadata type again—should fail
+        const headers = new HeaderCreator(user);
+        headers.addHeader('Content-Type', 'application/json');
+        const response = await fetch(
+            `${DEFAULT_URL}/projects/${projectUuid}/metadata-types`,
+            {
+                method: 'POST',
+                headers: headers.getHeaders(),
+                body: JSON.stringify({
+                    name: 'Duplicate_Metadata_Type',
+                    type: DataType.NUMBER,
+                }),
+            },
+        );
+        expect(response.status).toBe(409);
+    });
+
+    test('if the old global create endpoint is gone', async () => {
+        const { user } = await generateAndFetchDatabaseUser('internal', 'user');
+
         const headers = new HeaderCreator(user);
         headers.addHeader('Content-Type', 'application/json');
         const response = await fetch(`${DEFAULT_URL}/metadata-types`, {
             method: 'POST',
             headers: headers.getHeaders(),
             body: JSON.stringify({
-                name: 'duplicate_metadata_type',
+                name: 'global_type',
                 type: DataType.STRING,
             }),
         });
-
-        // Should return a conflict or bad request status
-        expect(response.status).toBeGreaterThanOrEqual(400);
+        expect(response.status).toBe(404);
     });
 
     test('if metadata values are successfully updated on second POST', async () => {
@@ -461,17 +515,18 @@ describe('Verify metadata type generation', () => {
 
         const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
-        const metadataTypeUuid = await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'update_test_metadata_type' },
-            user,
-        );
-
         const projectUuid = await createProjectUsingPost(
             {
                 name: 'update_test_project',
                 description: 'Test project',
             },
             user,
+        );
+
+        const metadataTypeUuid = await createMetadataTypeUsingPost(
+            { type: DataType.STRING, name: 'update_test_metadata_type' },
+            user,
+            projectUuid,
         );
 
         const missionUuid = await createMissionUsingPost(
@@ -613,14 +668,15 @@ async function setupProjectWithMetadataType(name: string): Promise<{
 }> {
     const { user } = await generateAndFetchDatabaseUser('internal', 'user');
 
-    const metadataTypeUuid = await createMetadataTypeUsingPost(
-        { type: DataType.STRING, name: `${name}_type` },
-        user,
-    );
-
     const projectUuid = await createProjectUsingPost(
         { name: `${name}_project`, description: 'Test project' },
         user,
+    );
+
+    const metadataTypeUuid = await createMetadataTypeUsingPost(
+        { type: DataType.STRING, name: `${name}_type` },
+        user,
+        projectUuid,
     );
 
     const headers = new HeaderCreator(user);

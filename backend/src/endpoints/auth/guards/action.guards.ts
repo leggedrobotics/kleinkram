@@ -21,6 +21,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsRelations, Repository } from 'typeorm';
 import { BaseGuard } from './base.guards';
+import { readUuidArray } from './body-fields';
 
 interface ActionBody {
     missionUUID?: string;
@@ -52,7 +53,8 @@ export class CanModifyTriggerGuard extends BaseGuard {
             where: { uuid: triggerUUID },
         });
 
-        if (!trigger) {
+        // project triggers follow the project's `autoRecoverMcap` setting
+        if (!trigger?.missionUuid) {
             return false;
         }
 
@@ -129,7 +131,9 @@ export class CanReadTriggerGuard extends BaseGuard {
             select: { uuid: true, creatorUuid: true, missionUuid: true },
         });
 
-        if (!trigger) {
+        // Project triggers (the MCAP recovery) are managed by Kleinkram
+        // through the project settings, not through the trigger API.
+        if (!trigger?.missionUuid) {
             throw new NotFoundException('Trigger not found');
         }
 
@@ -465,7 +469,7 @@ export class CreateActionsGuard extends BaseGuard {
         const { user, apiKey, request } = await this.getUser(context);
 
         const body = request.body as ActionBody | undefined;
-        const missionUUIDs = body?.missionUUIDs;
+        const missionUUIDs = readUuidArray(body, 'missionUUIDs');
         const actionTemplateUUID = body?.templateUUID;
 
         if (!missionUUIDs || missionUUIDs.length === 0 || !actionTemplateUUID) {

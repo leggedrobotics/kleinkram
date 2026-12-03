@@ -23,6 +23,7 @@ import {
     DataSource,
     EntityManager,
     ILike,
+    In,
     Not,
     Repository,
     SelectQueryBuilder,
@@ -47,6 +48,8 @@ import {
 } from '@/serialization';
 import {
     AccessGroupEntity,
+    ActionTemplateEntity,
+    ActionTriggerEntity,
     CategoryEntity,
     MetadataTypeEntity,
     MissionEntity,
@@ -60,6 +63,9 @@ import {
     AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
+    RECOVER_MCAP_TEMPLATE_UUID,
+    RECOVER_MCAP_TRIGGER_NAME,
+    TriggerType,
     UserRole,
 } from '@kleinkram/shared';
 import { ConfigService } from '@nestjs/config';
@@ -127,13 +133,18 @@ export class ProjectService {
         const rawResults = await this.projectRepository
             .createQueryBuilder('project')
             .select('project.uuid', 'projectUuid')
-            .addSelect('COALESCE(SUM(file.size), 0)', 'totalSize')
+            .addSelect('COALESCE(SUM(activeVersion.size), 0)', 'totalSize')
             .leftJoin(
                 'project.missions',
                 'mission',
                 'mission.deletedAt IS NULL',
             )
             .leftJoin('mission.files', 'file', 'file.deletedAt IS NULL')
+            .leftJoin(
+                'file.activeVersion',
+                'activeVersion',
+                'activeVersion.deletedAt IS NULL',
+            )
             .where('project.uuid IN (:...projectUuids)', { projectUuids })
             .groupBy('project.uuid')
             .getRawMany<{ projectUuid: string; totalSize: string }>();
@@ -292,12 +303,17 @@ export class ProjectService {
         // and not at all for the count query, which drops the select list.
         const totalSize = this.projectRepository.manager
             .createQueryBuilder()
-            .select('COALESCE(SUM(sizeFile.size), 0)')
+            .select('COALESCE(SUM(sizeVersion.size), 0)')
             .from(MissionEntity, 'sizeMission')
             .leftJoin(
                 'sizeMission.files',
                 'sizeFile',
                 'sizeFile.deletedAt IS NULL',
+            )
+            .leftJoin(
+                'sizeFile.activeVersion',
+                'sizeVersion',
+                'sizeVersion.deletedAt IS NULL',
             )
             .where('"sizeMission"."projectUuid" = "project"."uuid"')
             .andWhere('sizeMission.deletedAt IS NULL');
@@ -350,10 +366,7 @@ export class ProjectService {
         let query = this.projectRepository
             .createQueryBuilder('project')
             .leftJoinAndSelect('project.creator', 'creator')
-            .leftJoinAndSelect(
-                'project.requiredMetadataTypes',
-                'requiredMetadataTypes',
-            );
+            .leftJoinAndSelect('project.metadataTypes', 'metadataTypes');
 
         query = addAccessConstraintsToProjectQuery(query, userUuid);
 
@@ -439,10 +452,7 @@ export class ProjectService {
             .createQueryBuilder('project')
             .where('project.uuid = :uuid', { uuid })
             .leftJoinAndSelect('project.creator', 'creator')
-            .leftJoinAndSelect(
-                'project.requiredMetadataTypes',
-                'requiredMetadataTypes',
-            )
+            .leftJoinAndSelect('project.metadataTypes', 'metadataTypes')
             .leftJoinAndSelect('project.project_accesses', 'project_accesses')
             .leftJoinAndSelect('project_accesses.accessGroup', 'accessGroup')
             .leftJoinAndSelect('accessGroup.memberships', 'memberships')
@@ -712,22 +722,18 @@ export class ProjectService {
             .map((ag) => ag.accessGroup)
             .filter((ag) => ag !== undefined);
 
-        // `requiredTags` is a deprecated alias kept for old clients; the
-        // canonical field wins when both are given.
-        const requiredMetadataTypeUUIDs =
-            project.requiredMetadataTypes ?? project.requiredTags ?? [];
-        const requiredMetadataTypes = await Promise.all(
-            requiredMetadataTypeUUIDs.map((metadataTypeUUID) => {
-                return this.metadataTypeRepository.findOneOrFail({
-                    where: { uuid: metadataTypeUUID },
-                });
-            }),
+        const metadataTypes = await this.newProjectMetadataTypes(
+            project,
+            auth.user.uuid,
         );
         const newProject = this.projectRepository.create({
             name: project.name,
             description: project.description,
             creator: creator,
-            requiredMetadataTypes,
+            ...(project.foxglovePreviewEnabled === undefined
+                ? {}
+                : { foxglovePreviewEnabled: project.foxglovePreviewEnabled }),
+            autoRecoverMcap: project.autoRecoverMcap ?? true,
         });
 
         const accessGroupsDefaultIds = new Set(
@@ -755,12 +761,25 @@ export class ProjectService {
                     ProjectEntity,
                     newProject,
                 );
+                for (const metadataType of metadataTypes) {
+                    metadataType.project = savedProject;
+                }
+                await manager.save(MetadataTypeEntity, metadataTypes);
                 await this.createDefaultAccessGroups(
                     manager,
                     defaultAccessGroups,
                     savedProject,
                     project.removedDefaultGroups,
                 );
+
+                if (savedProject.autoRecoverMcap) {
+                    await this.syncRecoveryTrigger(
+                        manager,
+                        savedProject.uuid,
+                        true,
+                        creator.uuid,
+                    );
+                }
 
                 if (project.accessGroups) {
                     try {
@@ -785,7 +804,49 @@ export class ProjectService {
         return projectEntityToDto(createdProject);
     }
 
-    async update(uuid: string, project: UpdateProject): Promise<ProjectDto> {
+    /**
+     * Adds or removes the project's `CORRUPTED_FILE` trigger that runs the
+     * MCAP recovery. A new trigger acts for `creatorUuid`, whose rights the
+     * dispatch checks against the mission of the corrupted file.
+     */
+    private async syncRecoveryTrigger(
+        manager: EntityManager,
+        projectUuid: string,
+        enabled: boolean,
+        creatorUuid: string,
+    ): Promise<void> {
+        const where = {
+            projectUuid,
+            type: TriggerType.CORRUPTED_FILE,
+            templateUuid: RECOVER_MCAP_TEMPLATE_UUID,
+        };
+        if (!enabled) {
+            await manager.delete(ActionTriggerEntity, where);
+            return;
+        }
+        if (await manager.exists(ActionTriggerEntity, { where })) return;
+        // a deployment without the template has nothing to run
+        const hasTemplate = await manager.exists(ActionTemplateEntity, {
+            where: { uuid: RECOVER_MCAP_TEMPLATE_UUID },
+        });
+        if (!hasTemplate) return;
+        await manager.insert(ActionTriggerEntity, {
+            name: RECOVER_MCAP_TRIGGER_NAME,
+            description:
+                'Recovers corrupted MCAP files uploaded to this project',
+            templateUuid: RECOVER_MCAP_TEMPLATE_UUID,
+            projectUuid,
+            type: TriggerType.CORRUPTED_FILE,
+            config: { patterns: ['*.mcap'] },
+            creatorUuid,
+        });
+    }
+
+    async update(
+        uuid: string,
+        project: UpdateProject,
+        userUuid: string,
+    ): Promise<ProjectDto> {
         // names from before the naming rules are kept until they are changed
         const current = await this.projectRepository.findOneOrFail({
             where: { uuid },
@@ -807,12 +868,33 @@ export class ProjectService {
             );
         }
 
-        await this.projectRepository.update(uuid, {
-            name: project.name,
-            description: project.description,
-            ...(project.autoConvert === undefined
-                ? {}
-                : { autoConvert: project.autoConvert }),
+        await this.dataSource.transaction(async (manager) => {
+            await manager.update(ProjectEntity, uuid, {
+                name: project.name,
+                description: project.description,
+                ...(project.autoConvert === undefined
+                    ? {}
+                    : { autoConvert: project.autoConvert }),
+                ...(project.foxglovePreviewEnabled === undefined
+                    ? {}
+                    : {
+                          foxglovePreviewEnabled:
+                              project.foxglovePreviewEnabled,
+                      }),
+                ...(project.autoRecoverMcap === undefined
+                    ? {}
+                    : { autoRecoverMcap: project.autoRecoverMcap }),
+            });
+            // The trigger is what dispatches, the column only remembers the
+            // choice: both change together.
+            if (project.autoRecoverMcap !== undefined) {
+                await this.syncRecoveryTrigger(
+                    manager,
+                    uuid,
+                    project.autoRecoverMcap,
+                    userUuid,
+                );
+            }
         });
         const updatedProject = await this.projectRepository.findOneOrFail({
             where: { uuid },
@@ -820,51 +902,85 @@ export class ProjectService {
         return projectEntityToDto(updatedProject);
     }
 
-    async addMetadataType(
-        uuid: string,
-        metadataTypeUUID: string,
-    ): Promise<void> {
-        const project = await this.projectRepository.findOneOrFail({
-            where: { uuid },
-        });
-        const metadataType = await this.metadataTypeRepository.findOneOrFail({
-            where: { uuid: metadataTypeUUID },
-        });
-        project.requiredMetadataTypes.push(metadataType);
-        await this.projectRepository.save(project);
-    }
+    /**
+     * The metadata fields of a new project: the ones given in `metadataTypes`
+     * plus copies of `requiredMetadataTypes` (uuids of fields of projects the
+     * user can read), which become required. Names are unique per project,
+     * ignoring case; the first spelling wins.
+     */
+    private async newProjectMetadataTypes(
+        project: CreateProject,
+        userUuid: string,
+    ): Promise<MetadataTypeEntity[]> {
+        const fields: MetadataTypeEntity[] = [];
+        const taken = new Set<string>();
+        const add = (field: Partial<MetadataTypeEntity> & { name: string }) => {
+            const name = field.name.trim();
+            if (taken.has(name.toLowerCase())) {
+                throw new ConflictException(
+                    `Metadata field "${name}" is given twice. Names are ` +
+                        'unique per project, regardless of type and case.',
+                );
+            }
+            taken.add(name.toLowerCase());
+            fields.push(this.metadataTypeRepository.create({ ...field, name }));
+        };
 
-    async updateMetadataTypes(
-        uuid: string,
-        metadataTypeUUIDs: string[],
-    ): Promise<void> {
-        const project = await this.projectRepository.findOneOrFail({
-            where: { uuid },
-            relations: {
-                requiredMetadataTypes: true,
-            },
-        });
-        project.requiredMetadataTypes = await Promise.all(
-            metadataTypeUUIDs.map((metadataTypeUUID) => {
-                return this.metadataTypeRepository.findOneOrFail({
-                    where: { uuid: metadataTypeUUID },
+        for (const field of project.metadataTypes ?? []) {
+            add({
+                name: field.name,
+                datatype: field.type,
+                description: field.description,
+                required: field.required ?? false,
+            });
+        }
+
+        // `requiredTags` is a deprecated alias kept for old clients; the
+        // canonical field wins when both are given.
+        const copyUUIDs =
+            project.requiredMetadataTypes ?? project.requiredTags ?? [];
+        if (copyUUIDs.length > 0) {
+            const found = await this.metadataTypeRepository.find({
+                where: { uuid: In(copyUUIDs) },
+                relations: { project: true },
+            });
+            const sourceProjectUUIDs = [
+                ...new Set(found.map((type) => type.project?.uuid ?? '')),
+            ];
+            const readableProjects =
+                sourceProjectUUIDs.length === 0
+                    ? []
+                    : await addAccessConstraintsToProjectQuery(
+                          this.projectRepository
+                              .createQueryBuilder('project')
+                              .where('project.uuid IN (:...uuids)', {
+                                  uuids: sourceProjectUUIDs,
+                              }),
+                          userUuid,
+                      ).getMany();
+            const readable = new Set(
+                readableProjects.map((readableProject) => readableProject.uuid),
+            );
+            const sources = found.filter((type) =>
+                readable.has(type.project?.uuid ?? ''),
+            );
+            if (sources.length !== new Set(copyUUIDs).size) {
+                throw new NotFoundException(
+                    'Some of the metadata types to copy do not exist or are ' +
+                        'in projects you cannot read',
+                );
+            }
+            for (const source of sources) {
+                if (taken.has(source.name.toLowerCase())) continue;
+                add({
+                    name: source.name,
+                    datatype: source.datatype,
+                    description: source.description,
+                    required: true,
                 });
-            }),
-        );
-        await this.projectRepository.save(project);
-    }
-
-    async removeMetadataType(
-        uuid: string,
-        metadataTypeUUID: string,
-    ): Promise<void> {
-        const project = await this.projectRepository.findOneOrFail({
-            where: { uuid },
-        });
-        project.requiredMetadataTypes = project.requiredMetadataTypes.filter(
-            (metadataType) => metadataType.uuid !== metadataTypeUUID,
-        );
-        await this.projectRepository.save(project);
+            }
+        }
+        return fields;
     }
 
     async deleteProject(uuid: string): Promise<void> {

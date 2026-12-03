@@ -1,6 +1,12 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Expose } from 'class-transformer';
-import { IsBoolean, IsDate, IsString, IsUUID } from 'class-validator';
+import {
+    IsBoolean,
+    IsDate,
+    IsOptional,
+    IsString,
+    IsUUID,
+} from 'class-validator';
 
 @Expose()
 export class ProjectDto {
@@ -33,4 +39,22 @@ export class ProjectDto {
     @IsBoolean()
     @Expose()
     autoConvert!: boolean;
+
+    @ApiProperty({
+        description:
+            'Whether the Foxglove preview tab is shown in the missions of this project',
+    })
+    @IsBoolean()
+    @Expose()
+    foxglovePreviewEnabled!: boolean;
+
+    @ApiProperty({
+        required: false,
+        description:
+            'Whether files that ingestion finds corrupted are recovered automatically',
+    })
+    @IsBoolean()
+    @IsOptional()
+    @Expose()
+    autoRecoverMcap?: boolean;
 }

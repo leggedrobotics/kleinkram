@@ -4,16 +4,6 @@
 
         <q-menu auto-close style="width: 280px">
             <q-list>
-                <create-metadata-type-dialog-opener>
-                    <q-item clickable>
-                        <q-item-section avatar>
-                            <q-icon name="sym_o_sell" />
-                        </q-item-section>
-                        <q-item-section>
-                            <q-item-label>Create Metadata</q-item-label>
-                        </q-item-section>
-                    </q-item>
-                </create-metadata-type-dialog-opener>
                 <create-project-dialog-opener>
                     <q-item clickable>
                         <q-item-section avatar>
@@ -52,7 +42,6 @@
 <script setup lang="ts">
 import { AccessGroupRights } from '@kleinkram/shared';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
-import CreateMetadataTypeDialogOpener from 'components/button-wrapper/dialog-opener-create-metadata-type.vue';
 import CreateMissionDialogOpener from 'components/button-wrapper/dialog-opener-create-mission.vue';
 import CreateProjectDialogOpener from 'components/button-wrapper/dialog-opener-create-project.vue';
 import {

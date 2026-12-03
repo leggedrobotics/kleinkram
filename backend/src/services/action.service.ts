@@ -119,11 +119,26 @@ export class ActionService {
             where: { uuid: data.missionUUID },
         });
 
+        // The container gets the file's uuid only, but it should not be able
+        // to point an action at a file outside the mission it runs in.
+        if (
+            data.fileUUID &&
+            !(await this.missionRepository.manager.exists(FileEntity, {
+                where: { uuid: data.fileUUID, mission: { uuid: mission.uuid } },
+            }))
+        ) {
+            throw new BadRequestException(
+                'The file does not belong to the mission',
+            );
+        }
+
         const actionUUID = await this.actionDispatcher.dispatch(
             data.templateUUID,
             mission,
             creator,
-            {},
+            ActionTriggerSource.MANUAL,
+            undefined,
+            data.fileUUID ? { fileUuid: data.fileUUID } : {},
         );
 
         return { actionUUID };
@@ -189,7 +204,6 @@ export class ActionService {
                 template.uuid,
                 mission,
                 creator,
-                {},
                 ActionTriggerSource.MANUAL,
                 undefined,
                 { scriptObject, maxRuntimeHours: data.maxRuntimeHours },
@@ -322,7 +336,8 @@ export class ActionService {
         if (search) this.applySearchFilter(qb, search);
 
         // State Filter (Replaces /running endpoint)
-        if (states) {
+        // an empty list means no state filter (`IN ()` isn't valid SQL)
+        if (states && states.length > 0) {
             qb.andWhere('action.state IN (:...states)', { states });
         }
 
@@ -384,6 +399,8 @@ export class ActionService {
                 worker: true,
             },
         });
+        // the mission was deleted: its actions are hidden with it
+        if (!action.mission) throw new NotFoundException('Action not found');
 
         const dto = actionEntityToDto(action);
 
@@ -640,11 +657,13 @@ export class ActionService {
 
                 if (fileUuid) {
                     try {
+                        // the size lives on the active version, which is
+                        // eager-loaded with the file
                         const file = await manager.findOne(FileEntity, {
-                            where: { uuid: fileUuid },
-                            select: {
-                                size: true,
-                            },
+                            where: [
+                                { uuid: fileUuid },
+                                { activeVersionUuid: fileUuid },
+                            ],
                         });
                         if (file?.size && file.size > 0) {
                             auditLog.message = `Downloaded ${file.size.toString()}`;
@@ -664,13 +683,16 @@ export class ActionService {
     }
 
     private buildBaseActionQuery(): SelectQueryBuilder<ActionEntity> {
-        return this.actionRepository
-            .createQueryBuilder('action')
-            .leftJoinAndSelect('action.mission', 'mission')
-            .leftJoinAndSelect('mission.project', 'project')
-            .leftJoinAndSelect('action.template', 'template')
-            .leftJoinAndSelect('template.creator', 'templateCreator')
-            .leftJoinAndSelect('action.creator', 'creator');
+        return (
+            this.actionRepository
+                .createQueryBuilder('action')
+                // inner join: actions of deleted missions are hidden with them
+                .innerJoinAndSelect('action.mission', 'mission')
+                .leftJoinAndSelect('mission.project', 'project')
+                .leftJoinAndSelect('action.template', 'template')
+                .leftJoinAndSelect('template.creator', 'templateCreator')
+                .leftJoinAndSelect('action.creator', 'creator')
+        );
     }
 
     private applySearchFilter(

@@ -1,7 +1,15 @@
-import { ActionTriggerEntity, FileEntity } from '@kleinkram/backend-common';
+import {
+    ActionEntity,
+    ActionTriggerEntity,
+    FileEntity,
+    FileEventEntity,
+    MissionEntity,
+} from '@kleinkram/backend-common';
+import { setKeepForever } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
     ActionTriggerSource,
+    FileEventType,
     TriggerEvent,
     TriggerType,
     isValidCron,
@@ -24,6 +32,8 @@ export class TriggerQueueProcessorProvider {
         private triggerRepository: Repository<ActionTriggerEntity>,
         @InjectRepository(FileEntity)
         private fileRepository: Repository<FileEntity>,
+        @InjectRepository(FileEventEntity)
+        private fileEventRepository: Repository<FileEventEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
     ) {}
 
@@ -39,7 +49,9 @@ export class TriggerQueueProcessorProvider {
         const file = await this.fileRepository.findOne({
             where: { uuid: fileUuid },
             relations: {
-                mission: true,
+                mission: {
+                    project: true,
+                },
             },
         });
 
@@ -49,13 +61,32 @@ export class TriggerQueueProcessorProvider {
         }
 
         const triggers = await this.triggerRepository.find({
-            where: {
-                mission: { uuid: file.mission.uuid },
-                type: TriggerType.FILE,
-            },
+            where: [
+                {
+                    mission: { uuid: file.mission.uuid },
+                    type: TriggerType.FILE,
+                },
+                {
+                    mission: { uuid: file.mission.uuid },
+                    type: TriggerType.CORRUPTED_FILE,
+                },
+                ...(file.mission.project
+                    ? [
+                          {
+                              project: { uuid: file.mission.project.uuid },
+                              type: TriggerType.FILE,
+                          },
+                          {
+                              project: { uuid: file.mission.project.uuid },
+                              type: TriggerType.CORRUPTED_FILE,
+                          },
+                      ]
+                    : []),
+            ],
             relations: {
                 template: true,
                 mission: true,
+                project: true,
                 creator: true,
             },
         });
@@ -66,12 +97,18 @@ export class TriggerQueueProcessorProvider {
                 event?: TriggerEvent[];
             };
 
-            // Check event type match
-            if (config.event && !config.event.includes(event)) {
-                continue;
+            if (trigger.type === TriggerType.CORRUPTED_FILE) {
+                if (event !== TriggerEvent.CORRUPTED) {
+                    continue;
+                }
+            } else {
+                // TriggerType.FILE
+                if (config.event && !config.event.includes(event)) {
+                    continue;
+                }
             }
 
-            // Check pattern match
+            // Check pattern match if patterns defined
             const patterns = config.patterns ?? [];
             const matches = patterns.some((p) =>
                 minimatch(file.filename, p, { dot: true, matchBase: true }),
@@ -86,12 +123,9 @@ export class TriggerQueueProcessorProvider {
             );
             await this.dispatchAction(
                 trigger,
-                {
-                    fileUuid: file.uuid,
-                    filename: file.filename,
-                    event,
-                },
+                file.mission,
                 ActionTriggerSource.FILE_EVENT,
+                file,
             );
         }
     }
@@ -113,6 +147,9 @@ export class TriggerQueueProcessorProvider {
         });
 
         for (const trigger of triggers) {
+            // project triggers have no mission, and neither has a trigger
+            // whose mission was deleted before triggers were deleted with it
+            if (!trigger.mission) continue;
             const config = trigger.config as { cron: string };
             if (!config.cron || !isValidCron(config.cron)) {
                 continue;
@@ -140,10 +177,7 @@ export class TriggerQueueProcessorProvider {
                     );
                     await this.dispatchAction(
                         trigger,
-                        {
-                            scheduledTime: previousDate.toISOString(),
-                            triggerTime: timestamp.toISOString(),
-                        },
+                        trigger.mission,
                         ActionTriggerSource.CRON,
                     );
                 }
@@ -157,18 +191,54 @@ export class TriggerQueueProcessorProvider {
 
     private async dispatchAction(
         trigger: ActionTriggerEntity,
-        payload: Record<string, unknown>,
+        targetMission: MissionEntity,
         triggerSource: ActionTriggerSource,
+        file?: FileEntity,
     ): Promise<void> {
         try {
-            await this.actionDispatcher.dispatch(
+            // project triggers run in the mission of the file
+            const mission = trigger.mission ?? targetMission;
+            const isRecovery =
+                file !== undefined &&
+                trigger.type === TriggerType.CORRUPTED_FILE;
+
+            // The recovery uploads its result as a new version. Raw recordings
+            // are never deleted automatically, so the corrupted version is
+            // kept forever, and the recovery does not start if that fails.
+            if (isRecovery && file.activeVersion) {
+                await setKeepForever(
+                    this.fileRepository.manager,
+                    file.activeVersion,
+                    true,
+                );
+            }
+
+            const actionUuid = await this.actionDispatcher.dispatch(
                 trigger.template.uuid,
-                trigger.mission,
+                mission,
                 trigger.creator,
-                payload,
                 triggerSource,
                 trigger.uuid,
+                file ? { fileUuid: file.uuid } : {},
             );
+
+            if (isRecovery) {
+                await this.fileEventRepository.save(
+                    this.fileEventRepository.create({
+                        type: FileEventType.RECOVERY_TRIGGERED,
+                        file,
+                        mission,
+                        filenameSnapshot: file.filename,
+                        details: {
+                            triggeredBy: 'AUTOMATIC',
+                            triggerUuid: trigger.uuid,
+                            triggerName: trigger.name,
+                            actionUuid,
+                        },
+                        action: { uuid: actionUuid } as ActionEntity,
+                    }),
+                );
+            }
         } catch (error) {
             this.logger.error(
                 `Failed to dispatch action for trigger ${trigger.uuid}: ${String(error)}`,

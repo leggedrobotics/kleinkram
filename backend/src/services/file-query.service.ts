@@ -3,8 +3,10 @@ import {
     addAccessConstraintsToMissionQuery,
     addAccessConstraintsToProjectQuery,
 } from '@/endpoints/auth/auth-helper';
+import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { fileEntityToDto, fileEntityToDtoWithTopic } from '@/serialization';
 import {
+    FileEventMissionDto,
     FileEventsDto,
     FileExistsResponseDto,
     FileQueryDto,
@@ -12,8 +14,14 @@ import {
     FileWithTopicDto,
     SortOrder,
 } from '@kleinkram/api-dto';
+import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import {
+    isConfirmed,
+    resolveFileUuid,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { resolveUploadedFileUuid } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
@@ -26,11 +34,13 @@ import {
     UserRole,
 } from '@kleinkram/shared';
 import {
+    BadRequestException,
     ForbiddenException,
     Injectable,
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { isUUID } from 'class-validator';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
 import {
@@ -47,9 +57,9 @@ const FIND_MANY_SORT_KEYS = {
     createdAt: 'file.createdAt',
     updatedAt: 'file.updatedAt',
     creator: 'creator.name',
-    size: 'file.size',
-    state: 'file.state',
-    date: 'file.date',
+    size: 'activeVersion.size',
+    state: 'activeVersion.state',
+    date: 'activeVersion.date',
 
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'file.filename': 'file.filename',
@@ -60,11 +70,11 @@ const FIND_MANY_SORT_KEYS = {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'file.updatedAt': 'file.updatedAt',
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.size': 'file.size',
+    'file.size': 'activeVersion.size',
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.state': 'file.state',
+    'file.state': 'activeVersion.state',
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.date': 'file.date',
+    'file.date': 'activeVersion.date',
 
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'creator.name': 'creator.name',
@@ -72,6 +82,53 @@ const FIND_MANY_SORT_KEYS = {
     'mission.name': 'mission.name',
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'project.name': 'project.name',
+};
+
+/**
+ * Converts a metadata filter value to what the metadata type's column holds,
+ * or rejects it, e.g. `abc` for a NUMBER. The converted value is what goes
+ * into the query: Postgres can't read every string JavaScript accepts as a
+ * number or date (`0x10`, `1715600000000`), so the original must not be
+ * passed on. The web UI uses typed inputs, so this only catches API and CLI
+ * requests.
+ */
+const toMetadataFilterValue = (
+    name: string,
+    datatype: DataType,
+    value: unknown,
+): unknown => {
+    const text = typeof value === 'string' ? value.trim() : value;
+    const reject = (expected: string): never => {
+        throw new BadRequestException(`Metadata "${name}" must be ${expected}`);
+    };
+    switch (datatype) {
+        case DataType.NUMBER: {
+            const number =
+                typeof text === 'number' ||
+                (typeof text === 'string' && text !== '')
+                    ? Number(text)
+                    : NaN;
+            if (!Number.isFinite(number)) reject('a number');
+            return number;
+        }
+        case DataType.DATE: {
+            const date =
+                typeof text === 'number' ||
+                (typeof text === 'string' && text !== '')
+                    ? new Date(text)
+                    : new Date(NaN);
+            if (Number.isNaN(date.getTime())) reject('a date');
+            return date;
+        }
+        case DataType.BOOLEAN: {
+            if (text === true || text === 'true') return true;
+            if (text === false || text === 'false') return false;
+            return reject('true or false');
+        }
+        default: {
+            return value;
+        }
+    }
 };
 
 @Injectable()
@@ -89,6 +146,7 @@ export class FileQueryService {
         private metadataTypeRepository: Repository<MetadataTypeEntity>,
         @InjectRepository(FileEventEntity)
         private eventRepo: Repository<FileEventEntity>,
+        private readonly missionGuardService: MissionGuardService,
     ) {}
 
     /**
@@ -151,7 +209,8 @@ export class FileQueryService {
             .select('file.uuid') // Select only the UUID
             .leftJoin('file.mission', 'mission')
             .leftJoin('mission.project', 'project')
-            .leftJoin('file.topics', 'topic')
+            .leftJoin('file.activeVersion', 'activeVersion')
+            .leftJoin('activeVersion.topics', 'topic')
             .leftJoin('file.creator', 'creator');
 
         // ADMIN users see all, others are constrained
@@ -256,7 +315,7 @@ export class FileQueryService {
             logger.debug(
                 `Filtering files by start date: ${query.startDate.toString()}`,
             );
-            idQuery.andWhere('file.date >= :startDate', {
+            idQuery.andWhere('activeVersion.date >= :startDate', {
                 startDate: query.startDate,
             });
         }
@@ -265,7 +324,7 @@ export class FileQueryService {
             logger.debug(
                 `Filtering files by end date: ${query.endDate.toString()}`,
             );
-            idQuery.andWhere('file.date <= :endDate', {
+            idQuery.andWhere('activeVersion.date <= :endDate', {
                 endDate: query.endDate,
             });
         }
@@ -296,24 +355,30 @@ export class FileQueryService {
             logger.debug(`Filtering files by health: ${query.health}`);
             switch (query.health) {
                 case HealthStatus.HEALTHY: {
-                    idQuery.andWhere('file.state IN (:...healthyStates)', {
-                        healthyStates: [FileState.OK, FileState.FOUND],
-                    });
+                    idQuery.andWhere(
+                        'activeVersion.state IN (:...healthyStates)',
+                        {
+                            healthyStates: [FileState.OK, FileState.FOUND],
+                        },
+                    );
                     break;
                 }
                 case HealthStatus.UNHEALTHY: {
-                    idQuery.andWhere('file.state IN (:...unhealthyStates)', {
-                        unhealthyStates: [
-                            FileState.ERROR,
-                            FileState.CONVERSION_ERROR,
-                            FileState.LOST,
-                            FileState.CORRUPTED,
-                        ],
-                    });
+                    idQuery.andWhere(
+                        'activeVersion.state IN (:...unhealthyStates)',
+                        {
+                            unhealthyStates: [
+                                FileState.ERROR,
+                                FileState.CONVERSION_ERROR,
+                                FileState.LOST,
+                                FileState.CORRUPTED,
+                            ],
+                        },
+                    );
                     break;
                 }
                 case HealthStatus.UPLOADING: {
-                    idQuery.andWhere('file.state = :uploadingState', {
+                    idQuery.andWhere('activeVersion.state = :uploadingState', {
                         uploadingState: FileState.UPLOADING,
                     });
                     break;
@@ -322,13 +387,13 @@ export class FileQueryService {
         }
 
         if (query.includeStates && query.includeStates.length > 0) {
-            idQuery.andWhere('file.state IN (:...includeStates)', {
+            idQuery.andWhere('activeVersion.state IN (:...includeStates)', {
                 includeStates: query.includeStates,
             });
         }
 
         if (query.excludeStates && query.excludeStates.length > 0) {
-            idQuery.andWhere('file.state NOT IN (:...excludeStates)', {
+            idQuery.andWhere('activeVersion.state NOT IN (:...excludeStates)', {
                 excludeStates: query.excludeStates,
             });
         }
@@ -423,7 +488,8 @@ export class FileQueryService {
             .createQueryBuilder('file')
             .leftJoinAndSelect('file.mission', 'mission')
             .leftJoinAndSelect('mission.project', 'project')
-            .leftJoinAndSelect('file.topics', 'topic')
+            .leftJoinAndSelect('file.activeVersion', 'activeVersion')
+            .leftJoinAndSelect('activeVersion.topics', 'topic')
             .leftJoinAndSelect('file.creator', 'creator')
             .leftJoinAndSelect('file.categories', 'category')
             .where('file.uuid IN (:...fileIds)', { fileIds });
@@ -442,25 +508,42 @@ export class FileQueryService {
 
     async findOne(uuid: string): Promise<FileWithTopicDto> {
         const file = await this.fileRepository.findOneOrFail({
-            where: { uuid },
+            where: {
+                uuid: await resolveFileUuid(this.fileRepository.manager, uuid),
+            },
             relations: {
                 mission: {
                     project: true,
                 },
 
-                topics: true,
+                activeVersion: {
+                    topics: true,
+                },
+                versions: { author: true },
                 creator: true,
                 categories: true,
 
                 parent: {
-                    topics: true,
+                    activeVersion: {
+                        topics: true,
+                    },
                 },
 
                 derivedFiles: {
-                    topics: true,
+                    activeVersion: {
+                        topics: true,
+                    },
                 },
             },
         });
+
+        // Newest first. One that is still uploading is not a version of the
+        // file yet.
+        file.versions = (file.versions ?? []).filter(
+            (version) =>
+                version.uuid === file.activeVersionUuid || isConfirmed(version),
+        );
+        file.versions.sort((a, b) => b.versionNumber - a.versionNumber);
 
         return fileEntityToDtoWithTopic(file);
     }
@@ -480,7 +563,12 @@ export class FileQueryService {
     async exists(fileUUID: string): Promise<FileExistsResponseDto> {
         return {
             exists: await this.fileRepository.exists({
-                where: { uuid: fileUUID },
+                where: {
+                    uuid: await resolveUploadedFileUuid(
+                        this.fileRepository.manager,
+                        fileUUID,
+                    ),
+                },
             }),
             uuid: fileUUID,
         };
@@ -634,7 +722,55 @@ export class FileQueryService {
         }
     }
 
-    async getFileEvents(fileUuid: string): Promise<FileEventsDto> {
+    /**
+     * The missions that events refer to by uuid. Whoever reads a file does not
+     * have to have access to the missions it was in before, so the ones out of
+     * reach are left out.
+     */
+    private async findEventMissions(
+        events: FileEventEntity[],
+        user: UserEntity,
+        apiKey?: ApiKeyEntity,
+    ): Promise<Map<string, FileEventMissionDto>> {
+        const uuids = new Set(
+            events
+                .flatMap(({ details }) => [
+                    details.fromMission as unknown,
+                    details.toMission as unknown,
+                ])
+                .filter(
+                    (uuid): uuid is string =>
+                        typeof uuid === 'string' && isUUID(uuid),
+                ),
+        );
+        const result = new Map<string, FileEventMissionDto>();
+        for (const uuid of uuids) {
+            const mission = await this.missionRepository.findOne({
+                where: { uuid },
+                relations: { project: true },
+            });
+            if (!mission) {
+                result.set(uuid, { missionName: null, projectName: null });
+                continue;
+            }
+            const readable = apiKey
+                ? apiKey.mission.uuid === uuid
+                : await this.missionGuardService.canAccessMission(user, uuid);
+            if (readable) {
+                result.set(uuid, {
+                    missionName: mission.name,
+                    projectName: mission.project?.name ?? null,
+                });
+            }
+        }
+        return result;
+    }
+
+    async getFileEvents(
+        fileUuid: string,
+        user: UserEntity,
+        apiKey?: ApiKeyEntity,
+    ): Promise<FileEventsDto> {
         const events = await this.eventRepo.find({
             where: {
                 file: { uuid: fileUuid },
@@ -650,6 +786,10 @@ export class FileQueryService {
             order: { createdAt: 'DESC' },
         });
 
+        const missions = await this.findEventMissions(events, user, apiKey);
+        const missionOf = (uuid: unknown): FileEventMissionDto | undefined =>
+            typeof uuid === 'string' ? missions.get(uuid) : undefined;
+
         return {
             count: events.length,
             data:
@@ -659,6 +799,8 @@ export class FileQueryService {
                     type: event.type,
                     createdAt: event.createdAt,
                     details: event.details,
+                    fromMission: missionOf(event.details.fromMission),
+                    toMission: missionOf(event.details.toMission),
                     actor: event.actor
                         ? {
                               uuid: event.actor.uuid,
@@ -790,7 +932,7 @@ export class FileQueryService {
             logger.debug(
                 `Filtering files by types: ${typesToFilter.join(',')}`,
             );
-            query.andWhere('file.type IN (:...fileTypes)', {
+            query.andWhere('activeVersion.type IN (:...fileTypes)', {
                 fileTypes: typesToFilter,
             });
         } else {
@@ -870,11 +1012,17 @@ export class FileQueryService {
             .leftJoin('mission.metadata', 'metadata')
             .leftJoin('metadata.metadataType', 'metadataType');
 
+        // Projects own their fields, so one name (e.g. `robot`) is one
+        // metadata type per project, possibly with different datatypes. The
+        // client sends all of them; each is compared in its own datatype. A
+        // copy whose datatype can't hold the value (`ANYmal` for a NUMBER)
+        // simply can't match; only when no copy can is the filter invalid.
         const metadataWhereClauses: string[] = [];
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const metadataParameters: Record<string, any> = {};
-        const validMetadataTypeNames = new Set<string>();
-        let validMetadataCount = 0;
+        const matchableNames = new Set<string>();
+        const rejectedNames = new Map<string, string>();
+        let clauseCount = 0;
 
         for (const uuid of metadataTypeUUIDs) {
             const metadataType = metadataTypeMap.get(uuid);
@@ -882,13 +1030,25 @@ export class FileQueryService {
                 logger.warn(`Invalid metadata type UUID in filter: ${uuid}`);
                 continue;
             }
+            const nameKey = metadataType.name.toLowerCase();
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             const value = metadataByTypeUuid[uuid];
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+            let converted: unknown;
+            try {
+                converted = toMetadataFilterValue(
+                    metadataType.name,
+                    metadataType.datatype,
+                    value,
+                );
+            } catch (error) {
+                if (!(error instanceof BadRequestException)) throw error;
+                rejectedNames.set(nameKey, error.message);
+                continue;
+            }
             const [column, processedValue] = this._getMetadataColumnAndValue(
                 metadataType.datatype,
-                value,
+                converted,
             );
 
             if (!column) {
@@ -896,26 +1056,28 @@ export class FileQueryService {
                 continue;
             }
 
-            // Create unique parameter names for this condition
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            const uuidParameter = `metadataType${validMetadataCount}`;
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            const valueParameter = `metadataValue${validMetadataCount}`;
+            const uuidParameter = `metadataType${String(clauseCount)}`;
+            const valueParameter = `metadataValue${String(clauseCount)}`;
 
-            // Build the clause:
             // (metadataType.uuid = :uuid AND metadata.VALUE_COLUMN = :value)
             metadataWhereClauses.push(
                 `(metadataType.uuid = :${uuidParameter} AND metadata.${column} = :${valueParameter})`,
             );
             metadataParameters[uuidParameter] = uuid;
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             metadataParameters[valueParameter] = processedValue;
 
-            validMetadataCount++;
-            validMetadataTypeNames.add(metadataType.name);
+            clauseCount++;
+            matchableNames.add(nameKey);
         }
 
-        if (validMetadataCount === 0) {
+        // a name no copy of which can hold the value: tell the user why
+        for (const [nameKey, message] of rejectedNames) {
+            if (!matchableNames.has(nameKey)) {
+                throw new BadRequestException(message);
+            }
+        }
+
+        if (clauseCount === 0) {
             // All provided metadata filters were invalid
             query.andWhere('1 = 0'); // Return no results
             return;
@@ -928,9 +1090,11 @@ export class FileQueryService {
             metadataParameters,
         );
 
-        query.having('COUNT(DISTINCT metadataType.name) = :metadataTypeCount', {
-            metadataTypeCount: validMetadataTypeNames.size,
-        });
+        // every filtered name must match, whatever its spelling per project
+        query.having(
+            'COUNT(DISTINCT lower(metadataType.name)) = :metadataTypeCount',
+            { metadataTypeCount: matchableNames.size },
+        );
     }
 
     private _getMetadataColumnAndValue<T>(

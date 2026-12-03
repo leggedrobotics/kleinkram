@@ -1,10 +1,10 @@
 import { MetadataEntity, UserEntity } from '@kleinkram/backend-common';
 import { DataType, UserRole } from '@kleinkram/shared';
 import {
-    createMetadataTypeUsingPost,
     createMissionUsingPost,
     createProjectUsingPost,
     getAuthHeaders,
+    getProjectMetadataTypeUuid,
 } from '../../utils/api-calls';
 import {
     database,
@@ -55,21 +55,29 @@ const setup = async (): Promise<Fixture> => {
     );
     const user = await getUserFromDatabase(userUuid);
 
-    const requiredTypeUuid = await createMetadataTypeUsingPost(
-        { type: DataType.STRING, name: `required_${suffix}` },
-        user,
-    );
-    const optionalTypeUuid = await createMetadataTypeUsingPost(
-        { type: DataType.STRING, name: `optional_${suffix}` },
-        user,
-    );
-
     const projectUuid = await createProjectUsingPost(
         {
             name: `metadata_replace_project_${suffix}`,
             description: 'Test project',
-            requiredMetadataTypes: [requiredTypeUuid],
+            metadataTypes: [
+                {
+                    name: `required_${suffix}`,
+                    type: DataType.STRING,
+                    required: true,
+                },
+                { name: `optional_${suffix}`, type: DataType.STRING },
+            ],
         },
+        user,
+    );
+    const requiredTypeUuid = await getProjectMetadataTypeUuid(
+        projectUuid,
+        `required_${suffix}`,
+        user,
+    );
+    const optionalTypeUuid = await getProjectMetadataTypeUuid(
+        projectUuid,
+        `optional_${suffix}`,
         user,
     );
 

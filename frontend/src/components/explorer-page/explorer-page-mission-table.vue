@@ -10,14 +10,14 @@
         @clear="clearSelection"
     />
 
-    <q-table
+    <app-table
         ref="tableRef"
         v-model:pagination="pagination"
         v-model:selected="selected"
+        table-id="missions"
         flat
         :bordered="!isPhone"
         :grid="isPhone"
-        :rows-per-page-options="[10, 20, 50, 100]"
         :rows="data"
         :columns="columnLayout.columns as any"
         row-key="uuid"
@@ -357,7 +357,7 @@
                 </q-btn>
             </q-td>
         </template>
-    </q-table>
+    </app-table>
 </template>
 
 <script setup lang="ts">
@@ -368,6 +368,7 @@ import type {
     MissionsDto,
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { keepPreviousData, useQuery } from '@tanstack/vue-query';
+import AppTable from 'components/common/app-table.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
@@ -376,7 +377,7 @@ import {
     missionColumns,
     missionMetadataColumn,
 } from 'components/explorer-page/explorer-page-table-columns';
-import { Notify, QTable, useQuasar } from 'quasar';
+import { Notify, useQuasar } from 'quasar';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';

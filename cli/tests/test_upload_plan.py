@@ -112,7 +112,9 @@ def server(monkeypatch, tmp_path, files) -> MagicMock:
             getattr(routes, name).side_effect = AssertionError(f"dry run called {name}")
     monkeypatch.setattr(kleinkram.core.kleinkram.api, "routes", routes)
     monkeypatch.setattr(kleinkram.core, "_mission_name_is_available", lambda *_: True)
-    monkeypatch.setattr(kleinkram.core, "_get_metadata_type_id_by_name", lambda _client, key: (uuid4(), None))
+    monkeypatch.setattr(
+        kleinkram.core, "_get_metadata_map", lambda _client, _project_id, metadata: {uuid4(): v for v in metadata.values()}
+    )
     monkeypatch.setattr(kleinkram.core, "_validate_metadata_value", lambda *_: None)
     upload_files = MagicMock(side_effect=AssertionError("dry run uploaded"))
     monkeypatch.setattr(kleinkram.api.file_transfer, "upload_files", upload_files)
@@ -140,6 +142,20 @@ def test_plan_for_existing_mission(server, files):
         "retry.mcap": UploadAction.UPLOAD,
     }
     assert {e.name: e.remote_state for e in plan.files}["busy.mcap"] == FileState.UPLOADING
+
+
+def test_plan_with_new_version(server, files):
+    plan = kleinkram.core.plan_upload(client=MagicMock(), query=QUERY, file_paths=files, new_version=True)
+
+    assert {e.name: e.action for e in plan.files} == {
+        "new.mcap": UploadAction.UPLOAD,
+        # identical content is not uploaded again, a running upload not replaced
+        "same.mcap": UploadAction.SKIP_SAME,
+        "changed.mcap": UploadAction.NEW_VERSION,
+        "longer.mcap": UploadAction.NEW_VERSION,
+        "busy.mcap": UploadAction.SKIP_UNCHECKED,
+        "retry.mcap": UploadAction.UPLOAD,
+    }
     assert [e.path for e in plan.files] == files
     assert all(e.size == e.path.stat().st_size for e in plan.files)
 
@@ -203,6 +219,14 @@ def test_plan_create_checks_required_metadata(server, files):
     server.get_mission.side_effect = MissionNotFound("nope")
     with pytest.raises(kleinkram.errors.InvalidMissionMetadata):
         kleinkram.core.plan_upload(client=MagicMock(), query=QUERY, file_paths=files, create=True, metadata={})
+
+
+def test_plan_create_can_ignore_missing_metadata(server, files):
+    server.get_mission.side_effect = MissionNotFound("nope")
+    plan = kleinkram.core.plan_upload(
+        client=MagicMock(), query=QUERY, file_paths=files, create=True, metadata={}, ignore_missing_metadata=True
+    )
+    assert plan.creates_mission
 
 
 def test_plan_create_checks_mission_name(server, files, monkeypatch):

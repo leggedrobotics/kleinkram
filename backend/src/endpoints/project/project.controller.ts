@@ -7,36 +7,45 @@ import {
 import { projectEntityToDto } from '@/serialization';
 import { AccessModificationService } from '@/services/access-modification.service';
 import { AccessQueryService } from '@/services/access-query.service';
+import { MetadataService } from '@/services/metadata.service';
+import { ProjectGuardService } from '@/services/project-guard.service';
+import { ProjectReadmeService } from '@/services/project-readme.service';
 import { ProjectService } from '@/services/project.service';
 import { ParameterUuid as ParameterUID } from '@/validation/parameter-decorators';
 import { QueryTake } from '@/validation/query-decorators';
 import {
-    AddMetadataTypeDto,
-    AddMetadataTypeQueryDto,
     AddUserToProjectDto,
+    CopyMetadataTypesDto,
+    CreateMetadataTypeDto,
     CreateProject,
     DefaultRights,
     DeleteProjectResponseDto,
+    MetadataTypeDto,
     ProjectAccessDto,
     ProjectAccessListDto,
     ProjectDto,
     ProjectQueryDto,
+    ProjectReadmeDto,
     ProjectsDto,
     ProjectStarDto,
     ProjectWithRequiredMetadataTypesDto,
     RemoveMetadataTypeDto,
     ResentProjectsDto,
+    UpdateMetadataTypeDto,
     UpdateMetadataTypesBodyDto,
     UpdateMetadataTypesDto,
     UpdateProject,
+    UpdateProjectReadmeDto,
 } from '@kleinkram/api-dto';
 import {
     BadRequestException,
     Body,
     Controller,
     Delete,
+    ForbiddenException,
     Get,
     ParseArrayPipe,
+    Patch,
     Post,
     Put,
     Query,
@@ -56,8 +65,11 @@ import {
 export class ProjectController {
     constructor(
         private readonly projectService: ProjectService,
+        private readonly projectReadmeService: ProjectReadmeService,
         private readonly accessQueryService: AccessQueryService,
         private readonly accessModificationService: AccessModificationService,
+        private readonly metadataService: MetadataService,
+        private readonly projectGuardService: ProjectGuardService,
     ) {}
 
     @Post()
@@ -140,8 +152,9 @@ export class ProjectController {
     async updateProject(
         @ParameterUID('uuid') uuid: string,
         @Body() dto: UpdateProject,
+        @AddUser() user: AuthHeader,
     ): Promise<ProjectDto> {
-        return this.projectService.update(uuid, dto);
+        return this.projectService.update(uuid, dto, user.user.uuid);
     }
 
     @Delete(':uuid')
@@ -228,6 +241,51 @@ export class ProjectController {
         return this.projectService.unstarProject(uuid, user.user.uuid);
     }
 
+    @Get(':uuid/readme')
+    @CanReadProject()
+    @ApiOkResponse({
+        description: 'Returns the README of the project',
+        type: ProjectReadmeDto,
+    })
+    async getProjectReadme(
+        @ParameterUID('uuid') uuid: string,
+    ): Promise<ProjectReadmeDto> {
+        return this.projectReadmeService.get(uuid);
+    }
+
+    @Put(':uuid/readme')
+    @CanWriteProject()
+    @ApiOkResponse({
+        description: 'Returns the saved README',
+        type: ProjectReadmeDto,
+    })
+    async updateProjectReadme(
+        @ParameterUID('uuid') uuid: string,
+        @Body() dto: UpdateProjectReadmeDto,
+        @AddUser() user: AuthHeader,
+    ): Promise<ProjectReadmeDto> {
+        return this.projectReadmeService.update(uuid, dto, user.user);
+    }
+
+    @Delete(':uuid/readme')
+    @CanWriteProject()
+    @ApiOperation({
+        summary: 'Delete the README of a project',
+        description:
+            'Deleting the README of a project that has none succeeds ' +
+            'without doing anything.',
+    })
+    @ApiOkResponse({
+        description: 'Returns the (now empty) README',
+        type: ProjectReadmeDto,
+    })
+    async deleteProjectReadme(
+        @ParameterUID('uuid') uuid: string,
+    ): Promise<ProjectReadmeDto> {
+        await this.projectReadmeService.remove(uuid);
+        return this.projectReadmeService.get(uuid);
+    }
+
     @ApiOperation({
         summary: 'Add User to Project',
         description: 'Adds a user to a project with the given rights.',
@@ -254,65 +312,110 @@ export class ProjectController {
         return projectEntityToDto(projectEntity);
     }
 
+    @Get(':uuid/metadata-types')
+    @CanReadProject()
+    @ApiOperation({ summary: "List a project's metadata fields" })
+    @ApiOkResponse({ type: MetadataTypeDto, isArray: true })
+    async listMetadataTypes(
+        @ParameterUID('uuid') uuid: string,
+    ): Promise<MetadataTypeDto[]> {
+        return this.metadataService.listProjectMetadataTypes(uuid);
+    }
+
     @Post(':uuid/metadata-types')
     @CanWriteProject()
     @ApiOperation({
-        summary: 'Add a required metadata type to a project',
+        summary: 'Create a metadata field in a project',
         description:
-            'At least one of the `metadataTypeUUID` / `tagTypeUUID` query ' +
-            'parameters must be given (`tagTypeUUID` is the deprecated ' +
-            'alias; if both are given, `metadataTypeUUID` wins). Requests ' +
-            'providing neither are rejected with 400.',
+            'Names are unique per project, ignoring case: `Robot` and ' +
+            '`robot` are the same field (409).',
     })
-    @ApiCreatedResponse({
-        description: 'Empty response',
-        type: AddMetadataTypeDto,
-    })
-    async addMetadataType(
+    @ApiCreatedResponse({ type: MetadataTypeDto })
+    async createMetadataType(
         @ParameterUID('uuid') uuid: string,
-        @Query() query: AddMetadataTypeQueryDto,
-    ): Promise<AddMetadataTypeDto> {
-        const typeUuid = query.metadataTypeUUID ?? query.tagTypeUUID;
+        @Body() body: CreateMetadataTypeDto,
+    ): Promise<MetadataTypeDto> {
+        return this.metadataService.createMetadataType(uuid, body);
+    }
 
-        // `AddMetadataTypeQueryDto` already enforces this, but defaulting to a
-        // bogus uuid here would turn a client mistake into a 500, so guard
-        // explicitly instead of falling back to ''.
-        if (typeUuid === undefined) {
-            throw new BadRequestException(
-                'Either metadataTypeUUID or tagTypeUUID must be provided',
+    @Post(':uuid/metadata-types/copy')
+    @CanWriteProject()
+    @ApiOperation({
+        summary: "Copy another project's metadata fields into this project",
+        description:
+            'Needs read access to the source project. Fields whose name ' +
+            'already exists here are skipped.',
+    })
+    @ApiCreatedResponse({ type: MetadataTypeDto, isArray: true })
+    async copyMetadataTypes(
+        @ParameterUID('uuid') uuid: string,
+        @Body() body: CopyMetadataTypesDto,
+        @AddUser() auth: AuthHeader,
+    ): Promise<MetadataTypeDto[]> {
+        const canRead = await this.projectGuardService.canAccessProject(
+            auth.user,
+            body.sourceProjectUUID,
+        );
+        if (!canRead) {
+            throw new ForbiddenException(
+                'You cannot read the project to copy from',
             );
         }
+        return this.metadataService.copyMetadataTypes(
+            uuid,
+            body.sourceProjectUUID,
+        );
+    }
 
-        await this.projectService.addMetadataType(uuid, typeUuid);
-        return {};
+    @Patch(':uuid/metadata-types/:typeUuid')
+    @CanWriteProject()
+    @ApiOperation({
+        summary: 'Rename a metadata field or change it',
+        description:
+            'The type can only change while no mission has a value for the ' +
+            'field (409 otherwise).',
+    })
+    @ApiOkResponse({ type: MetadataTypeDto })
+    async updateMetadataType(
+        @ParameterUID('uuid') uuid: string,
+        @ParameterUID('typeUuid') typeUuid: string,
+        @Body() body: UpdateMetadataTypeDto,
+    ): Promise<MetadataTypeDto> {
+        return this.metadataService.updateMetadataType(uuid, typeUuid, body);
     }
 
     @Delete(':uuid/metadata-types/:typeUuid')
     @CanWriteProject()
-    @ApiOkResponse({
-        type: RemoveMetadataTypeDto,
-        description: 'Empty response',
+    @ApiOperation({
+        summary: 'Delete a metadata field',
+        description:
+            'A field that missions use is only deleted with `force=true`, ' +
+            'which deletes their values too (409 otherwise).',
     })
+    @ApiOkResponse({ type: RemoveMetadataTypeDto })
     async removeMetadataType(
         @ParameterUID('uuid') uuid: string,
         @ParameterUID('typeUuid') typeUuid: string,
+        @Query('force') force?: string,
     ): Promise<RemoveMetadataTypeDto> {
-        await this.projectService.removeMetadataType(uuid, typeUuid);
+        await this.metadataService.deleteMetadataType(
+            uuid,
+            typeUuid,
+            force === 'true',
+        );
         return {};
     }
 
     @Put(':uuid/metadata-types')
     @CanWriteProject()
     @ApiOperation({
-        summary: "Replace a project's required metadata types",
+        summary: "Set which of a project's metadata fields are required",
         description:
-            'Replaces the full set of required metadata types. At least one ' +
-            'of `metadataTypeUUIDs` / `tagTypeUUIDs` must be given in the ' +
-            'body (`tagTypeUUIDs` is the deprecated alias; if both are ' +
-            'given, `metadataTypeUUIDs` wins); a body providing ' +
-            'neither — `{}`, or one that only carries a misspelled key — is ' +
-            'rejected with 400 rather than clearing the project. Passing an ' +
-            'explicit empty array clears the required metadata types.',
+            'The given fields become required, all other fields of the ' +
+            'project optional. At least one of `metadataTypeUUIDs` / ' +
+            '`tagTypeUUIDs` must be given (`tagTypeUUIDs` is the deprecated ' +
+            'alias); an explicit empty array makes every field optional. ' +
+            "Uuids of other projects' fields are rejected with 400.",
     })
     @ApiOkResponse({
         description: 'Empty response',
@@ -325,15 +428,15 @@ export class ProjectController {
         const uuids = body.metadataTypeUUIDs ?? body.tagTypeUUIDs;
 
         // `UpdateMetadataTypesBodyDto` already enforces this, but defaulting
-        // to [] here would silently wipe the project's required metadata
-        // types, so guard explicitly instead.
+        // to [] here would silently make every field optional, so guard
+        // explicitly instead.
         if (uuids === undefined) {
             throw new BadRequestException(
                 'Either metadataTypeUUIDs or tagTypeUUIDs must be provided',
             );
         }
 
-        await this.projectService.updateMetadataTypes(uuid, uuids);
+        await this.metadataService.setRequiredMetadataTypes(uuid, uuids);
         return {
             success: true,
         };

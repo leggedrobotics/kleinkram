@@ -9,12 +9,14 @@ conversion to the internal representation
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Collection
 from typing import Dict
 from typing import List
 from typing import Literal
+from typing import Mapping
 from typing import Optional
 from typing import Sequence
 from typing import Union
@@ -34,6 +36,7 @@ from kleinkram.api.file_transfer import OnFileStartCb
 from kleinkram.api.file_transfer import OnMessageCb
 from kleinkram.api.file_transfer import OnOverallProgressCb
 from kleinkram.api.file_transfer import UploadResult
+from kleinkram.api.mcap_summary import McapInfo
 from kleinkram.api.query import ExecutionQuery
 from kleinkram.api.query import FileQuery
 from kleinkram.api.query import MissionQuery
@@ -219,6 +222,29 @@ def download(
     )
 
 
+def inspect_file(
+    file_id: IdLike,
+    *,
+    metadata: bool = False,
+    client: Optional[AuthenticatedClient] = None,
+) -> McapInfo:
+    """Read what a remote `.mcap` says about itself, without downloading it.
+
+    The header and summary section are fetched through HTTP range requests:
+    topics with their types and message counts, the recorded time range,
+    schemas, attachments, and how the chunks are stored. That is three requests
+    and usually well under a percent of the file.
+
+    `metadata=True` also reads the metadata records, at one request each.
+
+    Times in the result are nanoseconds since the epoch, so `start_time` and
+    `end_time` can be passed straight on to `download`.
+    """
+    client = client or AuthenticatedClient()
+    file = kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
+    return kleinkram.core.inspect_file(client=client, file=file, metadata=metadata)
+
+
 def download_artifact(
     execution_id: IdLike,
     output_dir: Optional[PathLike] = None,
@@ -361,6 +387,7 @@ def upload(
     files: Sequence[PathLike],
     create: bool = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -378,6 +405,7 @@ def upload(
     files: Sequence[PathLike],
     create: Literal[False] = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -394,6 +422,7 @@ def upload(
     files: Sequence[PathLike],
     create: bool = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -413,6 +442,7 @@ def upload(
     files: Sequence[PathLike],
     create: bool = False,
     fix_filenames: bool = False,
+    new_version: bool = False,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -428,6 +458,9 @@ def upload(
     `UploadResult.conflicts`: it was NOT uploaded. Files that could not be
     compared (the file in the mission is not processed yet, or the mission
     could not be read) are listed in `UploadResult.unchecked`.
+
+    With `new_version`, such a file is uploaded as a new version of the file in
+    the mission instead. Files with unchanged content are still skipped.
 
     On Ctrl+C, running uploads stop and are cancelled on the server, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
@@ -453,6 +486,7 @@ def upload(
         file_paths=parsed_file_paths,
         create=create,
         fix_filenames=fix_filenames,
+        new_version=new_version,
         metadata=metadata,
         ignore_missing_metadata=ignore_missing_metadata,
         on_overall_progress_cb=on_overall_progress_cb,
@@ -468,6 +502,8 @@ def verify(
     mission_name: str,
     project_name: str,
     files: Sequence[PathLike],
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]: ...
@@ -479,6 +515,8 @@ def verify(
     mission_name: str,
     project_id: IdLike,
     files: Sequence[PathLike],
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]: ...
@@ -489,6 +527,8 @@ def verify(
     *,
     mission_id: IdLike,
     files: Sequence[PathLike],
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]: ...
@@ -501,10 +541,17 @@ def verify(
     project_name: Optional[str] = None,
     project_id: Optional[IdLike] = None,
     files: Sequence[PathLike],
-    skip_hash: bool = False,
+    check_file_hash: bool = True,
+    check_file_size: bool = False,
+    skip_hash: Optional[bool] = None,
     verbose: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> Dict[Path, kleinkram.core.FileVerificationStatus]:
+    """\
+    compares local files with the files of a mission
+
+    `skip_hash` is deprecated, use `check_file_hash=False` instead
+    """
     query = _args_to_mission_query(
         mission_names=singleton_list(mission_name),
         mission_ids=singleton_list(mission_id),
@@ -520,6 +567,8 @@ def verify(
         query=query,
         file_paths=[parse_path_like(f) for f in files],
         skip_hash=skip_hash,
+        check_file_hash=check_file_hash,
+        check_file_size=check_file_size,
         verbose=verbose,
     )
 
@@ -615,9 +664,12 @@ def create_project(
     description: str,
     *,
     client: Optional[AuthenticatedClient] = None,
-) -> None:
+) -> UUID:
+    """\
+    create a project, returns its id
+    """
     client = client or AuthenticatedClient()
-    kleinkram.core.create_project(client, project_name, description)
+    return kleinkram.core.create_project(client, project_name, description)
 
 
 def create_trigger(
@@ -644,10 +696,23 @@ def create_trigger(
 def update_file(
     file_id: IdLike,
     *,
+    new_name: Optional[str] = None,
+    date: Optional[datetime] = None,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
+    """\
+    rename a file or change its recording date
+
+    fields that are not passed keep their current value. To move files to
+    another mission, use `move_files`.
+    """
     client = client or AuthenticatedClient()
-    kleinkram.core.update_file(client=client, file_id=parse_uuid_like(file_id))
+    kleinkram.core.update_file(
+        client=client,
+        file_id=parse_uuid_like(file_id),
+        new_name=new_name,
+        date=date,
+    )
 
 
 def update_mission(
@@ -674,6 +739,7 @@ def update_project(
     project_id: IdLike,
     description: Optional[str] = None,
     *,
+    new_name: Optional[str] = None,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
     client = client or AuthenticatedClient()
@@ -681,7 +747,32 @@ def update_project(
         client=client,
         project_id=parse_uuid_like(project_id),
         description=description,
+        new_name=new_name,
     )
+
+
+def get_project_readme(project_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> Optional[str]:
+    """\
+    get the README of a project in Markdown, `None` if it has none
+    """
+    client = client or AuthenticatedClient()
+    return kleinkram.api.routes.get_project_readme(client, parse_uuid_like(project_id))
+
+
+def update_project_readme(project_id: IdLike, content: str, *, client: Optional[AuthenticatedClient] = None) -> None:
+    """\
+    set the README of a project (Markdown), replacing the current one
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.core.update_project_readme(client=client, project_id=parse_uuid_like(project_id), content=content)
+
+
+def delete_project_readme(project_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> None:
+    """\
+    delete the README of a project
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.api.routes._delete_project_readme(client, parse_uuid_like(project_id))
 
 
 def update_trigger(
@@ -720,6 +811,59 @@ def delete_files(
     kleinkram.core.delete_files(
         client=client,
         file_ids=[parse_uuid_like(_id) for _id in file_ids],
+    )
+
+
+def move_files(
+    file_ids: Collection[IdLike],
+    mission_id: IdLike,
+    *,
+    renames: Optional[Mapping[IdLike, str]] = None,
+    client: Optional[AuthenticatedClient] = None,
+) -> None:
+    """\
+    move files into another mission, which may belong to another project
+
+    `renames` maps file ids to a new name in the target mission. on a name
+    conflict nothing is moved
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.core.move_files(
+        client=client,
+        file_ids=[parse_uuid_like(_id) for _id in file_ids],
+        mission_id=parse_uuid_like(mission_id),
+        renames={parse_uuid_like(_id): name for _id, name in (renames or {}).items()},
+    )
+
+
+def copy_files(
+    file_ids: Collection[IdLike],
+    mission_id: IdLike,
+    *,
+    renames: Optional[Mapping[IdLike, str]] = None,
+    wait: bool = True,
+    client: Optional[AuthenticatedClient] = None,
+) -> List[UUID]:
+    """\
+    copy files into another mission, the originals stay where they are
+
+    returns the ids of the copies. `renames` maps file ids to a new name in
+    the target mission. on a name conflict nothing is copied
+
+    the server copies the data in the background. by default this waits for it
+    and raises `FileCopyError` if some copies failed, or `FileCopyStatusUnknown`
+    if the server cannot be asked; both have the ids of all copies as
+    `file_ids`. with `wait=False` the copies can still be `UPLOADING` when this
+    returns. Ctrl+C only stops the waiting, the ids are then available via
+    `kleinkram.errors.get_transfer_result(exc)`
+    """
+    client = client or AuthenticatedClient()
+    return kleinkram.core.copy_files(
+        client=client,
+        file_ids=[parse_uuid_like(_id) for _id in file_ids],
+        mission_id=parse_uuid_like(mission_id),
+        renames={parse_uuid_like(_id): name for _id, name in (renames or {}).items()},
+        wait=wait,
     )
 
 

@@ -1,7 +1,16 @@
 import { DataType } from '@kleinkram/shared';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+    IsEnum,
+    IsInt,
+    IsOptional,
+    IsString,
+    IsUUID,
+    Max,
+    Min,
+} from 'class-validator';
 
 export class FilteredMetadataTypesQueryDto {
     @IsOptional()
@@ -20,6 +29,15 @@ export class FilteredMetadataTypesQueryDto {
         description: 'Filter by metadata type datatype',
     })
     type?: DataType;
+
+    @IsOptional()
+    @IsUUID()
+    @NormalizeUuid()
+    @ApiProperty({
+        required: false,
+        description: 'Only metadata types of this project',
+    })
+    projectUuid?: string;
 
     @IsOptional()
     @IsInt()

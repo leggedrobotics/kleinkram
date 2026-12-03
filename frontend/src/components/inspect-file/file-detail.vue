@@ -7,9 +7,103 @@
         @copy-hash="copyHash"
         @copy-uuid="copyUuid"
         @copy-foxglove="copyFoxgloveLink"
-    />
+    >
+        <template #tabs>
+            <q-tabs
+                :model-value="activeTab"
+                align="left"
+                active-color="primary"
+                dense
+                class="text-grey"
+                @update:model-value="selectTab"
+            >
+                <q-tab
+                    name="content"
+                    :label="displayTopics || logTable ? 'Messages' : 'Preview'"
+                    style="color: #222"
+                />
+                <q-tab
+                    v-if="logFormat === 'novatel'"
+                    name="track"
+                    label="Track"
+                    style="color: #222"
+                />
+                <q-tab
+                    v-if="tumPreview?.trajectory.count"
+                    name="poses"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Poses</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="
+                                tumPreview.trajectory.count.toLocaleString(
+                                    'en-US',
+                                )
+                            "
+                        />
+                    </div>
+                </q-tab>
+                <q-tab
+                    v-if="attachments.length > 0"
+                    name="attachments"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Attachments</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="attachments.length"
+                        />
+                    </div>
+                </q-tab>
+                <q-tab
+                    v-if="metadataCount > 0"
+                    name="metadata"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Metadata</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="metadataCount"
+                        />
+                    </div>
+                </q-tab>
+                <q-tab
+                    v-if="hasMultipleVersions"
+                    name="versions"
+                    no-caps
+                    style="color: #222"
+                >
+                    <div class="row items-center no-wrap">
+                        <span>Versions</span>
+                        <q-badge
+                            color="grey-4"
+                            text-color="black"
+                            class="q-ml-xs"
+                            :label="file.versions?.length"
+                        />
+                    </div>
+                </q-tab>
+                <q-tab name="audit-log" label="Audit Log" style="color: #222" />
+            </q-tabs>
+        </template>
+    </FileHeader>
 
-    <div v-if="file" class="q-my-lg">
+    <!-- Kept mounted while another tab is open: the previews hold loaded
+         messages and expanded rows that should survive a look at the history -->
+    <div v-if="file" v-show="activeTab === 'content'" class="q-my-lg">
         <!-- YAML/Text Preview -->
         <div v-if="isYaml" class="q-mb-lg">
             <h2 class="text-h5 text-md-h4 q-mb-md">Content Preview</h2>
@@ -28,26 +122,17 @@
 
         <!-- TUM Preview -->
         <div v-else-if="isTum" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md flex items-center">
-                Trajectory Preview
-                <q-badge
-                    color="orange-7"
-                    text-color="white"
-                    label="BETA"
-                    class="text-weight-bold cursor-help q-ml-sm"
-                    style="
-                        font-size: 10px;
-                        padding: 2px 6px;
-                        vertical-align: middle;
-                    "
-                >
-                    <q-tooltip>
-                        Preview functionality is currently in beta.
-                    </q-tooltip>
-                </q-badge>
-            </h2>
-            <div v-if="tumContent">
-                <TumViewer :content="tumContent ?? ''" />
+            <h2 class="text-h5 text-md-h4 q-mb-md">Trajectory</h2>
+            <TumViewer
+                v-if="tumPreview"
+                :trajectory="tumPreview.trajectory"
+                :truncated="tumPreview.truncated"
+                :loaded-bytes="tumPreview.loadedBytes"
+                :size="file.size"
+            />
+            <div v-else-if="tumPreview === null" class="text-negative">
+                <q-icon name="sym_o_warning" /> The trajectory could not be
+                loaded.
             </div>
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
@@ -79,6 +164,107 @@
             </div>
         </div>
 
+        <!-- Logs: the content decides the viewer, see detectLogFormat. The
+             message types or levels are stored as topics at ingestion. -->
+        <div v-else-if="isLog" class="q-mb-lg">
+            <template v-if="logTable && logUrl">
+                <!-- An unindexed text log has no levels to show yet; zeros
+                     would read as "no errors". -->
+                <template v-if="logTable === 'novatel' || logIndexed">
+                    <LogFacts
+                        :format="logTable"
+                        :topics="logTopics"
+                        :indexed="logIndexed"
+                        :summary="novatel.summary.value"
+                        :summary-failed="novatel.failed.value"
+                    />
+                    <FileTopicTable
+                        :topics="logTopics"
+                        :is-loading="false"
+                        :stats="logStats"
+                        :previews="{}"
+                        :loading-state="{}"
+                        :topic-errors="{}"
+                        :labels="
+                            logTable === 'novatel'
+                                ? {
+                                      name: 'Log',
+                                      type: 'Format',
+                                      search: 'logs',
+                                  }
+                                : { name: 'Level', search: 'levels' }
+                        "
+                        :hide-type="logTable === 'text'"
+                        :per-minute="logTable === 'text'"
+                    >
+                        <template #preview="{ row }">
+                            <LogTopicPreview
+                                :url="logUrl"
+                                :size="file.size"
+                                :format="logTable"
+                                :topic="row.name"
+                                :count="row.nrMessages"
+                            />
+                        </template>
+                    </FileTopicTable>
+                </template>
+                <div
+                    v-if="!logIndexed"
+                    class="q-mt-sm text-caption text-grey-7 row items-center q-gutter-x-xs"
+                >
+                    <q-icon name="sym_o_info" />
+                    <span>
+                        Uploaded before logs were indexed:
+                        {{
+                            logTable === 'text'
+                                ? 'levels and counts appear'
+                                : 'counts and coverage appear'
+                        }}
+                        once it has been read in full.
+                    </span>
+                </div>
+                <template v-if="logTable === 'text'">
+                    <h3 class="text-h6 text-md-h5 q-mt-lg q-mb-md">
+                        All lines
+                    </h3>
+                    <TextLogViewer :url="logUrl" :size="file.size" />
+                </template>
+            </template>
+            <div
+                v-else-if="logFormat === 'unknown'"
+                class="text-center q-pa-xl q-px-md bg-grey-1 rounded-borders border-dashed text-grey-7"
+            >
+                <q-icon name="sym_o_description" size="4em" class="q-mb-md" />
+                <div class="text-h6 q-mb-sm">
+                    No preview for this log format
+                </div>
+                <q-btn
+                    label="Download"
+                    color="primary"
+                    icon="sym_o_download"
+                    unelevated
+                    @click="handleDownload"
+                />
+            </div>
+            <div
+                v-else-if="logFormat === 'failed'"
+                class="text-center q-pa-xl q-px-md bg-grey-1 rounded-borders border-dashed text-grey-7"
+            >
+                <q-icon name="sym_o_warning" size="4em" class="q-mb-md" />
+                <div class="text-h6 q-mb-sm">The log could not be loaded</div>
+                <q-btn
+                    label="Download"
+                    color="primary"
+                    icon="sym_o_download"
+                    unelevated
+                    @click="handleDownload"
+                />
+            </div>
+            <div v-else class="row items-center q-gutter-sm text-grey-7">
+                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
+            </div>
+        </div>
+
         <!-- SVO2 Preview -->
         <div v-else-if="isSvo2" class="q-mb-lg">
             <Svo2Viewer :url="svo2Url" @download="handleDownload" />
@@ -86,14 +272,20 @@
 
         <!-- Binary/ROS Preview -->
         <div v-else-if="displayTopics">
+            <RecordingFacts v-if="insights" :insights="insights" />
+
             <FileTopicTable
                 :topics="file.topics"
                 :is-loading="isLoading"
+                :insights="insights"
+                :stats="topicStats"
                 :previews="preview.topicPreviews"
                 :loading-state="preview.topicLoadingState"
                 :topic-errors="preview.topicErrors"
+                :sample-cost="preview.sampleCost"
                 @load-preview="preview.fetchTopicMessages"
                 @pause-preview="preview.cancelTopic"
+                @load-window="preview.fetchTopicWindow"
                 @resume-preview="handleResumePreview"
             />
 
@@ -139,8 +331,6 @@
             <FileErrorState :file="file" />
         </div>
 
-        <FileHistory v-if="events !== undefined" :events="events" />
-
         <div
             v-if="preview.readerError.value"
             class="q-my-md text-negative text-center"
@@ -149,46 +339,257 @@
         </div>
     </div>
 
-    <div v-else class="text-center q-pa-md">
+    <div v-if="tumPreview && activeTab === 'poses'" class="q-my-lg">
+        <TumPosesTable
+            :trajectory="tumPreview.trajectory"
+            :truncated="tumPreview.truncated"
+            :loaded-bytes="tumPreview.loadedBytes"
+        />
+    </div>
+
+    <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
+        <FileAttachments
+            :attachments="attachments"
+            :read="preview.readAttachment"
+        />
+    </div>
+
+    <!-- Kept mounted once opened, so coming back to the tab neither reads
+         every record again nor folds the rows that were open. -->
+    <div
+        v-if="file && insights && metadataOpenedFor === file.uuid"
+        v-show="activeTab === 'metadata'"
+        class="q-my-lg"
+    >
+        <FileMetadataRecords :key="file.uuid" :read="preview.readMetadata" />
+    </div>
+
+    <div
+        v-if="file && logFormat === 'novatel' && activeTab === 'track'"
+        class="q-my-lg"
+    >
+        <NovatelTrack
+            :summary="novatel.summary.value"
+            :failed="novatel.failed.value"
+        />
+    </div>
+
+    <div v-if="file && activeTab === 'versions'" class="q-my-lg">
+        <FileVersions :file="file" />
+    </div>
+
+    <div v-if="file && activeTab === 'audit-log'" class="q-my-lg">
+        <AuditLog
+            v-if="events !== undefined"
+            :events="events"
+            :versions="file.versions ?? []"
+        />
+    </div>
+
+    <PageErrorState
+        v-if="loadError"
+        :error="loadError"
+        resource="file"
+        :back-to="backTo.to"
+        :back-label="backTo.label"
+        :is-retrying="isRefetching"
+        :retry="refetch"
+    />
+    <div v-else-if="!file" class="text-center q-pa-md">
         <q-spinner size="3em" color="primary" />
         <div class="text-grey q-mt-sm">Loading file...</div>
     </div>
 </template>
 
 <script setup lang="ts">
-import { FileState, FileType } from '@kleinkram/shared';
+import type { TopicDto } from '@kleinkram/api-dto/types/topic.dto';
+import type { FileTopicStats, LogFormat } from '@kleinkram/shared';
+import {
+    FileState,
+    FileType,
+    LOG_LEVEL_ORDER,
+    rebaseSpans,
+    storedFileTopicStats,
+} from '@kleinkram/shared';
 import { copyToClipboard, Notify } from 'quasar';
+import PageErrorState from 'src/components/common/page-error-state.vue';
+import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import {
-    registerNoPermissionErrorHandler,
     useFile,
     useFileEvents,
+    useMission,
+    useProjectQuery,
 } from 'src/hooks/query-hooks';
-import { useFileUUID } from 'src/hooks/router-hooks';
+import {
+    useFileUUID,
+    useMissionUUID,
+    useProjectUUID,
+} from 'src/hooks/router-hooks';
+import { getErrorMessage } from 'src/services/error-handling';
 import { _downloadFile } from 'src/services/generic';
+import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
+import type { TumPreview } from 'src/services/tum-preview';
+import { fetchTumPreview } from 'src/services/tum-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import AuditLog from './audit-log.vue';
+import FileAttachments from './file-attachments.vue';
 import FileErrorState from './file-error-state.vue';
 import FileHeader from './file-header.vue';
-import FileHistory from './file-history.vue';
+import FileMetadataRecords from './file-metadata-records.vue';
 import FileTopicTable from './file-topic-table.vue';
+import FileVersions from './file-versions.vue';
+import RecordingFacts from './recording-facts.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
+import LogFacts from './viewers/log-facts.vue';
+import LogTopicPreview from './viewers/log-topic-preview.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
+import NovatelTrack from './viewers/novatel-track.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
+import TextLogViewer from './viewers/text-log-viewer.vue';
+import TumPosesTable from './viewers/tum-poses-table.vue';
 import TumViewer from './viewers/tum-viewer.vue';
 
 const fileUuid = useFileUUID();
-const { isLoading, data: file, error, isLoadingError } = useFile(fileUuid);
-registerNoPermissionErrorHandler(isLoadingError, fileUuid, 'file', error);
+const {
+    isLoading,
+    data: file,
+    error: fileError,
+    isRefetching,
+    refetch,
+} = useFile(fileUuid);
+
+/** A failed refresh keeps the file on screen, only a failed load does not. */
+const loadError = computed(() =>
+    file.value === undefined ? fileError.value : null,
+);
+
+// loaded by the breadcrumbs as well; the way back if the file is gone
+const projectUuid = useProjectUUID();
+const missionUuid = useMissionUUID();
+const { data: project } = useProjectQuery(projectUuid);
+const { data: mission } = useMission(missionUuid);
+const backTo = computed(() => {
+    if (mission.value && projectUuid.value && missionUuid.value)
+        return {
+            to: {
+                name: 'FilesPage',
+                params: {
+                    projectUuid: projectUuid.value,
+                    missionUuid: missionUuid.value,
+                    tab: 'files',
+                },
+            },
+            label: mission.value.name,
+        };
+    if (project.value && projectUuid.value)
+        return {
+            to: {
+                name: 'MissionsPage',
+                params: { projectUuid: projectUuid.value },
+            },
+            label: project.value.name,
+        };
+    return { to: { name: 'ProjectsPage' }, label: 'All projects' };
+});
 const { data: events } = useFileEvents(fileUuid);
 
 const preview = useRosmsgPreview();
+
+type FileTab =
+    | 'content'
+    | 'track'
+    | 'poses'
+    | 'attachments'
+    | 'metadata'
+    | 'versions'
+    | 'audit-log';
+const tab = ref<FileTab>('content');
+
+// Most files only ever have one version: the tab shows up with the second.
+const hasMultipleVersions = computed(
+    () => (file.value?.versions?.length ?? 0) > 1,
+);
+
+const insights = computed(() => preview.insights.value);
+const attachments = computed(() => insights.value?.attachments ?? []);
+
+/**
+ * Span, rate and coverage per topic: stored with the file once it has been
+ * indexed for them, otherwise read live from the MCAP summary. Bags have no
+ * live read, so they show stored statistics or none. Pauses are only known
+ * from the live read, and are moved onto the stored time axis when both exist.
+ */
+const topicStats = computed<FileTopicStats | undefined>(() => {
+    const current = file.value;
+    if (!current) return;
+    const live = insights.value?.topicStats;
+    const stored = storedFileTopicStats(current, current.topics);
+    if (!stored) return live;
+    if (!live) return stored;
+    return {
+        ...stored,
+        pauses: rebaseSpans(live.pauses, live.startTime, stored.startTime),
+    };
+});
+// A record written several times counts once, as in the Metadata tab.
+const metadataCount = computed(
+    () => new Set(insights.value?.metadataNames).size,
+);
+
+const selectTab = (name: FileTab): void => {
+    tab.value = name;
+};
+
+/**
+ * The attachment and metadata tabs only exist once the file's index has been
+ * read and turned out to hold some, so a tab can go away under the selection
+ * (another file, a failed read). The content tab is always there to fall back to.
+ */
+const activeTab = computed<FileTab>(() => {
+    if (tab.value === 'attachments' && attachments.value.length === 0) {
+        return 'content';
+    }
+    if (tab.value === 'metadata' && metadataCount.value === 0) {
+        return 'content';
+    }
+    if (tab.value === 'versions' && !hasMultipleVersions.value) {
+        return 'content';
+    }
+    if (tab.value === 'track' && logFormat.value !== 'novatel') {
+        return 'content';
+    }
+    if (tab.value === 'poses' && !tumPreview.value?.trajectory.count)
+        return 'content';
+    return tab.value;
+});
+// The file whose metadata tab has been opened; another file starts closed.
+const metadataOpenedFor = ref<string | undefined>(undefined);
+watch(
+    activeTab,
+    (current) => {
+        if (current === 'metadata' && file.value) {
+            metadataOpenedFor.value = file.value.uuid;
+        }
+    },
+    { immediate: true },
+);
+// Leaving a file closes its panel: on return it is only mounted again once
+// the tab is opened, by which time the file's reader is ready to read from.
+watch(fileUuid, () => {
+    metadataOpenedFor.value = undefined;
+});
 const yamlContent = ref<string | undefined>(undefined);
-const tumContent = ref<string | undefined>(undefined);
+// `null`: the file could not be read
+const tumPreview = ref<TumPreview | null | undefined>(undefined);
 const textContent = ref<string | undefined>(undefined);
 const textTruncated = ref(false);
 const svo2Url = ref<string | undefined>(undefined);
+const logUrl = ref<string | undefined>(undefined);
+// `failed`: the first bytes could not be read, so the format is not known.
+const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
 // Tracks which file the loaded preview belongs to, so navigating to another
 // file clears it instead of showing the previous file's content.
 const loadedFileUuid = ref<string | undefined>(undefined);
@@ -217,6 +618,11 @@ const isCsv = computed(
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.CSV && file.value?.state === FileState.OK,
 );
+const isLog = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.LOG && file.value?.state === FileState.OK,
+);
 const isSvo2 = computed(
     () =>
         file.value?.type === FileType.SVO2 &&
@@ -235,6 +641,75 @@ const displayTopics = computed(
     () => file.value?.state === FileState.OK && isSupportedBinary.value,
 );
 
+/** NovAtel and text logs list their message types or levels as topics. */
+const logTable = computed<'novatel' | 'text' | undefined>(() =>
+    logFormat.value === 'novatel' || logFormat.value === 'text'
+        ? logFormat.value
+        : undefined,
+);
+
+const novatel = useNovatelSummary(
+    computed(() => (logFormat.value === 'novatel' ? logUrl.value : undefined)),
+    computed(() => file.value?.size ?? 0),
+);
+
+/** Stored at ingestion; logs uploaded before that wait for the backfill. */
+const logIndexed = computed(
+    () =>
+        (file.value?.topicStatsVersion ?? 0) >= 1 &&
+        (file.value?.topics.length ?? 0) > 0,
+);
+
+/**
+ * Coverage for the log's table. Levels are events, so a quiet stretch is not
+ * missing data: text logs show where entries are, without gap warnings.
+ */
+const logStats = computed<FileTopicStats | undefined>(() => {
+    const stats = topicStats.value;
+    if (!stats || logTable.value !== 'text') return stats;
+    const topics: FileTopicStats['topics'] = {};
+    for (const [name, topic] of Object.entries(stats.topics))
+        topics[name] = { ...topic, gaps: [] };
+    return { ...stats, topics };
+});
+
+/**
+ * The rows of the log's table: message types by count, levels by severity.
+ * Until a NovAtel log is indexed, the head the browser read stands in.
+ */
+const logTopics = computed<TopicDto[]>(() => {
+    const stored = file.value?.topics ?? [];
+    if (logTable.value === 'text') {
+        const rank = (name: string): number => {
+            const index = LOG_LEVEL_ORDER.indexOf(name);
+            return index === -1 ? LOG_LEVEL_ORDER.length : index;
+        };
+        return stored.toSorted((a, b) => rank(a.name) - rank(b.name));
+    }
+    if (stored.length > 0 || logTable.value !== 'novatel')
+        return stored.toSorted(
+            (a, b) => Number(b.nrMessages ?? 0) - Number(a.nrMessages ?? 0),
+        );
+    return summaryTopics(novatel.summary.value);
+});
+
+/** The `.log` viewer depends on what its first bytes hold. */
+async function loadLogPreview(
+    url: string,
+    size: number,
+    isStale: () => boolean,
+): Promise<void> {
+    let format: LogFormat | undefined;
+    try {
+        format = await detectRemoteLogFormat(url, size);
+    } catch (error) {
+        console.error(error);
+    }
+    if (isStale()) return;
+    logUrl.value = url;
+    logFormat.value = format ?? 'failed';
+}
+
 // --- Init ---
 watch(
     () => file.value,
@@ -242,10 +717,13 @@ watch(
         if (currentFile?.uuid !== loadedFileUuid.value) {
             loadedFileUuid.value = currentFile?.uuid;
             yamlContent.value = undefined;
-            tumContent.value = undefined;
+            tumPreview.value = undefined;
             textContent.value = undefined;
             textTruncated.value = false;
             svo2Url.value = undefined;
+            logUrl.value = undefined;
+            logFormat.value = undefined;
+            tab.value = 'content';
             preview.reset();
         }
 
@@ -266,14 +744,16 @@ watch(
                 if (isStale()) return;
                 yamlContent.value = loaded?.text ?? 'Error loading content';
             } else if (isTum.value) {
-                const loaded = await fetchTextPreview(url);
+                const loaded = await fetchTumPreview(url);
                 if (isStale()) return;
-                tumContent.value = loaded?.text ?? 'Error loading content';
+                tumPreview.value = loaded ?? null;
             } else if (isMarkdown.value || isCsv.value) {
                 const loaded = await fetchTextPreview(url);
                 if (isStale()) return;
                 textContent.value = loaded?.text ?? 'Error loading content';
                 textTruncated.value = loaded?.truncated ?? false;
+            } else if (isLog.value) {
+                await loadLogPreview(url, currentFile.size, isStale);
             } else if (isSvo2.value) {
                 // For SVO2, we just need the URL to be available for the viewer
                 // The viewer will handle the range requests
@@ -288,6 +768,8 @@ watch(
             }
         } catch (error_) {
             console.error(error_);
+            // The download link itself failed: say so instead of spinning.
+            if (isLog.value && !isStale()) logFormat.value = 'failed';
         }
     },
     { immediate: true },
@@ -323,7 +805,10 @@ async function copyFoxgloveLink(): Promise<void> {
     } catch (foxgloveLinkError: unknown) {
         console.error(foxgloveLinkError);
         Notify.create({
-            message: 'Failed to generate Foxglove link',
+            message: getErrorMessage(
+                foxgloveLinkError,
+                'Failed to generate Foxglove link',
+            ),
             color: 'negative',
             icon: 'sym_o_warning',
         });

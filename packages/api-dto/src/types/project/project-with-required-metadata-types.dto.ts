@@ -5,19 +5,43 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Expose, Transform, Type, plainToInstance } from 'class-transformer';
 import { IsBoolean, IsNumber, ValidateNested } from 'class-validator';
 
-const toMetadataTypeDtos = (
-    project: { requiredMetadataTypes?: object[] },
+interface MetadataTypeLike {
+    required?: boolean;
+    name?: string;
+}
+
+const toDtos = (metadataTypes: MetadataTypeLike[]): MetadataTypeDto[] =>
+    // `toSorted` isn't available in this target; the array is new
+    [...metadataTypes]
+        // eslint-disable-next-line unicorn/no-array-sort
+        .sort((a, b) => (a.name ?? '').localeCompare(b.name ?? ''))
+        .map((metadataType) =>
+            plainToInstance(MetadataTypeDto, metadataType, {
+                excludeExtraneousValues: true,
+            }),
+        );
+
+/** All metadata fields of the project (entity: `metadataTypes`). */
+const toAllMetadataTypeDtos = (
+    project: { metadataTypes?: MetadataTypeLike[] },
     value: unknown,
-): MetadataTypeDto[] => {
-    const metadataTypes = (project.requiredMetadataTypes ??
-        value ??
-        []) as object[];
-    return metadataTypes.map((metadataType) =>
-        plainToInstance(MetadataTypeDto, metadataType, {
-            excludeExtraneousValues: true,
-        }),
+): MetadataTypeDto[] =>
+    toDtos(
+        project.metadataTypes ??
+            (value as MetadataTypeLike[] | undefined) ??
+            [],
     );
-};
+
+/** Only the required ones, derived from `metadataTypes` when present. */
+const toRequiredMetadataTypeDtos = (
+    project: { metadataTypes?: MetadataTypeLike[] },
+    value: unknown,
+): MetadataTypeDto[] =>
+    toDtos(
+        project.metadataTypes === undefined
+            ? ((value as MetadataTypeLike[] | undefined) ?? [])
+            : project.metadataTypes.filter((type) => type.required),
+    );
 
 @Expose()
 export class ProjectWithRequiredMetadataTypesDto extends ProjectWithCreator {
@@ -64,8 +88,20 @@ export class ProjectWithRequiredMetadataTypesDto extends ProjectWithCreator {
     @ValidateNested()
     @Type(() => MetadataTypeDto)
     @Expose()
-    @Transform(({ value, obj }) => toMetadataTypeDtos(obj, value))
+    @Transform(({ value, obj }) => toRequiredMetadataTypeDtos(obj, value))
     requiredMetadataTypes!: MetadataTypeDto[];
+
+    @ApiProperty({
+        type: () => [MetadataTypeDto],
+        description:
+            'All metadata fields of the project; `required` marks the ones ' +
+            'every mission must set',
+    })
+    @ValidateNested()
+    @Type(() => MetadataTypeDto)
+    @Expose()
+    @Transform(({ value, obj }) => toAllMetadataTypeDtos(obj, value))
+    metadataTypes!: MetadataTypeDto[];
 
     @ApiProperty({
         type: () => [MetadataTypeDto],
@@ -75,6 +111,6 @@ export class ProjectWithRequiredMetadataTypesDto extends ProjectWithCreator {
     @ValidateNested()
     @Type(() => MetadataTypeDto)
     @Expose()
-    @Transform(({ value, obj }) => toMetadataTypeDtos(obj, value))
+    @Transform(({ value, obj }) => toRequiredMetadataTypeDtos(obj, value))
     requiredTags!: MetadataTypeDto[];
 }

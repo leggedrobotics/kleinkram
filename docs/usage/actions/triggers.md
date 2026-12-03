@@ -8,20 +8,24 @@ and with the [Python SDK](../python/sdk.md#kleinkram-actions).
 
 Kleinkram supports three types of triggers:
 
-| Trigger Type          | Description    | Example Use Case                                                          |
-| --------------------- | -------------- | ------------------------------------------------------------------------- |
-| Cron Triggers         | Schedule-based | Generate a report with summary statistics daily at midnight.              |
-| Webhook Triggers      | Event-based    | Run a verification action as soon as a new docker image version is pushed |
-| File Pattern Triggers | Data-based     | Run a post-processing action as soon as a new file is uploaded            |
+| Trigger Type (in the web app) | Description    | Example Use Case                                                          |
+| ----------------------------- | -------------- | ------------------------------------------------------------------------- |
+| Time Schedule (Cron)          | Schedule-based | Generate a report with summary statistics daily at midnight.              |
+| Webhook                       | Event-based    | Run a verification action as soon as a new docker image version is pushed |
+| File Watcher                  | Data-based     | Run a post-processing action as soon as a new file is uploaded            |
 
-## Cron Triggers
+Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
+access rights of the user who created the trigger. Deleting the mission deletes its triggers. The only exception is the
+[automatic MCAP recovery](#automatic-mcap-recovery), which Kleinkram manages for a whole project.
+
+## Time Schedule (Cron) Triggers
 
 Cron triggers allow you to schedule actions to run periodically at fixed times or intervals. This is useful for regular maintenance tasks, nightly reports, or periodic data synchronization.
 
 To set up a cron trigger:
 
-1. From your action's settings, go to the **Triggers** tab.
-2. Click **New Trigger** and select **Cron** for the Trigger Type.
+1. On the **Triggers** tab of the **Actions** page, click **New Trigger**.
+2. Enter a name, pick the mission and the action template, and select **Time Schedule (Cron)** as the Trigger Type.
 3. Enter a valid cron expression (e.g., `0 0 * * *` for daily at midnight).
 4. Click **Create Trigger**.
 
@@ -29,6 +33,7 @@ The action will now run automatically based on the scheduled cron expression.
 
 ::: tip Cron Syntax
 Kleinkram uses standard cron syntax. You can use sites like [crontab.guru](https://crontab.guru/) to help generate expressions.
+Schedules use the time zone of the server (usually UTC).
 :::
 
 ## Webhook Triggers
@@ -37,8 +42,8 @@ Webhook triggers allow external systems to trigger Kleinkram actions via HTTP re
 
 To set up a webhook trigger:
 
-1. From your action's settings, go to the **Triggers** tab.
-2. Click **New Trigger** and select **Webhook** for the Trigger Type.
+1. On the **Triggers** tab of the **Actions** page, click **New Trigger**.
+2. Enter a name, pick the mission and the action template, and select **Webhook** as the Trigger Type.
 3. Click **Create Trigger**.
 
 Kleinkram will generate a unique **Webhook URL** for this trigger. You can now send a `POST` request to this URL to trigger the action.
@@ -60,19 +65,28 @@ The action runs with the access rights of the user who created the trigger.
 - `POST` requests are limited to 10 per minute per client IP address. Further requests are answered with `429 Too Many Requests`.
 - The response contains the ID of the new execution (`actionUUID`), the template ID (`templateUUID`), its state and
   creation time.
+- A trigger that was deleted, also together with its mission, answers `404 Not Found`.
 
-## File Pattern Triggers
+## File Watcher Triggers
 
-File pattern triggers allow you to automatically run an action when a file matching a specific pattern is uploaded or modified within a mission. This is perfect for processing pipelines, such as automatically converting new bag files or analyzing newly uploaded images.
+File watcher triggers allow you to automatically run an action when a file matching a pattern arrives in the trigger's
+mission. This is perfect for processing pipelines, such as automatically converting new bag files or analyzing newly
+uploaded images.
 
-To set up a file pattern trigger:
+To set up a file watcher trigger:
 
-1. From your action's settings, go to the **Triggers** tab.
-2. Click **New Trigger** and select **File Pattern** for the Trigger Type.
-3. Enter a **glob pattern** to match files.
+1. On the **Triggers** tab of the **Actions** page, click **New Trigger**.
+2. Enter a name, pick the mission to watch and the action template, and select **File Watcher** as the Trigger Type.
+3. Enter one or more **glob patterns** (press Enter after each). A file only needs to match one of them.
 4. Click **Create Trigger**.
 
-The action will now trigger automatically whenever a matching file is uploaded to any mission the action has access to.
+The action now runs on the trigger's mission whenever a matching file is uploaded to it, copied or moved into it, or
+renamed within it. It also runs when a [new version](../files/files.md#file-versions) of a matching file becomes current,
+unless an action uploaded that version, so an action that writes to the file it was started for does not start itself
+again. Files in other missions do not start the trigger; create one trigger per mission you want to watch.
+At least one pattern is required; use `*` to match every file.
+The action gets the UUID of the file in `KLEINKRAM_FILE_UUID` (see
+[Environment Variables](write-actions.md#environment-variables)).
 
 ### Glob Pattern Examples
 
@@ -86,5 +100,25 @@ Kleinkram flattens all uploaded files, meaning **filenames do not contain folder
 | `mission-10-?.mcap` | Matches files like `mission-10-A.mcap` or `mission-10-1.mcap` using the `?` single-character wildcard. |
 
 ::: tip
-You can use `*` to match any character sequence and `?` to match a single character.
+Patterns use [minimatch](https://github.com/isaacs/minimatch) syntax: `*` matches any character sequence, `?` a single
+character, `{bag,mcap}` one of several alternatives and `[0-9]` one character from a set. Patterns also match files
+whose name starts with a dot.
 :::
+
+## Automatic MCAP Recovery
+
+When an `.mcap` file is marked [_Corrupted_](../files/files.md#file-states), for example because the recording was cut
+off, Kleinkram can start the `recover-mcap` system action on it. The action runs `mcap doctor` and `mcap recover`, and
+uploads what it could read as a [new version](../files/files.md#file-versions) of the same file. If the recovered
+version can be read, it becomes current. The corrupted version stays in the **Versions** tab and is marked
+[**Keep forever**](../files/files.md#file-versions), so the original recording is never deleted automatically. Delete
+it by hand once you no longer need it.
+
+- The recovery is on by default. Turn it off with **Recover corrupted MCAP files** when creating or editing a project.
+- It runs with the access rights of whoever created the project, or of whoever turned the setting on.
+- Only the current version of a file starts it, and versions an action uploaded never do, so a recovery that produces
+  another broken file does not run again by itself.
+- On the page of a corrupted `.mcap` file, **Try to recover** starts the same action by hand, also in projects with the
+  automatic recovery turned off. This needs write access to the file.
+
+The recovery is not listed on the **Triggers** tab and cannot be changed there.

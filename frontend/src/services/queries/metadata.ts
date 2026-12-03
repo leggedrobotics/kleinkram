@@ -42,3 +42,13 @@ export const getFilteredMetadataTypes = async (
     }
     return response.data;
 };
+
+/** All metadata fields of one project. */
+export const getProjectMetadataTypes = async (
+    projectUUID: string,
+): Promise<MetadataTypeDto[]> => {
+    const response = await axios.get<MetadataTypeDto[]>(
+        `/projects/${projectUUID}/metadata-types`,
+    );
+    return response.data;
+};

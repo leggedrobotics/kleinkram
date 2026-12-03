@@ -1,5 +1,6 @@
 import { ActionEntity, environment } from '@kleinkram/backend-common';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
+import { resolveExternalS3Endpoint } from '@kleinkram/backend-common/modules/storage/storage-config.factory';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
 import {
@@ -86,7 +87,10 @@ export class ContainerLifecycleService {
             KLEINKRAM_MISSION_UUID: action.mission.uuid,
             KLEINKRAM_ACTION_UUID: action.uuid,
             KLEINKRAM_API_ENDPOINT: environment.BACKEND_URL,
-            KLEINKRAM_S3_ENDPOINT: `https://${environment.S3_ENDPOINT}${environment.DEV ? ':9000' : ''}`,
+            KLEINKRAM_S3_ENDPOINT: resolveExternalS3Endpoint(),
+            ...(action.fileUuid
+                ? { KLEINKRAM_FILE_UUID: action.fileUuid }
+                : {}),
         };
 
         // Single-file script actions carry their code in the scripts bucket

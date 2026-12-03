@@ -1,5 +1,14 @@
 <template>
-    <title-section title="Action Details">
+    <PageErrorState
+        v-if="loadError"
+        :error="loadError"
+        resource="action"
+        :back-to="{ name: 'ActionPageTabsChild', params: { tab: 'runs' } }"
+        back-label="All executions"
+        :is-retrying="isRefetching"
+        :retry="refetch"
+    />
+    <title-section v-else title="Action Details">
         <template #tabs>
             <q-tabs
                 v-model="tab"
@@ -114,25 +123,8 @@
         <q-spinner color="primary" size="3em" />
     </div>
 
-    <div v-else-if="!action" class="flex flex-center column q-pa-lg text-grey">
-        <q-icon name="sym_o_error" size="4em" class="q-mb-md" />
-        <div class="text-h6">Action not found</div>
-        <div class="q-mt-md">
-            <q-btn
-                color="primary"
-                label="Reload"
-                icon="sym_o_refresh"
-                unelevated
-                @click="handleRefetch"
-            />
-        </div>
-        <div v-if="error" class="text-caption text-negative q-mt-sm">
-            {{ error.message }}
-        </div>
-    </div>
-
     <q-tab-panels
-        v-else
+        v-else-if="!loadError"
         v-model="tab"
         class="q-mt-lg"
         style="background: transparent"
@@ -343,11 +335,12 @@
                 kleinkram CLI during the execution of the action.
             </p>
 
-            <FileHistory
+            <h2 v-if="fileEvents" class="text-h5 q-mb-sm text-grey-9">Files</h2>
+            <AuditLog
                 v-if="fileEvents"
                 :events="fileEvents"
                 class="q-mb-md"
-                hide-action-attribution
+                hide-action
             />
 
             <h2 class="text-h5 q-mb-sm text-grey-9">Called Endpoints</h2>
@@ -386,8 +379,9 @@ import ActionDetailsResourcesTab from 'components/actions/action-details-resourc
 import ActionDetailsScriptTab from 'components/actions/action-details-script-tab.vue';
 import ActionDetailsTemplateTab from 'components/actions/action-details-template-tab.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
+import PageErrorState from 'components/common/page-error-state.vue';
 import InfoBanner from 'components/info-banner.vue';
-import FileHistory from 'components/inspect-file/file-history.vue';
+import AuditLog from 'components/inspect-file/audit-log.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
@@ -419,12 +413,14 @@ const {
     data: action,
     isLoading,
     error,
+    isRefetching,
     refetch,
 } = useActionDetails(computed(() => $route.params.id as string));
 
-const handleRefetch = () => {
-    void refetch();
-};
+/** A failed refresh keeps the action on screen, only a failed load does not. */
+const loadError = computed(() =>
+    action.value === undefined ? error.value : null,
+);
 
 const logsLimit = ref(100);
 const totalLogsCount = ref(0);

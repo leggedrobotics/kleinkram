@@ -3,6 +3,10 @@ import {
     FileEntity,
     MissionEntity,
 } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { AccessGroupRights, FileType, KeyTypes } from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
@@ -153,8 +157,9 @@ describe('Comprehensive API Query Parameters Tests', () => {
         );
 
         const fileRepository = database.getRepository(FileEntity);
-        await fileRepository.save(
-            fileRepository.create({
+        await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename: 'small.bag',
                 mission: { uuid: missionUuid },
                 creator: { uuid: user.uuid },
@@ -163,8 +168,9 @@ describe('Comprehensive API Query Parameters Tests', () => {
                 size: 1024,
             }),
         );
-        await fileRepository.save(
-            fileRepository.create({
+        await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename: 'big.bag',
                 mission: { uuid: biggerMissionUuid },
                 creator: { uuid: user.uuid },

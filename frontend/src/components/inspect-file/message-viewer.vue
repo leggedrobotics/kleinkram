@@ -27,17 +27,6 @@
                         keep the preview responsive.
                     </q-tooltip>
                 </q-badge>
-                <q-badge
-                    color="orange-7"
-                    text-color="white"
-                    label="BETA"
-                    class="text-weight-bold cursor-help"
-                    style="font-size: 10px; padding: 2px 6px"
-                >
-                    <q-tooltip>
-                        Preview functionality is currently in beta.
-                    </q-tooltip>
-                </q-badge>
             </div>
         </div>
 
@@ -100,8 +89,10 @@
                 :is-loading="isLoading"
                 :sample-stride="sampleStride ?? 1"
                 :can-refine="canRefine ?? false"
+                :topic-message-count="topicMessageCount ?? 0"
                 @load-required="loadRequired"
                 @load-more="loadMore"
+                @load-window="loadWindow"
                 @pause-preview="emitPausePreview"
             />
         </div>
@@ -144,9 +135,16 @@ const properties = defineProps<{
     sampleStride?: number;
     /** Whether a sampled topic can be refined with more messages */
     canRefine?: boolean;
+    /** Messages of the topic in the recording, loaded or not */
+    topicMessageCount?: number;
 }>();
 
-const emit = defineEmits(['load-more', 'load-required', 'pause-preview']);
+const emit = defineEmits([
+    'load-more',
+    'load-required',
+    'pause-preview',
+    'load-window',
+]);
 
 const hasData = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -196,6 +194,15 @@ const loadMore = (): void => {
     emit('load-more');
 };
 
+const loadWindow = (
+    from: bigint,
+    until: bigint,
+    playhead: bigint,
+    onFailed: () => void,
+): void => {
+    emit('load-window', from, until, playhead, onFailed);
+};
+
 const emitPausePreview = (): void => {
     emit('pause-preview');
 };
@@ -207,7 +214,7 @@ const emitPausePreview = (): void => {
 }
 
 @media (max-width: 599px) {
-    /* Topic name, type badge, sampling badge and BETA wrap onto their own
+    /* Topic name, type badge and sampling badge wrap onto their own
        lines instead of pushing each other out of the viewport */
     .message-viewer__header {
         flex-wrap: wrap;

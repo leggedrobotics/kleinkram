@@ -1,5 +1,10 @@
+import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { FileSource, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
-import { IsNoValidUUID, IsValidFileName } from '@kleinkram/validation';
+import {
+    IsNoValidUUID,
+    IsValidFileName,
+    NormalizeUuid,
+} from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     ArrayMaxSize,
@@ -31,6 +36,7 @@ export class TemporaryAccessRequestDto {
         description:
             'UUID of the mission for which to generate temporary access',
     })
+    @NormalizeUuid()
     missionUUID!: string;
 
     @IsEnum(FileSource)
@@ -55,4 +61,14 @@ export class TemporaryAccessRequestDto {
         maxItems: MAX_FILES_PER_UPLOAD_REQUEST,
     })
     fileSizes?: number[];
+
+    @IsOptionalStrictBoolean()
+    @ApiProperty({
+        description:
+            'Upload the files as a new version of the existing files with the ' +
+            'same name instead of rejecting them as duplicates',
+        required: false,
+        default: false,
+    })
+    newVersion?: boolean;
 }

@@ -5,7 +5,9 @@
     >
         <q-separator />
 
+        <!-- a trail of only the current page repeats its title: no bar then -->
         <div
+            v-if="hasPath"
             class="height-xl flex column justify-center scroll-x-nowrap"
             style="padding: 0 var(--page-gutter)"
         >
@@ -68,13 +70,20 @@
                 </template>
             </q-breadcrumbs>
         </div>
-        <q-separator v-if="resolvedCrumbs?.length >= 1" />
+        <!--
+            Pages without crumbs (e.g. the dashboard) blend into the header. The
+            dev warning banner sits right below the header though, so keep the
+            separator there: otherwise the content shifts by its height when
+            switching between pages with and without crumbs.
+        -->
+        <q-separator v-if="hasPath || isDevInstance" />
     </div>
 </template>
 
 <script setup lang="ts">
 import { AccessGroupType } from '@kleinkram/shared';
 import { useQuasar } from 'quasar';
+import { isDevInstance } from 'src/components/banner/dev-instance';
 import { useCrumbs } from 'src/hooks/crumbs';
 import {
     useAccessGroup,
@@ -101,14 +110,42 @@ const missionUuid = useMissionUUID();
 const fileUuid = useFileUUID();
 const genericUuid = useUUID();
 
-const { data: project } = useProjectQuery(projectUuid);
-const { data: mission } = useMission(missionUuid);
-const { data: file } = useFile(fileUuid);
-const { data: accessGroup } = useAccessGroup(genericUuid);
+const { data: project, isError: isProjectError } = useProjectQuery(projectUuid);
+const { data: mission, isError: isMissionError } = useMission(missionUuid);
+const { data: file, isError: isFileError } = useFile(fileUuid);
+const { data: accessGroup, isError: isAccessGroupError } =
+    useAccessGroup(genericUuid);
+
+/**
+ * Placeholders whose data could not be loaded. Their crumb would wait for a
+ * name forever; the page says what went wrong instead.
+ */
+const failedPlaceholders = computed(() => {
+    const failed: string[] = [];
+    if (isProjectError.value && !project.value) failed.push(':project_name');
+    if (isMissionError.value && !mission.value) failed.push(':mission_name');
+    if (isFileError.value && !file.value) failed.push(':file_name');
+    if (isAccessGroupError.value && !accessGroup.value)
+        failed.push(':group_type', ':access_group_name');
+    return failed;
+});
+
+/** The index of the first crumb that names something that failed to load. */
+const firstFailedIndex = computed(() =>
+    crumbs.value.findIndex((crumb) =>
+        failedPlaceholders.value.some((placeholder) =>
+            crumb.displayName.includes(placeholder),
+        ),
+    ),
+);
 
 const resolvedCrumbs = computed(() => {
     const tab = route.params.tab as string | undefined;
-    const tabName = tab === 'runs' ? 'Executions' : 'Templates';
+    const TAB_NAMES: Record<string, string> = {
+        runs: 'Executions',
+        triggers: 'Triggers',
+    };
+    const tabName = TAB_NAMES[tab ?? ''] ?? 'Templates';
     const accessGroupsTab = route.query.tab === 'users' ? 'Users' : 'Groups';
 
     let _crumbs = crumbs.value.map((crumb: PageBreadCrumb) => {
@@ -140,6 +177,10 @@ const resolvedCrumbs = computed(() => {
         } as PageBreadCrumb;
     });
 
+    // keep only the way back to what could be loaded
+    if (firstFailedIndex.value !== -1)
+        _crumbs = _crumbs.slice(0, firstFailedIndex.value);
+
     // remove crumbs with undefined values in to
     const firstUndefinedIndex = _crumbs.findIndex((crumb: PageBreadCrumb) =>
         crumb.to?.includes('undefined'),
@@ -149,9 +190,10 @@ const resolvedCrumbs = computed(() => {
             ? _crumbs
             : _crumbs.slice(0, firstUndefinedIndex);
 
-    // remove link of crumb if it is the only crumb
+    // remove link of crumb if it is the only crumb, unless it is the way back
+    // from a page that failed to load
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (_crumbs?.length === 1) {
+    if (_crumbs?.length === 1 && firstFailedIndex.value === -1) {
         // @ts-ignore
         _crumbs[0].to = undefined;
     }
@@ -166,6 +208,9 @@ const displayCrumbs = computed(() => {
         return _crumbs;
     }
 
+    // after a failed load the trail ends with the way back
+    if (firstFailedIndex.value !== -1) return _crumbs.slice(-1);
+
     if (_crumbs.length >= 2) {
         return [_crumbs.at(-2)];
     }
@@ -176,6 +221,16 @@ const displayCrumbs = computed(() => {
 const isClickable = (crumb: PageBreadCrumb): boolean => {
     return crumb.to !== undefined;
 };
+
+/**
+ * whether the trail leads somewhere, i.e. has more than the current page, or
+ * back from a page that failed to load
+ */
+const hasPath = computed(
+    () =>
+        resolvedCrumbs.value.length > 1 ||
+        (firstFailedIndex.value !== -1 && resolvedCrumbs.value.length > 0),
+);
 </script>
 
 <style lang="scss" scoped>

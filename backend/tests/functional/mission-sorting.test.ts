@@ -3,13 +3,17 @@ import {
     MetadataEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { DataType, FileType, UserRole } from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
-    createMetadataTypeUsingPost,
     createMissionUsingPost,
     createProjectUsingPost,
     getAuthHeaders,
+    getProjectMetadataTypeUuid,
 } from '../utils/api-calls';
 import {
     database,
@@ -37,25 +41,21 @@ const setup = async (): Promise<Fixture> => {
     );
     const user = await getUserFromDatabase(userUuid);
 
-    const requiredTypeUuids = [
-        await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'required_a' },
-            user,
-        ),
-        await createMetadataTypeUsingPost(
-            { type: DataType.STRING, name: 'required_b' },
-            user,
-        ),
-    ];
-
     const projectUuid = await createProjectUsingPost(
         {
             name: 'mission_sorting_project',
             description: 'missions to sort',
-            requiredMetadataTypes: requiredTypeUuids,
+            metadataTypes: [
+                { type: DataType.STRING, name: 'required_a', required: true },
+                { type: DataType.STRING, name: 'required_b', required: true },
+            ],
         },
         user,
     );
+    const requiredTypeUuids = [
+        await getProjectMetadataTypeUuid(projectUuid, 'required_a', user),
+        await getProjectMetadataTypeUuid(projectUuid, 'required_b', user),
+    ];
 
     const [empty, partial, complete] = [
         await createMissionUsingPost(
@@ -93,8 +93,9 @@ const setup = async (): Promise<Fixture> => {
         [partial, 'small_2.bag', 100],
         [complete, 'big.bag', 1000],
     ] as const) {
-        await fileRepository.save(
-            fileRepository.create({
+        await insertFile(
+            fileRepository.manager,
+            buildFile({
                 filename,
                 mission: { uuid: missionUuid },
                 creator: { uuid: user.uuid },

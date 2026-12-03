@@ -54,7 +54,8 @@ export class StorageAuthService {
                         's3:AbortMultipartUpload',
                         's3:ListMultipartUploadParts',
                     ],
-                    Resource: [`arn:aws:s3:::${bucketName}/${filename}*`],
+                    // this one object, nothing that shares its prefix
+                    Resource: [`arn:aws:s3:::${bucketName}/${filename}`],
                 },
             ],
         };

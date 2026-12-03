@@ -1,6 +1,7 @@
 name: Build Sample Actions
 
-# Builds the example action images (rslethz/action:<action>-<tag>).
+# Builds the example action images and the system actions the platform runs
+# itself (system-actions/, e.g. recover-mcap) as rslethz/action:<action>-<tag>.
 #
 # The images install the kleinkram CLI from a wheel built from the same commit,
 # never from PyPI. Installing a version that was published seconds earlier
@@ -26,11 +27,13 @@ on:
             - dev
         paths:
             - 'examples/kleinkram-actions/**'
+            - 'system-actions/**'
             - '.github/workflows/build-sample-actions.yml'
     # Build-only check: PR refs never push images.
     pull_request:
         paths:
             - 'examples/kleinkram-actions/**'
+            - 'system-actions/**'
             - '.github/workflows/build-sample-actions.yml'
             - '.github/workflows/update-pypi.yml'
             - '.github/scripts/release.py'
@@ -96,7 +99,12 @@ jobs:
                         python-template,
                         gpu-example,
                         script-runner,
+                        recover-mcap,
                     ]
+                include:
+                    # every other action lives in examples/kleinkram-actions/
+                    - action: recover-mcap
+                      context: system-actions/recover-mcap
         # A push touching both cli/ and examples/ starts this twice; don't let
         # the two runs push the same tag at the same time.
         concurrency:
@@ -141,7 +149,7 @@ jobs:
             - name: Build and push
               uses: docker/build-push-action@v7
               with:
-                  context: examples/kleinkram-actions/${{ matrix.action }}
+                  context: ${{ matrix.context || format('examples/kleinkram-actions/{0}', matrix.action) }}
                   # Overrides the empty `kleinkram-wheel` stage in the Dockerfile.
                   build-contexts: |
                       kleinkram-wheel=${{ runner.temp }}/kleinkram-wheel

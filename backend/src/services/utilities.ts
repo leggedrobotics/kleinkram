@@ -138,8 +138,9 @@ const metadataMatchesKeyValuePair = (
     });
 
     return new Brackets((qb) => {
-        qb.andWhere(`metadataType.name = :key_${tok}`, {
-            [`key_${tok}`]: key,
+        // field names are unique per project ignoring case, so match the same
+        qb.andWhere(`lower(metadataType.name) = :key_${tok}`, {
+            [`key_${tok}`]: key.toLowerCase(),
         }).andWhere(valueBracket);
     });
 };
@@ -215,8 +216,13 @@ export const addFileStats = (
         }, 'fileCount')
         .addSelect((subQuery) => {
             return subQuery
-                .select('COALESCE(SUM(file.size), 0)', 'sum')
+                .select('COALESCE(SUM(version.size), 0)', 'sum')
                 .from('file_entity', 'file')
+                .leftJoin(
+                    'file_version_entity',
+                    'version',
+                    'version.uuid = file."activeVersionUuid" AND version."deletedAt" IS NULL',
+                )
                 .where('file."missionUuid" = mission.uuid');
         }, 'fileSize');
 

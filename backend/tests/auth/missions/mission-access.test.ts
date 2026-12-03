@@ -1,4 +1,8 @@
 import { FileEntity, UserEntity } from '@kleinkram/backend-common';
+import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { AccessGroupRights, DataType, FileType } from '@kleinkram/shared';
 import {
     createMetadataTypeUsingPost,
@@ -19,7 +23,7 @@ async function createTestFile(
     creator: UserEntity,
 ): Promise<FileEntity> {
     const fileRepo = database.getRepository(FileEntity);
-    const file = fileRepo.create({
+    const file = buildFile({
         filename,
         mission: { uuid: missionUuid },
         creator: { uuid: creator.uuid },
@@ -27,7 +31,7 @@ async function createTestFile(
         type: FileType.BAG,
         size: 1024,
     });
-    return await fileRepo.save(file);
+    return await insertFile(fileRepo.manager, file);
 }
 
 /**
@@ -760,10 +764,15 @@ describe('Verify Mission Level User Access', () => {
             'user',
         );
 
-        const { missionUuid } = await setupProjectWithAccess(
+        const { missionUuid, projectUuid } = await setupProjectWithAccess(
             creator,
             writeUser,
             AccessGroupRights.WRITE,
+        );
+        const metadataTypeUuid = await createMetadataTypeUsingPost(
+            { type: DataType.STRING, name: 'edit_metadata_type' },
+            creator,
+            projectUuid,
         );
 
         const headers = new HeaderCreator(writeUser);
@@ -774,15 +783,7 @@ describe('Verify Mission Level User Access', () => {
                 method: 'POST',
                 headers: headers.getHeaders(),
                 body: JSON.stringify({
-                    metadata: {
-                        [await createMetadataTypeUsingPost(
-                            {
-                                type: DataType.STRING,
-                                name: 'edit_metadata_type',
-                            },
-                            creator,
-                        )]: 'test_value',
-                    },
+                    metadata: { [metadataTypeUuid]: 'test_value' },
                 }),
             },
         );

@@ -1,6 +1,7 @@
 import { ProjectQueryDto } from '@api-dto/project/project-query.dto';
 import {
     IsRecordStringString,
+    NormalizeUuid,
     TransformToBoolean,
 } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
@@ -24,6 +25,7 @@ export class MissionQueryDto extends ProjectQueryDto {
     @ArrayNotEmpty()
     @IsUUID('4', { each: true })
     @ApiProperty({ required: false })
+    @NormalizeUuid()
     missionUuids?: string[];
 
     @IsOptional()
@@ -53,6 +55,7 @@ export class MissionQueryDto extends ProjectQueryDto {
     @IsOptional()
     @IsUUID('4')
     @ApiProperty({ required: false, description: 'Project UUID to filter by' })
+    @NormalizeUuid()
     projectUuid?: string;
 
     @IsOptional()
@@ -61,6 +64,7 @@ export class MissionQueryDto extends ProjectQueryDto {
         required: false,
         description: 'Backwards-compatible Project UUID',
     })
+    @NormalizeUuid()
     uuid?: string;
 
     @IsOptional()

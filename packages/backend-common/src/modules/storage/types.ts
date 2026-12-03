@@ -67,7 +67,22 @@ export interface IStorageBucket {
         metaData?: Record<string, string>,
     ): Promise<void>;
 
+    /** Stores an object from memory, for content the server has at hand. */
+    uploadContent(objectName: string, content: Buffer): Promise<void>;
+
     deleteFile(objectName: string): Promise<void>;
+
+    /**
+     * Copies an object inside the bucket without downloading it. Tags are not
+     * copied, set them on the copy with `addTags`.
+     */
+    copyFile(sourceObjectName: string, targetObjectName: string): Promise<void>;
+
+    /**
+     * Moves an object inside the bucket without downloading it. Replaces an
+     * object of the target name.
+     */
+    moveFile(sourceObjectName: string, targetObjectName: string): Promise<void>;
 
     getTags(objectName: string): Promise<Record<string, string>>;
 

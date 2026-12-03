@@ -1,6 +1,7 @@
 <template>
-    <q-table
+    <app-table
         v-model:pagination="pagination"
+        table-id="api-keys"
         flat
         :bordered="!$q.screen.xs"
         :rows="apiKeys"
@@ -10,7 +11,6 @@
         wrap-cells
         separator="none"
         :grid="$q.screen.xs"
-        :rows-per-page-options="[10, 20, 50]"
         :loading="isLoading"
         class="api-key-table"
         @request="onRequest"
@@ -145,12 +145,13 @@
         <template #loading>
             <q-inner-loading showing color="primary" />
         </template>
-    </q-table>
+    </app-table>
 </template>
 
 <script setup lang="ts">
 import type { ApiKeyMetadataDto } from '@kleinkram/api-dto/types/user/api-key-metadata.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
+import AppTable from 'components/common/app-table.vue';
 import type { QTableColumn } from 'quasar';
 import { useQuasar } from 'quasar';
 import { useMyApiKeys } from 'src/hooks/query-hooks';

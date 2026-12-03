@@ -1,18 +1,20 @@
 <template>
-    <q-icon
-        :name="icon"
-        class="q-mr-sm bg-grey-3 p-1 rounded-circle"
-        size="20px"
-        style="padding: 6px; border-radius: 50%"
+    <UserAvatar
+        class="q-mr-sm"
+        :avatar-url="type === AccessGroupType.PRIMARY ? avatarUrl : null"
+        :icon="icon"
     />
 </template>
 
 <script setup lang="ts">
 import { AccessGroupType } from '@kleinkram/shared';
+import UserAvatar from 'components/common/user-avatar.vue';
 import { computed } from 'vue';
 
 const properties = defineProps<{
     type: AccessGroupType;
+    /** Profile picture of the user of a primary group; else the icon shows */
+    avatarUrl?: string | null;
 }>();
 
 const icon = computed(() => {

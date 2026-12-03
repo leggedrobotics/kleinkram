@@ -26,6 +26,9 @@ Development environments (e.g., `docker compose up --build --watch`) run with `s
 
 When your changes are ready for review or deployment, generate a migration file.
 
+Also update the [database schema page](../application-structure/database-schema.md), which is generated from the
+entities: run `pnpm --filter kleinkram-docs run gen:entities` from the repository root and commit the result.
+
 ### Recommended: Clean Generation
 
 Generate migrations against a pristine state to prevent local database drift from polluting your migration history. This uses a temporary Docker container to compare your entities against the existing migrations.
@@ -37,7 +40,7 @@ pnpm run migration:generate:clean add-user-profile
 
 ### CI Enforcement
 
-Robust pipelines require valid migrations. Our CI runs a check on every PR to `main` that verifies:
+Robust pipelines require valid migrations. Our CI runs a check on every PR to `main` and `dev` that verifies:
 
 1. All migrations are generated.
 2. Current entities match the migration state.
@@ -111,7 +114,32 @@ pnpm run typeorm migration:revert -d migration/prod/migration.config.ts
 
 ::: warning Enum migrations
 Migrations that add a value to a Postgres enum (for example new `FileState` or `ActionState` values) can only be reverted while no row uses the new value; otherwise the `down()` cast fails. See [#2367](https://github.com/leggedrobotics/kleinkram/issues/2367).
+
+A value added with `ALTER TYPE ... ADD VALUE` cannot be used before the transaction commits, and all pending migrations run in one transaction. If a migration also writes rows with the new value, recreate the enum instead (rename the old type, create the new one, cast the column, drop the old type), as `AddPublicAccessGroup1790176718482` and `AutoRecoverMcap1796300000000` do.
 :::
+
+## Notes on Individual Migrations
+
+### Project-Scoped Metadata Types (`1796400000000`)
+
+`1796400000000-project-scoped-metadata-types.ts` makes every metadata type belong to one project
+([#853](https://github.com/leggedrobotics/kleinkram/issues/853),
+[#1395](https://github.com/leggedrobotics/kleinkram/issues/1395)). It adds `metadata_type.projectUuid` (not null,
+`ON DELETE CASCADE`) and `metadata_type.required`, and drops the join table `metadata_type_projects_project`.
+
+- Each global type is split into one row per project that uses it, that is, has values for it or required it.
+- The project with the most values keeps the original row and its UUID, so links and scripts that use the UUID keep
+  working for the largest user. Every other project gets a copy with a new UUID, and its values are moved to the copy.
+- `required` is taken from the old join table. Types that no project uses are deleted.
+- Names are unique per project ignoring case (`IDX_metadata_type_project_lower_name` on
+  `("projectUuid", lower(name))`). If two types whose names differ only in case end up in the same project, the one
+  with fewer values there is renamed to `<name> (<datatype>, <first 8 characters of the UUID>)`, e.g.
+  `Robot (string, 3f2a9c1b)`, instead of failing the deploy.
+- `down` restores the global model and the join table, but keeps the copies: they can't be merged back without losing
+  which value belonged to which copy.
+
+The migration was tested (up, down and a case clash) on a local database with mock data. Deploy it together with the backend that
+rejects clients older than 0.67.0.
 
 ## Release Checklist
 

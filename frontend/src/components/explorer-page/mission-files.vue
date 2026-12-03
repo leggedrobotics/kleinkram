@@ -118,6 +118,17 @@
                     :files="selectedFiles"
                 />
                 <q-btn
+                    v-if="isPreviewEnabled && previewableFiles.length > 0"
+                    flat
+                    dense
+                    padding="6px"
+                    icon="sym_o_monitor_heart"
+                    color="white"
+                    @click="previewCallback"
+                >
+                    Preview
+                </q-btn>
+                <q-btn
                     flat
                     dense
                     padding="6px"
@@ -187,6 +198,7 @@ import { Notify, useQuasar } from 'quasar';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
 import { KEYWORDS, useFilterParser } from 'src/composables/use-filter-parser';
+import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import {
     DEFAULT_MISSION_STATE,
     useMissionFileFilter,
@@ -198,7 +210,6 @@ import CreateFileDialog from 'src/dialogs/create-file-dialog.vue';
 import {
     canCreateInMission,
     canModifyFiles,
-    registerNoPermissionErrorHandler,
     useHandler,
     useMission,
     usePermissionsQuery,
@@ -208,6 +219,7 @@ import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { _downloadFiles } from 'src/services/generic';
 import { deleteFiles } from 'src/services/mutations/file';
 import { computed, inject, onMounted, Ref, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 const uploads = inject<Ref<FileUploadDto[]>>('uploads');
 
@@ -241,34 +253,8 @@ const canUploadFiles = computed(() =>
  */
 const isMobile = computed(() => $q.screen.lt.md);
 
-const {
-    data: missionData,
-    isLoadingError,
-    error: missionError,
-} = useMission(
-    missionUuid,
-    (error: unknown) => {
-        const errorMessage =
-            (error as { response?: { data?: { message?: string } } }).response
-                ?.data?.message ?? 'Unknown error';
-
-        Notify.create({
-            message: `Error fetching Mission: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-        handler.value.setMissionUUID(undefined);
-        return false;
-    },
-    200,
-);
-registerNoPermissionErrorHandler(
-    isLoadingError,
-    missionUuid,
-    'mission',
-    missionError,
-);
+// The page shows why the mission could not be loaded.
+const { data: missionData } = useMission(missionUuid);
 
 // --- Filter Logic ---
 const missionFileFilter = useMissionFileFilter();
@@ -405,6 +391,9 @@ watch(
 );
 
 // --- Selection Logic ---
+const $router = useRouter();
+const $route = useRoute();
+
 const selectedFiles: Ref<FileWithTopicDto[]> = ref([]);
 
 watch(
@@ -422,7 +411,7 @@ watch(
     { deep: true },
 );
 
-const { mutate: _deleteFiles } = useMutation({
+const { mutateAsync: _deleteFiles } = useMutation({
     mutationFn: (update: { fileUUIDs: string[]; missionUUID: string }) =>
         deleteFiles(update.fileUUIDs, update.missionUUID),
     onSuccess: async () => {
@@ -436,57 +425,54 @@ const { mutate: _deleteFiles } = useMutation({
         selectedFiles.value = [];
         await Promise.resolve();
     },
-    onError: (error: unknown) => {
-        const errorMessage =
-            (
-                error as {
-                    response?: { data?: { message?: string } };
-                }
-            ).response?.data?.message ?? '';
-
-        Notify.create({
-            message: `Error deleting files: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    },
 });
 
 const deleteFilesCallback = (): void => {
-    if (selectedFiles.value.length === 1) {
-        $q.dialog({
-            component: ConfirmDeleteFileDialog,
-            componentProps: {
-                filename: selectedFiles.value.map((file) => file.filename)[0],
-            },
-        }).onOk(() => {
-            const fileUUIDs = selectedFiles.value.map((file) => file.uuid);
-            _deleteFiles({
-                fileUUIDs,
-                missionUUID: missionUuid.value ?? '',
-            });
-            deselect();
+    const files = [...selectedFiles.value];
+    // the dialog runs the delete and shows a failure itself, staying open
+    const action = (): Promise<unknown> =>
+        _deleteFiles({
+            fileUUIDs: files.map((file) => file.uuid),
+            missionUUID: missionUuid.value ?? '',
         });
-    } else {
-        $q.dialog({
-            component: ConfirmDeleteDialog,
-            componentProps: {
-                filenames: selectedFiles.value.map((file) => file.filename),
-            },
-        }).onOk(() => {
-            const fileUUIDs = selectedFiles.value.map((file) => file.uuid);
-            _deleteFiles({
-                fileUUIDs,
-                missionUUID: missionUuid.value ?? '',
-            });
-            deselect();
-        });
-    }
+    $q.dialog(
+        files.length === 1
+            ? {
+                  component: ConfirmDeleteFileDialog,
+                  componentProps: { filename: files[0]?.filename, action },
+              }
+            : {
+                  component: ConfirmDeleteDialog,
+                  componentProps: {
+                      filenames: files.map((file) => file.filename),
+                      action,
+                  },
+              },
+    ).onOk(() => {
+        deselect();
+    });
 };
 
 const deselect = (): void => {
     selectedFiles.value = [];
+};
+
+const { isEnabled: isPreviewEnabled } =
+    useFoxglovePreviewEnabled(useMissionUUID());
+
+const previewableFiles = computed(() =>
+    selectedFiles.value.filter(
+        (file) => file.type === FileType.MCAP || file.type === FileType.BAG,
+    ),
+);
+
+const previewCallback = (): void => {
+    void $router.push({
+        params: { ...$route.params, tab: 'preview' },
+        query: {
+            files: previewableFiles.value.map((file) => file.uuid).join(','),
+        },
+    });
 };
 
 const downloadCallback = async (): Promise<void> => {

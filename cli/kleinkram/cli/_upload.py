@@ -20,12 +20,12 @@ from kleinkram.cli._exit_codes import print_errors_only
 from kleinkram.cli._file_expansion import expand_file_args
 from kleinkram.cli._file_validator import FileValidator
 from kleinkram.cli._file_validator import _report_skipped_files
-from kleinkram.cli._file_validator import supported_suffixes
 from kleinkram.cli._progress import run_interruptible
 from kleinkram.cli._progress import transfer_progress
 from kleinkram.config import get_shared_state
 from kleinkram.errors import MissionNotFound
 from kleinkram.printing import print_upload_plan
+from kleinkram.utils import SUPPORT_FILE_TYPES
 from kleinkram.utils import format_bytes
 from kleinkram.utils import load_metadata
 from kleinkram.utils import split_args
@@ -89,7 +89,7 @@ def _report_existing_files(result: UploadResult) -> None:
         for path in result.conflicts:
             typer.echo(f"  {path}", err=True)
         typer.echo(
-            "Rename the local file(s), or delete the file(s) in the mission (`klein file delete`) and upload again.",
+            "Upload them as new versions with --new-version, or rename the local file(s) and upload again.",
             err=True,
         )
     if result.unchecked:
@@ -132,8 +132,12 @@ def upload(
         "-r",
         help="include all supported files in the given directories and their subdirectories",
     ),
-    experimental_datatypes: bool = typer.Option(False, help="allow experimental datatypes (yaml, svo2, db3, tum)"),
     ignore_missing_metadata: bool = typer.Option(False, help="ignore missing required metadata"),
+    new_version: bool = typer.Option(
+        False,
+        "--new-version",
+        help="upload files that exist with different content as a new version instead of skipping them",
+    ),
     dry_run: bool = typer.Option(
         False,
         "--dry-run",
@@ -147,14 +151,11 @@ def upload(
         )
         ignore_missing_metadata = ignore_missing_tags
 
-    original_file_paths = expand_file_args(
-        files, recursive=recursive, suffixes=supported_suffixes(experimental_datatypes=experimental_datatypes)
-    )
+    original_file_paths = expand_file_args(files, recursive=recursive, suffixes=SUPPORT_FILE_TYPES)
     mission_query = _build_mission_query(mission, project)
 
     validator = FileValidator(
         skip=skip,
-        experimental_datatypes=experimental_datatypes,
         fix_filenames=fix_filenames,
     )
 
@@ -175,6 +176,8 @@ def upload(
             create=create,
             fix_filenames=fix_filenames,
             metadata=load_metadata(Path(metadata)) if metadata else None,
+            ignore_missing_metadata=ignore_missing_metadata,
+            new_version=new_version,
         )
         print_upload_plan(plan, pprint=verbose)
         return
@@ -191,6 +194,7 @@ def upload(
                         fix_filenames=fix_filenames,
                         metadata=load_metadata(Path(metadata)) if metadata else None,
                         ignore_missing_metadata=ignore_missing_metadata,
+                        new_version=new_version,
                         on_overall_progress_cb=cbs.on_overall_progress,
                         on_file_start_cb=cbs.on_file_start,
                         on_file_progress_cb=cbs.on_file_progress,
@@ -234,6 +238,7 @@ def upload(
                     fix_filenames=fix_filenames,
                     metadata=load_metadata(Path(metadata)) if metadata else None,
                     ignore_missing_metadata=ignore_missing_metadata,
+                    new_version=new_version,
                     on_message_cb=print_errors_only,
                 )
             )

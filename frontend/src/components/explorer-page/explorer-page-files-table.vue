@@ -60,13 +60,13 @@
         />
     </div>
 
-    <q-table
+    <app-table
         ref="tableRef"
         v-model:pagination="pagination"
         v-model:selected="selected"
+        table-id="files"
         flat
         bordered
-        :rows-per-page-options="[5, 10, 20, 50, 100]"
         :rows="data"
         :columns="columnLayout.columns as any"
         row-key="uuid"
@@ -129,8 +129,7 @@
                     v-for="cat in sortedCats(props.row)"
                     :key="cat.uuid"
                     :label="cat.name"
-                    :color="hashUUIDtoColor(cat.uuid)"
-                    style="color: white"
+                    :style="categoryTagStyle(cat.uuid)"
                     dense
                     clickable
                     class="q-mr-sm"
@@ -372,8 +371,7 @@
                                 v-for="cat in sortedCats(props.row)"
                                 :key="cat.uuid"
                                 :label="cat.name"
-                                :color="hashUUIDtoColor(cat.uuid)"
-                                style="color: white"
+                                :style="categoryTagStyle(cat.uuid)"
                                 dense
                                 clickable
                                 class="q-mr-xs q-ml-none"
@@ -388,7 +386,7 @@
                 </q-card>
             </div>
         </template>
-    </q-table>
+    </app-table>
 
     <div class="flex row justify-center q-mt-sm">
         <RouterLink
@@ -443,11 +441,12 @@ import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
 import MoveFileDialogOpener from 'components/button-wrapper/move-file-dialog-opener.vue';
+import AppTable from 'components/common/app-table.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import { fileColumns } from 'components/explorer-page/explorer-page-table-columns';
-import { Notify, QTable, useQuasar } from 'quasar';
+import { Notify, useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
 import {
@@ -461,10 +460,10 @@ import { formatDate, parseDate } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import {
     _downloadFile,
+    categoryTagStyle,
     getColorFileState,
     getIcon,
     getTooltip,
-    hashUUIDtoColor,
 } from 'src/services/generic';
 import { filesOfMission } from 'src/services/queries/file';
 import { TableRequest } from 'src/services/query-handler';
@@ -642,6 +641,13 @@ const {
     queryFn: () =>
         fetchFilesPage(queryHandler.value.take, queryHandler.value.skip),
     placeholderData: keepPreviousData,
+    // an upload or a copy finishes without any action on this page
+    refetchInterval: (query) =>
+        query.state.data?.data.some(
+            (file) => file.state === FileState.UPLOADING,
+        )
+            ? 5000
+            : false,
 });
 const data = computed(() => (rawData.value ? rawData.value.data : []));
 const total = computed(() => (rawData.value ? rawData.value.count : 0));

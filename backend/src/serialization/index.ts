@@ -293,7 +293,9 @@ export const projectAccessesToProjectDtos = (
                 name: project.name,
                 uuid: project.uuid,
                 rights: access.rights,
+                expirationDate: access.expirationDate ?? null,
                 autoConvert: project.autoConvert ?? false,
+                foxglovePreviewEnabled: project.foxglovePreviewEnabled,
             } as ProjectWithAccessRightsDto,
         ];
     });

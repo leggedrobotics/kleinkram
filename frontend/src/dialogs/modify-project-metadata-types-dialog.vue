@@ -1,44 +1,50 @@
 <template>
-    <base-dialog ref="dialogRef">
-        <template #title> Configure Enforced Metadata</template>
+    <base-dialog
+        ref="dialogRef"
+        v-model:error="errorMessage"
+        :busy="isPending"
+        size="lg"
+        :dirty="dirty"
+    >
+        <template #title>Metadata Fields</template>
 
         <template #content>
-            <ConfigureMetadata v-if="project" v-model:selected="selected" />
+            <ConfigureMetadata
+                v-if="project"
+                v-model:fields="fields"
+                :project-uuid="projectUUID"
+                :saved-uuids="saved.map((type) => type.uuid)"
+            />
         </template>
 
         <template #actions>
-            <ButtonGroup>
-                <CreateMetadataTypeDialogOpener>
-                    <q-btn
-                        class="button-border"
-                        flat
-                        color="primary"
-                        icon="sym_o_sell"
-                        label="Create Metadata"
-                    />
-                </CreateMetadataTypeDialogOpener>
-
-                <q-btn
-                    flat
-                    label="Save Changes"
-                    class="bg-button-primary"
-                    @click="saveAction"
-                />
-            </ButtonGroup>
+            <q-btn
+                flat
+                no-caps
+                label="Save Changes"
+                class="bg-button-primary"
+                :loading="isPending"
+                :disable="!valid"
+                @click="saveAction"
+            />
         </template>
     </base-dialog>
 </template>
+
 <script setup lang="ts">
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import CreateMetadataTypeDialogOpener from 'components/button-wrapper/dialog-opener-create-metadata-type.vue';
-import ButtonGroup from 'components/buttons/button-group.vue';
 import ConfigureMetadata from 'components/configure-metadata.vue';
 import { Notify, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
-import { updateProjectMetadataTypes } from 'src/services/mutations/project';
-import { ref, watch } from 'vue';
+import { getDialogErrorMessage } from 'src/services/error-handling';
+import {
+    draftOf,
+    MetadataFieldDraft,
+    saveProjectMetadataFields,
+} from 'src/services/mutations/metadata';
+import { computed, ref, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
@@ -47,47 +53,64 @@ const { projectUUID } = defineProps<{ projectUUID: string }>();
 const queryClient = useQueryClient();
 
 const { data: project } = useProjectQuery(projectUUID);
-const selected = ref<MetadataTypeDto[]>([]);
+const saved = computed<MetadataTypeDto[]>(
+    () => project.value?.metadataTypes ?? [],
+);
+const fields = ref<MetadataFieldDraft[]>([]);
+const errorMessage = ref('');
 
 watch(
-    () => project.value,
-    (newValue) => {
-        selected.value =
-            newValue?.requiredMetadataTypes ?? ([] as MetadataTypeDto[]);
+    saved,
+    (types) => {
+        fields.value = types.map((type) => draftOf(type));
     },
     { immediate: true },
 );
-const { mutate } = useMutation({
-    mutationFn: () => {
-        return updateProjectMetadataTypes(
-            project.value?.uuid ?? '',
-            selected.value.map((metadataType) => metadataType.uuid),
-        );
-    },
-    async onSuccess() {
+
+const dirty = computed(
+    () =>
+        JSON.stringify(fields.value) !==
+        JSON.stringify(saved.value.map((type) => draftOf(type))),
+);
+
+const valid = computed(() => {
+    const names = fields.value.map((f) => f.name.trim().toLowerCase());
+    return !names.includes('') && new Set(names).size === names.length;
+});
+
+const { mutate, isPending } = useMutation({
+    mutationFn: () =>
+        saveProjectMetadataFields(
+            projectUUID,
+            saved.value,
+            fields.value.map((f) => ({ ...f, name: f.name.trim() })),
+        ),
+    onSuccess() {
         Notify.create({
-            message: 'Enforced Metadata updated',
+            message: 'Metadata fields saved',
             color: 'positive',
             position: 'bottom',
         });
-        await queryClient.invalidateQueries({
-            predicate: (query) =>
-                query.queryKey[0] === 'project' &&
-                query.queryKey[1] === projectUUID,
-        });
+        onDialogOK();
     },
     onError(error) {
-        Notify.create({
-            message: `Error updating enforced metadata: ${error.message}`,
-            color: 'negative',
-            position: 'bottom',
+        errorMessage.value = getDialogErrorMessage(error);
+    },
+    async onSettled() {
+        // part of a save may have gone through
+        await queryClient.invalidateQueries({
+            predicate: (query) =>
+                (query.queryKey[0] === 'project' &&
+                    query.queryKey[1] === projectUUID) ||
+                query.queryKey[0] === 'metadataTypes',
         });
     },
 });
 
 const saveAction = (): void => {
+    if (isPending.value || !valid.value) return;
+    errorMessage.value = '';
     mutate();
-    onDialogOK();
 };
 </script>
 <style scoped></style>

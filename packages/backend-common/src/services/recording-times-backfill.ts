@@ -38,6 +38,15 @@ export const recordingTimesBackfillJobOptions = (
 export const RECORDING_FILE_TYPES = [FileType.BAG, FileType.MCAP, FileType.DB3];
 
 /**
+ * File types a recording window can be read from: the recordings, and TUM
+ * trajectories, whose poses carry timestamps but no topics.
+ */
+export const RECORDING_TIMES_FILE_TYPES = [
+    ...RECORDING_FILE_TYPES,
+    FileType.TUM,
+];
+
+/**
  * Selects the files that could still have a recording window but do not know
  * it yet: everything ingested before `recordingStartDate` existed, plus every
  * MCAP written while the extractor looked for the recording start in an MCAP
@@ -61,17 +70,29 @@ export const findFilesMissingRecordingTimes = async (
     const eligible = {
         recordingStartDate: IsNull(),
         state: FileState.OK,
-        type: In(RECORDING_FILE_TYPES),
+        type: In(RECORDING_TIMES_FILE_TYPES),
     };
 
     return fileRepository.find({
         select: { uuid: true },
         where: [
-            { ...eligible, recordingTimesCheckedAt: IsNull() },
-            { ...eligible, recordingTimesCheckedAt: LessThan(retryBefore) },
+            {
+                activeVersion: {
+                    ...eligible,
+                    recordingTimesCheckedAt: IsNull(),
+                },
+            },
+            {
+                activeVersion: {
+                    ...eligible,
+                    recordingTimesCheckedAt: LessThan(retryBefore),
+                },
+            },
         ],
         order: {
-            recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            activeVersion: {
+                recordingTimesCheckedAt: { direction: 'ASC', nulls: 'FIRST' },
+            },
         },
         take: limit,
     });

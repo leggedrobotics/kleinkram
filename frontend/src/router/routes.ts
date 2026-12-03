@@ -123,7 +123,9 @@ const ROUTES = {
             { displayName: 'All Projects', to: '/projects' },
             { displayName: ':project_name', to: undefined },
         ],
-        path: '/project/:projectUuid/missions',
+        // not `tab`: the router hands optional parameters of the same name on
+        // to the mission page, whose tabs are different ones
+        path: '/project/:projectUuid/:projectTab(info|missions)?',
         component: () => import('pages/missions-explorer-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),
@@ -138,7 +140,7 @@ const ROUTES = {
             },
             { displayName: ':mission_name', to: undefined },
         ],
-        path: '/project/:projectUuid/mission/:missionUuid/:tab(info|files|actions)?',
+        path: '/project/:projectUuid/mission/:missionUuid/:tab(info|files|actions|preview)?',
         component: () => import('pages/files-explorer-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),
@@ -160,6 +162,13 @@ const ROUTES = {
         path: '/project/:projectUuid/mission/:missionUuid/file/:file_uuid',
         component: () => import('pages/file-info-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
+    }),
+
+    CLI_ACTIVATE: routeWithLayout({
+        name: 'CliActivatePage',
+        path: '/cli/activate',
+        component: () => import('pages/cli-activate-page.vue'),
+        layout: () => import('layouts/no-top-nav-layout.vue'),
     }),
 
     ERROR_404: routeWithLayout({

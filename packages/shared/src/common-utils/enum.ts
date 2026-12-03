@@ -154,6 +154,12 @@ export enum KeyTypes {
     ACTION = 'ACTION',
 }
 
+/** Where a login session was started: the web app or the CLI. */
+export enum SessionKind {
+    WEB = 'WEB',
+    CLI = 'CLI',
+}
+
 export enum CookieNames {
     AUTH_TOKEN = 'authtoken',
     REFRESH_TOKEN = 'refreshtoken',
@@ -169,6 +175,7 @@ export enum FileType {
     DB3 = 'DB3',
     MD = 'MD',
     CSV = 'CSV',
+    LOG = 'LOG',
     ALL = 'ALL',
 }
 
@@ -255,6 +262,19 @@ export enum FileEventType {
     DOWNLOADED = 'DOWNLOADED',
     RENAMED = 'RENAMED',
     MOVED = 'MOVED',
+    RECOVERY_TRIGGERED = 'RECOVERY_TRIGGERED',
+
+    /**
+     * A new version of the file finished uploading and became the version the
+     * file resolves to. The previous versions stay downloadable.
+     */
+    VERSION_UPLOADED = 'VERSION_UPLOADED',
+
+    /** An older version became the content of the file again. */
+    VERSION_RESTORED = 'VERSION_RESTORED',
+
+    /** A version was deleted, by a user or because its retention was over. */
+    VERSION_DELETED = 'VERSION_DELETED',
 }
 
 export enum FileSource {
@@ -279,6 +299,7 @@ export enum TriggerType {
     WEBHOOK = 'WEBHOOK',
     TIME = 'TIME',
     FILE = 'FILE',
+    CORRUPTED_FILE = 'CORRUPTED_FILE',
 }
 
 export enum TriggerEvent {
@@ -286,6 +307,12 @@ export enum TriggerEvent {
     RENAME = 'RENAME',
     MOVE = 'MOVE',
     DELETE = 'DELETE',
+
+    /** A new version of the file became the current one. */
+    NEW_VERSION = 'NEW_VERSION',
+
+    /** Ingestion found the file's current version corrupted. */
+    CORRUPTED = 'CORRUPTED',
 }
 
 export enum ActionTriggerSource {

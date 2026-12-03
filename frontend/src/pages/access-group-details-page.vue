@@ -1,15 +1,22 @@
 <template>
-    <title-section :title="accessGroup?.name">
+    <PageErrorState
+        v-if="loadError"
+        :error="loadError"
+        resource="access group"
+        access-hint="Ask a group owner or an admin to add you"
+        :back-to="{ name: 'AccessGroupsPage' }"
+        back-label="Access Control"
+        :is-retrying="isRefetching"
+        :retry="refetch"
+    />
+    <title-section v-else :title="accessGroup?.name">
         <template #title>
             <div class="row items-center no-wrap q-gutter-x-sm">
-                <q-avatar
+                <UserAvatar
                     v-if="personal"
+                    :avatar-url="personalAvatarUrl"
                     :size="$q.screen.xs ? '36px' : '48px'"
-                    color="blue-1"
-                    text-color="primary"
-                >
-                    <q-icon name="sym_o_person" />
-                </q-avatar>
+                />
                 <q-avatar
                     v-else
                     :size="$q.screen.xs ? '36px' : '48px'"
@@ -25,6 +32,21 @@
                     <h1 class="text-h5 text-md-h3 q-ma-none ellipsis">
                         {{ accessGroup?.name ?? 'Loading...' }}
                     </h1>
+                    <q-chip
+                        v-if="viewOnly"
+                        dense
+                        square
+                        size="sm"
+                        icon="sym_o_visibility"
+                        color="grey-3"
+                        text-color="grey-8"
+                        class="q-ma-none q-mt-xs text-weight-medium"
+                    >
+                        View only
+                        <q-tooltip class="bg-grey-9 text-body2">
+                            You are not a member of this group
+                        </q-tooltip>
+                    </q-chip>
                     <q-chip
                         v-if="
                             accessGroup?.type === AccessGroupType.AFFILIATION &&
@@ -89,7 +111,12 @@
         </template>
     </title-section>
 
-    <q-tab-panels v-model="tab" class="q-mt-lg" style="background: transparent">
+    <q-tab-panels
+        v-if="!loadError"
+        v-model="tab"
+        class="q-mt-lg"
+        style="background: transparent"
+    >
         <q-tab-panel name="projects">
             <div class="flex justify-between items-center q-mb-lg ag-toolbar">
                 <div />
@@ -115,10 +142,11 @@
                 @clear="deselectProjects"
             />
 
-            <q-table
+            <app-table
                 ref="tableRef"
                 v-model:pagination="pagination"
                 v-model:selected="selectedProjects"
+                table-id="access-group-projects"
                 flat
                 bordered
                 separator="none"
@@ -138,7 +166,7 @@
                             bordered
                             class="ag-card"
                             :class="{ 'ag-card--selected': props.selected }"
-                            @click="() => rowClick(props.row.uuid)"
+                            @click="() => openProject(props.row.uuid)"
                         >
                             <q-card-section class="q-px-md q-py-sm">
                                 <div class="row items-center no-wrap">
@@ -156,8 +184,23 @@
                                     >
                                         <div
                                             class="text-weight-medium ellipsis"
+                                            :class="{
+                                                'text-grey-6': !canOpenProject(
+                                                    props.row.uuid,
+                                                ),
+                                            }"
                                         >
                                             {{ props.row.name }}
+                                            <q-icon
+                                                v-if="
+                                                    !canOpenProject(
+                                                        props.row.uuid,
+                                                    )
+                                                "
+                                                name="sym_o_lock"
+                                                size="16px"
+                                                aria-label="No access to this project"
+                                            />
                                         </div>
                                         <div
                                             class="text-caption text-grey-7 ellipsis"
@@ -182,9 +225,14 @@
                                                     v-ripple
                                                     style="width: 180px"
                                                     clickable
+                                                    :disable="
+                                                        !canOpenProject(
+                                                            props.row.uuid,
+                                                        )
+                                                    "
                                                     @click="
                                                         () =>
-                                                            rowClick(
+                                                            openProject(
                                                                 props.row.uuid,
                                                             )
                                                     "
@@ -235,9 +283,7 @@
                                         text-color="grey-9"
                                         class="q-ma-none"
                                     >
-                                        {{
-                                            AccessGroupRights[props.row.rights]
-                                        }}
+                                        {{ projectRightsLabel(props.row) }}
                                     </q-chip>
                                 </div>
                             </q-card-section>
@@ -273,6 +319,24 @@
                         class="checkbox-with-hitbox"
                     />
                 </template>
+                <template #body-cell-name="props">
+                    <q-td
+                        :props="props"
+                        :class="{
+                            'text-grey-6': !canOpenProject(props.row.uuid),
+                        }"
+                    >
+                        {{ props.value }}
+                        <q-icon
+                            v-if="!canOpenProject(props.row.uuid)"
+                            name="sym_o_lock"
+                            size="16px"
+                            class="q-ml-xs"
+                        >
+                            <q-tooltip>No access to this project</q-tooltip>
+                        </q-icon>
+                    </q-td>
+                </template>
                 <template #body-cell-project-action="props">
                     <q-td :props="props">
                         <q-btn
@@ -291,7 +355,12 @@
                                         v-ripple
                                         style="width: 180px"
                                         clickable
-                                        @click="() => rowClick(props.row.uuid)"
+                                        :disable="
+                                            !canOpenProject(props.row.uuid)
+                                        "
+                                        @click="
+                                            () => openProject(props.row.uuid)
+                                        "
                                     >
                                         <q-item-section>
                                             View Project Details
@@ -326,7 +395,7 @@
                         </q-btn>
                     </q-td>
                 </template>
-            </q-table>
+            </app-table>
         </q-tab-panel>
         <q-tab-panel v-if="!personal" name="members">
             <div
@@ -368,9 +437,10 @@
                     Delete
                 </q-btn>
             </table-selection-bar>
-            <q-table
+            <app-table
                 v-model:pagination="pagination2"
                 v-model:selected="selectedUsers"
+                table-id="access-group-members"
                 :rows="accessGroup?.memberships || []"
                 :columns="activeUserCols as any"
                 :grid="$q.screen.xs"
@@ -398,6 +468,10 @@
                                         dense
                                         class="q-mr-md"
                                         aria-label="Select member"
+                                    />
+                                    <UserAvatar
+                                        :avatar-url="props.row.user.avatarUrl"
+                                        class="q-mr-sm"
                                     />
                                     <div
                                         class="col column"
@@ -551,6 +625,17 @@
                         class="checkbox-with-hitbox"
                     />
                 </template>
+                <template #body-cell-name="props">
+                    <q-td :props="props">
+                        <div class="row items-center no-wrap">
+                            <UserAvatar
+                                :avatar-url="props.row.user.avatarUrl"
+                                class="q-mr-sm"
+                            />
+                            {{ props.row.user.name }}
+                        </div>
+                    </q-td>
+                </template>
                 <template #body-cell-email="props">
                     <q-td :props="props">
                         <span v-if="props.row.user.email">
@@ -692,21 +777,18 @@
                         </q-btn>
                     </q-td>
                 </template>
-            </q-table>
+            </app-table>
         </q-tab-panel>
         <q-tab-panel v-if="!personal && currentUserCanEdit" name="auditLogs">
-            <q-table
+            <app-table
+                table-id="access-group-audit-log"
                 flat
                 bordered
                 :wrap-cells="$q.screen.xs"
                 :rows="auditLogs?.data || []"
                 :columns="activeAuditLogCols as any"
                 row-key="uuid"
-                :pagination="{
-                    rowsPerPage: 50,
-                    sortBy: 'createdAt',
-                    descending: true,
-                }"
+                :pagination="{ sortBy: 'createdAt', descending: true }"
             >
                 <template #no-data>
                     <div class="full-width row flex-center q-pa-xl text-grey-8">
@@ -907,12 +989,13 @@
                         </div>
                     </q-td>
                 </template>
-            </q-table>
+            </app-table>
         </q-tab-panel>
     </q-tab-panels>
 </template>
 <script setup lang="ts">
 import type { GroupMembershipDto } from '@kleinkram/api-dto/types/access-control/group-membership.dto';
+import type { ProjectWithAccessRightsDto } from '@kleinkram/api-dto/types/project/project-access.dto';
 import {
     AccessGroupRights,
     AccessGroupType,
@@ -927,10 +1010,14 @@ import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
+import AppTable from 'components/common/app-table.vue';
+import PageErrorState from 'components/common/page-error-state.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
+import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
-import { Notify, QTable, useQuasar } from 'quasar';
+import { Notify, useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
+import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 import AddProjectToAccessGroupDialog from 'src/dialogs/add-project-access-group-dialog.vue';
 import SetAccessGroupExpirationDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import {
@@ -969,22 +1056,37 @@ const pagination = ref({
     sortBy: 'name',
     descending: false,
     page: 1,
-    rowsPerPage: 30,
+    rowsPerPage: DEFAULT_PAGINATION_SIZE,
 });
 
 const pagination2 = ref({
     sortBy: 'name',
     descending: false,
     page: 1,
-    rowsPerPage: 30,
+    rowsPerPage: DEFAULT_PAGINATION_SIZE,
 });
 
 const queryClient = useQueryClient();
 const user = useUser();
 
-const refetchOnClick: (event_: Event) => void = () => void refetch();
+// the permissions decide which projects can be opened, so a grant made in
+// the meantime has to unlock them too
+const refetchOnClick: (event_: Event) => void = () => {
+    void refetch();
+    void queryClient.invalidateQueries({ queryKey: ['permissions'] });
+};
 
-const { data: accessGroup, refetch } = useAccessGroup(uuid.value);
+const {
+    data: accessGroup,
+    error: accessGroupError,
+    isRefetching,
+    refetch,
+} = useAccessGroup(uuid.value);
+
+/** A failed refresh keeps the group on screen, only a failed load does not. */
+const loadError = computed(() =>
+    accessGroup.value === undefined ? accessGroupError.value : null,
+);
 
 const { mutate: removeUsers } = useMutation({
     mutationFn: (userUuids: string[]) =>
@@ -1059,6 +1161,12 @@ const personal = computed(
     () => accessGroup.value?.type === AccessGroupType.PRIMARY,
 );
 
+/** A personal group has one member: the user whose picture it shows */
+const personalAvatarUrl = computed(
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    () => accessGroup.value?.memberships?.[0]?.user.avatarUrl ?? null,
+);
+
 watch(
     () => personal.value,
     (value) => {
@@ -1101,7 +1209,7 @@ const dropColumns = (cols: any[], label: string) => {
     return cols.filter((col) => col.label !== label);
 };
 
-const { mutate: setAccessGroup } = useMutation({
+const { mutateAsync: setAccessGroup } = useMutation({
     mutationFn: (data: {
         uuid: string;
         userUuid: string;
@@ -1130,28 +1238,34 @@ const { mutate: setAccessGroup } = useMutation({
             position: 'bottom',
         });
     },
-    onError: () => {
-        Notify.create({
-            message: 'Error setting expiration date',
-            color: 'negative',
-            position: 'bottom',
-        });
-    },
+    // a failure is shown in the dialog, which stays open
 });
 
 const openSetExpirationDialog = (agu: GroupMembershipDto): void => {
     $q.dialog({
         component: SetAccessGroupExpirationDialog,
         componentProps: {
-            agu: agu,
+            expirationDate: agu.expirationDate,
+            action: (expirationDate: Date | null) =>
+                setAccessGroup({
+                    uuid: accessGroup.value?.uuid ?? '',
+                    userUuid: agu.user.uuid,
+                    expirationDate,
+                }),
         },
-    }).onOk((expirationDate: Date | null) => {
-        setAccessGroup({
-            uuid: accessGroup.value?.uuid ?? '',
-            userUuid: agu.user.uuid,
-            expirationDate,
-        });
     });
+};
+
+/** "Write", "Write · until 13.05.2027" or "Write · ended" (see "Access until") */
+const projectRightsLabel = (row: {
+    rights: AccessGroupRights;
+    expirationDate?: Date | string | null;
+}): string => {
+    const rights = AccessGroupRights[row.rights];
+    if (!row.expirationDate) return rights;
+    if (isExpired(row.expirationDate)) return `${rights} · ended`;
+    const day = formatDate(new Date(row.expirationDate)).split(' ')[0] ?? '';
+    return `${rights} · until ${day}`;
 };
 
 const projectCols = computed(() => {
@@ -1169,8 +1283,7 @@ const projectCols = computed(() => {
             label: 'Group Rights',
             style: 'max-width: 100px',
             align: 'left',
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access
-            field: (row: any) => AccessGroupRights[row.rights],
+            field: (row: ProjectWithAccessRightsDto) => projectRightsLabel(row),
         });
         return defaultCols;
     }
@@ -1183,6 +1296,20 @@ const currentUserCanEdit = computed(() => {
         accessGroup.value?.memberships.some(
             (m) => m.user.uuid === user.data.value?.uuid && m.canEditGroup,
         ) ?? false
+    );
+});
+
+/**
+ * Opened by someone who is neither a member nor allowed to edit it, e.g. from
+ * the list of all groups. The page then only shows what the list shows.
+ */
+const viewOnly = computed(() => {
+    if (accessGroup.value === undefined || currentUserCanEdit.value)
+        return false;
+    return !accessGroup.value.memberships.some(
+        (m) =>
+            m.user.uuid === user.data.value?.uuid &&
+            !isExpired(m.expirationDate),
     );
 });
 
@@ -1255,12 +1382,24 @@ const activeUserCols = computed(() =>
     $q.screen.sm ? userCols.filter((col) => col.name !== 'email') : userCols,
 );
 
-const rowClick = async (_uuid: string): Promise<void> => {
+/**
+ * Whether the user can open the project. Seeing a group does not mean seeing
+ * its projects: opening them would only end on the "No access" page.
+ */
+const canOpenProject = (projectUuid: string): boolean => {
+    if (permissions.value === undefined) return true;
+    if (permissions.value.role === UserRole.ADMIN) return true;
+    // READ is 0, so the rights alone cannot tell "read" from "none"
+    return permissions.value.projects.some(
+        (project) => project.uuid === projectUuid,
+    );
+};
+
+const openProject = async (projectUuid: string): Promise<void> => {
+    if (!canOpenProject(projectUuid)) return;
     await router.push({
         name: ROUTES.MISSIONS.routeName,
-        params: {
-            projectUuid: _uuid,
-        },
+        params: { projectUuid },
     });
 };
 

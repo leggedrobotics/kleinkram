@@ -268,6 +268,7 @@
                                     use-input
                                     use-chips
                                     multiple
+                                    color="button-primary"
                                     hide-dropdown-icon
                                     input-debounce="0"
                                     outlined
@@ -323,6 +324,7 @@ import { QForm, useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import ENV from 'src/environment';
 import { useHandler } from 'src/hooks/query-hooks';
+import { getErrorMessage } from 'src/services/error-handling';
 import { getMission } from 'src/services/queries/mission';
 import { computed, ref, toRaw, watch } from 'vue';
 
@@ -537,8 +539,11 @@ const saveTrigger = async () => {
         }
         emit('saved');
         closeDrawer();
-    } catch {
-        $q.notify({ type: 'negative', message: 'Failed to save trigger' });
+    } catch (error: unknown) {
+        $q.notify({
+            type: 'negative',
+            message: getErrorMessage(error, 'Failed to save trigger'),
+        });
     } finally {
         isSaving.value = false;
     }

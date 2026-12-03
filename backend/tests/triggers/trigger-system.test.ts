@@ -10,6 +10,10 @@ import {
 } from '@kleinkram/backend-common';
 import { systemUser } from '@kleinkram/backend-common/consts';
 import {
+    buildFile,
+    insertFile,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import {
     AccessGroupRights,
     ActionState,
     FileState,
@@ -134,8 +138,9 @@ describe('Trigger System API Tests', () => {
         else if (filename.endsWith('.mcap')) type = FileType.MCAP;
         else if (filename.endsWith('.db3')) type = FileType.DB3;
 
-        return await fileRepo.save(
-            fileRepo.create({
+        return await insertFile(
+            fileRepo.manager,
+            buildFile({
                 filename,
                 mission,
                 creator: user,
@@ -194,7 +199,7 @@ describe('Trigger System API Tests', () => {
                 actionRepo.create({
                     state: ActionState.PENDING,
                     template: trigger.template,
-                    mission: trigger.mission,
+                    mission: trigger.mission ?? undefined,
                     creator: user,
                 }),
             );

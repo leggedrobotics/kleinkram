@@ -231,7 +231,6 @@ import {
     getNameValidationError,
     isImageInDockerNamespace,
     isValidDockerImageName,
-    normalizeDockerNamespace,
 } from '@kleinkram/validation/frontend';
 import ComputeResourcesSelector from 'components/actions/compute-resources-selector.vue';
 import { debounce, Notify, QForm } from 'quasar';
@@ -240,7 +239,9 @@ import {
     useCreateTemplate,
     useUpdateTemplateVersion,
 } from 'src/composables/use-action-mutations';
+import { useDockerHubNamespace } from 'src/composables/use-docker-hub-namespace';
 import { ActionDrawerMode } from 'src/router/enums';
+import { getErrorMessage } from 'src/services/error-handling';
 import { accessGroupRightsMap } from 'src/services/generic';
 import { computed, nextTick, ref, watch } from 'vue';
 
@@ -254,6 +255,7 @@ const emits = defineEmits(['close', 'saved']);
 
 const _open = ref(false);
 const isSaving = ref(false);
+const dockerHubNamespace = useDockerHubNamespace();
 const actionForm = ref<QForm | null>();
 
 // Name Validation State
@@ -405,17 +407,14 @@ async function saveTemplate(): Promise<void> {
         };
 
         // 2. Validate Namespace
-        const dockerhubNamespace = normalizeDockerNamespace(
-            import.meta.env.VITE_DOCKER_HUB_NAMESPACE,
-        );
         if (
             !isImageInDockerNamespace(
                 basePayload.dockerImage,
-                dockerhubNamespace,
+                dockerHubNamespace.value,
             )
         ) {
             throw new Error(
-                `Image name must start with "${dockerhubNamespace}/"`,
+                `Image name must start with "${dockerHubNamespace.value}/"`,
             );
         }
 
@@ -443,11 +442,9 @@ async function saveTemplate(): Promise<void> {
 
         emits('saved');
         closeDrawer();
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    } catch (error: any) {
+    } catch (error: unknown) {
         Notify.create({
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            message: error.message ?? 'Error saving template',
+            message: getErrorMessage(error, 'Error saving template'),
             color: 'negative',
         });
     } finally {

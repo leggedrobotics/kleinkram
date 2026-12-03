@@ -47,6 +47,17 @@ export class FileEventFileDto {
     projectName!: string;
 }
 
+/** A mission an event refers to. The names are null if it was deleted. */
+export class FileEventMissionDto {
+    @IsOptional()
+    @IsString()
+    missionName!: string | null;
+
+    @IsOptional()
+    @IsString()
+    projectName!: string | null;
+}
+
 export class FileEventDto {
     @IsUUID()
     uuid!: string;
@@ -76,6 +87,18 @@ export class FileEventDto {
     @ValidateNested()
     @Type(() => FileEventFileDto)
     file?: FileEventFileDto;
+
+    /** Missing if there is none, or if the reader has no access to it. */
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => FileEventMissionDto)
+    fromMission?: FileEventMissionDto;
+
+    /** Missing if there is none, or if the reader has no access to it. */
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => FileEventMissionDto)
+    toMission?: FileEventMissionDto;
 }
 
 export class FileEventsDto {

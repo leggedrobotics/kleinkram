@@ -13,16 +13,25 @@ import {
     MissionsDto,
     MissionWithFilesDto,
 } from '@kleinkram/api-dto';
+import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
+import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { UserRole } from '@kleinkram/shared';
-import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { ActionState, UserRole } from '@kleinkram/shared';
+import {
+    ConflictException,
+    ForbiddenException,
+    Inject,
+    Injectable,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Not, Repository } from 'typeorm';
+import { Brackets, ILike, Not, Repository } from 'typeorm';
 import logger from '../logger';
+import { isEmptyMetadataValue } from './metadata-values';
 import { MetadataService } from './metadata.service';
+import { updateStorageTags } from './storage-tags';
 import { UserService } from './user.service';
 import {
     addFileStats,
@@ -48,16 +57,15 @@ const MISSION_FILE_COUNT_SQL = `(SELECT COUNT(file.uuid) FROM file_entity file W
  * Total file size of a mission, same definition as the `fileSize` of
  * {@link addFileStats}.
  */
-const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(file.size), 0) FROM file_entity file WHERE file."missionUuid" = "mission"."uuid")`;
+const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(version.size), 0) FROM file_entity file JOIN file_version_entity version ON version.uuid = file."activeVersionUuid" WHERE file."missionUuid" = "mission"."uuid")`;
 
 /**
  * Number of metadata types required by the project of a mission that are not
  * set on the mission, i.e. what the "Metadata Verification" column shows.
  */
-const MISSION_MISSING_METADATA_SQL = `(SELECT COUNT(*) FROM metadata_type_projects_project required
-    JOIN metadata_type requiredType ON requiredType.uuid = required."metadataTypeUuid" AND requiredType."deletedAt" IS NULL
-    WHERE required."projectUuid" = "mission"."projectUuid"
-    AND NOT EXISTS (SELECT 1 FROM metadata setMetadata WHERE setMetadata."missionUuid" = "mission"."uuid" AND setMetadata."metadataTypeUuid" = required."metadataTypeUuid" AND setMetadata."deletedAt" IS NULL))`;
+const MISSION_MISSING_METADATA_SQL = `(SELECT COUNT(*) FROM metadata_type requiredType
+    WHERE requiredType."projectUuid" = "mission"."projectUuid" AND requiredType.required AND requiredType."deletedAt" IS NULL
+    AND NOT EXISTS (SELECT 1 FROM metadata setMetadata WHERE setMetadata."missionUuid" = "mission"."uuid" AND setMetadata."metadataTypeUuid" = requiredType.uuid AND setMetadata."deletedAt" IS NULL))`;
 
 const FIND_MANY_SORT_KEYS = {
     name: 'mission.name',
@@ -87,6 +95,14 @@ const sortLikeIds = (
     );
 };
 
+/** States of an action that hasn't finished yet. */
+const RUNNING_ACTION_STATES = [
+    ActionState.PENDING,
+    ActionState.STARTING,
+    ActionState.PROCESSING,
+    ActionState.STOPPING,
+];
+
 @Injectable()
 export class MissionService {
     constructor(
@@ -114,26 +130,31 @@ export class MissionService {
         const project = await this.projectRepository.findOneOrFail({
             where: { uuid: createMission.projectUUID },
             relations: {
-                requiredMetadataTypes: true,
+                metadataTypes: true,
             },
         });
 
         // `tags` / `ignoreTags` are deprecated aliases kept for old clients;
         // the canonical fields win when both are given.
-        const metadata = createMission.metadata ?? createMission.tags ?? {};
+        // An empty or whitespace-only value means "not set", as when a
+        // mission's metadata is saved later: it is not written and does not
+        // satisfy a requirement.
+        // The keys are metadata type UUIDs; the database returns them in
+        // lowercase, so they are compared in lowercase.
+        const metadata = Object.fromEntries(
+            Object.entries(createMission.metadata ?? createMission.tags ?? {})
+                .filter(([, value]) => !isEmptyMetadataValue(value))
+                .map(([key, value]) => [key.toLowerCase(), value]),
+        );
         const ignoreMissingMetadata =
             createMission.ignoreMissingMetadata ??
             createMission.ignoreTags ??
             false;
 
         if (!ignoreMissingMetadata) {
-            const missingMetadataTypes = project.requiredMetadataTypes.filter(
+            const missingMetadataTypes = (project.metadataTypes ?? []).filter(
                 (metadataType: MetadataTypeEntity) =>
-                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                    metadata[metadataType.uuid] === undefined &&
-                    metadata[metadataType.uuid] === '' &&
-                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                    metadata[metadataType.uuid] === null,
+                    metadataType.required && !(metadataType.uuid in metadata),
             );
             if (missingMetadataTypes.length > 0) {
                 const missingNames = missingMetadataTypes
@@ -166,7 +187,9 @@ export class MissionService {
             );
         }
 
-        await this.metadataService.validateLinks(metadata);
+        // every value is checked before the mission is saved, so a bad value
+        // can't leave a half-created mission behind
+        await this.metadataService.validateValues(metadata, project.uuid);
 
         const mission = this.missionRepository.create({
             name: createMission.name,
@@ -200,7 +223,7 @@ export class MissionService {
             where: { uuid },
             relations: {
                 project: {
-                    requiredMetadataTypes: true,
+                    metadataTypes: true,
                 },
 
                 creator: true,
@@ -226,10 +249,27 @@ export class MissionService {
     async findMany(
         query: MissionQueryDto,
         userUuid: string,
+        apiKeyMissionUuid?: string,
     ): Promise<MissionsDto | MinimumMissionsDto> {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: userUuid },
         });
+
+        // `uuid` is the backwards-compatible *project* filter, not a mission.
+        const requestedMissionUuids = query.missionUuids ?? [];
+
+        if (apiKeyMissionUuid !== undefined) {
+            const foreignMissionUuids = requestedMissionUuids.filter(
+                (missionUuid) => missionUuid !== apiKeyMissionUuid,
+            );
+
+            if (foreignMissionUuids.length > 0) {
+                throw new ForbiddenException(
+                    `API key is scoped to mission ${apiKeyMissionUuid} and cannot access ` +
+                        `the following missions: ${foreignMissionUuids.join(', ')}`,
+                );
+            }
+        }
 
         let idQuery = this.missionRepository
             .createQueryBuilder('mission')
@@ -238,6 +278,12 @@ export class MissionService {
             .leftJoin('mission.creator', 'creator')
             .leftJoin('mission.metadata', 'metadata')
             .leftJoin('metadata.metadataType', 'metadataType');
+
+        if (apiKeyMissionUuid !== undefined) {
+            idQuery.andWhere('mission.uuid = :apiKeyMissionUuid', {
+                apiKeyMissionUuid,
+            });
+        }
 
         if (user.role !== UserRole.ADMIN) {
             idQuery = addAccessConstraintsToMissionQuery(idQuery, userUuid);
@@ -437,17 +483,18 @@ export class MissionService {
             );
         }
 
-        await this.missionRepository
-            .createQueryBuilder()
-            .relation(MissionEntity, 'project')
-            .of(missionUUID)
-            .set(projectUUID);
+        // the metadata values move to the target project's fields
+        await this.metadataService.moveMissionToProject(
+            missionUUID,
+            projectUUID,
+        );
 
         if (mission.files === undefined) throw new Error('Files not loaded');
 
+        // the move is saved: tags are best effort from here on
         await Promise.all(
             mission.files.map(async (file) =>
-                this.dataStorage.addTags(file.uuid, {
+                updateStorageTags(this.dataStorage, file, {
                     filename: file.filename,
                     missionUuid: missionUUID,
                     projectUuid: projectUUID,
@@ -470,7 +517,68 @@ export class MissionService {
                 'Mission cannot be deleted because it contains files',
             );
         }
-        await this.missionRepository.softRemove(mission);
+
+        await this.missionRepository.manager.transaction(async (manager) => {
+            // Exclusive lock: an action being submitted holds a shared lock
+            // on the mission while it saves, so it is either counted below
+            // or sees afterwards that the mission is gone.
+            await manager.findOne(MissionEntity, {
+                where: { uuid },
+                select: { uuid: true },
+                lock: { mode: 'pessimistic_write' },
+            });
+            // a running action would keep working on a deleted mission
+            // An action counts as running while its state says so, or while
+            // its container started and the worker hasn't recorded its exit:
+            // a cancellation is written before the worker stops the
+            // container, so CANCELLED alone doesn't prove it stopped. A
+            // container is only waited for up to its maximum runtime (plus a
+            // margin), when the janitor kills it, so a crashed worker can't
+            // block the deletion for good.
+            const running = await manager
+                .createQueryBuilder(ActionEntity, 'action')
+                .innerJoin('action.template', 'template')
+                .innerJoin('action.mission', 'actionMission')
+                .where('actionMission.uuid = :uuid', { uuid })
+                .andWhere(
+                    new Brackets((query) => {
+                        query
+                            .where('action.state IN (:...states)', {
+                                states: RUNNING_ACTION_STATES,
+                            })
+                            .orWhere(
+                                new Brackets((container) => {
+                                    container
+                                        .where(
+                                            'action.actionContainerStartedAt IS NOT NULL',
+                                        )
+                                        .andWhere(
+                                            'action.actionContainerExitedAt IS NULL',
+                                        )
+                                        .andWhere(
+                                            `action.actionContainerStartedAt > NOW() - INTERVAL '1 hour' * (COALESCE(action.maxRuntimeHours, template.maxRuntime) + 1)`,
+                                        );
+                                }),
+                            );
+                    }),
+                )
+                .getCount();
+            if (running > 0) {
+                throw new ConflictException(
+                    running === 1
+                        ? '1 action is still running. Cancel it or wait until it finishes.'
+                        : `${running.toString()} actions are still running. Cancel them or wait until they finish.`,
+                );
+            }
+
+            // The triggers belong to the mission and can never fire again:
+            // they are deleted with it. Its actions stay as history and are
+            // hidden together with the mission.
+            await manager.softDelete(ActionTriggerEntity, {
+                mission: { uuid },
+            });
+            await manager.softRemove(mission);
+        });
     }
 
     async updateMetadata(
@@ -483,11 +591,19 @@ export class MissionService {
                 metadata: {
                     metadataType: true,
                 },
+                project: true,
             },
         });
 
         if (mission.metadata === undefined)
             throw new Error('Metadata not loaded');
+
+        // check every value first, so a bad one doesn't leave the mission
+        // half updated
+        await this.metadataService.validateValues(
+            metadata,
+            mission.project?.uuid ?? '',
+        );
 
         await Promise.all(
             Object.entries(metadata).map(async ([metadataTypeUUID, value]) => {
@@ -528,7 +644,7 @@ export class MissionService {
             mission.files.map(async (f) => ({
                 filename: f.filename,
                 link: await this.dataStorage.getPresignedDownloadUrl(
-                    f.uuid,
+                    f.storageUuid,
                     4 * 60 * 60,
                     {
                         contentType: OPAQUE_CONTENT_TYPE,
