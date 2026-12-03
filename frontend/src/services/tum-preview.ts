@@ -18,14 +18,20 @@ export interface TumPreview {
 }
 
 export const parseTumPreview = (preview: TextPreview): TumPreview => {
+    if (!preview.truncated) {
+        return {
+            trajectory: parseTumTrajectory(preview.text),
+            truncated: false,
+            loadedBytes: preview.byteLength,
+        };
+    }
     // a cut-off file ends in the middle of a line, which is not a broken pose
-    const text = preview.truncated
-        ? preview.text.slice(0, preview.text.lastIndexOf('\n') + 1)
-        : preview.text;
+    const cut = preview.text.lastIndexOf('\n') + 1;
+    const fragment = new TextEncoder().encode(preview.text.slice(cut)).length;
     return {
-        trajectory: parseTumTrajectory(text),
-        truncated: preview.truncated,
-        loadedBytes: text.length,
+        trajectory: parseTumTrajectory(preview.text.slice(0, cut)),
+        truncated: true,
+        loadedBytes: Math.max(0, preview.byteLength - fragment),
     };
 };
 

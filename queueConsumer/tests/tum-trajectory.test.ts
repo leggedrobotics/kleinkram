@@ -12,6 +12,7 @@ import path from 'node:path';
 import {
     readTumRecordingTimes,
     readTumRecordingTimesFromFile,
+    readTumRecordingTimesFromUrl,
     TUM_PROBE_BYTES,
 } from '../src/file-processor/helper/tum-recording-times';
 
@@ -161,5 +162,77 @@ describe('TUM recording window', () => {
         const read = jest.fn();
         expect(await readTumRecordingTimes(0, read)).toEqual({});
         expect(read).not.toHaveBeenCalled();
+    });
+});
+
+describe('TUM trajectory limits', () => {
+    test('should not reserve memory for blank lines', () => {
+        const trajectory = parseTumTrajectory(
+            `1.0 0 0 0 0 0 0 1\n${'\n'.repeat(100_000)}2.0 1 0 0 0 0 0 1\n`,
+        );
+        expect(trajectory.count).toBe(2);
+        expect(trajectory.timestamps.length).toBe(2);
+        expect(trajectory.x.buffer.byteLength).toBe(16);
+        expect(trajectory.firstInvalidLine).toBeUndefined();
+    });
+
+    test('should keep every pose past the initial capacity', () => {
+        const trajectory = parseTumTrajectory(straightLine(5000));
+        expect(trajectory.count).toBe(5000);
+        expect(trajectory.x[4999]).toBeCloseTo(49.99, 6);
+    });
+
+    test('should number invalid lines after blank ones', () => {
+        const trajectory = parseTumTrajectory('\n\n1.0 0 0 0 0 0 0 1\nbad');
+        expect(trajectory.firstInvalidLine).toBe(4);
+    });
+
+    test('should read only the probe when the server ignores the range', async () => {
+        const body = straightLine(4000);
+        const cancel = jest.fn();
+        const fetchMock = jest
+            .spyOn(globalThis, 'fetch')
+            .mockImplementation(() =>
+                Promise.resolve({
+                    ok: true,
+                    status: 200,
+                    body: {
+                        getReader: () => {
+                            let sent = false;
+                            return {
+                                read: () => {
+                                    if (sent)
+                                        return Promise.resolve({ done: true });
+                                    sent = true;
+                                    return Promise.resolve({
+                                        done: false,
+                                        value: Buffer.from(body),
+                                    });
+                                },
+                                cancel: () => {
+                                    cancel();
+                                    return Promise.resolve();
+                                },
+                            };
+                        },
+                        cancel: () => {
+                            cancel();
+                            return Promise.resolve();
+                        },
+                    },
+                } as unknown as Response),
+            );
+        try {
+            await expect(
+                readTumRecordingTimesFromUrl(
+                    'http://storage/file',
+                    body.length,
+                ),
+            ).rejects.toThrow('Range request ignored');
+            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(cancel).toHaveBeenCalledTimes(2);
+        } finally {
+            fetchMock.mockRestore();
+        }
     });
 });

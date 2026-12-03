@@ -20,6 +20,8 @@ const TEXT_PREVIEW_LOOKAHEAD_BYTES = 4;
 export interface TextPreview {
     text: string;
     truncated: boolean;
+    /** Bytes of the file that `text` was decoded from */
+    byteLength: number;
 }
 
 export async function fetchTextPreview(
@@ -65,5 +67,6 @@ export async function fetchTextPreview(
         // validated rather than forcing UTF-8 and showing replacement chars.
         text: decodeTextSample(bytes, truncated),
         truncated,
+        byteLength: Math.min(received, maxBytes),
     };
 }

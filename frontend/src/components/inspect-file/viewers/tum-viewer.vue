@@ -220,20 +220,44 @@ const chartStride = computed(() =>
     Math.max(1, Math.ceil(properties.trajectory.count / MAX_CHART_POINTS)),
 );
 
+/**
+ * Pose indices by increasing timestamp. The charts and the search from a time
+ * to a pose need sorted times, which a file with unordered timestamps does
+ * not have in file order.
+ */
+const timeOrder = computed((): ArrayLike<number> => {
+    const { timestamps, count } = properties.trajectory;
+    const order = Uint32Array.from({ length: count }, (_, index) => index);
+    if (summary.value.unorderedSteps === 0) return order;
+    // a typed array sorts in place with the comparator; `toSorted` is not in
+    // the library the frontend targets
+    // eslint-disable-next-line unicorn/no-array-sort
+    return order.sort(
+        (a, b) => (timestamps[a] ?? 0) - (timestamps[b] ?? 0) || a - b,
+    );
+});
+
 function series(
     name: string,
     color: string,
     values: ArrayLike<number>,
 ): Series {
     const { timestamps, count } = properties.trajectory;
+    const order = timeOrder.value;
     const start = firstTimestamp.value;
     const data: Series['data'] = [];
-    for (let index = 0; index < count; index += chartStride.value) {
+    const push = (position: number): void => {
+        const index = order[position] ?? 0;
         data.push({
             time: (timestamps[index] ?? 0) - start,
             value: values[index] ?? 0,
         });
+    };
+    for (let position = 0; position < count; position += chartStride.value) {
+        push(position);
     }
+    // keep the last pose, else the charts end before the trajectory does
+    if (count > 0 && (count - 1) % chartStride.value !== 0) push(count - 1);
     return { name, color, data };
 }
 
@@ -293,15 +317,16 @@ function onChartHover(time: number | null): void {
     }
     // first pose at or after the time under the cursor
     const { timestamps, count } = properties.trajectory;
+    const order = timeOrder.value;
     const target = firstTimestamp.value + time;
     let low = 0;
     let high = count - 1;
     while (low < high) {
         const middle = Math.floor((low + high) / 2);
-        if ((timestamps[middle] ?? 0) < target) low = middle + 1;
+        if ((timestamps[order[middle] ?? 0] ?? 0) < target) low = middle + 1;
         else high = middle;
     }
-    highlightIndex.value = low;
+    highlightIndex.value = order[low];
 }
 
 // --- formatting ---

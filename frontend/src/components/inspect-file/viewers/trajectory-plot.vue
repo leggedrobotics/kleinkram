@@ -214,6 +214,25 @@ function niceStep(range: number, count: number): number {
     return 10 * power;
 }
 
+/** Most grid lines drawn along one axis */
+const MAX_TICKS = 200;
+
+/**
+ * Multiples of `step` from `from` to `to`. Counted by index rather than by
+ * adding `step`, which far from the origin can be lost to rounding and
+ * never reach `to`.
+ */
+function ticks(from: number, to: number, step: number): number[] {
+    const first = Math.ceil(from / step);
+    const last = Math.floor(to / step);
+    if (!Number.isFinite(first) || !Number.isFinite(last)) return [];
+    const values: number[] = [];
+    for (let k = first; k <= last && values.length < MAX_TICKS; k++) {
+        values.push(k * step);
+    }
+    return values;
+}
+
 const formatMetres = (value: number, step: number): string =>
     value.toFixed(Math.max(0, -Math.floor(Math.log10(step))));
 
@@ -241,7 +260,7 @@ function drawGrid(context: CanvasRenderingContext2D): void {
     const grid = new Path2D();
     const left = view.centerH - w / 2 / view.scale;
     const right = view.centerH + w / 2 / view.scale;
-    for (let g = Math.ceil(left / step) * step; g <= right; g += step) {
+    for (const g of ticks(left, right, step)) {
         const x = Math.round(toScreenX(g)) + 0.5;
         grid.moveTo(x, 0);
         grid.lineTo(x, h - 18);
@@ -249,7 +268,7 @@ function drawGrid(context: CanvasRenderingContext2D): void {
     }
     const bottom = view.centerV - h / 2 / view.scale;
     const top = view.centerV + h / 2 / view.scale;
-    for (let g = Math.ceil(bottom / step) * step; g <= top; g += step) {
+    for (const g of ticks(bottom, top, step)) {
         const y = Math.round(toScreenY(g)) + 0.5;
         grid.moveTo(34, y);
         grid.lineTo(w, y);

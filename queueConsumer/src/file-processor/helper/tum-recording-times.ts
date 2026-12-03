@@ -48,7 +48,12 @@ export const readTumRecordingTimesFromFile = async (
     }
 };
 
-/** Same as {@link readTumRecordingTimesFromFile}, over HTTP range requests. */
+/**
+ * Same as {@link readTumRecordingTimesFromFile}, over HTTP range requests.
+ * Never reads more than the probe: a server that ignores the range for the
+ * head is read up to the probe and then cut off, and one that ignores it for
+ * the tail is an error rather than a download of the whole file.
+ */
 export const readTumRecordingTimesFromUrl = async (
     url: string,
     size: number,
@@ -60,7 +65,28 @@ export const readTumRecordingTimesFromUrl = async (
         if (!response.ok) {
             throw new Error(`HTTP ${String(response.status)} reading ${url}`);
         }
-        const body = Buffer.from(await response.arrayBuffer());
-        // a server that ignores the range sends the whole object
-        return response.status === 206 ? body : body.subarray(start, end);
+        if (response.status !== 206 && start > 0) {
+            await response.body?.cancel();
+            throw new Error(`Range request ignored reading ${url}`);
+        }
+        return readAtMost(response, end - start);
     });
+
+/** The first `limit` bytes of a response body; the rest is not downloaded */
+const readAtMost = async (
+    response: Response,
+    limit: number,
+): Promise<Buffer> => {
+    const reader = response.body?.getReader();
+    if (!reader) return Buffer.alloc(0);
+    const chunks: Uint8Array[] = [];
+    let received = 0;
+    while (received < limit) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+        received += value.length;
+    }
+    await reader.cancel();
+    return Buffer.concat(chunks).subarray(0, limit);
+};

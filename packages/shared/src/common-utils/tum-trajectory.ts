@@ -63,11 +63,59 @@ export const parseTumLine = (
     return values as TumPoseValues;
 };
 
+/** Poses the column arrays of {@link parseTumTrajectory} first make room for */
+const INITIAL_CAPACITY = 1024;
+
 export const parseTumTrajectory = (text: string): TumTrajectory => {
-    const lines = text.split('\n');
-    const columns = Array.from(
+    // the columns grow with the poses found, not with the lines: a file of
+    // blank lines must not reserve memory for poses it does not hold
+    let capacity = INITIAL_CAPACITY;
+    let columns = Array.from(
         { length: 8 },
-        () => new Float64Array(lines.length),
+        () => new Float64Array(capacity),
+    ) as Float64Array[];
+
+    let count = 0;
+    let commentLines = 0;
+    let invalidLines = 0;
+    let firstInvalidLine: number | undefined;
+
+    // walk the lines without splitting, which would hold all of them at once
+    let lineNumber = 0;
+    let lineStart = 0;
+    while (lineStart <= text.length) {
+        const newline = text.indexOf('\n', lineStart);
+        const lineEnd = newline === -1 ? text.length : newline;
+        const line = text.slice(lineStart, lineEnd);
+        lineStart = lineEnd + 1;
+        lineNumber++;
+
+        const pose = parseTumLine(line);
+        if (pose === 'skip') {
+            if (line.trimStart().startsWith('#')) commentLines++;
+            continue;
+        }
+        if (pose === undefined) {
+            invalidLines++;
+            firstInvalidLine ??= lineNumber;
+            continue;
+        }
+        if (count === capacity) {
+            capacity *= 2;
+            columns = columns.map((column) => {
+                const grown = new Float64Array(capacity);
+                grown.set(column);
+                return grown;
+            });
+        }
+        for (let column = 0; column < 8; column++) {
+            (columns[column] as Float64Array)[count] = pose[column] ?? 0;
+        }
+        count++;
+    }
+
+    const [timestamps, x, y, z, qx, qy, qz, qw] = columns.map((column) =>
+        column.slice(0, count),
     ) as [
         Float64Array,
         Float64Array,
@@ -78,32 +126,6 @@ export const parseTumTrajectory = (text: string): TumTrajectory => {
         Float64Array,
         Float64Array,
     ];
-
-    let count = 0;
-    let commentLines = 0;
-    let invalidLines = 0;
-    let firstInvalidLine: number | undefined;
-
-    for (const [lineIndex, line] of lines.entries()) {
-        const pose = parseTumLine(line);
-        if (pose === 'skip') {
-            if (line.trimStart().startsWith('#')) commentLines++;
-            continue;
-        }
-        if (pose === undefined) {
-            invalidLines++;
-            firstInvalidLine ??= lineIndex + 1;
-            continue;
-        }
-        for (let column = 0; column < 8; column++) {
-            columns[column][count] = pose[column] as number;
-        }
-        count++;
-    }
-
-    const [timestamps, x, y, z, qx, qy, qz, qw] = columns.map((column) =>
-        column.slice(0, count),
-    ) as typeof columns;
 
     return {
         timestamps,
