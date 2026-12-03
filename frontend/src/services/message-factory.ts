@@ -1,3 +1,4 @@
+import type { AsyncComponentLoader, Component } from 'vue';
 import { defineAsyncComponent } from 'vue';
 
 export enum PreviewType {
@@ -24,73 +25,61 @@ export enum PreviewType {
     DIAGNOSTICS = 'DIAGNOSTICS',
 }
 
-// Lazy load components
-const ImageSequenceViewer = defineAsyncComponent(
-    () =>
+/**
+ * Each viewer is its own chunk, loaded the first time a topic of its kind is
+ * opened. `preloadViewers` loads them ahead of that.
+ */
+const viewerLoaders: Record<PreviewType, AsyncComponentLoader> = {
+    [PreviewType.IMAGE]: () =>
         import('../components/inspect-file/viewers/image-sequence-viewer.vue'),
-);
-const JsonLogViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/json-log-viewer.vue'),
-);
-const TfLogViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/tf-log-viewer.vue'),
-);
-const CameraInfoViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/camera-info-viewer.vue'),
-);
-const TwistViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/twist-stamped-viewer.vue'),
-);
-const TemperatureViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/temperature-viewer.vue'),
-);
-const RosLogViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/ros-log-viewer.vue'),
-);
-const TimeReferenceViewer = defineAsyncComponent(
-    () =>
+    [PreviewType.JSON]: () =>
+        import('../components/inspect-file/viewers/json-log-viewer.vue'),
+    [PreviewType.TF]: () =>
+        import('../components/inspect-file/viewers/tf-log-viewer.vue'),
+    [PreviewType.CAMERA_INFO]: () =>
+        import('../components/inspect-file/viewers/camera-info-viewer.vue'),
+    [PreviewType.TWIST]: () =>
+        import('../components/inspect-file/viewers/twist-stamped-viewer.vue'),
+    [PreviewType.TEMPERATURE]: () =>
+        import('../components/inspect-file/viewers/temperature-viewer.vue'),
+    [PreviewType.ROS_LOG]: () =>
+        import('../components/inspect-file/viewers/ros-log-viewer.vue'),
+    [PreviewType.TIME_REFERENCE]: () =>
         import('../components/inspect-file/viewers/time-reference-viewer.vue'),
-);
-const PointCloudViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/point-cloud-viewer.vue'),
-);
-const StringViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/string-viewer.vue'),
-);
-const ImuViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/imu-viewer.vue'),
-);
-const GridMapViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/grid-map-viewer.vue'),
-);
-const StatisticsViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/statistics-viewer.vue'),
-);
-const OdometryViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/odometry-viewer.vue'),
-);
-const PoseStampedViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/pose-stamped-viewer.vue'),
-);
-const PathViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/path-viewer.vue'),
-);
-const TransformStampedViewer = defineAsyncComponent(
-    () =>
+    [PreviewType.POINT_CLOUD]: () =>
+        import('../components/inspect-file/viewers/point-cloud-viewer.vue'),
+    [PreviewType.STRING]: () =>
+        import('../components/inspect-file/viewers/string-viewer.vue'),
+    [PreviewType.IMU]: () =>
+        import('../components/inspect-file/viewers/imu-viewer.vue'),
+    [PreviewType.GRID_MAP]: () =>
+        import('../components/inspect-file/viewers/grid-map-viewer.vue'),
+    [PreviewType.STATISTICS]: () =>
+        import('../components/inspect-file/viewers/statistics-viewer.vue'),
+    [PreviewType.ODOMETRY]: () =>
+        import('../components/inspect-file/viewers/odometry-viewer.vue'),
+    [PreviewType.POSE_STAMPED]: () =>
+        import('../components/inspect-file/viewers/pose-stamped-viewer.vue'),
+    [PreviewType.PATH]: () =>
+        import('../components/inspect-file/viewers/path-viewer.vue'),
+    [PreviewType.TRANSFORM_STAMPED]: () =>
         import('../components/inspect-file/viewers/transform-stamped-viewer.vue'),
-);
-const NavSatFixViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/nav-sat-fix-viewer.vue'),
-);
-const PointStampedViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/point-stamped-viewer.vue'),
-);
-const AnymalStateViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/anymal-state-viewer.vue'),
-);
-const DiagnosticsViewer = defineAsyncComponent(
-    () => import('../components/inspect-file/viewers/diagnostics-viewer.vue'),
-);
+    [PreviewType.NAV_SAT_FIX]: () =>
+        import('../components/inspect-file/viewers/nav-sat-fix-viewer.vue'),
+    [PreviewType.POINT_STAMPED]: () =>
+        import('../components/inspect-file/viewers/point-stamped-viewer.vue'),
+    [PreviewType.ANYMAL_STATE]: () =>
+        import('../components/inspect-file/viewers/anymal-state-viewer.vue'),
+    [PreviewType.DIAGNOSTICS]: () =>
+        import('../components/inspect-file/viewers/diagnostics-viewer.vue'),
+};
+
+const viewers = Object.fromEntries(
+    Object.entries(viewerLoaders).map(([type, loader]) => [
+        type,
+        defineAsyncComponent(loader),
+    ]),
+) as Record<PreviewType, Component>;
 
 export const detectPreviewType = (
     messageType: string,
@@ -224,30 +213,29 @@ export const detectPreviewType = (
     return PreviewType.JSON;
 };
 
-export const getViewerComponent = (type: PreviewType) => {
-    const map = {
-        [PreviewType.IMAGE]: ImageSequenceViewer,
-        [PreviewType.TF]: TfLogViewer,
-        [PreviewType.CAMERA_INFO]: CameraInfoViewer,
-        [PreviewType.TWIST]: TwistViewer,
-        [PreviewType.TEMPERATURE]: TemperatureViewer,
-        [PreviewType.ROS_LOG]: RosLogViewer,
-        [PreviewType.TIME_REFERENCE]: TimeReferenceViewer,
-        [PreviewType.POINT_CLOUD]: PointCloudViewer,
-        [PreviewType.STRING]: StringViewer,
-        [PreviewType.JSON]: JsonLogViewer,
-        [PreviewType.IMU]: ImuViewer,
-        [PreviewType.GRID_MAP]: GridMapViewer,
-        [PreviewType.STATISTICS]: StatisticsViewer,
-        [PreviewType.ODOMETRY]: OdometryViewer,
-        [PreviewType.POSE_STAMPED]: PoseStampedViewer,
-        [PreviewType.PATH]: PathViewer,
-        [PreviewType.TRANSFORM_STAMPED]: TransformStampedViewer,
-        [PreviewType.NAV_SAT_FIX]: NavSatFixViewer,
-        [PreviewType.POINT_STAMPED]: PointStampedViewer,
-        [PreviewType.ANYMAL_STATE]: AnymalStateViewer,
-        [PreviewType.DIAGNOSTICS]: DiagnosticsViewer,
-    };
+export const getViewerComponent = (type: PreviewType): Component =>
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    return map[type] ?? JsonLogViewer;
+    viewers[type] ?? viewers[PreviewType.JSON];
+
+/**
+ * Loads the viewers for these message types, and the raw JSON viewer that
+ * every preview falls back to, before a topic is opened.
+ *
+ * A deployment replaces the viewer chunks. A tab that loaded the file page
+ * before it would only find out when a topic is opened, and the reload that
+ * follows (see `boot/router.ts`) closes the preview again. Loading them when
+ * the file page opens moves that reload to before anything is expanded.
+ */
+export const preloadViewers = (messageTypes: readonly string[]): void => {
+    const types = new Set<PreviewType>([PreviewType.JSON]);
+    for (const messageType of messageTypes) {
+        types.add(detectPreviewType(messageType));
+    }
+    for (const type of types) {
+        // A failed load also raises `vite:preloadError`, which reloads the
+        // page if a deployment replaced the chunk.
+        viewerLoaders[type]().catch((error: unknown) => {
+            console.warn(`Could not preload the ${type} viewer`, error);
+        });
+    }
 };
