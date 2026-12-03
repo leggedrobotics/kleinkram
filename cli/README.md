@@ -66,7 +66,7 @@ Setup the environment
 ```bash
 virtualenv -ppython3.10 .venv
 source .venv/bin/activate
-pip install -e . -r requirements.txt
+pip install -e . -r requirements.txt -r requirements-dev.txt
 ```
 
 Install `pre-commit` hooks

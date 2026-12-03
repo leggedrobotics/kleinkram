@@ -22,6 +22,8 @@ from kleinkram import upload
 from kleinkram.api.client import AuthenticatedClient
 from kleinkram.api.query import ExecutionQuery
 from kleinkram.api.routes import get_executions
+from kleinkram.config import CONFIG_PATH
+from kleinkram.config import LOADED_CONFIGS
 from kleinkram.core import cancel_execution
 
 # we expect the mission files to be in this folder that is not commited to the repo
@@ -102,8 +104,12 @@ def e2e_login():
             f"failed to log in to the testing stack at {url} (is it running?)\n"
             f"stdout: {result.stdout}\nstderr: {result.stderr}"
         )
+    # the login ran in a subprocess; drop the config this process may have cached before
+    LOADED_CONFIGS.pop(CONFIG_PATH, None)
 
 
+# Session fixtures that contact the stack must request e2e_login themselves:
+# pytest sets them up before this function-scoped fixture.
 @pytest.fixture(autouse=True)
 def _login_for_e2e(request):
     if request.node.get_closest_marker("e2e") is not None:

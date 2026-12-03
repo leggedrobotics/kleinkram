@@ -26,7 +26,7 @@ DATA_PATH = Path(__file__).parent / "data"
 
 
 @pytest.fixture(scope="session")
-def api():
+def api(e2e_login):
     try:
         _get_api_version()
         return True
