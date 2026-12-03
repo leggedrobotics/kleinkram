@@ -1,7 +1,7 @@
 import { CreateMetadataTypeDto } from '@api-dto/metadata/create-metadata-type.dto';
-import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import {
+    IsOptionalStrictBoolean,
     IsValidName,
     NormalizeUuid,
     normalizeUuid,
@@ -9,7 +9,6 @@ import {
 import { Transform, Type } from 'class-transformer';
 import {
     IsArray,
-    IsBoolean,
     IsNotEmpty,
     IsOptional,
     IsString,
@@ -37,8 +36,7 @@ export class ProjectFieldsDto {
     @IsString()
     description!: string;
 
-    @IsOptional()
-    @IsBoolean()
+    @IsOptionalStrictBoolean()
     autoConvert?: boolean;
 
     /** Show the Foxglove preview tab in the project's missions. */

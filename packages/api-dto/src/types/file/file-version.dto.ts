@@ -1,7 +1,8 @@
 import { UserDto } from '@api-dto/user/user.dto';
 import { FileOrigin, FileState, FileType } from '@kleinkram/shared';
+import { IsStrictBoolean } from '@kleinkram/validation';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Expose, Transform, Type } from 'class-transformer';
+import { Expose, Type } from 'class-transformer';
 import {
     IsBoolean,
     IsDate,
@@ -128,9 +129,7 @@ export class KeepFileVersionDto {
     @ApiProperty({
         description: 'Whether to exclude the version from automatic deletion',
     })
-    // the raw value: implicit conversion turns the string 'false' into true
-    @Transform(({ obj }: { obj: { keepForever: unknown } }) => obj.keepForever)
-    @IsBoolean()
+    @IsStrictBoolean()
     keepForever!: boolean;
 }
 
