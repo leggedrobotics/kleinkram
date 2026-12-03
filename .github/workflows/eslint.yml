@@ -60,3 +60,12 @@ jobs:
 
             - name: Run Prettier Check
               run: pnpm run prettier:check
+
+            # The test stack no longer builds the frontend image, so check here
+            # that the production bundle builds and picks up BACKEND_URL.
+            - name: Build the frontend
+              run: |
+                  pnpm --filter "kleinkram-frontend..." run build
+                  sh ./frontend/scripts/check-backend-url.sh frontend/dist/spa
+              env:
+                  BACKEND_URL: 'https://api.ci-build-check.invalid'

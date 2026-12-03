@@ -1,11 +1,9 @@
 # this file is used in CI to run test cases
+#
+# It holds only what the API and CLI tests talk to: no frontend, and no
+# `kleinkram-base` image (the `production` targets built here never use it).
+# The frontend build is checked by the eslint workflow instead.
 services:
-    base:
-        image: kleinkram-base
-        build:
-            context: .
-            dockerfile: docker/base.Dockerfile
-
     action_test_file_hash:
         image: rslethz/kleinkram_actions:file-hash-latest
         container_name: kleinkram-action-test-file-hash-test
@@ -21,9 +19,6 @@ services:
             context: .
             dockerfile: docker/backend.Dockerfile
             target: production
-            additional_contexts:
-                kleinkram-base: service:base
-                action-test-file-hash: service:action_test_file_hash
         ports:
             - 127.0.0.1:${SERVER_PORT}:${SERVER_PORT}
         volumes:
@@ -131,28 +126,6 @@ services:
             - webnet
             - privatenet
 
-    frontend:
-        image: rslethz/kleinkram:frontend-dev
-        container_name: kleinkram-frontend-test
-
-        build:
-            context: .
-            dockerfile: docker/frontend.Dockerfile
-            args:
-                - BACKEND_URL=${BACKEND_URL}
-                - GIT_BRANCH=${GIT_BRANCH}
-                - GIT_COMMIT=${GIT_COMMIT}
-            additional_contexts:
-                kleinkram-base: service:base
-        ports:
-            - '8003:8003'
-
-        env_file:
-            - .env
-
-        networks:
-            - webnet
-
     redis:
         image: redis:latest
         container_name: kleinkram-redis-test
@@ -170,7 +143,6 @@ services:
             dockerfile: docker/queue-consumer.Dockerfile
             target: production
             additional_contexts:
-                kleinkram-base: service:base
                 artifact-uploader: service:artifact-uploader
         volumes:
             # mount docker socket to access docker from within the container
