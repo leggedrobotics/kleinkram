@@ -70,6 +70,29 @@ const describeGeometry = (link: Element): string => {
     }
 };
 
+/** Deepest level that still gets its own indentation in the tree. */
+const MAX_GUIDE_DEPTH = 24;
+
+/**
+ * Counts material definitions: the named ones under `<robot>` and the ones
+ * defined inline in a `<visual>` (with a colour or texture). A `<material>`
+ * that only names a material defined elsewhere is a reference, not a new one.
+ */
+const countMaterials = (robot: Element): number => {
+    const named = new Set<string>();
+    let unnamed = 0;
+    for (const material of robot.querySelectorAll('material')) {
+        const isDefinition =
+            material.parentElement === robot ||
+            material.querySelector(':scope > color, :scope > texture') !== null;
+        if (!isDefinition) continue;
+        const name = material.getAttribute('name');
+        if (name) named.add(name);
+        else unnamed++;
+    }
+    return named.size + unnamed;
+};
+
 /**
  * Returns `undefined` when the text is not a URDF document (no `<robot>` root
  * or not well-formed XML).
@@ -120,39 +143,53 @@ export function parseUrdf(xml: string): UrdfSummary | undefined {
     }
     const childLinks = new Set(joints.map((joint) => joint.child));
 
+    // Iterative depth-first walk: a long chain of links must not exhaust the
+    // call stack, and the guides stop growing past MAX_GUIDE_DEPTH levels.
     const rows: UrdfTreeRow[] = [];
     const visited = new Set<string>();
-    const visit = (
-        link: string,
-        joint: UrdfJoint | undefined,
-        guide: string,
-        childPrefix: string,
-    ): void => {
-        if (visited.has(link)) return; // malformed URDF with a cycle
-        visited.add(link);
-        rows.push({
-            link,
-            guide,
-            ...(joint ? { joint } : {}),
-            geometry: geometryOf.get(link) ?? '',
-        });
-        const children = jointsByParent.get(link) ?? [];
-        for (const [index, child] of children.entries()) {
-            const last = index === children.length - 1;
-            visit(
-                child.child,
-                child,
-                childPrefix + (last ? '└─ ' : '├─ '),
-                childPrefix + (last ? ' '.repeat(3) : '│  '),
-            );
+    interface Pending {
+        link: string;
+        joint?: UrdfJoint;
+        guide: string;
+        childPrefix: string;
+    }
+    const walk = (root: string): void => {
+        const stack: Pending[] = [{ link: root, guide: '', childPrefix: '' }];
+        while (stack.length > 0) {
+            const next = stack.pop();
+            if (!next || visited.has(next.link)) continue; // cycle in a malformed URDF
+            visited.add(next.link);
+            rows.push({
+                link: next.link,
+                guide: next.guide,
+                ...(next.joint ? { joint: next.joint } : {}),
+                geometry: geometryOf.get(next.link) ?? '',
+            });
+            const children = jointsByParent.get(next.link) ?? [];
+            const prefix =
+                next.childPrefix.length >= MAX_GUIDE_DEPTH * 3
+                    ? next.childPrefix.slice(0, MAX_GUIDE_DEPTH * 3)
+                    : next.childPrefix;
+            // Pushed in reverse so the first child is visited first.
+            for (let index = children.length - 1; index >= 0; index--) {
+                const child = children[index];
+                if (!child) continue;
+                const last = index === children.length - 1;
+                stack.push({
+                    link: child.child,
+                    joint: child,
+                    guide: prefix + (last ? '└─ ' : '├─ '),
+                    childPrefix: prefix + (last ? ' '.repeat(3) : '│  '),
+                });
+            }
         }
     };
 
     for (const root of linkNames.filter((name) => !childLinks.has(name))) {
-        visit(root, undefined, '', '');
+        walk(root);
     }
     // Links only reachable through a cycle still get listed.
-    for (const name of linkNames) visit(name, undefined, '', '');
+    for (const name of linkNames) walk(name);
 
     const meshes = new Set(
         [...robot.querySelectorAll('mesh')].map(
@@ -165,7 +202,7 @@ export function parseUrdf(xml: string): UrdfSummary | undefined {
         linkCount: links.length,
         jointCount: joints.length,
         movableJoints,
-        materialCount: childElements(robot, 'material').length,
+        materialCount: countMaterials(robot),
         meshCount: meshes.size,
         rows,
     };
