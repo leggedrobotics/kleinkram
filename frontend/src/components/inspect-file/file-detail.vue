@@ -98,21 +98,6 @@
         <div v-else-if="isTum" class="q-mb-lg">
             <h2 class="text-h5 text-md-h4 q-mb-md flex items-center">
                 Trajectory Preview
-                <q-badge
-                    color="orange-7"
-                    text-color="white"
-                    label="BETA"
-                    class="text-weight-bold cursor-help q-ml-sm"
-                    style="
-                        font-size: 10px;
-                        padding: 2px 6px;
-                        vertical-align: middle;
-                    "
-                >
-                    <q-tooltip>
-                        Preview functionality is currently in beta.
-                    </q-tooltip>
-                </q-badge>
             </h2>
             <div v-if="tumContent">
                 <TumViewer :content="tumContent ?? ''" />
