@@ -154,8 +154,10 @@ indexes"), that migration was generated from entities that did not declare these
 Without the index, the file count and size of every mission in the mission list scanned all of `file_entity`.
 `FileEntity` now declares the index, so generated migrations keep it.
 
-The migration uses `CREATE INDEX IF NOT EXISTS`: the index was created by hand (`CONCURRENTLY`) on production on
-2026-12-03, so it changes nothing there.
+Every Kleinkram instance that ran `1767946605375` lacks the index and gets it from this migration. It uses
+`CREATE INDEX IF NOT EXISTS` only because the index was created by hand (`CONCURRENTLY`) on the RSL instance
+(datasets.leggedrobotics.com) on 2026-12-03; there the migration changes nothing. The plain `CREATE INDEX` blocks writes
+to `file_entity` while it builds (1.6 s for 28,000 files on the RSL instance).
 
 ## Release Checklist
 

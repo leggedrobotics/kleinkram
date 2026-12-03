@@ -20,6 +20,19 @@ docker compose up --build --watch -d
 > [!NOTE]
 > See [docs/development/getting-started.md](docs/development/getting-started.md) for detailed setup instructions.
 
+## 🌍 Kleinkram Runs on Other Instances Too
+
+Kleinkram is open source, and other groups run their own dedicated instances. The RSL deployments
+(datasets.leggedrobotics.com and its dev instance) are only two of them. So:
+
+- Never assume a database is in the state of the RSL instance. A fix applied by hand there (an index, a data repair)
+  must also come as a migration, so that every other instance gets it.
+- Write such migrations so they work both where the hand fix was applied and where it was not (e.g.
+  `CREATE INDEX IF NOT EXISTS`, under the same name the hand fix used).
+- In code comments, migrations, docs and Pull Request descriptions, say "the RSL instance" or name the host instead of
+  "production", and do not describe its state as the state of every installation.
+- Note in the migration docs what a migration costs on a large instance (locks, run time), not only on ours.
+
 ## 📝 Keep the Documentation in Sync
 
 The documentation in `docs/` is part of every change. Whenever you change behavior that a user, an action author, an

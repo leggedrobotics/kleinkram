@@ -5,11 +5,13 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  *
  * `1766151003272-add-indexes` created it, but `1767946605375-recreate-indexes`
  * dropped it again: it was generated from entities without an `@Index` for
- * it, so its `up` drops the index instead of adding it back. Without it, every file count and size of the mission list
- * scans all of `file_entity`.
+ * it, so its `up` drops the index instead of adding it back. Without it, every
+ * file count and size of the mission list scans all of `file_entity`.
  *
- * `IF NOT EXISTS`: the index was created by hand on production on 2026-12-03,
- * so there this migration changes nothing.
+ * Every Kleinkram instance that ran `1767946605375` lacks the index and gets it
+ * from this migration. `IF NOT EXISTS` only because it was created by hand on
+ * the RSL instance (datasets.leggedrobotics.com) on 2026-12-03, where this
+ * migration therefore changes nothing.
  */
 export class AddFileMissionIndex1796500000000 implements MigrationInterface {
     name = 'AddFileMissionIndex1796500000000';
