@@ -4,14 +4,6 @@
 # `kleinkram-base` image (the `production` targets built here never use it).
 # The frontend build is checked by the eslint workflow instead.
 services:
-    action_test_file_hash:
-        image: rslethz/kleinkram_actions:file-hash-latest
-        container_name: kleinkram-action-test-file-hash-test
-        build:
-            context: ./
-            dockerfile: backend/tests/actions/file-hash/Dockerfile
-        entrypoint: sh
-
     api-server:
         image: rslethz/kleinkram:api-server-latest
         container_name: kleinkram-api-server-test
