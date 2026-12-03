@@ -127,7 +127,13 @@ export const detectPreviewType = (
         typeLower.includes('geometry_msgs/posewithcovariancestamped')
     )
         return PreviewType.POSE_STAMPED;
-    if (typeLower.includes('nav_msgs/path')) return PreviewType.PATH;
+    // PoseArray holds bare poses where Path holds stamped ones; the path
+    // viewer reads both.
+    if (
+        typeLower.includes('nav_msgs/path') ||
+        typeLower.includes('geometry_msgs/posearray')
+    )
+        return PreviewType.PATH;
     if (typeLower.includes('geometry_msgs/transformstamped'))
         return PreviewType.TRANSFORM_STAMPED;
     if (typeLower.includes('sensor_msgs/navsatfix'))
