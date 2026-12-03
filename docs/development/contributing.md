@@ -68,14 +68,15 @@ approval, this is merged to create a new release.
    or the version was not bumped. The required `dev-build` check only runs on pushes to `dev`, so the head commit of the
    Pull Request must also be on `dev`.
 
-3. **Merge.** Pushing to `main` then:
+3. **Run the database migrations** on the production database if the release contains any, before merging. Pushing
+   to `main` rolls out the new backend within minutes, and it must not run against the old schema. Check that each
+   migration also works with the backend that is still running. See [Migrations](./migrations/migrations.md#release-checklist).
+
+4. **Merge.** Pushing to `main` then:
     - creates a GitHub release with the tag `v<version>` (`create-release`). Its description is the merge commit
       message, so add the changelog to the release afterwards.
     - builds the Docker images from `docker-compose.prod.yml` and pushes them as the `*-latest` images (`production-build`).
     - publishes the CLI to PyPI if anything in `cli/` changed (`update-pypi`).
-
-4. **Run the database migrations** on the production database if the release contains any. See
-   [Migrations](./migrations/migrations.md).
 
 Every push to `dev` does the same for the staging environment: it pushes the `*-dev` images, and, if `cli/` changed,
 publishes a pre-release of the CLI with the version `<version>-dev<timestamp>`.

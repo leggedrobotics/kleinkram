@@ -43,6 +43,10 @@ Rules:
   functions, endpoints, environment variables) with `grep -rn <name> docs/` and fix what is out of date.
 - Removing or renaming something means removing or renaming it in the docs as well; do not leave stale examples.
 - A new page must be added to the sidebar in `docs/.vitepress/config.mts`.
+- CI enforces two of these rules with `.github/scripts/check_docs_drift.py`: every docs page must be in the sidebar
+  (`sidebar`, in `eslint.yml`) and every visible `klein` command and option must appear in `docs/usage/python/cli.md`
+  (`cli`, in `cli-tests.yml`). Run both locally before you push; deliberate omissions go into the allowlists in the
+  script.
 - If a change needs no docs update, say so in the Pull Request description.
 - Keep this file (`AGENTS.md`) up to date too when the commands or workflows it describes change.
 

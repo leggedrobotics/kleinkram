@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import struct
 from dataclasses import dataclass
-from dataclasses import field
 from typing import Dict
 from typing import Iterable
 from typing import List
@@ -64,18 +63,6 @@ class ChunkLayout:
     @property
     def data_end(self) -> int:
         return self.data_start + self.uncompressed_size
-
-
-@dataclass
-class IndexPlan:
-    """The byte ranges to fetch, and the messages found in them."""
-
-    extents: List[MessageExtent] = field(default_factory=list)
-    ranges: List[ByteRange] = field(default_factory=list)
-
-    @property
-    def bytes_planned(self) -> int:
-        return sum(r.length for r in self.ranges)
 
 
 # Chunk record header, excluding the variable-length compression name:

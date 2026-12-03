@@ -120,6 +120,7 @@ export default withMermaid({
                                 { text: 'File Level', link: '/usage/access-control/file' },
                                 { text: 'Action Level', link: '/usage/access-control/action' },
                                 { text: 'Access Groups', link: '/usage/access-control/access-group' },
+                                { text: 'Example', link: '/usage/access-control/example' },
                             ],
                             collapsed: true,
                         },
@@ -219,6 +220,10 @@ export default withMermaid({
                                 {
                                     text: 'Implementation',
                                     link: '/development/access-control/implementation',
+                                },
+                                {
+                                    text: 'Filtering Listings',
+                                    link: '/development/access-control/addAccessConstraints',
                                 },
                             ],
                             collapsed: true,

@@ -22,7 +22,7 @@ jobs:
         permissions:
             pull-requests: read
         outputs:
-            run: ${{ github.base_ref == 'main' || steps.filter.outputs.cli == 'true' || steps.filter.outputs.cli_runner == 'true' }}
+            run: ${{ github.base_ref == 'main' || steps.filter.outputs.cli == 'true' || steps.filter.outputs.cli_runner == 'true' || steps.filter.outputs.cli_doc == 'true' }}
         steps:
             - id: filter
               uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -32,6 +32,8 @@ jobs:
                       cli: ['**', '!frontend/**', '!docs/**', '!examples/**', '!openjournals/**', '!*.md']
                       # test_run_script.py compares the CLI's runner dependencies with it.
                       cli_runner: ['examples/kleinkram-actions/script-runner/requirements.txt']
+                      # check_docs_drift.py cli checks that this page names every CLI option.
+                      cli_doc: ['docs/usage/python/cli.md']
 
     cli-tests-matrix:
         name: cli-tests (python ${{ matrix.python-version }})
@@ -88,6 +90,12 @@ jobs:
                   klein --version
 
                   echo "CLI installed successfully"
+
+            - name: Check that every CLI option is documented
+              # offline: inspects the typer app only
+              run: cli/.venv/bin/python .github/scripts/check_docs_drift.py cli
+              env:
+                  HOME: ${{ runner.temp }}/docs-drift-home
 
             - name: Wait for the test stack build
               uses: ./.github/actions/test-stack
