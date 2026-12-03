@@ -18,7 +18,7 @@ import {
 } from '../services/decoding-strategies/utilities';
 import { PreviewClient } from '../services/preview-worker/client';
 import type { WireReadOptions } from '../services/preview-worker/protocol';
-import { formatPayload } from './rosmsg-utilities.ts';
+import { formatPayload } from './rosmsg-utilities';
 
 export interface FetchOptions {
     limit?: number;

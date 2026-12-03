@@ -60,10 +60,6 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
             name: 'file-cleanup',
         }),
 
-        BullModule.registerQueue({
-            name: 'move',
-        }),
-
         BullModule.registerQueue({ name: 'file-queue' }),
         BullModule.registerQueue({ name: 'trigger-queue' }),
 

@@ -15,7 +15,6 @@ import {
     cancelProcessing,
     deleteQueueItem,
     getQueue,
-    stopQueueItem,
 } from 'src/services/mutations/file';
 import { computed, MaybeRef, unref } from 'vue';
 
@@ -70,23 +69,6 @@ export function useCancelProcessing(): UseMutationReturnType<
     return useMutation({
         mutationFn: (params: { missionUUID: string; queueUUID: string }) =>
             cancelProcessing(params.queueUUID, params.missionUUID),
-        onSuccess: () => {
-            return queryClient.invalidateQueries({
-                queryKey: fileKeys.queue.all,
-            });
-        },
-    });
-}
-
-export function useStopQueueItem(): UseMutationReturnType<
-    { success: boolean },
-    Error,
-    string,
-    unknown
-> {
-    const queryClient = useQueryClient();
-    return useMutation({
-        mutationFn: (queueUUID: string) => stopQueueItem(queueUUID),
         onSuccess: () => {
             return queryClient.invalidateQueries({
                 queryKey: fileKeys.queue.all,

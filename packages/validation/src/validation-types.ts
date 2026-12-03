@@ -8,28 +8,6 @@ import {
     IsString,
     IsUUID,
 } from 'class-validator';
-import { IsValidName } from './property-decorator';
-import { IsRecordStringString } from './record-validation';
-import { IsSkip } from './skip-validation';
-import { IsTake } from './take-validation';
-
-export class RecordStringStringValidate {
-    @IsRecordStringString()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    value: any;
-}
-
-export class SkipValidate {
-    @IsSkip()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    value: any;
-}
-
-export class TakeValidate {
-    @IsTake()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    value: any;
-}
 
 export class UUIDValidate {
     @IsUUID()
@@ -57,31 +35,11 @@ export class SourceValidate {
     value!: FileSource;
 }
 
-export class NameValidate {
-    @IsString()
-    @IsNotEmpty()
-    @IsValidName()
-    value!: string;
-}
-
-export class StringArrayValidate {
-    @IsArray()
-    @ArrayNotEmpty()
-    @IsString({ each: true })
-    @IsNotEmpty({ each: true })
-    value!: string[];
-}
-
 export class UUIDArrayValidate {
     @IsArray()
     @ArrayNotEmpty()
     @IsUUID(undefined, { each: true })
     value!: string[];
-}
-
-export class BooleanValidate {
-    @Type(() => Boolean)
-    value!: boolean;
 }
 
 export class DateStringValidate {

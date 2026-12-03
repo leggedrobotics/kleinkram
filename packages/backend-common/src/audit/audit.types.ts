@@ -13,6 +13,3 @@ export interface AuditContext {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     details?: Record<string, any>;
 }
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type AuditContextExtractor = (arguments_: any[]) => AuditContext;
