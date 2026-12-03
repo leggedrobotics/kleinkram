@@ -300,7 +300,12 @@ const copy = async (text: string, index: number): Promise<void> => {
     --fade-end: 24px;
 }
 
+/* the mask would clip an outline on the code itself, so ring the box */
 .cli-menu__command code:focus-visible {
+    outline: none;
+}
+
+.cli-menu__command:has(code:focus-visible) {
     outline: 2px solid #0f62fe;
     outline-offset: 2px;
 }
