@@ -186,6 +186,7 @@ describe('Last Owner Group Removal', () => {
         // one removal wins; the other is refused, by the last-owner check
         // (409) or because its caller lost delete rights first (403)
         expect(statuses.filter((status) => status === 200)).toHaveLength(1);
+        expect([403, 409]).toContain(statuses.find((status) => status !== 200));
         expect(await permanentOwnerGroups(projectUuid)).toHaveLength(1);
     });
 
