@@ -22,7 +22,7 @@ const SLOW_FILES = {
     'tests/auth/access-groups/access-groups.test.ts': 65,
     'tests/files/file-version-transitions.test.ts': 20,
     'tests/files/file-versions.test.ts': 12,
-    'tests/topic-stats.test.ts': 11,
+    'tests/files/topic-stats.unit.test.ts': 11,
     'tests/functional/uuid-normalization.unit.test.ts': 10,
     'tests/auth/auth-flow/restrict-external-users.test.ts': 9,
     'tests/auth/missions/mission-access.test.ts': 8,
