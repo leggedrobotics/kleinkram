@@ -136,9 +136,10 @@ export function parsePointCloud(message: {
     };
 }
 
+/** Percentile of the finite values; NaN readings (no return) are skipped. */
 function percentile(values: Float32Array, p: number): number {
-    if (values.length === 0) return 0;
-    const sorted = values.toSorted();
+    const sorted = values.filter((v) => Number.isFinite(v)).toSorted();
+    if (sorted.length === 0) return 0;
     return sorted[Math.floor(p * (sorted.length - 1))] ?? 0;
 }
 
@@ -241,6 +242,22 @@ export const CANVAS_COLORS: Record<
 
 // --- Values and scales ---
 
+/** Values to color by and their bounds. Depends only on the cloud and mode. */
+export interface ColorValues {
+    mode: ColorMode;
+    values: Float32Array;
+    low: number;
+    high: number;
+}
+
+export function colorValues(cloud: ParsedCloud, mode: ColorMode): ColorValues {
+    const values = valuesFor(cloud, mode);
+    const low = percentile(values, 0.02);
+    let high = percentile(values, mode === 'intensity' ? 0.995 : 0.98);
+    if (high <= low) high = low + 1;
+    return { mode, values, low, high };
+}
+
 function valuesFor(cloud: ParsedCloud, mode: ColorMode): Float32Array {
     if (mode === 'height') return cloud.z;
     if (mode === 'intensity' && cloud.intensity) {
@@ -259,14 +276,9 @@ function valuesFor(cloud: ParsedCloud, mode: ColorMode): Float32Array {
 }
 
 export function colorScale(
-    values: Float32Array,
-    mode: ColorMode,
+    { mode, low, high }: ColorValues,
     theme: CanvasTheme,
 ): ColorScale {
-    const low = percentile(values, 0.02);
-    let high = percentile(values, mode === 'intensity' ? 0.995 : 0.98);
-    if (high <= low) high = low + 1;
-
     const stops: string[] = [];
     for (let index = 0; index <= 10; index++) {
         stops.push(`rgb(${colorAt(mode, theme, index / 10).join(',')})`);
@@ -343,6 +355,71 @@ export interface RenderResult {
 const COLOR_BUCKETS = 64;
 
 /**
+ * Grid and range rings around the sensor origin, sized to what is visible.
+ * The origin can sit off-center when the cloud is in a map frame. Returns
+ * the grid step in metres.
+ */
+function drawGridAndRings(
+    context: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    ox: number,
+    oy: number,
+    pixelsPerMetre: number,
+    colors: (typeof CANVAS_COLORS)[CanvasTheme],
+): number {
+    const visibleMetres = Math.min(width, height) / pixelsPerMetre;
+    const ringStep = niceStep(visibleMetres / 6);
+    const gridStep = ringStep / 2;
+    const reach =
+        Math.hypot(
+            Math.max(ox, width - ox) / pixelsPerMetre,
+            Math.max(oy, height - oy) / pixelsPerMetre,
+        ) + ringStep;
+    const firstRing = Math.max(
+        ringStep,
+        Math.floor(
+            Math.hypot(
+                Math.max(0, Math.abs(ox - width / 2) - width / 2),
+                Math.max(0, Math.abs(oy - height / 2) - height / 2),
+            ) /
+                pixelsPerMetre /
+                ringStep,
+        ) * ringStep,
+    );
+
+    context.lineWidth = 1;
+    context.strokeStyle = colors.grid;
+    context.beginPath();
+    const gridLines = Math.ceil(reach / gridStep);
+    for (let line = -gridLines; line <= gridLines; line++) {
+        const offset = line * gridStep * pixelsPerMetre;
+        if (ox + offset >= 0 && ox + offset <= width) {
+            context.moveTo(ox + offset, 0);
+            context.lineTo(ox + offset, height);
+        }
+        if (oy + offset >= 0 && oy + offset <= height) {
+            context.moveTo(0, oy + offset);
+            context.lineTo(width, oy + offset);
+        }
+    }
+    context.stroke();
+
+    context.strokeStyle = colors.ring;
+    context.fillStyle = colors.text;
+    context.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
+    for (let radius = firstRing; radius <= reach; radius += ringStep) {
+        const r = radius * pixelsPerMetre;
+        context.beginPath();
+        context.arc(ox, oy, r, 0, 2 * Math.PI);
+        context.stroke();
+        context.fillText(`${String(radius)} m`, ox + 4, oy - r - 3);
+    }
+
+    return gridStep;
+}
+
+/**
  * Draws the cloud top-down: x forward points up, y left points left, as seen
  * from above. `context` must already be scaled to CSS pixels.
  */
@@ -352,13 +429,13 @@ export function renderTopDown(
     height: number,
     cloud: ParsedCloud,
     frame: Frame,
-    mode: ColorMode,
+    coloring: ColorValues,
     theme: CanvasTheme,
     view: ViewState,
 ): RenderResult {
     const colors = CANVAS_COLORS[theme];
-    const values = valuesFor(cloud, mode);
-    const scale = colorScale(values, mode, theme);
+    const { mode, values } = coloring;
+    const scale = colorScale(coloring, theme);
 
     const pixelsPerMetre =
         Math.min(height / 2 / frame.extentX, width / 2 / frame.extentY) *
@@ -374,45 +451,25 @@ export function renderTopDown(
     context.fillStyle = colors.background;
     context.fillRect(0, 0, width, height);
 
-    // Grid and range rings, sized to what is visible.
-    const visibleMetres = Math.min(width, height) / pixelsPerMetre;
-    const ringStep = niceStep(visibleMetres / 6);
-    const gridStep = ringStep / 2;
-    const halfWidth =
-        width / 2 / pixelsPerMetre + Math.abs(view.panX) / pixelsPerMetre;
-    const halfHeight =
-        height / 2 / pixelsPerMetre + Math.abs(view.panY) / pixelsPerMetre;
-    const reach = Math.hypot(halfWidth, halfHeight) + ringStep;
-
-    context.lineWidth = 1;
-    context.strokeStyle = colors.grid;
-    context.beginPath();
-    const gridLines = Math.ceil(reach / gridStep);
-    for (let line = -gridLines; line <= gridLines; line++) {
-        const offset = line * gridStep * pixelsPerMetre;
-        context.moveTo(cx + offset, 0);
-        context.lineTo(cx + offset, height);
-        context.moveTo(0, cy + offset);
-        context.lineTo(width, cy + offset);
-    }
-    context.stroke();
-
-    context.strokeStyle = colors.ring;
-    context.fillStyle = colors.text;
-    context.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    for (let radius = ringStep; radius <= reach; radius += ringStep) {
-        const r = radius * pixelsPerMetre;
-        context.beginPath();
-        context.arc(cx, cy, r, 0, 2 * Math.PI);
-        context.stroke();
-        context.fillText(`${String(radius)} m`, cx + 4, cy - r - 3);
-    }
+    const ox = toScreenX(0, 0);
+    const oy = toScreenY(0);
+    const gridStep = drawGridAndRings(
+        context,
+        width,
+        height,
+        ox,
+        oy,
+        pixelsPerMetre,
+        colors,
+    );
 
     // Points, in color buckets from low to high so high values end on top.
     const buckets: number[][] = Array.from({ length: COLOR_BUCKETS }, () => []);
     const span = scale.high - scale.low;
     for (let index = 0; index < cloud.count; index++) {
-        const t = ((values[index] ?? 0) - scale.low) / span;
+        const value = values[index] ?? NaN;
+        // A point without a reading gets the lowest color instead of none.
+        const t = Number.isFinite(value) ? (value - scale.low) / span : 0;
         const bucket = Math.min(
             COLOR_BUCKETS - 1,
             Math.max(0, Math.floor(t * COLOR_BUCKETS)),
@@ -444,8 +501,6 @@ export function renderTopDown(
     }
 
     // Sensor origin with x (red, forward) and y (green, left) axes.
-    const ox = toScreenX(0, 0);
-    const oy = toScreenY(0);
     context.lineWidth = 2;
     context.strokeStyle = '#e53935';
     context.beginPath();

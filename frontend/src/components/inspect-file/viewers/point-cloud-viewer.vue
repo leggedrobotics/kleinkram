@@ -197,6 +197,7 @@ import {
 import { formatDate } from '../../../services/date-formating';
 import {
     CANVAS_COLORS,
+    colorValues,
     fitFrame,
     parsePointCloud,
     renderTopDown,
@@ -298,8 +299,13 @@ watch(
 
 const pointCount = computed(() => cloud.value?.count ?? 0);
 
-/** The fit of the first scan is kept, so stepping through scans does not jump. */
-const frame = computed(() => (cloud.value ? fitFrame(cloud.value) : null));
+/**
+ * The fit of the first scan with points is kept, so stepping through scans
+ * does not jump. An empty scan has nothing to fit and locks nothing.
+ */
+const frame = computed(() =>
+    cloud.value && cloud.value.count > 0 ? fitFrame(cloud.value) : null,
+);
 const lockedFrame = shallowRef<ReturnType<typeof fitFrame> | null>(null);
 watch(
     frame,
@@ -307,6 +313,11 @@ watch(
         lockedFrame.value ??= value;
     },
     { immediate: true },
+);
+
+/** Sorting for the color bounds happens here, once per scan and mode, not per redraw. */
+const coloring = computed(() =>
+    cloud.value ? colorValues(cloud.value, colorMode.value) : null,
 );
 
 const colorModeOptions = computed(() => [
@@ -335,7 +346,7 @@ const scaleBar = ref<{ metres: number; pixels: number } | null>(null);
 
 function resetView(): void {
     view.value = { zoom: 1, panX: 0, panY: 0 };
-    lockedFrame.value = frame.value;
+    lockedFrame.value = frame.value ?? lockedFrame.value;
 }
 
 /** Zooms around a point given in CSS pixels from the canvas center. */
@@ -442,7 +453,7 @@ function render(): void {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
 
     const fit = lockedFrame.value ?? frame.value;
-    if (!cloud.value || !fit) {
+    if (!cloud.value || !fit || !coloring.value) {
         context.fillStyle = canvasColors.value.background;
         context.fillRect(0, 0, width, height);
         scale.value = null;
@@ -456,7 +467,7 @@ function render(): void {
         height,
         cloud.value,
         fit,
-        colorMode.value,
+        coloring.value,
         theme.value,
         view.value,
     );
@@ -464,7 +475,7 @@ function render(): void {
     scaleBar.value = result.scaleBar;
 }
 
-watch([cloud, colorMode, theme, view, lockedFrame], scheduleRender, {
+watch([cloud, coloring, theme, view, lockedFrame], scheduleRender, {
     deep: true,
 });
 
