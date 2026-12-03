@@ -17,6 +17,10 @@ import {
 } from 'typeorm';
 import { FileVersionEntity } from './file-version.entity';
 
+// Lookup by mission (file list, file count and size in the mission list).
+// Named like TypeORM's generated name, which the index had before migration
+// 1767946605375 dropped it.
+@Index('IDX_cff24fb6f37558b50778134d28', ['mission'])
 @Index('unique_file_name_per_mission', ['filename', 'mission'], {
     where: '"deletedAt" IS NULL',
     unique: true,

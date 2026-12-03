@@ -342,6 +342,7 @@ Defined in: `file/file.entity.ts`
 
 | Index Definition                                                                                                   |
 | :----------------------------------------------------------------------------------------------------------------- |
+| `@Index('IDX_cff24fb6f37558b50778134d28', ['mission'])`                                                            |
 | `@Index('unique_file_name_per_mission', ['filename', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
 
 ### Columns
