@@ -25,6 +25,7 @@
                 :visible-columns="visibleColumns"
                 :grid="$q.screen.xs"
                 hide-pagination
+                :pagination="{ rowsPerPage: 0 }"
                 flat
                 class="cursor-pointer"
                 :class="$q.screen.xs ? 'q-pa-sm' : 'q-pa-md'"

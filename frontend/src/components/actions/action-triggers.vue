@@ -29,8 +29,9 @@
             <q-spinner color="primary" size="3em" />
         </div>
 
-        <q-table
+        <app-table
             v-else-if="filteredTriggers.length > 0"
+            table-id="action-triggers"
             :rows="filteredTriggers"
             :columns="columns"
             :visible-columns="visibleColumns"
@@ -40,7 +41,6 @@
             bordered
             separator="none"
             class="bg-white"
-            :pagination="{ rowsPerPage: 20 }"
         >
             <!-- Phones get a tappable card per trigger instead of a table -->
             <template #item="itemProps">
@@ -180,7 +180,7 @@
                     </q-td>
                 </q-tr>
             </template>
-        </q-table>
+        </app-table>
 
         <div v-else class="flex flex-center q-pa-xl text-grey col-grow">
             <div class="column items-center text-center">
@@ -217,6 +217,7 @@ import { AccessGroupRights, TriggerType } from '@kleinkram/shared';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
+import AppTable from 'components/common/app-table.vue';
 import { QTableColumn, useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';

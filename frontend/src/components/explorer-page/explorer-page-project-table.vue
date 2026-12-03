@@ -5,14 +5,14 @@
         @clear="clearSelection"
     />
 
-    <q-table
+    <app-table
         v-if="!isLoading"
         v-model:pagination="pagination"
         v-model:selected="selected"
+        table-id="projects"
         flat
         :bordered="!isPhone"
         :grid="isPhone"
-        :rows-per-page-options="[10, 20, 50, 100]"
         :rows="data"
         :columns="columnLayout.columns as any"
         row-key="uuid"
@@ -347,7 +347,7 @@
                 </q-td>
             </Suspense>
         </template>
-    </q-table>
+    </app-table>
 </template>
 
 <script setup lang="ts">
@@ -357,12 +357,13 @@ import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-op
 import ConfigureMetadataTypesDialogOpener from 'components/button-wrapper/dialog-opener-configure-metadata-types.vue';
 import DialogOpenerCreateProject from 'components/button-wrapper/dialog-opener-create-project.vue';
 import EditProjectDialogOpener from 'components/button-wrapper/edit-project-dialog-opener.vue';
+import AppTable from 'components/common/app-table.vue';
 import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
-import { QTable, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { explorerPageTableColumns } from 'src/components/explorer-page/explorer-page-table-columns';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';

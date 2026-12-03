@@ -28,14 +28,14 @@
             />
         </div>
 
-        <q-table
+        <app-table
+            table-id="file-topics"
             :rows="filteredTopics"
             :columns="columns"
             :loading="isLoading"
             row-key="name"
             flat
             bordered
-            :pagination="{ rowsPerPage: 15 }"
             :sort-method="sortTopics"
         >
             <template #header-cell-coverage="props">
@@ -213,13 +213,14 @@
                     </q-td>
                 </q-tr>
             </template>
-        </q-table>
+        </app-table>
     </div>
 </template>
 
 <script setup lang="ts">
 import type { FileTopicStats } from '@kleinkram/shared';
 import AppSearchBar from 'components/common/app-search-bar.vue';
+import AppTable from 'components/common/app-table.vue';
 import type { QTableColumn } from 'quasar';
 import { useQuasar } from 'quasar';
 import type { RecordingInsights } from 'src/services/decoding-strategies/recording-insights';
