@@ -191,6 +191,7 @@
                                         loadingState[props.row.name] || false
                                     "
                                     :error="topicErrors[props.row.name] || null"
+                                    :open-progress="openProgress ?? null"
                                     :topic-size="props.row.size"
                                     :protocol="props.row.protocol"
                                     @load-required="() => loadSmart(props.row)"
@@ -234,6 +235,7 @@ import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppTable from 'components/common/app-table.vue';
 import type { QTableColumn } from 'quasar';
 import { useQuasar } from 'quasar';
+import type { OpenProgressState } from 'src/composables/use-rosmsg-preview';
 import type { RecordingInsights } from 'src/services/decoding-strategies/recording-insights';
 import { clockTime } from 'src/services/decoding-strategies/recording-insights';
 import {
@@ -283,6 +285,8 @@ const properties = defineProps<{
     hideType?: boolean;
     /** Rates per minute rather than per second, for rare events. */
     perMinute?: boolean;
+    /** Download progress while a file that is read whole opens. */
+    openProgress?: OpenProgressState | null;
 }>();
 
 const emit = defineEmits([

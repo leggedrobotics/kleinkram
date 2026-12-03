@@ -3,10 +3,22 @@ import type {
     RecordingInsights,
     RecordingMetadata,
 } from './recording-insights';
-import { LogMessage, ReadOptions, SampleCostModel } from './utilities';
+import {
+    LogMessage,
+    OpenProgress,
+    ReadOptions,
+    SampleCostModel,
+} from './utilities';
 
 export abstract class DecodingStrategy {
-    abstract init(reader: UniversalHttpReader): Promise<void>;
+    /**
+     * Read the file's index. Formats that have to download the whole file
+     * first report its progress to `onProgress`.
+     */
+    abstract init(
+        reader: UniversalHttpReader,
+        onProgress?: OpenProgress,
+    ): Promise<void>;
     abstract getMessages(
         topic: string,
         limit?: number,

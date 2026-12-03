@@ -172,6 +172,12 @@ Both are read from the file's chunk index, so they are exact to one chunk. Klein
 file and backfills them for older files. Until a `.mcap` has been backfilled, the page reads them from the file itself;
 a `.bag` shows them only once they are stored.
 
+Expanding a topic previews its messages in the browser. A `.db3` is downloaded whole before its messages can be read,
+so the preview shows how far that download is. To decode a `.db3`, the preview uses the message definitions that
+rosbag2 stores in the file (Iron and newer). Older files have none; for those, Kleinkram knows a few common types
+(`sensor_msgs/Image`, `CompressedImage`, `PointCloud2` and `grid_map_msgs/GridMap`). Messages of other types show as
+raw bytes.
+
 ## Moving and Copying Files
 
 To move or copy files into another mission, select them in the file table of a mission and click **Move**. The dialog

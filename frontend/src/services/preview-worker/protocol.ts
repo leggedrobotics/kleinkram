@@ -82,7 +82,9 @@ export type PreviewResponse =
     | { type: 'ready' }
     | { type: 'result'; id: number; value: unknown }
     | { type: 'error'; id: number; message: string }
-    | { type: 'batch'; id: number; messages: LogMessage[] };
+    | { type: 'batch'; id: number; messages: LogMessage[] }
+    /** Bytes downloaded while `open` reads a file that it needs whole. */
+    | { type: 'progress'; id: number; loaded: number; total: number };
 
 /** One side of a worker or `MessageChannel`, as both sides see it. */
 export interface Endpoint {
