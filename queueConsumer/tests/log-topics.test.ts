@@ -131,6 +131,16 @@ describe('Log topics', () => {
         expect(small.topics).toEqual(whole.topics);
     });
 
+    test('should keep an abbreviated line that a window end cuts in two', async () => {
+        const log = receiverLog();
+        // the anchor frame is 104 bytes, so a 130-byte window ends inside the
+        // RXCONFIG line that follows it
+        const result = await readLogTopics(pieces(log, 10), {
+            windowBytes: 130,
+        });
+        expect(result.topics.map((topic) => topic.name)).toContain('RXCONFIG');
+    });
+
     test('should store one topic per level of a text log, tracebacks belonging to their entry', async () => {
         const text = [
             'starting planner',
@@ -188,11 +198,39 @@ describe('Log topics', () => {
         });
     });
 
+    test('should count a bare ROS time stamp as an entry of its own', async () => {
+        const text = [
+            '[ INFO] [1733231525.500000000]: up',
+            '  continued',
+            '[1733231526.000000000] no level here',
+        ].join('\n');
+        const result = await readLogTopics(pieces(Buffer.from(text), 16));
+        const counts = Object.fromEntries(
+            result.topics.map((t) => [t.name, Number(t.nrMessages)]),
+        );
+        expect(counts).toEqual({ INFO: 1, 'no level': 1 });
+    });
+
+    test('should read a line longer than it keeps, and the lines after it', async () => {
+        const text = `${'x'.repeat(3_000_000)}\n2024-12-03 13:12:05.000 ERROR boom\n`;
+        const result = await readLogTopics(pieces(Buffer.from(text), 65_536));
+        const counts = Object.fromEntries(
+            result.topics.map((t) => [t.name, Number(t.nrMessages)]),
+        );
+        expect(counts).toEqual({ 'no level': 1, ERROR: 1 });
+    });
+
     test('should store nothing for a log of an unknown format', async () => {
         const bytes = Buffer.alloc(4096);
         for (let index = 0; index < bytes.length; index++)
             bytes[index] = (index * 7919) % 256;
-        const result = await readLogTopics(pieces(bytes, 512));
+        const source = pieces(
+            Buffer.concat(Array.from({ length: 64 }, () => bytes)),
+            512,
+        );
+        const result = await readLogTopics(source);
+        // only the sample was read; the rest of the file is let go
+        expect((source as Readable).destroyed).toBe(true);
         expect(result).toEqual({
             format: 'unknown',
             topics: [],

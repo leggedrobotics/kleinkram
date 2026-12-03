@@ -578,6 +578,7 @@ const novatelEntry = (bytes: Uint8Array, frame: NovatelFrame): LogEntry => {
 export class LogTopicCursor {
     private offset = 0;
     private carry: Uint8Array = new Uint8Array(0);
+    private anchored = false;
     private readonly entries = new LogEntryReader();
     private encoding: 'utf8' | 'windows-1252' | undefined;
     private decoder: TextDecoder | undefined;
@@ -629,13 +630,19 @@ export class LogTopicCursor {
         const bytes = new Uint8Array(this.carry.length + window.length);
         bytes.set(this.carry);
         bytes.set(window, this.carry.length);
-        const { frames, endOffset } = scanNovatelFrames(bytes);
+        const { frames, endOffset, anchoredAtEnd } = scanNovatelFrames(bytes, {
+            anchored: this.anchored,
+        });
         for (const frame of frames)
             if (frame.name === this.topic)
                 this.ready.push(novatelEntry(bytes, frame));
-        this.carry = last
-            ? new Uint8Array(0)
-            : bytes.slice(Math.max(endOffset, bytes.length - MAX_CARRY_BYTES));
+        // A frame cut by the window end is read again with the next one; an
+        // abbreviated line there is still trusted if the carry follows a frame.
+        const from = last
+            ? bytes.length
+            : Math.max(endOffset, bytes.length - MAX_CARRY_BYTES);
+        this.carry = bytes.slice(from);
+        this.anchored = from === endOffset && anchoredAtEnd;
     }
 
     private readText(window: Uint8Array, last: boolean): void {

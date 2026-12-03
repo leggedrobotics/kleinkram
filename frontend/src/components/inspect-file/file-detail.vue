@@ -157,46 +157,59 @@
              message types or levels are stored as topics at ingestion. -->
         <div v-else-if="isLog" class="q-mb-lg">
             <template v-if="logTable && logUrl">
-                <LogFacts
-                    :format="logTable"
-                    :topics="logTopics"
-                    :indexed="logIndexed"
-                    :summary="novatel.summary.value"
-                    :summary-failed="novatel.failed.value"
-                />
-                <FileTopicTable
-                    :topics="logTopics"
-                    :is-loading="false"
-                    :stats="topicStats"
-                    :previews="{}"
-                    :loading-state="{}"
-                    :topic-errors="{}"
-                    :labels="
-                        logTable === 'novatel'
-                            ? { name: 'Log', type: 'Format', search: 'logs' }
-                            : { name: 'Level', search: 'levels' }
-                    "
-                    :hide-type="logTable === 'text'"
-                    :per-minute="logTable === 'text'"
-                >
-                    <template #preview="{ row }">
-                        <LogTopicPreview
-                            :url="logUrl"
-                            :size="file.size"
-                            :format="logTable"
-                            :topic="row.name"
-                            :count="row.nrMessages"
-                        />
-                    </template>
-                </FileTopicTable>
+                <!-- An unindexed text log has no levels to show yet; zeros
+                     would read as "no errors". -->
+                <template v-if="logTable === 'novatel' || logIndexed">
+                    <LogFacts
+                        :format="logTable"
+                        :topics="logTopics"
+                        :indexed="logIndexed"
+                        :summary="novatel.summary.value"
+                        :summary-failed="novatel.failed.value"
+                    />
+                    <FileTopicTable
+                        :topics="logTopics"
+                        :is-loading="false"
+                        :stats="logStats"
+                        :previews="{}"
+                        :loading-state="{}"
+                        :topic-errors="{}"
+                        :labels="
+                            logTable === 'novatel'
+                                ? {
+                                      name: 'Log',
+                                      type: 'Format',
+                                      search: 'logs',
+                                  }
+                                : { name: 'Level', search: 'levels' }
+                        "
+                        :hide-type="logTable === 'text'"
+                        :per-minute="logTable === 'text'"
+                    >
+                        <template #preview="{ row }">
+                            <LogTopicPreview
+                                :url="logUrl"
+                                :size="file.size"
+                                :format="logTable"
+                                :topic="row.name"
+                                :count="row.nrMessages"
+                            />
+                        </template>
+                    </FileTopicTable>
+                </template>
                 <div
                     v-if="!logIndexed"
                     class="q-mt-sm text-caption text-grey-7 row items-center q-gutter-x-xs"
                 >
                     <q-icon name="sym_o_info" />
                     <span>
-                        Uploaded before logs were indexed: counts and coverage
-                        appear once it has been read in full.
+                        Uploaded before logs were indexed:
+                        {{
+                            logTable === 'text'
+                                ? 'levels and counts appear'
+                                : 'counts and coverage appear'
+                        }}
+                        once it has been read in full.
                     </span>
                 </div>
                 <template v-if="logTable === 'text'">
@@ -614,6 +627,19 @@ const logIndexed = computed(
         (file.value?.topicStatsVersion ?? 0) >= 1 &&
         (file.value?.topics.length ?? 0) > 0,
 );
+
+/**
+ * Coverage for the log's table. Levels are events, so a quiet stretch is not
+ * missing data: text logs show where entries are, without gap warnings.
+ */
+const logStats = computed<FileTopicStats | undefined>(() => {
+    const stats = topicStats.value;
+    if (!stats || logTable.value !== 'text') return stats;
+    const topics: FileTopicStats['topics'] = {};
+    for (const [name, topic] of Object.entries(stats.topics))
+        topics[name] = { ...topic, gaps: [] };
+    return { ...stats, topics };
+});
 
 /**
  * The rows of the log's table: message types by count, levels by severity.

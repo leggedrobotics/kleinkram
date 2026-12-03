@@ -463,6 +463,11 @@ export interface NovatelScanResult {
     skippedBytes: number;
     /** Offset after the last frame found; anything after it was cut off. */
     endOffset: number;
+    /**
+     * Whether abbreviated lines are trusted at `endOffset`: pass it on to the
+     * scan of the next window when that starts there.
+     */
+    anchoredAtEnd: boolean;
 }
 
 /**
@@ -470,7 +475,10 @@ export interface NovatelScanResult {
  * are skipped up to the next candidate sync, so a window starting mid-message
  * still yields everything after its first complete frame.
  */
-export const scanNovatelFrames = (bytes: Uint8Array): NovatelScanResult => {
+export const scanNovatelFrames = (
+    bytes: Uint8Array,
+    options: { anchored?: boolean } = {},
+): NovatelScanResult => {
     const context = createContext(bytes);
     const frames: NovatelFrame[] = [];
     let checkedFrames = 0;
@@ -479,7 +487,8 @@ export const scanNovatelFrames = (bytes: Uint8Array): NovatelScanResult => {
     let endOffset = 0;
     // Abbreviated lines have no checksum: inside binary data a stray `<` would
     // read as one. Trust them only once a checked frame has anchored the scan.
-    let anchored = false;
+    let anchored = options.anchored ?? false;
+    let anchoredAtEnd = anchored;
 
     while (at < bytes.length) {
         const first = bytes[at];
@@ -505,8 +514,9 @@ export const scanNovatelFrames = (bytes: Uint8Array): NovatelScanResult => {
         }
         at = attempt.next;
         endOffset = at;
+        anchoredAtEnd = anchored;
     }
-    return { frames, checkedFrames, skippedBytes, endOffset };
+    return { frames, checkedFrames, skippedBytes, endOffset, anchoredAtEnd };
 };
 
 /** CRC-checked frames a sample must contain to count as a NovAtel log. */

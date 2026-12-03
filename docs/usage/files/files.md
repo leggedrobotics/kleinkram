@@ -52,11 +52,12 @@ sets the file's recording time to the first and last time stamp found:
   ROS-style `[1733231525.123]`). A time without a time zone is read as UTC.
 
 An entry is a line with a level or a time stamp, together with the lines that follow it without one, such as a
-traceback. A log without any time stamp has no recording time and no coverage, but its levels are still counted.
+traceback. A log without any time stamp has no recording time and no coverage, but its levels are still counted. A quiet
+stretch is not marked as missing data on a level's coverage bar: levels are events, not a stream.
 Only an empty `.log` file is marked as corrupted.
 
-Logs uploaded before this were not indexed: their table shows what the browser found in the first 4 MB until an
-administrator runs the topic stats backfill.
+Logs uploaded before this were not indexed until an administrator runs the topic stats backfill. Until then, a NovAtel
+log's table shows what the browser found in the first 4 MB, and a text log shows only **All lines**.
 
 NovAtel receivers name their logs with an uppercase extension (`.LOG`). File names are stored with a lowercase
 extension: the upload dialog renames such a file to `.log` for you, and `klein upload` does so with `--fix-filenames`.

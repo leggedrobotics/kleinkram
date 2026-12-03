@@ -48,6 +48,11 @@ const WINDOW_BYTES = 8 * 1024 * 1024;
  * 64 KiB of body plus its header, so anything further back is no frame.
  */
 const MAX_CARRY_BYTES = 128 * 1024;
+/**
+ * Characters kept of one text line. The level and the time stamp are within
+ * its first few dozen, so a line without end is not held in memory in full.
+ */
+const MAX_LINE_CHARS = 4096;
 
 interface TopicCounter {
     type: string;
@@ -270,8 +275,13 @@ async function readNovatel(
     windowBytes: number,
 ): Promise<LogTopics> {
     const timeline = new TopicTimeline();
-    const scan = (bytes: Uint8Array): number => {
-        const { frames, endOffset } = scanNovatelFrames(bytes);
+    const scan = (
+        bytes: Uint8Array,
+        anchored: boolean,
+    ): { end: number; anchoredAtEnd: boolean } => {
+        const { frames, endOffset, anchoredAtEnd } = scanNovatelFrames(bytes, {
+            anchored,
+        });
         for (const frame of frames) {
             const type =
                 NOVATEL_FRAMING_LABELS[frame.framing as NovatelFraming];
@@ -282,17 +292,22 @@ async function readNovatel(
             timeline.add(frame.name, type, time);
             timeline.addType(frame.name, type);
         }
-        return endOffset;
+        return { end: endOffset, anchoredAtEnd };
     };
 
     let carry: Uint8Array = new Uint8Array(0);
+    // Whether the carry starts right after a frame, where an abbreviated line
+    // cut by the window end is still trusted.
+    let anchored = false;
     for await (const window of windows(source, windowBytes)) {
         const bytes = concat(carry, window);
-        const end = scan(bytes);
+        const { end, anchoredAtEnd } = scan(bytes, anchored);
         // A frame cut by the window end is read again with the next one.
-        carry = bytes.slice(Math.max(end, bytes.length - MAX_CARRY_BYTES));
+        const from = Math.max(end, bytes.length - MAX_CARRY_BYTES);
+        carry = bytes.slice(from);
+        anchored = from === end && anchoredAtEnd;
     }
-    if (carry.length > 0) scan(carry);
+    if (carry.length > 0) scan(carry, anchored);
     return timeline.finish('novatel');
 }
 
@@ -304,7 +319,19 @@ async function readText(
     const timeline = new TopicTimeline();
     const entries = new LogEntryReader();
     const decoder = new TextDecoder(encoding);
+    // The start of the line being read; the level and time stamp are at the
+    // start, so a line without end (a blob, say) is not kept in full.
     let rest = '';
+    const append = (text: string, from: number, to?: number): void => {
+        if (rest.length < MAX_LINE_CHARS)
+            rest += text.slice(
+                from,
+                Math.min(
+                    to ?? text.length,
+                    from + MAX_LINE_CHARS - rest.length,
+                ),
+            );
+    };
 
     const readLine = (raw: string): void => {
         const line = raw.replaceAll(ANSI_ESCAPE, '');
@@ -318,13 +345,21 @@ async function readText(
     };
 
     for await (const piece of source) {
-        const lines = (rest + decoder.decode(piece, { stream: true })).split(
-            '\n',
-        );
-        rest = lines.pop() ?? '';
-        for (const line of lines) readLine(line.replace(/\r$/, ''));
+        const text = decoder.decode(piece, { stream: true });
+        let from = 0;
+        for (
+            let newline = text.indexOf('\n');
+            newline !== -1;
+            newline = text.indexOf('\n', from)
+        ) {
+            append(text, from, newline);
+            readLine(rest.replace(/\r$/, ''));
+            rest = '';
+            from = newline + 1;
+        }
+        append(text, from);
     }
-    rest += decoder.decode();
+    append(decoder.decode(), 0);
     if (rest !== '') readLine(rest.replace(/\r$/, ''));
     return timeline.finish('text');
 }
@@ -337,6 +372,8 @@ async function peek(
     sample: Uint8Array;
     isComplete: boolean;
     stream: AsyncIterable<Uint8Array>;
+    /** Stops reading the source, for a caller that does not read `stream`. */
+    close: () => Promise<void>;
 }> {
     const iterator = source[Symbol.asyncIterator]();
     const head: Uint8Array[] = [];
@@ -351,19 +388,32 @@ async function peek(
         head.push(next.value);
         sample = concat(sample, next.value);
     }
-    async function* replay(): AsyncGenerator<Uint8Array> {
-        yield* head;
+    const close = async (): Promise<void> => {
         if (done) return;
-        for (;;) {
-            const next = await iterator.next();
-            if (next.done) return;
-            yield next.value;
+        done = true;
+        await iterator.return?.();
+    };
+    async function* replay(): AsyncGenerator<Uint8Array> {
+        try {
+            yield* head;
+            while (!done) {
+                const next = await iterator.next();
+                if (next.done) {
+                    done = true;
+                    return;
+                }
+                yield next.value;
+            }
+        } finally {
+            // the reader stopped early or failed: release the file or download
+            await close();
         }
     }
     return {
         sample: sample.subarray(0, length),
         isComplete: done && sample.length <= length,
         stream: replay(),
+        close,
     };
 }
 
@@ -377,7 +427,10 @@ export async function readLogTopics(
     source: AsyncIterable<Uint8Array>,
     { windowBytes = WINDOW_BYTES }: { windowBytes?: number } = {},
 ): Promise<LogTopics> {
-    const { sample, isComplete, stream } = await peek(source, LOG_SAMPLE_BYTES);
+    const { sample, isComplete, stream, close } = await peek(
+        source,
+        LOG_SAMPLE_BYTES,
+    );
     const format = detectLogFormat(sample, isComplete);
     switch (format) {
         case 'novatel': {
@@ -390,6 +443,7 @@ export async function readLogTopics(
             return readText(stream, isUtf8 ? 'utf8' : 'windows-1252');
         }
         default: {
+            await close();
             return {
                 format,
                 topics: [],

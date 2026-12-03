@@ -57,7 +57,8 @@ export const detectLineLevel = (line: string): LogLevel | undefined => {
 };
 
 /** A line opening a new entry starts with a timestamp (`2024-12-03`, `[12:00`). */
-const STARTS_WITH_TIMESTAMP = /^\[?\d{2,4}[-/.:]\d/;
+// A date or clock (`2024-12-03`, `13:12:05`) or ROS seconds (`[1733231525.1]`)
+const STARTS_WITH_TIMESTAMP = /^\[?(?:\d{2,4}[-/.:]\d|\d{10}(?:\.\d+)?\])/;
 
 /**
  * Levels for a list of lines. A line without a level of its own that does not
