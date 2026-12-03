@@ -502,7 +502,8 @@ project (#1395).
 
 The unique index is on `lower(name)`, which TypeORM can't express; the
 migration creates it and `synchronize: false` keeps TypeORM from dropping
-it.
+it. Databases built by `synchronize` (DEV, tests) get it from
+`MetadataService.onModuleInit`.
 
 ### Indices
 

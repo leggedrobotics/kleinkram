@@ -11,7 +11,8 @@ import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
  *
  * The unique index is on `lower(name)`, which TypeORM can't express; the
  * migration creates it and `synchronize: false` keeps TypeORM from dropping
- * it.
+ * it. Databases built by `synchronize` (DEV, tests) get it from
+ * `MetadataService.onModuleInit`.
  */
 @Index('IDX_metadata_type_project_lower_name', { synchronize: false })
 @Entity({ name: 'metadata_type' })

@@ -1,5 +1,6 @@
 import type { ProjectReadmeDto } from '@kleinkram/api-dto/types/project/project-readme.dto';
 import { useQuery } from '@tanstack/vue-query';
+import { shouldRetryQuery } from 'src/services/error-handling';
 import { getProjectReadme } from 'src/services/queries/project';
 import { Readme } from 'src/types/readme';
 import { computed, Ref } from 'vue';
@@ -25,8 +26,10 @@ export function useProjectReadme(projectUuid: Ref<string | undefined>) {
         queryKey: computed(() => projectReadmeKey(projectUuid.value)),
         queryFn: () => getProjectReadme(projectUuid.value ?? ''),
         enabled: computed(() => !!projectUuid.value),
-        // the project page waits for it to pick a tab
-        retry: 1,
+        // the project page waits for it to pick a tab: one retry, and none
+        // for an answer that would only come back the same (403, 404)
+        retry: (failureCount, error) =>
+            failureCount < 1 && shouldRetryQuery(failureCount, error),
         // there is a button for it
         retryOnMount: false,
     });

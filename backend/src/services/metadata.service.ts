@@ -13,6 +13,7 @@ import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/
 import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
+import env from '@kleinkram/backend-common/environment';
 import { DataType } from '@kleinkram/shared';
 import { getMetadataValueError } from '@kleinkram/validation';
 import {
@@ -20,6 +21,7 @@ import {
     ConflictException,
     Injectable,
     NotFoundException,
+    OnModuleInit,
     UnprocessableEntityException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -31,6 +33,7 @@ import {
     Repository,
     SelectQueryBuilder,
 } from 'typeorm';
+import logger from '../logger';
 import {
     isEmptyMetadataValue,
     MetadataValueColumns,
@@ -60,7 +63,7 @@ interface MetadataValueError {
 }
 
 @Injectable()
-export class MetadataService {
+export class MetadataService implements OnModuleInit {
     constructor(
         @InjectRepository(MetadataEntity)
         private metadataRepository: Repository<MetadataEntity>,
@@ -72,6 +75,27 @@ export class MetadataService {
         private projectRepository: Repository<ProjectEntity>,
         private readonly dataSource: DataSource,
     ) {}
+
+    /**
+     * With `DEV`, TypeORM builds the schema with `synchronize`, which skips
+     * the unique index on `lower(name)` (see `MetadataTypeEntity`). Create
+     * it here, as the migration does, so development and test databases
+     * also keep names unique per project, and concurrent moves that both
+     * create a field insert it only once.
+     */
+    async onModuleInit(): Promise<void> {
+        if (!env.DEV) return;
+        try {
+            await this.dataSource.query(
+                `CREATE UNIQUE INDEX IF NOT EXISTS "IDX_metadata_type_project_lower_name" ON "metadata_type" ("projectUuid", lower("name")) WHERE "deletedAt" IS NULL`,
+            );
+        } catch (error) {
+            // e.g. a development database that already has duplicate names
+            logger.error(
+                `Could not create the unique index on metadata field names: ${String(error)}`,
+            );
+        }
+    }
 
     /** The project's metadata fields, sorted by name. */
     async listProjectMetadataTypes(

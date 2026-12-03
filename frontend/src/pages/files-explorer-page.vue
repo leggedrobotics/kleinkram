@@ -1,6 +1,15 @@
 <template>
     <div>
-        <title-section :title="mission?.name">
+        <PageErrorState
+            v-if="loadError"
+            :error="loadError"
+            resource="mission"
+            :back-to="backTo.to"
+            :back-label="backTo.label"
+            :is-retrying="isRefetching"
+            :retry="refetch"
+        />
+        <title-section v-else :title="mission?.name">
             <!--
                 On phones the chip does not fit next to the (already
                 ellipsized) mission name, so it is rendered underneath the
@@ -187,12 +196,15 @@
             </template>
         </title-section>
 
-        <div v-if="!activeTab" class="row justify-center q-mt-xl text-grey-7">
+        <div
+            v-if="!loadError && (!activeTab || !mission)"
+            class="row justify-center q-mt-xl text-grey-7"
+        >
             <q-spinner-dots size="2em" />
         </div>
 
         <q-tab-panels
-            v-else
+            v-else-if="!loadError"
             v-model="activeTab"
             class="q-mt-lg"
             style="background: transparent"
@@ -239,20 +251,21 @@ import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dial
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import KleinDownloadMission from 'components/cli-links/klein-download-mission.vue';
+import PageErrorState from 'components/common/page-error-state.vue';
 import MissionActions from 'components/explorer-page/mission-actions.vue';
 import MissionFiles from 'components/explorer-page/mission-files.vue';
 import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
 import MissionPreview from 'components/explorer-page/mission-preview.vue';
 import TitleSection from 'components/title-section.vue';
-import { copyToClipboard, Notify, useQuasar } from 'quasar';
+import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
 import {
     canModifyMission,
-    registerNoPermissionErrorHandler,
     useMission,
     usePermissionsQuery,
+    useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { computed, ref, watch } from 'vue';
@@ -341,30 +354,28 @@ const activeTab = computed({
 
 const {
     data: mission,
-    isLoadingError,
     error: missionError,
-} = useMission(
-    missionUuid,
-    (error: unknown) => {
-        const errorMessage =
-            (error as { response?: { data?: { message?: string } } }).response
-                ?.data?.message ?? 'Unknown error';
+    isRefetching,
+    refetch,
+} = useMission(missionUuid);
 
-        Notify.create({
-            message: `Error fetching Mission: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-        return false;
-    },
-    200,
+/** A failed refresh keeps the mission on screen, only a failed load does not. */
+const loadError = computed(() =>
+    mission.value === undefined ? missionError.value : null,
 );
-registerNoPermissionErrorHandler(
-    isLoadingError,
-    missionUuid,
-    'mission',
-    missionError,
+
+// loaded by the breadcrumbs as well; the way back if the mission is gone
+const { data: project } = useProjectQuery(projectUuid);
+const backTo = computed(() =>
+    project.value && projectUuid.value
+        ? {
+              to: {
+                  name: 'MissionsPage',
+                  params: { projectUuid: projectUuid.value },
+              },
+              label: project.value.name,
+          }
+        : { to: { name: 'ProjectsPage' }, label: 'All projects' },
 );
 
 const copyMissionUuidToClipboard = async (): Promise<void> => {
