@@ -5,6 +5,9 @@ on:
         types: [opened, synchronize, reopened]
         branches:
             - dev
+            # Required on main; hotfix branches are never pushed to dev, so
+            # they get no `eslint` check from a push run.
+            - main
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
