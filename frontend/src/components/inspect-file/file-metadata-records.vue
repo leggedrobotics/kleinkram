@@ -31,11 +31,6 @@
                         :label="earlierLabel(group.earlier.length)"
                         class="q-mt-sm"
                     >
-                        <div class="text-caption text-grey-7 q-mb-sm">
-                            A record cannot be changed once it is written, so a
-                            recorder that updates it appends a new one under the
-                            same name. The values above are from the last one.
-                        </div>
                         <div
                             v-for="(record, index) in group.earlier"
                             :key="index"
@@ -112,9 +107,9 @@ onMounted(async () => {
     font-size: 13px;
 }
 
+/* Aligned with the latest record's values, divided like a list row. */
 .metadata__earlier-record {
-    padding: 8px 0 8px 12px;
-    border-left: 2px solid #e0e0e0;
-    margin-bottom: 8px;
+    padding: 8px 0;
+    border-top: 1px dashed #e0e0e0;
 }
 </style>
