@@ -15,6 +15,9 @@ from rich.text import Text
 import kleinkram.wrappers
 from kleinkram.api.routes import _get_api_version
 
+# needs the testing stack, runs only with --run-e2e
+pytestmark = pytest.mark.e2e
+
 VERBOSE = True
 
 CLI = "klein"

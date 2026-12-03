@@ -18,6 +18,9 @@ from kleinkram.wrappers import get_trigger
 from kleinkram.wrappers import list_triggers
 from kleinkram.wrappers import update_trigger
 
+# needs the testing stack, runs only with --run-e2e
+pytestmark = pytest.mark.e2e
+
 
 @pytest.mark.slow
 def test_trigger_crud_file(empty_mission, action_template):

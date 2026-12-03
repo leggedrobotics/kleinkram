@@ -130,8 +130,8 @@ jobs:
               run: |
                   source .venv/bin/activate
 
-                  # Run pytest with verbose output
-                  pytest tests/ -v --tb=short
+                  # --run-e2e: also run the end-to-end tests against the stack started above
+                  pytest tests/ --run-e2e -v --tb=short
 
                   echo "CLI tests completed successfully"
 

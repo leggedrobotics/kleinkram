@@ -8,6 +8,9 @@ from kleinkram import list_projects
 from tests.backend_fixtures import DATA_FILES
 from tests.backend_fixtures import PROJECT_DESCRIPTION
 
+# needs the testing stack, runs only with --run-e2e
+pytestmark = pytest.mark.e2e
+
 
 @pytest.mark.slow
 def test_project_fixture(project):

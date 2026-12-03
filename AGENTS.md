@@ -98,7 +98,17 @@ pnpm --filter "./backend" test -- tests/actions/action-crud.test.ts
 
 ### CLI / Python Tests
 
-The CLI integration/E2E tests require a fully running stack and a seeded database.
+`pytest cli/tests` runs only the unit tests. They need no stack, never contact a server and never read or write
+`~/.kleinkram.json`: the tests run with a throwaway `HOME` and may only open connections to `127.0.0.1`/`::1`.
+
+```bash
+source cli/.venv/bin/activate
+pytest cli/tests
+```
+
+The end-to-end tests (marker `e2e`) need a running testing stack and a seeded database, and run only with `--run-e2e`.
+They log in to `http://localhost:3000` with fake OAuth by themselves; set `KLEINKRAM_E2E_URL` for another local port.
+They refuse any server that is not on this machine.
 
 ```bash
 # 1. Start the testing docker stack if it is not already running
@@ -107,12 +117,11 @@ docker compose -f docker-compose.testing.yml up -d
 # 2. Seed the database (since SEED=false in docker-compose.testing.yml)
 npx dotenv-cli -e .env -- pnpm --filter "@kleinkram/backend-common" seed:run
 
-# 3. Authenticate the CLI with fake OAuth
-source cli/.venv/bin/activate
-klein login http://localhost:3000 --oauth-provider fake-oauth --user 1
+# 3. Generate the bag files the tests upload (cli/tests/data)
+python3 cli/tests/generate_test_data.py
 
-# 4. Run the Python E2E/integration tests
-pytest cli/tests/ -v --tb=short
+# 4. Run the unit and end-to-end tests (add `-m e2e` for the end-to-end tests only)
+pytest cli/tests --run-e2e -v --tb=short
 ```
 
 > [!NOTE]

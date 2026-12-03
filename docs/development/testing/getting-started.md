@@ -15,7 +15,7 @@ Every Pull Request is validated by GitHub Actions. The following checks must pas
 | Formatting (JS/TS/Markdown)   | `eslint.yml`           | `.` (root)        | `pnpm run prettier:check`                                                         |
 | Queue consumer unit tests     | `api-tests.yml`        | `./queueConsumer` | `pnpm test --ci`                                                                  |
 | API tests                     | `api-tests.yml`        | `./backend`       | `pnpm test --ci`                                                                  |
-| CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ -v --tb=short`                                                     |
+| CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ --run-e2e -v --tb=short`                                           |
 | Migrations                    | `check-migrations.yml` | `./backend`       | `pnpm run migration:check`                                                        |
 
 The CLI tests run on Python 3.14 for PRs to `dev`, and on every supported version (3.10 to 3.14) for PRs to `main`.
@@ -73,7 +73,39 @@ Some of the tests directly interact with the database in order to seed the datab
 Thus, it is important to run the tests in a separate environment to avoid data corruption in the development or
 production environment.
 
+### CLI Tests
+
+`pytest cli/tests` runs the CLI unit tests only. They need no stack and never contact a server:
+
+- `cli/tests/conftest.py` points `HOME` to a throwaway directory and clears the `KLEINKRAM_*` environment variables
+  before the CLI is imported, so the tests never read or change your `~/.kleinkram.json`.
+- [pytest-socket](https://github.com/miketheman/pytest-socket) (in `cli/requirements-dev.txt`) lets the unit tests open
+  connections to `127.0.0.1` and `::1` only. Any other connection fails the test.
+
+The end-to-end tests are marked `e2e` and run only with `--run-e2e`. They need the testing stack, a seeded database and
+the [CLI test data](#cli-test-data):
+
+```bash
+docker compose -f docker-compose.testing.yml up -d
+npx dotenv-cli -e .env -- pnpm --filter "@kleinkram/backend-common" seed:run
+python3 cli/tests/generate_test_data.py
+
+pytest cli/tests --run-e2e          # unit and end-to-end tests
+pytest cli/tests --run-e2e -m e2e   # end-to-end tests only
+```
+
+You don't need to run `klein login` first: before the first end-to-end test, the tests log in as user 1 of the fake
+OAuth provider at `http://localhost:3000`, inside the throwaway `HOME`. Set `KLEINKRAM_E2E_URL` to use another port
+(e.g. `KLEINKRAM_E2E_URL=http://localhost:3001`). The tests stop with an error if that address is not `localhost`,
+`127.0.0.1` or `::1`, so they never run against a deployed server.
+
+A new test that needs the stack must be marked: put `pytestmark = pytest.mark.e2e` in the file, or
+`@pytest.mark.e2e` on the test. Tests that use the `project`, `mission`, `empty_mission` or `action_template` fixtures
+are marked automatically. `--strict-markers` is on, so a misspelled marker fails the run.
+
 ## Automated CLI Testing
+
+`pytest` does not need this; use it to run `klein` commands by hand against the local stack.
 
 For automated testing of CLI commands, you can use the fake OAuth provider with the `--user` parameter to automatically authenticate without browser interaction:
 
