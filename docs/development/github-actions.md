@@ -7,21 +7,65 @@ save time and avoid cluttering the commit history with `fix ci` commits.
 
 All workflows live in `.github/workflows` and run on `ubuntu-latest`.
 
-| Workflow                          | Runs on                                                                                                                                                                              | What it does                                                                                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `eslint.yml`                      | PRs to `dev`, pushes to `dev`                                                                                                                                                        | Pre-commit hooks, type check, ESLint and Prettier                                                                                             |
-| `api-tests.yml`                   | PRs to `main` and `dev`                                                                                                                                                              | Queue consumer unit tests and API tests against the test stack                                                                                |
-| `cli-tests.yml`                   | PRs to `main` and `dev`                                                                                                                                                              | CLI tests against the test stack: Python 3.14 for PRs to `dev`, 3.10 to 3.14 for PRs to `main`                                                |
-| `check-migrations.yml`            | PRs to `main` and `dev`                                                                                                                                                              | Checks that the migrations and the [database schema page](application-structure/database-schema.md) match the entities                        |
-| `check-version-number.yml`        | PRs to `main`                                                                                                                                                                        | Checks that the version was bumped and is the same in every package                                                                           |
-| `python-lint.yml`                 | Pushes to `dev` that change `cli/`                                                                                                                                                   | Black                                                                                                                                         |
-| `dev-build.yml`                   | Pushes to `dev`                                                                                                                                                                      | Builds and pushes the Docker images of the dev deployment                                                                                     |
-| `production-build.yml`            | Pushes to `main`                                                                                                                                                                     | Builds and pushes the Docker images of the production deployment                                                                              |
-| `create-release.yml`              | Pushes to `main`                                                                                                                                                                     | Creates the GitHub release                                                                                                                    |
-| `update-pypi.yml`                 | Pushes to `main` and `dev` that change `cli/`, the workflow or `.github/scripts/release.py`                                                                                          | Publishes the CLI to PyPI, then calls `build-sample-actions.yml`                                                                              |
-| `build-sample-actions.yml`        | Called by `update-pypi.yml`; pushes to `main` and `dev` and PRs that change `examples/kleinkram-actions/` or the workflow (PRs also for `update-pypi.yml` and `release.py`); by hand | Builds the example action images, with the CLI wheel `update-pypi.yml` published or one built from the same commit. PRs build without pushing |
-| `automated-dependency-update.yml` | Mondays at midnight (UTC), or by hand                                                                                                                                                | Updates the npm dependencies within their ranges, bumps the patch version, opens a PR                                                         |
-| `draft-pdf.yml`                   | Pushes that change `openjournals/` or the workflow                                                                                                                                   | Builds the draft of the JOSS paper                                                                                                            |
+| Workflow                          | Runs on                                                                                                                                                                              | What it does                                                                                                                                                                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `eslint.yml`                      | PRs to `main` and `dev`, pushes to `dev`                                                                                                                                             | Pre-commit hooks (including Black, flake8, isort), type check, ESLint, Prettier and a build of the frontend                                                                              |
+| `api-tests.yml`                   | PRs to `main` and `dev`                                                                                                                                                              | Queue consumer unit tests and API tests against the test stack, in two shards. PRs to `dev` skip them if they only change [paths the tests do not cover](#path-filters)                  |
+| `cli-tests.yml`                   | PRs to `main` and `dev`                                                                                                                                                              | CLI tests against the test stack: Python 3.14 for PRs to `dev`, 3.10 to 3.14 for PRs to `main`. PRs to `dev` skip them if they only change [paths the tests do not cover](#path-filters) |
+| `check-migrations.yml`            | PRs to `main` and `dev` that change `backend/`, `packages/`, the schema page or its generator, `package.json`, `pnpm-lock.yaml` or the workflow                                      | Checks that the migrations and the [database schema page](application-structure/database-schema.md) match the entities                                                                   |
+| `check-version-number.yml`        | PRs to `main`                                                                                                                                                                        | Checks that the version was bumped and is the same in every package                                                                                                                      |
+| `dev-build.yml`                   | Pushes to `dev`                                                                                                                                                                      | Builds and pushes the Docker images of the dev deployment                                                                                                                                |
+| `production-build.yml`            | Pushes to `main`                                                                                                                                                                     | Builds and pushes the Docker images of the production deployment                                                                                                                         |
+| `create-release.yml`              | Pushes to `main`                                                                                                                                                                     | Creates the GitHub release                                                                                                                                                               |
+| `update-pypi.yml`                 | Pushes to `main` and `dev` that change `cli/`, the workflow or `.github/scripts/release.py`                                                                                          | Publishes the CLI to PyPI, then calls `build-sample-actions.yml`                                                                                                                         |
+| `build-sample-actions.yml`        | Called by `update-pypi.yml`; pushes to `main` and `dev` and PRs that change `examples/kleinkram-actions/` or the workflow (PRs also for `update-pypi.yml` and `release.py`); by hand | Builds the example action images, with the CLI wheel `update-pypi.yml` published or one built from the same commit. PRs build without pushing                                            |
+| `automated-dependency-update.yml` | Mondays at midnight (UTC), or by hand                                                                                                                                                | Updates the npm dependencies within their ranges, bumps the patch version, opens a PR                                                                                                    |
+| `draft-pdf.yml`                   | Pushes that change `openjournals/` or the workflow                                                                                                                                   | Builds the draft of the JOSS paper                                                                                                                                                       |
+
+## Pull Request Checks
+
+The checks that run on every Pull Request are built to finish quickly without testing less:
+
+- **Superseded runs are cancelled.** `eslint`, `api-tests`, `cli-tests` and `check-migrations` cancel the run of a Pull
+  Request when a newer commit is pushed to it (`concurrency` with `cancel-in-progress`). Runs of pushes to a branch are
+  never cancelled.
+- **The test stack is built once per job, in the background.** `docker-compose.testing.yml` contains only the services
+  the API and CLI tests use (no frontend, no `kleinkram-base` image). The composite action
+  [`.github/actions/test-stack`](https://github.com/leggedrobotics/kleinkram/tree/dev/.github/actions/test-stack) builds
+  it while the job installs dependencies on the host, then starts it, waits for the API and Loki, prints the container
+  logs if a step failed, and stops it. `eslint.yml` builds the frontend instead.
+- **The API tests run in two shards.** Each shard starts its own stack and runs about half of the test files, one at a
+  time. `backend/tests/utils/shard-sequencer.js` splits the files by run time. It knows the files that take 5 s or
+  more; update its `SLOW_FILES` list when a test file gets much slower or faster (CI prints the time of those files next
+  to `PASS`). An outdated list only makes the shards less even, it never skips a test.
+
+### Path Filters
+
+A Pull Request to `dev` runs the API and CLI tests only if it changes a file they depend on. A `changes` job
+([`dorny/paths-filter`](https://github.com/dorny/paths-filter)) checks the changed files against a list of paths that do
+**not** affect the tests, so a new top-level directory runs everything by default:
+
+| Suite     | Skipped if every changed file is in                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| API tests | `frontend/`, `docs/`, `examples/`, `openjournals/`, `*.md` at the root, `cli/` (except `cli/tests/generate_test_data.py`)                   |
+| CLI tests | `frontend/`, `docs/`, `examples/` (except `examples/kleinkram-actions/script-runner/requirements.txt`), `openjournals/`, `*.md` at the root |
+
+Pull Requests to `main` always run every suite. If you add code that makes the tests depend on one of these paths,
+remove it from the filter in the workflow.
+
+### Required Checks
+
+Branch protection requires a check by its name. A workflow skipped by `on.<event>.paths` never reports its checks, which
+leaves required checks waiting forever, while a job skipped by `if:` reports success. So the test jobs are never
+required themselves. A small gate job reports their combined result under the name branch protection expects:
+
+| Required check | Reported by                 | Fails if                                                                             |
+| -------------- | --------------------------- | ------------------------------------------------------------------------------------ |
+| `test-api`     | gate job in `api-tests.yml` | `changes` failed, or a shard (`test-api (shard N/2)`) failed or was cancelled        |
+| `cli-tests`    | gate job in `cli-tests.yml` | `changes` failed, or a matrix job (`cli-tests (python 3.x)`) failed or was cancelled |
+| `eslint`       | `eslint.yml`                | Any lint, type check, format check or the frontend build failed                      |
+
+Never make a shard, a matrix job or a path-filtered workflow (such as `check-migrations`) a required check.
 
 ## Prerequisites
 
@@ -62,16 +106,16 @@ gh act -l
 
 ### Run a specific job
 
-To run a specific job (e.g. `python-lint` from `.github/workflows/python-lint.yml`):
+To run a specific job (e.g. `eslint` from `.github/workflows/eslint.yml`):
 
 ```bash
-gh act -j python-lint
+gh act -j eslint
 ```
 
 To capture the logs of an action into a file use:
 
 ```bash
-gh act -j python-lint > python-lint.log 2>&1
+gh act -j eslint > eslint.log 2>&1
 ```
 
 ### Troubleshooting

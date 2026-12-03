@@ -7,21 +7,23 @@ test suite.
 
 Every Pull Request is validated by GitHub Actions. The following checks must pass:
 
-| Check                         | Workflow               | Directory         | Command                                                                           |
-| ----------------------------- | ---------------------- | ----------------- | --------------------------------------------------------------------------------- |
-| Pre-commit hooks              | `eslint.yml`           | `.` (root)        | `SKIP=eslint,prettier pre-commit run --all-files` (includes Black, flake8, isort) |
-| Type check                    | `eslint.yml`           | `.` (root)        | `pnpm run type-check` (after `pnpm exec quasar prepare` in `frontend`)            |
-| Linting                       | `eslint.yml`           | `.` (root)        | `pnpm run lint:check`                                                             |
-| Formatting (JS/TS/Markdown)   | `eslint.yml`           | `.` (root)        | `pnpm run prettier:check`                                                         |
-| Queue consumer unit tests     | `api-tests.yml`        | `./queueConsumer` | `pnpm test --ci`                                                                  |
-| API tests                     | `api-tests.yml`        | `./backend`       | `pnpm test --ci`                                                                  |
-| CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ --run-e2e -v --tb=short`                                           |
-| Migrations                    | `check-migrations.yml` | `./backend`       | `pnpm run migration:check`                                                        |
+| Check                         | Workflow               | Directory         | Command                                                                                                        |
+| ----------------------------- | ---------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| Pre-commit hooks              | `eslint.yml`           | `.` (root)        | `SKIP=eslint,prettier pre-commit run --all-files` (includes Black, flake8, isort)                              |
+| Type check                    | `eslint.yml`           | `.` (root)        | `pnpm run type-check` (after `pnpm exec quasar prepare` in `frontend`)                                         |
+| Linting                       | `eslint.yml`           | `.` (root)        | `pnpm run lint:check`                                                                                          |
+| Formatting (JS/TS/Markdown)   | `eslint.yml`           | `.` (root)        | `pnpm run prettier:check`                                                                                      |
+| Frontend build                | `eslint.yml`           | `.` (root)        | `pnpm --filter "kleinkram-frontend..." run build`                                                              |
+| Queue consumer unit tests     | `api-tests.yml`        | `./queueConsumer` | `pnpm test --ci`                                                                                               |
+| API tests                     | `api-tests.yml`        | `./backend`       | `pnpm test --ci` (in CI split into two shards, see [GitHub Actions](../github-actions.md#pull-request-checks)) |
+| CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ --run-e2e -v --tb=short`                                                                        |
+| Migrations                    | `check-migrations.yml` | `./backend`       | `pnpm run migration:check`                                                                                     |
 
 The CLI tests run on Python 3.14 for PRs to `dev`, and on every supported version (3.10 to 3.14) for PRs to `main`.
 
-`pnpm lint` and `pnpm prettier` (without `:check`) rewrite files instead of only checking them. The lint and formatting
-checks only run on PRs to `dev`.
+`pnpm lint` and `pnpm prettier` (without `:check`) rewrite files instead of only checking them. PRs to `dev` that only
+change the frontend, the documentation or other paths the tests do not cover skip the API and CLI tests (see
+[Path Filters](../github-actions.md#path-filters)).
 
 ## Running the Test Suite
 

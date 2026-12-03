@@ -90,11 +90,3 @@ export class ActionQuery {
     @IsString()
     templateName?: string | undefined;
 }
-
-export class ActionDetailsQuery {
-    @IsUUID()
-    @NormalizeUuid()
-
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    action_uuid!: string;
-}

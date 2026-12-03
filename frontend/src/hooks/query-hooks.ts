@@ -8,10 +8,7 @@ import type { ActionWorkersDto } from '@kleinkram/api-dto/types/action-workers.d
 import type { CategoriesDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import type {
-    MetadataTypeDto,
-    MetadataTypesDto,
-} from '@kleinkram/api-dto/types/metadata/metadata.dto';
+import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import type {
     PermissionsDto,
@@ -28,7 +25,6 @@ import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-se
 import {
     AccessGroupRights,
     AccessGroupType,
-    DataType,
     UserRole,
 } from '@kleinkram/shared';
 import {
@@ -52,10 +48,7 @@ import {
     getStorageInsights,
     getStorageUploaders,
 } from 'src/services/queries/file';
-import {
-    getFilteredMetadataTypes,
-    getMetadataTypes,
-} from 'src/services/queries/metadata';
+import { getMetadataTypes } from 'src/services/queries/metadata';
 import {
     getMission,
     getMissions,
@@ -69,12 +62,11 @@ import {
 import {
     getMyApiKeys,
     getPermissions,
-    resolveUsers,
     searchUsers,
 } from 'src/services/queries/user';
 import { allWorkers } from 'src/services/queries/worker';
 import { QueryURLHandler } from 'src/services/query-handler';
-import { computed, ComputedRef, MaybeRef, ref, Ref, unref } from 'vue';
+import { computed, ComputedRef, ref, Ref, unref } from 'vue';
 import { useRouter } from 'vue-router';
 
 export const usePermissionsQuery = (): UseQueryReturnType<
@@ -99,17 +91,6 @@ export const useUser = (): UseQueryReturnType<
     return useQuery<CurrentAPIUserDto | null>({
         queryKey: ['user'],
         queryFn: () => getUser(),
-    });
-};
-
-export const useResolveUsers = (
-    uuids: Ref<string[]> | ComputedRef<string[]> | string[],
-): UseQueryReturnType<Record<string, string>, Error> => {
-    return useQuery<Record<string, string>>({
-        queryKey: computed(() => ['resolve-users', unref(uuids)]),
-        queryFn: () => resolveUsers(unref(uuids)),
-        enabled: computed(() => unref(uuids).length > 0),
-        staleTime: 1000 * 60 * 5, // cache for 5 minutes
     });
 };
 
@@ -382,22 +363,6 @@ export const canDeleteMission = (
     return missionPermission >= AccessGroupRights.DELETE;
 };
 
-export const canLaunchInMission = (
-    missionUuid?: string,
-    projectUuid?: string,
-    permissions?: PermissionsDto | null,
-): boolean => {
-    if (!permissions) return false;
-    if (missionUuid === undefined) return false;
-    if (projectUuid === undefined) return false;
-
-    const projectPermission = getPermissionForProject(projectUuid, permissions);
-    if (projectPermission >= AccessGroupRights.WRITE) return true;
-
-    const missionPermission = getPermissionForMission(missionUuid, permissions);
-    return missionPermission >= AccessGroupRights.WRITE;
-};
-
 export const canDeleteProject = (
     projectUuid: string | undefined,
     permissions: PermissionsDto | null | undefined,
@@ -652,27 +617,6 @@ export const useFileEvents = (
         enabled: () => !!fileUuid.value,
         refetchInterval: 5000,
     });
-
-export const useFilteredMetadataTypes = (
-    nameSearch: MaybeRef<string>,
-    selectedDataType: MaybeRef<DataType | undefined>,
-): UseQueryReturnType<MetadataTypesDto | undefined, Error> => {
-    return useQuery({
-        queryKey: computed(
-            () =>
-                [
-                    'metadataTypes',
-                    unref(nameSearch),
-                    unref(selectedDataType),
-                ] as const,
-        ),
-        // read the filters from the key, so a response is always cached
-        // under the search it was fetched for
-        queryFn: async ({ queryKey: [, name, dataType] }) => {
-            return getFilteredMetadataTypes(name, dataType);
-        },
-    });
-};
 
 export const useCategories = (
     uuid: string,
