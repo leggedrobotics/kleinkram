@@ -732,6 +732,12 @@ A missing row means the setting has its default value.
 
 Defined in: `topic/topic.entity.ts`
 
+### Indices
+
+| Index Definition                 |
+| :------------------------------- |
+| Column `fileVersion`: `@Index()` |
+
 ### Columns
 
 | Column            | Type                                                        | Constraints  | Description                                                                                                                                                                                                                                                                                                                                                                                                   |

@@ -39,8 +39,9 @@ export class TopicService {
                       userUuid,
                   );
 
-        const topics = await topicsQuery.clone().getRawMany();
-        const count = await topicsQuery.getCount();
+        const topics = await topicsQuery.getRawMany();
+        // the number of distinct values; `getCount` would count topic rows
+        const count = topics.length;
 
         return {
             count,
@@ -74,8 +75,9 @@ export class TopicService {
                       userUuid,
                   );
 
-        const topics = await topicsQuery.clone().getRawMany();
-        const count = await topicsQuery.getCount();
+        const topics = await topicsQuery.getRawMany();
+        // the number of distinct values; `getCount` would count topic rows
+        const count = topics.length;
 
         return {
             count,
