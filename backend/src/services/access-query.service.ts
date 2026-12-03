@@ -36,6 +36,7 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { ProjectGuardService } from './project-guard.service';
 import { UserService } from './user.service';
 
 /**
@@ -78,6 +79,7 @@ export class AccessQueryService {
         private readonly configService: ConfigService,
         private readonly accessGroupAuditService: AccessGroupAuditService,
         private readonly userService: UserService,
+        private readonly projectGuardService: ProjectGuardService,
     ) {}
 
     async getAccessGroup(
@@ -88,45 +90,11 @@ export class AccessQueryService {
             where: { uuid: userUuid },
         });
 
-        if (dbuser.role !== UserRole.ADMIN) {
-            const isMember =
-                (await this.groupMembershipRepository
-                    .createQueryBuilder('groupMembership')
-                    .leftJoin('groupMembership.user', 'user')
-                    .leftJoin('groupMembership.accessGroup', 'accessGroup')
-                    .where('accessGroup.uuid = :uuid', { uuid })
-                    .andWhere('user.uuid = :userUuid', { userUuid })
-                    .andWhere(ACTIVE_MEMBERSHIP('groupMembership'))
-                    .getCount()) > 0;
-
-            if (!isMember) {
-                const sharedProjectsCount = await this.projectAccessRepository
-                    .createQueryBuilder('projectAccess')
-                    .leftJoin('projectAccess.accessGroup', 'accessGroup')
-                    .leftJoin('projectAccess.project', 'project')
-                    .leftJoin('project.project_accesses', 'allProjectAccesses')
-                    .leftJoin(
-                        'allProjectAccesses.accessGroup',
-                        'userAccessGroup',
-                    )
-                    .leftJoin('userAccessGroup.memberships', 'memberships')
-                    .leftJoin('memberships.user', 'user')
-                    .where('accessGroup.uuid = :uuid', { uuid })
-                    .andWhere('user.uuid = :userUuid', { userUuid })
-                    // without this, an expired membership in the target group
-                    // itself counts as sharing one of its projects
-                    .andWhere(ACTIVE_MEMBERSHIP('memberships'))
-                    // nor does a project whose grant to either group ended
-                    .andWhere(ACTIVE_GRANT('projectAccess'))
-                    .andWhere(ACTIVE_GRANT('allProjectAccesses'))
-                    .getCount();
-
-                if (sharedProjectsCount === 0) {
-                    throw new ForbiddenException(
-                        'Access denied to this access group',
-                    );
-                }
-            }
+        if (
+            dbuser.role !== UserRole.ADMIN &&
+            !(await this.canViewAccessGroup(uuid, dbuser))
+        ) {
+            throw new ForbiddenException('Access denied to this access group');
         }
 
         // check if the user can edit the access group (memberships[].canEditGroup)
@@ -152,7 +120,13 @@ export class AccessQueryService {
                 'accessGroup.project_accesses',
                 'project_accesses',
             )
-            .leftJoinAndSelect('project_accesses.project', 'project')
+            // withDeleted() also lifts the soft-delete filter of the joins;
+            // a deleted project's grant stays behind and must not show up
+            .leftJoinAndSelect(
+                'project_accesses.project',
+                'project',
+                'project.deletedAt IS NULL',
+            )
             .leftJoinAndSelect('accessGroup.creator', 'creator')
             .where('accessGroup.uuid = :uuid', { uuid });
 
@@ -190,6 +164,55 @@ export class AccessQueryService {
                           )?.email
                     : undefined,
         };
+    }
+
+    /**
+     * Whether a user who is not an admin may open the access group: its
+     * active members, users who share a project with it, and everyone who may
+     * list all groups (create rights, as `GET /access-groups`) for the groups
+     * that list shows, i.e. those that are not hidden. The list already
+     * returns their members and projects, so the detail page reveals nothing
+     * more to them; member emails stay limited to the group's editors.
+     */
+    private async canViewAccessGroup(
+        uuid: string,
+        user: UserEntity,
+    ): Promise<boolean> {
+        const isMember =
+            (await this.groupMembershipRepository
+                .createQueryBuilder('groupMembership')
+                .leftJoin('groupMembership.user', 'user')
+                .leftJoin('groupMembership.accessGroup', 'accessGroup')
+                .where('accessGroup.uuid = :uuid', { uuid })
+                .andWhere('user.uuid = :userUuid', { userUuid: user.uuid })
+                .andWhere(ACTIVE_MEMBERSHIP('groupMembership'))
+                .getCount()) > 0;
+        if (isMember) return true;
+
+        const isListed = await this.accessGroupRepository.exists({
+            where: { uuid, hidden: false },
+        });
+        if (isListed && (await this.projectGuardService.canCreate(user)))
+            return true;
+
+        const sharedProjectsCount = await this.projectAccessRepository
+            .createQueryBuilder('projectAccess')
+            .leftJoin('projectAccess.accessGroup', 'accessGroup')
+            .leftJoin('projectAccess.project', 'project')
+            .leftJoin('project.project_accesses', 'allProjectAccesses')
+            .leftJoin('allProjectAccesses.accessGroup', 'userAccessGroup')
+            .leftJoin('userAccessGroup.memberships', 'memberships')
+            .leftJoin('memberships.user', 'user')
+            .where('accessGroup.uuid = :uuid', { uuid })
+            .andWhere('user.uuid = :userUuid', { userUuid: user.uuid })
+            // without this, an expired membership in the target group itself
+            // counts as sharing one of its projects
+            .andWhere(ACTIVE_MEMBERSHIP('memberships'))
+            // nor does a project whose grant to either group ended
+            .andWhere(ACTIVE_GRANT('projectAccess'))
+            .andWhere(ACTIVE_GRANT('allProjectAccesses'))
+            .getCount();
+        return sharedProjectsCount > 0;
     }
 
     /**
