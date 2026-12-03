@@ -228,6 +228,11 @@ export function useRosmsgPreview(): {
     const isReady = (): boolean => isReaderReady.value;
     /** The file being opened; topic loads asked for meanwhile wait on it. */
     let opening: Promise<void> | undefined;
+    /**
+     * Topic loads asked for before the file started opening, while the page
+     * still fetches its download link. `init` starts them.
+     */
+    const queued = new Map<string, FetchOptions | undefined>();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const topicPreviews = reactive<Record<string, any[]>>({});
     const topicLoadingState = reactive<Record<string, boolean>>({});
@@ -273,6 +278,7 @@ export function useRosmsgPreview(): {
     }
 
     function cancelTopic(topicName: string): void {
+        if (queued.delete(topicName)) topicLoadingState[topicName] = false;
         windowControllers.get(topicName)?.abort();
         windowControllers.delete(topicName);
         const controller = abortControllers.get(topicName);
@@ -292,6 +298,7 @@ export function useRosmsgPreview(): {
         readerError.value = null;
         openProgress.value = null;
         opening = undefined;
+        queued.clear();
         dbSchema.value = null;
         insights.value = null;
         costModels = {};
@@ -321,6 +328,8 @@ export function useRosmsgPreview(): {
         url: string,
         type: 'mcap' | 'rosbag' | 'db3',
     ): Promise<void> {
+        // Loads asked for while the page fetched the link are for this file
+        const waiting = [...queued];
         reset();
         // Clear previous errors on new file load
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
@@ -333,6 +342,9 @@ export function useRosmsgPreview(): {
             },
         );
         opening = opened;
+        for (const [topicName, options] of waiting) {
+            void fetchTopicMessages(topicName, options);
+        }
         await opened;
     }
 
@@ -374,7 +386,14 @@ export function useRosmsgPreview(): {
         topicName: string,
         options?: FetchOptions,
     ): Promise<void> {
-        if (!isReaderReady.value && !opening) return;
+        // The file has not started opening yet: show the topic loading, and
+        // let `init` start the read.
+        if (!isReaderReady.value && !opening) {
+            queued.set(topicName, options);
+            topicLoadingState[topicName] = true;
+            topicErrors[topicName] = null;
+            return;
+        }
 
         // Cancel any existing request for this topic
         cancelTopic(topicName);

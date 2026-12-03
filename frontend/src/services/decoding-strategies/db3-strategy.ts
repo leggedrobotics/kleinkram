@@ -277,7 +277,12 @@ async function readWhole(
             const offset = next;
             const length = Math.min(READ_CHUNK_BYTES, total - offset);
             next += length;
-            const chunk = await reader.read(BigInt(offset), BigInt(length));
+            // Exactly these bytes: `read` would add read-ahead that overlaps the
+            // next chunk, and cache what is only needed once.
+            const chunk = await reader.readExact(
+                BigInt(offset),
+                BigInt(length),
+            );
             data.set(chunk.subarray(0, length), offset);
             loaded += length;
             onProgress?.(loaded, total);

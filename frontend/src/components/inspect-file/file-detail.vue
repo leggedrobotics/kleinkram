@@ -771,6 +771,8 @@ watch(
             console.error(error_);
             // The download link itself failed: say so instead of spinning.
             if (isLog.value && !isStale()) logFormat.value = 'failed';
+            // Topics expanded meanwhile wait for a file that will not open
+            if (isSupportedBinary.value && !isStale()) preview.reset();
         }
     },
     { immediate: true },

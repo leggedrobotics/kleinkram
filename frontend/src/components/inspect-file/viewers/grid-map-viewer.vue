@@ -135,7 +135,12 @@
 import { Notify, copyToClipboard as quasarCopy } from 'quasar';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import type { GridMapLayer } from './grid-map';
-import { formatValue, layerImage, TURBO_GRADIENT } from './grid-map';
+import {
+    formatValue,
+    layerImage,
+    layerShape,
+    TURBO_GRADIENT,
+} from './grid-map';
 import type { LoadingProgress } from './loading-progress';
 import PlaybackControls from './playback-controls.vue';
 
@@ -250,9 +255,10 @@ function sizeOf(info: GridMapMessage['info']): string | undefined {
 }
 
 function cellsOf(current: GridMapMessage | undefined): string | undefined {
-    const dims = current?.data?.[0]?.layout?.dim;
-    if (dims?.length !== 2) return;
-    return `${String(dims[1]?.size ?? 0)} × ${String(dims[0]?.size ?? 0)}`;
+    const layer = current?.data?.[0];
+    const shape = layer ? layerShape(layer) : null;
+    if (!shape) return;
+    return `${String(shape.rows)} × ${String(shape.cols)}`;
 }
 
 function centerOf(info: GridMapMessage['info']): string | undefined {
