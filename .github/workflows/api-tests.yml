@@ -13,8 +13,30 @@ concurrency:
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+    # Decides which suites this pull request needs. The filters list what does
+    # NOT affect the suite, so a path nobody thought of still runs everything.
+    # A job skipped by `if:` reports success, which is why the gate job at the
+    # end, not the test jobs, carries the required check name.
+    changes:
+        runs-on: ubuntu-latest
+        permissions:
+            pull-requests: read
+        outputs:
+            run: ${{ github.base_ref == 'main' || steps.filter.outputs.api == 'true' || steps.filter.outputs.api_data == 'true' }}
+        steps:
+            - id: filter
+              uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+              with:
+                  predicate-quantifier: every
+                  filters: |
+                      api: ['**', '!frontend/**', '!docs/**', '!examples/**', '!openjournals/**', '!*.md', '!cli/**']
+                      # The API tests upload the bags this script generates.
+                      api_data: ['cli/tests/generate_test_data.py']
+
     test-api-shard:
         name: test-api (shard ${{ matrix.shard }}/2)
+        needs: changes
+        if: needs.changes.outputs.run == 'true'
         runs-on: ubuntu-latest
 
         strategy:
@@ -100,17 +122,26 @@ jobs:
               with:
                   command: down
 
-    # Branch protection requires a check named `test-api`; the shards report
-    # under suffixed names, so this job reports their combined result.
+    # Branch protection requires a check named `test-api`. It passes when the
+    # tests passed, or were skipped because the pull request does not touch
+    # anything they cover; it fails if deciding that failed.
     test-api:
-        needs: test-api-shard
+        needs: [changes, test-api-shard]
         if: always()
         runs-on: ubuntu-latest
         permissions: {}
         steps:
-            - name: Check shard results
+            - name: Check results
+              env:
+                  CHANGES: ${{ needs.changes.result }}
+                  TESTS: ${{ needs.test-api-shard.result }}
               run: |
-                  if [ "${{ needs.test-api-shard.result }}" != "success" ]; then
-                    echo "API tests failed: ${{ needs.test-api-shard.result }}"
+                  echo "changes: $CHANGES, tests: $TESTS"
+                  if [ "$CHANGES" != "success" ]; then
+                    echo "::error::Could not decide which tests to run"
+                    exit 1
+                  fi
+                  if [ "$TESTS" != "success" ] && [ "$TESTS" != "skipped" ]; then
+                    echo "::error::API tests failed: $TESTS"
                     exit 1
                   fi
