@@ -354,6 +354,26 @@ export interface RenderResult {
 
 const COLOR_BUCKETS = 64;
 
+/** At most this many grid lines or rings per direction. */
+const MAX_STEPS = 400;
+
+/**
+ * Multiples of `step` between `from` and `to`. Iterates by count, not by
+ * adding to a large number, so it always terminates and stays bounded.
+ */
+function visibleSteps(from: number, to: number, step: number): number[] {
+    if (!(step > 0) || !Number.isFinite(from) || !Number.isFinite(to)) {
+        return [];
+    }
+    const first = Math.ceil(from / step);
+    const count = Math.floor(to / step) - first + 1;
+    if (!Number.isFinite(count) || count <= 0) return [];
+    return Array.from(
+        { length: Math.min(count, MAX_STEPS) },
+        (_, index) => (first + index) * step,
+    );
+}
+
 /**
  * Grid and range rings around the sensor origin, sized to what is visible.
  * The origin can sit off-center when the cloud is in a map frame. Returns
@@ -371,49 +391,45 @@ function drawGridAndRings(
     const visibleMetres = Math.min(width, height) / pixelsPerMetre;
     const ringStep = niceStep(visibleMetres / 6);
     const gridStep = ringStep / 2;
-    const reach =
-        Math.hypot(
-            Math.max(ox, width - ox) / pixelsPerMetre,
-            Math.max(oy, height - oy) / pixelsPerMetre,
-        ) + ringStep;
-    const firstRing = Math.max(
-        ringStep,
-        Math.floor(
-            Math.hypot(
-                Math.max(0, Math.abs(ox - width / 2) - width / 2),
-                Math.max(0, Math.abs(oy - height / 2) - height / 2),
-            ) /
-                pixelsPerMetre /
-                ringStep,
-        ) * ringStep,
-    );
 
+    // Only the visible lines and rings, counted from the canvas rather than
+    // from the origin: a cloud far from its frame origin (map frames, or
+    // corrupt coordinates around 1e20) must not loop over off-screen lines.
+    const gridPixels = gridStep * pixelsPerMetre;
     context.lineWidth = 1;
     context.strokeStyle = colors.grid;
     context.beginPath();
-    const gridLines = Math.ceil(reach / gridStep);
-    for (let line = -gridLines; line <= gridLines; line++) {
-        const offset = line * gridStep * pixelsPerMetre;
-        if (ox + offset >= 0 && ox + offset <= width) {
-            context.moveTo(ox + offset, 0);
-            context.lineTo(ox + offset, height);
-        }
-        if (oy + offset >= 0 && oy + offset <= height) {
-            context.moveTo(0, oy + offset);
-            context.lineTo(width, oy + offset);
-        }
+    for (const offset of visibleSteps(-ox, width - ox, gridPixels)) {
+        context.moveTo(ox + offset, 0);
+        context.lineTo(ox + offset, height);
+    }
+    for (const offset of visibleSteps(-oy, height - oy, gridPixels)) {
+        context.moveTo(0, oy + offset);
+        context.lineTo(width, oy + offset);
     }
     context.stroke();
 
+    // Nearest and farthest canvas point from the origin, in pixels.
+    const nearX = Math.max(0, -ox, ox - width);
+    const nearY = Math.max(0, -oy, oy - height);
+    const near = Math.hypot(nearX, nearY);
+    const far = Math.hypot(
+        Math.max(Math.abs(ox), Math.abs(width - ox)),
+        Math.max(Math.abs(oy), Math.abs(height - oy)),
+    );
+    const ringPixels = ringStep * pixelsPerMetre;
+    // From far away, the rings are straight lines and canvases draw huge
+    // arcs badly. The grid alone is enough there.
+    if (near > 100 * Math.max(width, height)) return gridStep;
     context.strokeStyle = colors.ring;
     context.fillStyle = colors.text;
     context.font = '10px ui-monospace, SFMono-Regular, Menlo, monospace';
-    for (let radius = firstRing; radius <= reach; radius += ringStep) {
-        const r = radius * pixelsPerMetre;
+    for (const r of visibleSteps(Math.max(near, ringPixels), far, ringPixels)) {
         context.beginPath();
         context.arc(ox, oy, r, 0, 2 * Math.PI);
         context.stroke();
-        context.fillText(`${String(radius)} m`, ox + 4, oy - r - 3);
+        const label = Math.round(r / ringPixels) * ringStep;
+        context.fillText(`${String(label)} m`, ox + 4, oy - r - 3);
     }
 
     return gridStep;
