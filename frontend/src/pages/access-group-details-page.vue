@@ -1068,7 +1068,12 @@ const pagination2 = ref({
 const queryClient = useQueryClient();
 const user = useUser();
 
-const refetchOnClick: (event_: Event) => void = () => void refetch();
+// the permissions decide which projects can be opened, so a grant made in
+// the meantime has to unlock them too
+const refetchOnClick: (event_: Event) => void = () => {
+    void refetch();
+    void queryClient.invalidateQueries({ queryKey: ['permissions'] });
+};
 
 const {
     data: accessGroup,

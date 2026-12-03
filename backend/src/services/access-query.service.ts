@@ -120,7 +120,13 @@ export class AccessQueryService {
                 'accessGroup.project_accesses',
                 'project_accesses',
             )
-            .leftJoinAndSelect('project_accesses.project', 'project')
+            // withDeleted() also lifts the soft-delete filter of the joins;
+            // a deleted project's grant stays behind and must not show up
+            .leftJoinAndSelect(
+                'project_accesses.project',
+                'project',
+                'project.deletedAt IS NULL',
+            )
             .leftJoinAndSelect('accessGroup.creator', 'creator')
             .where('accessGroup.uuid = :uuid', { uuid });
 

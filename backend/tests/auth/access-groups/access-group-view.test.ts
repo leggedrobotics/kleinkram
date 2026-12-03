@@ -3,6 +3,7 @@ import { AccessGroupEntity, UserEntity } from '@kleinkram/backend-common';
 import { AccessGroupType, PUBLIC_ACCESS_GROUP } from '@kleinkram/shared';
 import {
     createAccessGroupUsingPost,
+    createProjectUsingPost,
     HeaderCreator,
 } from '../../utils/api-calls';
 import { database } from '../../utils/database-utilities';
@@ -128,5 +129,45 @@ describe('Access Group View', () => {
         expect(
             await statusOf('11111111-2222-4333-8444-555555555555', viewer),
         ).toBe(403);
+    });
+    test('if a deleted project is left out of the group details', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const { user: viewer } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const kept = await createProjectUsingPost(
+            {
+                name: 'view_kept',
+                description: 'kept',
+                requiredMetadataTypes: [],
+            },
+            owner,
+        );
+        const deleted = await createProjectUsingPost(
+            {
+                name: 'view_deleted',
+                description: 'deleted',
+                requiredMetadataTypes: [],
+            },
+            owner,
+        );
+        const deletion = await fetch(`${DEFAULT_URL}/projects/${deleted}`, {
+            method: 'DELETE',
+            headers: new HeaderCreator(owner).getHeaders(),
+        });
+        expect(deletion.status).toBeLessThan(300);
+
+        const groupUuid = await primaryGroupOf(owner);
+        for (const user of [owner, viewer]) {
+            const { status, body } = await getGroup(groupUuid, user);
+            expect(status).toBe(200);
+            const projects = body.projectAccesses.map((access) => access.uuid);
+            expect(projects).toContain(kept);
+            expect(projects).not.toContain(deleted);
+        }
     });
 });
