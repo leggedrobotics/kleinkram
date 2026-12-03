@@ -6,6 +6,11 @@ on:
         branches:
             - dev
 
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    # Cancel superseded runs of a pull request, never runs of a push to a branch.
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
     eslint:
         runs-on: ubuntu-latest
