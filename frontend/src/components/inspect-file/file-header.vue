@@ -189,9 +189,21 @@
                 <div class="file-header__fact">
                     <dt>Uploaded</dt>
                     <dd>
+                        {{ formatDate(uploaded.at) }}
+                        <span v-if="uploaded.by" class="file-header__secondary">
+                            by {{ uploaded.by.name }}
+                        </span>
+                    </dd>
+                </div>
+                <div v-if="versionCount > 1" class="file-header__fact">
+                    <dt>Created</dt>
+                    <dd>
                         {{ formatDate(file.createdAt) }}
                         <span
-                            v-if="file.creator"
+                            v-if="
+                                file.creator &&
+                                file.creator.uuid !== uploaded.by?.uuid
+                            "
                             class="file-header__secondary"
                         >
                             by {{ file.creator.name }}
@@ -269,6 +281,27 @@ const versionCount = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     () => properties.file?.versions?.length ?? 1,
 );
+
+/**
+ * When and by whom the current version was uploaded (or restored). The file's
+ * own `createdAt` and `creator` belong to its first version.
+ */
+const uploaded = computed(() => {
+    const file = properties.file;
+    const current =
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file?.versions?.find((version) => version.uuid === file.versionUuid) ??
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file?.activeVersion;
+    // the first version was uploaded by the creator of the file
+    const isFirst = current === undefined || current.versionNumber === 1;
+    return {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        at: current?.createdAt ?? file?.createdAt,
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        by: current?.author ?? (isFirst ? file?.creator : undefined),
+    };
+});
 
 const isDownloadDisabled = computed(() =>
     [FileState.LOST, FileState.UPLOADING].includes(
