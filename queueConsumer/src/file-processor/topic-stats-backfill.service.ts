@@ -9,6 +9,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, Repository } from 'typeorm';
 import logger from '../logger';
+import { LogMetadataService } from './handlers/log-metadata.service';
 import { McapMetadataService } from './handlers/mcap-metadata.service';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
 import { TopicStatsByName, topicStatsColumns } from './handlers/topic-stats';
@@ -44,6 +45,7 @@ export class TopicStatsBackfillService {
         private readonly dataStorage: IStorageBucket,
         private readonly mcapMetadataService: McapMetadataService,
         private readonly rosBagMetadataService: RosBagMetadataService,
+        private readonly logMetadataService: LogMetadataService,
     ) {}
 
     /**
@@ -62,6 +64,7 @@ export class TopicStatsBackfillService {
             },
         });
         if (!file) return 'skipped';
+        if (file.type === FileType.LOG) return this.backfillLog(file);
 
         const topics = await this.topicRepo.find({
             select: { uuid: true, name: true },
@@ -108,6 +111,41 @@ export class TopicStatsBackfillService {
         });
 
         return stats ? 'updated' : 'marked';
+    }
+
+    /**
+     * A log has no index: its topics, statistics and recording window are
+     * all read from the whole file, the way ingestion reads them now. A log
+     * that cannot be read is stamped anyway, so it leaves the selection.
+     */
+    private async backfillLog(
+        file: FileEntity,
+    ): Promise<TopicStatsBackfillOutcome> {
+        const existing = await this.topicRepo.count({
+            where: { fileVersionUuid: file.storageUuid },
+        });
+        if (existing === 0) {
+            try {
+                await this.logMetadataService.extractFromUrl(
+                    await this.presignedUrl(file),
+                    file,
+                );
+                return 'updated';
+            } catch (error: unknown) {
+                logger.warn(
+                    `[TopicStatsBackfill] Could not read the log ${file.filename} (${file.uuid}), leaving it without topics: ${String(error)}`,
+                );
+            }
+        }
+        await this.fileRepo.manager.update(
+            FileVersionEntity,
+            {
+                uuid: file.storageUuid,
+                topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
+            },
+            { topicStatsVersion: TOPIC_STATS_VERSION, ...KEEP_UPDATED_AT },
+        );
+        return 'marked';
     }
 
     /**

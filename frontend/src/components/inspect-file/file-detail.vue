@@ -19,7 +19,13 @@
             >
                 <q-tab
                     name="content"
-                    :label="displayTopics ? 'Messages' : 'Preview'"
+                    :label="displayTopics || logTable ? 'Messages' : 'Preview'"
+                    style="color: #222"
+                />
+                <q-tab
+                    v-if="logFormat === 'novatel'"
+                    name="track"
+                    label="Track"
                     style="color: #222"
                 />
                 <q-tab
@@ -132,19 +138,71 @@
             </div>
         </div>
 
-        <!-- Log Preview: the content decides the viewer, see detectLogFormat -->
+        <!-- Logs: the content decides the viewer, see detectLogFormat. The
+             message types or levels are stored as topics at ingestion. -->
         <div v-else-if="isLog" class="q-mb-lg">
-            <template v-if="logFormat === 'novatel'">
-                <h2 class="text-h5 text-md-h4 q-mb-md">Receiver Log</h2>
-                <NovatelLogViewer
-                    v-if="logUrl"
-                    :url="logUrl"
-                    :size="file.size"
-                />
-            </template>
-            <template v-else-if="logFormat === 'text'">
-                <h2 class="text-h5 text-md-h4 q-mb-md">Log Preview</h2>
-                <TextLogViewer v-if="logUrl" :url="logUrl" :size="file.size" />
+            <template v-if="logTable && logUrl">
+                <!-- An unindexed text log has no levels to show yet; zeros
+                     would read as "no errors". -->
+                <template v-if="logTable === 'novatel' || logIndexed">
+                    <LogFacts
+                        :format="logTable"
+                        :topics="logTopics"
+                        :indexed="logIndexed"
+                        :summary="novatel.summary.value"
+                        :summary-failed="novatel.failed.value"
+                    />
+                    <FileTopicTable
+                        :topics="logTopics"
+                        :is-loading="false"
+                        :stats="logStats"
+                        :previews="{}"
+                        :loading-state="{}"
+                        :topic-errors="{}"
+                        :labels="
+                            logTable === 'novatel'
+                                ? {
+                                      name: 'Log',
+                                      type: 'Format',
+                                      search: 'logs',
+                                  }
+                                : { name: 'Level', search: 'levels' }
+                        "
+                        :hide-type="logTable === 'text'"
+                        :per-minute="logTable === 'text'"
+                    >
+                        <template #preview="{ row }">
+                            <LogTopicPreview
+                                :url="logUrl"
+                                :size="file.size"
+                                :format="logTable"
+                                :topic="row.name"
+                                :count="row.nrMessages"
+                            />
+                        </template>
+                    </FileTopicTable>
+                </template>
+                <div
+                    v-if="!logIndexed"
+                    class="q-mt-sm text-caption text-grey-7 row items-center q-gutter-x-xs"
+                >
+                    <q-icon name="sym_o_info" />
+                    <span>
+                        Uploaded before logs were indexed:
+                        {{
+                            logTable === 'text'
+                                ? 'levels and counts appear'
+                                : 'counts and coverage appear'
+                        }}
+                        once it has been read in full.
+                    </span>
+                </div>
+                <template v-if="logTable === 'text'">
+                    <h3 class="text-h6 text-md-h5 q-mt-lg q-mb-md">
+                        All lines
+                    </h3>
+                    <TextLogViewer :url="logUrl" :size="file.size" />
+                </template>
             </template>
             <div
                 v-else-if="logFormat === 'unknown'"
@@ -272,6 +330,16 @@
         <FileMetadataRecords :key="file.uuid" :read="preview.readMetadata" />
     </div>
 
+    <div
+        v-if="file && logFormat === 'novatel' && activeTab === 'track'"
+        class="q-my-lg"
+    >
+        <NovatelTrack
+            :summary="novatel.summary.value"
+            :failed="novatel.failed.value"
+        />
+    </div>
+
     <div v-if="file && activeTab === 'versions'" class="q-my-lg">
         <FileVersions :file="file" />
     </div>
@@ -300,15 +368,18 @@
 </template>
 
 <script setup lang="ts">
+import type { TopicDto } from '@kleinkram/api-dto/types/topic.dto';
 import type { FileTopicStats, LogFormat } from '@kleinkram/shared';
 import {
     FileState,
     FileType,
+    LOG_LEVEL_ORDER,
     rebaseSpans,
     storedFileTopicStats,
 } from '@kleinkram/shared';
 import { copyToClipboard, Notify } from 'quasar';
 import PageErrorState from 'src/components/common/page-error-state.vue';
+import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import {
     useFile,
@@ -323,7 +394,7 @@ import {
 } from 'src/hooks/router-hooks';
 import { getErrorMessage } from 'src/services/error-handling';
 import { _downloadFile } from 'src/services/generic';
-import { detectRemoteLogFormat } from 'src/services/log-preview';
+import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
@@ -336,8 +407,10 @@ import FileTopicTable from './file-topic-table.vue';
 import FileVersions from './file-versions.vue';
 import RecordingFacts from './recording-facts.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
+import LogFacts from './viewers/log-facts.vue';
+import LogTopicPreview from './viewers/log-topic-preview.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
-import NovatelLogViewer from './viewers/novatel-log-viewer.vue';
+import NovatelTrack from './viewers/novatel-track.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumViewer from './viewers/tum-viewer.vue';
@@ -389,7 +462,7 @@ const { data: events } = useFileEvents(fileUuid);
 const preview = useRosmsgPreview();
 
 type FileTab =
-    'content' | 'attachments' | 'metadata' | 'versions' | 'audit-log';
+    'content' | 'track' | 'attachments' | 'metadata' | 'versions' | 'audit-log';
 const tab = ref<FileTab>('content');
 
 // Most files only ever have one version: the tab shows up with the second.
@@ -440,6 +513,9 @@ const activeTab = computed<FileTab>(() => {
         return 'content';
     }
     if (tab.value === 'versions' && !hasMultipleVersions.value) {
+        return 'content';
+    }
+    if (tab.value === 'track' && logFormat.value !== 'novatel') {
         return 'content';
     }
     return tab.value;
@@ -519,7 +595,59 @@ const displayTopics = computed(
     () => file.value?.state === FileState.OK && isSupportedBinary.value,
 );
 
-/** The viewer a `.log` file gets depends on what its first bytes hold. */
+/** NovAtel and text logs list their message types or levels as topics. */
+const logTable = computed<'novatel' | 'text' | undefined>(() =>
+    logFormat.value === 'novatel' || logFormat.value === 'text'
+        ? logFormat.value
+        : undefined,
+);
+
+const novatel = useNovatelSummary(
+    computed(() => (logFormat.value === 'novatel' ? logUrl.value : undefined)),
+    computed(() => file.value?.size ?? 0),
+);
+
+/** Stored at ingestion; logs uploaded before that wait for the backfill. */
+const logIndexed = computed(
+    () =>
+        (file.value?.topicStatsVersion ?? 0) >= 1 &&
+        (file.value?.topics.length ?? 0) > 0,
+);
+
+/**
+ * Coverage for the log's table. Levels are events, so a quiet stretch is not
+ * missing data: text logs show where entries are, without gap warnings.
+ */
+const logStats = computed<FileTopicStats | undefined>(() => {
+    const stats = topicStats.value;
+    if (!stats || logTable.value !== 'text') return stats;
+    const topics: FileTopicStats['topics'] = {};
+    for (const [name, topic] of Object.entries(stats.topics))
+        topics[name] = { ...topic, gaps: [] };
+    return { ...stats, topics };
+});
+
+/**
+ * The rows of the log's table: message types by count, levels by severity.
+ * Until a NovAtel log is indexed, the head the browser read stands in.
+ */
+const logTopics = computed<TopicDto[]>(() => {
+    const stored = file.value?.topics ?? [];
+    if (logTable.value === 'text') {
+        const rank = (name: string): number => {
+            const index = LOG_LEVEL_ORDER.indexOf(name);
+            return index === -1 ? LOG_LEVEL_ORDER.length : index;
+        };
+        return stored.toSorted((a, b) => rank(a.name) - rank(b.name));
+    }
+    if (stored.length > 0 || logTable.value !== 'novatel')
+        return stored.toSorted(
+            (a, b) => Number(b.nrMessages ?? 0) - Number(a.nrMessages ?? 0),
+        );
+    return summaryTopics(novatel.summary.value);
+});
+
+/** The `.log` viewer depends on what its first bytes hold. */
 async function loadLogPreview(
     url: string,
     size: number,

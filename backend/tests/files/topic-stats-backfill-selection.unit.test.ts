@@ -31,7 +31,7 @@ const captureFindOptions = (): {
 };
 
 describe('findFilesNeedingTopicStats', () => {
-    test('should only select healthy files that can have topics', async () => {
+    test('should only select healthy files that can have topics, logs included', async () => {
         const { repository, options } = captureFindOptions();
         await findFilesNeedingTopicStats(repository, 10);
 
@@ -41,7 +41,13 @@ describe('findFilesNeedingTopicStats', () => {
         expect(where.state).toBe(FileState.OK);
         expect(where.type).toEqual(
             expect.objectContaining({
-                value: [FileType.BAG, FileType.MCAP, FileType.DB3],
+                // a log uploaded before logs were indexed has no topics yet
+                value: [
+                    FileType.BAG,
+                    FileType.MCAP,
+                    FileType.DB3,
+                    FileType.LOG,
+                ],
             }),
         );
     });
