@@ -35,16 +35,12 @@ jobs:
               with:
                   python-version: ${{ matrix.python-version }}
 
-            - name: Build Docker stack
-              run: docker compose -f docker-compose.testing.yml build
-
-            - name: Clear previous volumes
-              run: docker compose -f docker-compose.testing.yml down -v
-
-            - name: Launch Docker stack
-              run: |
-                  docker compose -f docker-compose.testing.yml up -d
-                  echo "Docker stack started"
+            # The image build does not depend on the host steps below, so it
+            # runs in the background while they do.
+            - name: Start building the test stack
+              uses: ./.github/actions/test-stack
+              with:
+                  command: build-background
 
             - name: Generate mock test data
               run: |
@@ -71,37 +67,15 @@ jobs:
 
                   echo "CLI installed successfully"
 
-            - name: Wait for backend and Loki to be ready
-              run: |
-                  SECONDS=0
-                  TIMEOUT=180
-                  echo "Waiting for backend to be ready..."
+            - name: Wait for the test stack build
+              uses: ./.github/actions/test-stack
+              with:
+                  command: wait-for-build
 
-                  while ! curl -s -f http://localhost:3000/auth/available-providers > /dev/null; do
-                    if [ $SECONDS -ge $TIMEOUT ]; then
-                        echo "Timeout reached: Backend not ready"
-                        docker compose -f docker-compose.testing.yml logs api-server
-                        docker compose -f docker-compose.testing.yml down
-                        exit 1
-                    fi
-                    sleep 2
-                    echo "Waiting for backend... ($SECONDS seconds elapsed)"
-                  done
-
-                  echo "Backend is ready! Waiting for Loki to be ready..."
-
-                  while ! curl -s -f http://localhost:3100/ready > /dev/null; do
-                    if [ $SECONDS -ge $TIMEOUT ]; then
-                        echo "Timeout reached: Loki not ready"
-                        docker compose -f docker-compose.testing.yml logs loki
-                        docker compose -f docker-compose.testing.yml down
-                        exit 1
-                    fi
-                    sleep 2
-                    echo "Waiting for Loki... ($SECONDS seconds elapsed)"
-                  done
-
-                  echo "All services are ready!"
+            - name: Start the test stack
+              uses: ./.github/actions/test-stack
+              with:
+                  command: up
 
             - name: Configure CLI endpoint
               working-directory: ./cli
@@ -148,21 +122,17 @@ jobs:
                   # (This is optional - only if you have permission-specific tests)
                   echo "Authenticated as internal user for permission testing"
 
-            - name: Clean up
+            - name: Print container logs
+              if: failure()
+              uses: ./.github/actions/test-stack
+              with:
+                  command: logs
+
+            - name: Stop the test stack
               if: always()
-              run: |
-                  # Stop Docker stack
-                  docker compose -f docker-compose.testing.yml down
-                  docker compose down fake-oauth
-
-                  # Clean up test data
-                  rm -rf cli/data/testing
-
-                  echo "Cleanup completed"
-
-            - name: Delete Docker volumes
-              if: always()
-              run: docker volume prune -f
+              uses: ./.github/actions/test-stack
+              with:
+                  command: down
 
     # Branch protection requires a check named `cli-tests`; the matrix jobs
     # report under suffixed names, so this job reports their combined result.

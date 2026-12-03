@@ -22,6 +22,13 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
+            # The image build does not depend on the host steps below, so it
+            # runs in the background while they do.
+            - name: Start building the test stack
+              uses: ./.github/actions/test-stack
+              with:
+                  command: build-background
+
             - uses: pnpm/action-setup@v6
               with:
                   run_install: false
@@ -52,63 +59,34 @@ jobs:
                   pip install rosbags
                   python3 cli/tests/generate_test_data.py
 
-            - name: build_stack
-              run: docker compose -f docker-compose.testing.yml build
-
-            - name: clear previous volumes
-              run: docker compose -f docker-compose.testing.yml down -v
-
             - name: Pre-generate endpoints
               working-directory: ./backend
               run: |
                   mkdir -p .endpoints
                   npm run gen:docs -- .endpoints
 
-            - name: launch_stack
+            - name: Wait for the test stack build
+              uses: ./.github/actions/test-stack
+              with:
+                  command: wait-for-build
+
+            - name: Start the test stack
+              uses: ./.github/actions/test-stack
+              with:
+                  command: up
+
+            - name: Run API tests
               working-directory: ./backend
-              run: |
-                  docker compose -f ../docker-compose.testing.yml up -d
-                  SECONDS=0
-                  TIMEOUT=180
-                  while ! curl -s -f http://localhost:3000/auth/available-providers > /dev/null; do
-                    if [ $SECONDS -ge $TIMEOUT ]; then
-                        echo "Timeout reached: API not reachable"
-                        docker logs kleinkram-api-server-test
-                        docker compose -f ../docker-compose.testing.yml down
-                        exit 1
-                    fi
-                    sleep 1
-                    echo "waiting for API to be reachable..."
-                  done
+              run: pnpm test --ci
 
-                  echo "API is up. Waiting for Loki to be ready..."
+            - name: Print container logs
+              if: failure()
+              uses: ./.github/actions/test-stack
+              with:
+                  command: logs
 
-                  while ! curl -s -f http://localhost:3100/ready > /dev/null; do
-                    if [ $SECONDS -ge $TIMEOUT ]; then
-                        echo "Timeout reached: Loki not ready"
-                        docker compose -f ../docker-compose.testing.yml logs loki
-                        docker compose -f ../docker-compose.testing.yml down
-                        exit 1
-                    fi
-                    sleep 2
-                    echo "Waiting for Loki... ($SECONDS seconds elapsed)"
-                  done
-
-                  echo "All services are up. Running tests..."
-
-                  # This will now cause the step to fail immediately if tests fail.
-                  pnpm test --ci
-
-                  echo "Tests passed successfully."
-
-            - name: Clean up
+            - name: Stop the test stack
               if: always()
-              run: echo "Cleanup done"
-
-            - name: Stop Docker stack
-              if: always()
-              run: docker compose -f docker-compose.testing.yml down
-
-            - name: Delete Docker volumes
-              if: always()
-              run: docker volume prune -f
+              uses: ./.github/actions/test-stack
+              with:
+                  command: down

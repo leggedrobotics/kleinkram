@@ -22,3 +22,14 @@ backend/npm-debug.log*
 backend/yarn-debug.log*
 backend/yarn-error.log*
 backend/pnpm-debug.log*
+
+# Build output and generated data on the host. Nested paths need `**/`: a bare
+# `node_modules` only matches the one at the root. CI builds the test stack
+# while it installs and builds on the host, so none of this may leak in.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+backend/.endpoints
+cli/tests/data
+cli/.venv
+**/*.egg-info
