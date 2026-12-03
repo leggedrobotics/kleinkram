@@ -85,6 +85,7 @@
 
             <template #body="props">
                 <q-tr
+                    :key="props.key"
                     :props="props"
                     class="cursor-pointer hover:bg-grey-1"
                     @click="() => toggleExpand(props)"
@@ -141,7 +142,13 @@
                     </q-td>
                 </q-tr>
 
-                <q-tr v-if="props.expand" :props="props">
+                <!-- Without a key of its own, every expanded row gets the key 0
+                     that Vue gives a v-if branch, and the rows are siblings -->
+                <q-tr
+                    v-if="props.expand"
+                    :key="`${props.key}:expanded`"
+                    :props="props"
+                >
                     <q-td colspan="100%" class="q-pa-none">
                         <div class="q-pa-md topic-expanded">
                             <q-btn-toggle
@@ -230,8 +237,12 @@ import {
     highlightRosMessage,
     isRosMessageEncoding,
 } from 'src/services/highlight-rosmsg';
-import { computed, ref } from 'vue';
-import { detectPreviewType, PreviewType } from '../../services/message-factory';
+import { computed, ref, watch } from 'vue';
+import {
+    detectPreviewType,
+    preloadViewers,
+    PreviewType,
+} from '../../services/message-factory';
 import MessageViewer from './message-viewer.vue';
 import TopicCoverageStrip from './topic-coverage-strip.vue';
 
@@ -284,6 +295,16 @@ const filteredTopics = computed(() => {
 });
 
 const stats = computed(() => properties.stats);
+
+// Opening a topic must not wait for its viewer's chunk, and must not be the
+// first to find out that a deployment replaced it.
+watch(
+    () => properties.topics.map((topic) => topic.type),
+    (types) => {
+        preloadViewers(types);
+    },
+    { immediate: true },
+);
 
 // Topics without per-topic statistics (db3 files, and bags until they are
 // indexed) fall back to the rate stored with the topic. A single message has
