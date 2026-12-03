@@ -226,10 +226,35 @@ export const getViewerComponent = (type: PreviewType): Component =>
  * follows (see `boot/router.ts`) closes the preview again. Loading them when
  * the file page opens moves that reload to before anything is expanded.
  */
+/**
+ * Viewers `detectPreviewType` can pick from a message's fields when its type
+ * name is unknown, e.g. a custom message with `temperature` and `variance`.
+ */
+const VIEWERS_FROM_SAMPLE: readonly PreviewType[] = [
+    PreviewType.STRING,
+    PreviewType.POINT_CLOUD,
+    PreviewType.TIME_REFERENCE,
+    PreviewType.ROS_LOG,
+    PreviewType.TWIST,
+    PreviewType.TEMPERATURE,
+    PreviewType.IMU,
+    PreviewType.IMAGE,
+    PreviewType.GRID_MAP,
+    PreviewType.STATISTICS,
+    PreviewType.NAV_SAT_FIX,
+    PreviewType.POINT_STAMPED,
+    PreviewType.ANYMAL_STATE,
+];
+
 export const preloadViewers = (messageTypes: readonly string[]): void => {
     const types = new Set<PreviewType>([PreviewType.JSON]);
     for (const messageType of messageTypes) {
-        types.add(detectPreviewType(messageType));
+        const type = detectPreviewType(messageType);
+        types.add(type);
+        // An unknown type gets its viewer once the first messages are read
+        if (type === PreviewType.JSON) {
+            for (const each of VIEWERS_FROM_SAMPLE) types.add(each);
+        }
     }
     for (const type of types) {
         // A failed load also raises `vite:preloadError`, which reloads the
