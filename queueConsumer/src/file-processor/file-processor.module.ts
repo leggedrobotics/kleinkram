@@ -31,6 +31,8 @@ import { TopicStatsBackfillService } from './topic-stats-backfill.service';
 
 import { Db3MetadataService } from './handlers/db3-metadata.service';
 import { Db3Handler } from './handlers/db3.handler';
+import { LogMetadataService } from './handlers/log-metadata.service';
+import { LogHandler } from './handlers/log.handler';
 import { TumHandler } from './handlers/tum.handler';
 
 @Module({
@@ -64,9 +66,11 @@ import { TumHandler } from './handlers/tum.handler';
         RosBagMetadataService,
         McapMetadataService,
         Db3MetadataService,
+        LogMetadataService,
         McapHandler,
         RosBagHandler,
         Db3Handler,
+        LogHandler,
         TumHandler,
 
         ...METRIC_PROVIDERS,
@@ -77,9 +81,16 @@ import { TumHandler } from './handlers/tum.handler';
                 bag: RosBagHandler,
                 mcap: McapHandler,
                 db3: Db3Handler,
+                log: LogHandler,
                 tum: TumHandler,
-            ): FileHandler[] => [bag, mcap, db3, tum],
-            inject: [McapHandler, RosBagHandler, Db3Handler, TumHandler],
+            ): FileHandler[] => [bag, mcap, db3, log, tum],
+            inject: [
+                McapHandler,
+                RosBagHandler,
+                Db3Handler,
+                LogHandler,
+                TumHandler,
+            ],
         },
     ],
 })

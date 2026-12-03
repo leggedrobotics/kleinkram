@@ -66,6 +66,9 @@ message:
 - MCAP: the chunk indexes in the summary section, read with range requests.
 - ROS 1 bag: the chunk info records in the index at the end of the file, read with range requests.
 - db3: nothing to read; the file only gets the version.
+- `.log`: a log without topics was uploaded before logs were indexed, so the backfill downloads and reads it in full
+  (as ingestion does) and stores its log types or levels as topics, with the recording time. A log that has topics
+  only gets the version.
 
 A file gets the current version whether or not its index could be read, so it is never retried. Raising
 `TOPIC_STATS_VERSION` (in `packages/backend-common/src/services/topic-stats-backfill.ts`) makes the backfill recompute

@@ -1,15 +1,23 @@
+import type { TopicDto } from '@kleinkram/api-dto/types/topic.dto';
 import {
+    ANSI_ESCAPE,
     decodeNovatelPosition,
     decodeNovatelVersion,
     decodeTextSample,
+    decodeUtf8Sample,
     detectLogFormat,
     gpsToUnixMs,
     hasValidGpsTime,
     LOG_SAMPLE_BYTES,
+    LogEntryReader,
     LogFormat,
+    logLevelTopic,
+    NOVATEL_FRAMING_LABELS,
+    NovatelFrame,
     NovatelFraming,
     NovatelPosition,
     NovatelReceiver,
+    parseLogTimestamp,
     scanNovatelFrames,
 } from '@kleinkram/shared';
 
@@ -417,4 +425,267 @@ export async function loadNovatelSummary(
         track: thin(track, MAX_TRACK_POINTS),
         latest: track.at(-1),
     };
+}
+
+/**
+ * The message types the browser counted in the head of a NovAtel log, as
+ * topic rows: the stand-in for a log uploaded before logs were indexed. One
+ * row per name, as ingestion stores them.
+ */
+export const summaryTopics = (
+    summary: NovatelSummary | undefined,
+): TopicDto[] => {
+    const rows = new Map<string, TopicDto>();
+    for (const message of summary?.messages ?? []) {
+        const label = NOVATEL_FRAMING_LABELS[message.framing];
+        const row = rows.get(message.name);
+        if (row) {
+            row.nrMessages = (row.nrMessages ?? 0n) + BigInt(message.count);
+            if (!row.type.split(', ').includes(label))
+                row.type = `${row.type}, ${label}`;
+            row.frequency ??= message.rate ?? null;
+            continue;
+        }
+        rows.set(message.name, {
+            name: message.name,
+            type: label,
+            nrMessages: BigInt(message.count),
+            frequency: message.rate ?? null,
+            firstSeen: null,
+            lastSeen: null,
+            chunkCount: null,
+            coverage: null,
+        });
+    }
+    return [...rows.values()];
+};
+
+// --- Entries of one topic ---
+
+/** Bytes read per request while looking for the entries of one topic. */
+const ENTRY_WINDOW_BYTES = 2 * 1024 * 1024;
+/** Bytes one "Load more" reads at most before it hands back what it found. */
+const ENTRY_SCAN_BUDGET_BYTES = 32 * 1024 * 1024;
+/** Kept after the last NovAtel frame of a window, see the ingestion scan. */
+const MAX_CARRY_BYTES = 128 * 1024;
+/** Body bytes shown for a binary message nothing decodes. */
+const HEX_PREVIEW_BYTES = 48;
+
+/** One message of a NovAtel log or one entry of a text log. */
+export interface LogEntry {
+    /** Unix ms, when the message or entry carries a usable time. */
+    time?: number | undefined;
+    /** The text as written: an ASCII message, or the lines of an entry. */
+    text?: string | undefined;
+    /** Decoded fields, for the binary messages the preview understands. */
+    fields?: [string, string][] | undefined;
+    /** Start of the body of a binary message nothing decodes. */
+    hex?: string | undefined;
+    /** NovAtel framing label, or the level of a text entry. */
+    kind?: string | undefined;
+}
+
+export interface LogEntryPage {
+    entries: LogEntry[];
+    /** Bytes read so far, from the start of the file. */
+    scanned: number;
+    /** The whole file has been read. */
+    done: boolean;
+}
+
+const asciiDecoder = new TextDecoder('latin1');
+
+const formatNumber = (value: number, digits: number): string =>
+    Number.isFinite(value) ? value.toFixed(digits) : '–';
+
+const positionFields = (position: NovatelPosition): [string, string][] => {
+    const fields: [string, string][] = [
+        ['position type', position.positionType],
+    ];
+    if (position.insStatus) fields.push(['INS status', position.insStatus]);
+    fields.push(
+        [
+            'lat / lon',
+            `${formatNumber(position.lat, 7)}, ${formatNumber(position.lon, 7)}`,
+        ],
+        ['height', `${formatNumber(position.height, 2)} m`],
+    );
+    if (position.horizontalSigma !== undefined)
+        fields.push([
+            'σ horizontal',
+            `${formatNumber(position.horizontalSigma, 3)} m`,
+        ]);
+    if (position.satellites !== undefined)
+        fields.push(['satellites', String(position.satellites)]);
+    return fields;
+};
+
+const hexOf = (bytes: Uint8Array): string =>
+    [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join(' ');
+
+/** The text of an ASCII frame, from its sync character to its checksum. */
+const asciiFrameText = (bytes: Uint8Array, frame: NovatelFrame): string => {
+    let start = frame.bodyOffset;
+    // back to the `#` or `<` that opened the header
+    while (start > 0 && bytes[start] !== 0x23 && bytes[start] !== 0x3c) start--;
+    let end = frame.bodyOffset + frame.bodyLength;
+    while (end < bytes.length && bytes[end] !== 0x0a && bytes[end] !== 0x0d)
+        end++;
+    return asciiDecoder.decode(bytes.subarray(start, end));
+};
+
+const novatelEntry = (bytes: Uint8Array, frame: NovatelFrame): LogEntry => {
+    const time = hasValidGpsTime(frame)
+        ? // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          gpsToUnixMs(frame.week!, frame.milliseconds!)
+        : undefined;
+    const kind = NOVATEL_FRAMING_LABELS[frame.framing];
+    const position = decodeNovatelPosition(bytes, frame);
+    const receiver = position ? undefined : decodeNovatelVersion(bytes, frame);
+    const fields = position
+        ? positionFields(position)
+        : receiver
+          ? ([
+                ['hardware', receiver.hardware],
+                ['firmware', receiver.firmware],
+                ['model', receiver.model],
+                ['serial', receiver.serial],
+            ] as [string, string][])
+          : undefined;
+    if (frame.framing === 'ascii' || frame.framing === 'abbreviated')
+        return { time, kind, fields, text: asciiFrameText(bytes, frame) };
+    return {
+        time,
+        kind,
+        fields,
+        hex: fields
+            ? undefined
+            : hexOf(
+                  bytes.subarray(
+                      frame.bodyOffset,
+                      frame.bodyOffset +
+                          Math.min(frame.bodyLength, HEX_PREVIEW_BYTES),
+                  ),
+              ),
+    };
+};
+
+/**
+ * Reads the messages of one NovAtel log type, or the entries of one level of
+ * a text log, front to back. A log has no index, so each "Load more" goes on
+ * reading where the last one stopped; the cursor keeps the place.
+ */
+export class LogTopicCursor {
+    private offset = 0;
+    private carry: Uint8Array = new Uint8Array(0);
+    private anchored = false;
+    private readonly entries = new LogEntryReader();
+    private encoding: 'utf8' | 'windows-1252' | undefined;
+    private decoder: TextDecoder | undefined;
+    private restText = '';
+    /** The text entry being read, until the next one starts. */
+    private open: LogEntry | undefined;
+    private openMatches = false;
+    private ready: LogEntry[] = [];
+
+    constructor(
+        private readonly url: string,
+        private readonly size: number,
+        private readonly format: 'novatel' | 'text',
+        private readonly topic: string,
+    ) {}
+
+    get done(): boolean {
+        return this.offset >= this.size && this.ready.length === 0;
+    }
+
+    /** Up to `limit` more entries, or fewer once the scan budget is spent. */
+    async next(limit: number): Promise<LogEntryPage> {
+        let budget = ENTRY_SCAN_BUDGET_BYTES;
+        while (this.ready.length < limit && this.offset < this.size) {
+            if (budget <= 0) break;
+            const length = Math.min(
+                ENTRY_WINDOW_BYTES,
+                this.size - this.offset,
+            );
+            const bytes = await fetchByteRange(this.url, this.offset, length);
+            if (!bytes || bytes.length === 0)
+                throw new Error('The log could not be read.');
+            this.offset += bytes.length;
+            budget -= bytes.length;
+            const last = this.offset >= this.size;
+            if (this.format === 'novatel') this.readNovatel(bytes, last);
+            else this.readText(bytes, last);
+        }
+        const entries = this.ready.slice(0, limit);
+        this.ready = this.ready.slice(limit);
+        return {
+            entries,
+            scanned: this.offset,
+            done: this.done,
+        };
+    }
+
+    private readNovatel(window: Uint8Array, last: boolean): void {
+        const bytes = new Uint8Array(this.carry.length + window.length);
+        bytes.set(this.carry);
+        bytes.set(window, this.carry.length);
+        const { frames, endOffset, anchoredAtEnd } = scanNovatelFrames(bytes, {
+            anchored: this.anchored,
+        });
+        for (const frame of frames)
+            if (frame.name === this.topic)
+                this.ready.push(novatelEntry(bytes, frame));
+        // A frame cut by the window end is read again with the next one; an
+        // abbreviated line there is still trusted if the carry follows a frame.
+        const from = last
+            ? bytes.length
+            : Math.max(endOffset, bytes.length - MAX_CARRY_BYTES);
+        this.carry = bytes.slice(from);
+        this.anchored = from === endOffset && anchoredAtEnd;
+    }
+
+    private readText(window: Uint8Array, last: boolean): void {
+        if (!this.encoding) {
+            const sample = window.subarray(0, LOG_SAMPLE_BYTES);
+            this.encoding =
+                decodeUtf8Sample(sample, !last) === undefined
+                    ? 'windows-1252'
+                    : 'utf8';
+            this.decoder = new TextDecoder(this.encoding);
+        }
+        // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+        const decoder = this.decoder!;
+        const lines = (
+            this.restText + decoder.decode(window, { stream: !last })
+        ).split('\n');
+        this.restText = last ? '' : (lines.pop() ?? '');
+        for (const raw of lines) {
+            const line = raw.replace(/\r$/, '').replaceAll(ANSI_ESCAPE, '');
+            const { level, startsEntry } = this.entries.next(line);
+            if (startsEntry) {
+                this.closeEntry();
+                this.openMatches = logLevelTopic(level) === this.topic;
+                if (this.openMatches)
+                    this.open = {
+                        time: parseLogTimestamp(line),
+                        kind: level,
+                        text: line,
+                    };
+            } else if (this.openMatches && this.open) {
+                this.open.text = `${this.open.text ?? ''}\n${line}`;
+            }
+        }
+        if (last) this.closeEntry();
+    }
+
+    private closeEntry(): void {
+        if (this.open) {
+            // A blank line inside a traceback belongs to it, a trailing one
+            // only separates the entry from the next.
+            this.open.text = this.open.text?.trimEnd();
+            this.ready.push(this.open);
+        }
+        this.open = undefined;
+    }
 }

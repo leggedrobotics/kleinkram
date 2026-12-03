@@ -53,6 +53,8 @@ export function useTemplateRevisions(
     });
 }
 
+const MAX_TEMPLATES = 1000;
+
 export function useTemplateList(
     parameters: MaybeRef<{ search?: string; includeArchived?: boolean }>,
 ): UseQueryReturnType<ActionTemplatesDto, Error> {
@@ -60,7 +62,14 @@ export function useTemplateList(
         queryKey: computed(() => actionKeys.templates.list(unref(parameters))),
         queryFn: () => {
             const p = unref(parameters);
-            return ActionService.listTemplates(p.search, p.includeArchived);
+            // The template list pages on the client, so fetch all of them
+            // (the backend's limit) instead of the first page only.
+            return ActionService.listTemplates(
+                p.search,
+                p.includeArchived,
+                0,
+                MAX_TEMPLATES,
+            );
         },
     });
 }

@@ -1436,13 +1436,15 @@ describe('Verify Access Groups Internal User Access - CRUD and Admin', () => {
         expect(deleted).toBeNull();
     });
 
-    test('if an unrelated user cannot view access group details', async () => {
+    // with create rights the group is listed, and then it can be opened too,
+    // see access-group-view.test.ts
+    test('if an unrelated user without create rights cannot view access group details', async () => {
         const { user: creator } = await generateAndFetchDatabaseUser(
             'internal',
             'user',
         );
         const { user: unrelated } = await generateAndFetchDatabaseUser(
-            'internal',
+            'external',
             'user',
         );
 

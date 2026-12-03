@@ -1,12 +1,12 @@
 <template>
-    <q-table
+    <app-table
         ref="tableReference"
         v-model:pagination="pagination"
+        table-id="actions"
         :rows="data"
         :columns="columns as any"
         :visible-columns="visibleColumns"
         :grid="$q.screen.xs"
-        :rows-per-page-options="[10, 20, 50, 100]"
         row-key="uuid"
         :loading="isLoading"
         flat
@@ -279,13 +279,14 @@
                 </q-btn>
             </q-td>
         </template>
-    </q-table>
+    </app-table>
 </template>
 
 <script setup lang="ts">
 import type { ActionDto } from '@kleinkram/api-dto/types/actions/action.dto';
 import { ActionState, isCancellableActionState } from '@kleinkram/shared';
 import ActionBadge from 'components/action-badge.vue';
+import AppTable from 'components/common/app-table.vue';
 import { QTable, useQuasar } from 'quasar';
 import { useCancelAction } from 'src/composables/use-action-mutations';
 import { useActionList } from 'src/composables/use-actions-queries';
@@ -345,11 +346,10 @@ const queryFilters = computed(() => ({
         (route.query.missionUuid as string) ||
         (route.params.missionUuid as string) ||
         undefined,
-    take: route.query.rowsPerPage ? Number(route.query.rowsPerPage) : 100,
-    skip: route.query.page
-        ? (Number(route.query.page) - 1) *
-          (route.query.rowsPerPage ? Number(route.query.rowsPerPage) : 100)
-        : 0,
+    // Page and page size come from the handler, the same source as the
+    // footer, so the rows fetched are the rows the footer says.
+    take: properties.handler.take,
+    skip: properties.handler.skip,
     sortBy: (route.query.sortBy as string) || undefined,
     sortDirection: route.query.descending === 'true' ? 'DESC' : 'ASC',
     search: undefined,

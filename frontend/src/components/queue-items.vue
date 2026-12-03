@@ -178,10 +178,11 @@
         @clear="clearRowSelection"
     />
 
-    <q-table
+    <app-table
         ref="tableReference"
         v-model:pagination="pagination"
         v-model:selected="selected"
+        table-id="queue"
         :rows="queueEntries?.data || []"
         :columns="columns as any"
         :visible-columns="visibleColumns"
@@ -194,6 +195,7 @@
         :selection="$q.screen.lt.md ? 'none' : 'multiple'"
         class="queue-table"
         @row-click="rowClick"
+        @request="onRequest"
     >
         <template #item="props">
             <div class="col-12 q-pb-sm">
@@ -328,13 +330,14 @@
                 </q-btn>
             </q-td>
         </template>
-    </q-table>
+    </app-table>
 </template>
 
 <script setup lang="ts">
 import type { FileQueueEntryDto } from '@kleinkram/api-dto/types/file/file-queue-entry.dto';
 import { FileLocation, QueueState } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
+import AppTable from 'components/common/app-table.vue';
 import { QTable, useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
@@ -359,6 +362,7 @@ import {
     useDeleteQueueItem,
     useQueue,
 } from 'src/composables/use-file-queue';
+import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 import { canDeleteMission, usePermissionsQuery } from 'src/hooks/query-hooks';
 
 const $router = useRouter();
@@ -372,9 +376,21 @@ const pagination = ref({
     sortBy: 'name',
     descending: false,
     page: 1,
-    rowsPerPage: 10,
+    rowsPerPage: DEFAULT_PAGINATION_SIZE,
     rowsNumber: 0,
 });
+
+// The table is server-paginated (it has rowsNumber), so QTable only asks
+// for a new page; the query below follows the pagination.
+function onRequest(request: {
+    pagination: { page: number; rowsPerPage: number };
+}): void {
+    pagination.value = {
+        ...pagination.value,
+        page: request.pagination.page,
+        rowsPerPage: request.pagination.rowsPerPage,
+    };
+}
 
 const queryPagination = computed(() => ({
     skip: (pagination.value.page - 1) * pagination.value.rowsPerPage,

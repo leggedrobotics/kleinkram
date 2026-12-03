@@ -2,8 +2,10 @@ import { FileType } from '@kleinkram/shared';
 import { watch } from 'vue';
 import { RouteLocationNormalizedLoaded, Router } from 'vue-router';
 
+import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
+
 const DEFAULT_SORT = { sortBy: 'name', descending: false };
-const DEFAULT_PAGINATION = { page: 1, rowsPerPage: 20 };
+const DEFAULT_PAGINATION = { page: 1, rowsPerPage: DEFAULT_PAGINATION_SIZE };
 const DEFAULT_SEARCH = {};
 const DEFAULT_FILE_TYPES: FileType[] = Object.values(FileType);
 

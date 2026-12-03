@@ -5,37 +5,22 @@
         >
             <h2 class="text-h5 text-md-h4 q-my-none flex items-center">
                 Messages
-                <q-badge
-                    color="orange-7"
-                    text-color="white"
-                    label="BETA"
-                    class="text-weight-bold cursor-help q-ml-sm"
-                    style="
-                        font-size: 10px;
-                        padding: 2px 6px;
-                        vertical-align: middle;
-                    "
-                >
-                    <q-tooltip>
-                        Preview functionality is currently in beta.
-                    </q-tooltip>
-                </q-badge>
             </h2>
             <app-search-bar
                 v-model="search"
-                placeholder="Search topics..."
+                :placeholder="`Search ${labels?.search ?? 'topics'}...`"
                 class="file-topic-table__search"
             />
         </div>
 
-        <q-table
+        <app-table
+            table-id="file-topics"
             :rows="filteredTopics"
             :columns="columns"
             :loading="isLoading"
             row-key="name"
             flat
             bordered
-            :pagination="{ rowsPerPage: 15 }"
             :sort-method="sortTopics"
         >
             <template #header-cell-coverage="props">
@@ -70,7 +55,7 @@
 
             <template #header-cell-freq="props">
                 <q-th :props="props">
-                    mean Hz
+                    {{ perMinute ? 'per min' : 'mean Hz' }}
                     <q-icon
                         name="sym_o_info"
                         size="14px"
@@ -85,6 +70,7 @@
 
             <template #body="props">
                 <q-tr
+                    :key="props.key"
                     :props="props"
                     class="cursor-pointer hover:bg-grey-1"
                     @click="() => toggleExpand(props)"
@@ -117,7 +103,7 @@
                         <template v-else-if="col.name === 'name'">
                             <div class="topic-name">{{ col.value }}</div>
                             <div
-                                v-if="$q.screen.xs"
+                                v-if="$q.screen.xs && !hideType"
                                 class="text-caption text-grey-7 topic-name"
                             >
                                 {{ props.row.type }}
@@ -141,85 +127,111 @@
                     </q-td>
                 </q-tr>
 
-                <q-tr v-if="props.expand" :props="props">
+                <!-- Without a key of its own, every expanded row gets the key 0
+                     that Vue gives a v-if branch, and the rows are siblings -->
+                <q-tr
+                    v-if="props.expand"
+                    :key="`${props.key}:expanded`"
+                    :props="props"
+                >
                     <q-td colspan="100%" class="q-pa-none">
                         <div class="q-pa-md topic-expanded">
-                            <q-btn-toggle
-                                v-if="definitionOf(props.row.name)"
-                                :model-value="viewOf(props.row.name)"
-                                :options="EXPANDED_VIEWS"
-                                unelevated
-                                no-caps
-                                dense
-                                padding="2px 12px"
-                                toggle-color="dark"
-                                class="q-mb-sm topic-expanded__toggle"
-                                @update:model-value="
-                                    (view: ExpandedView) =>
-                                        (expandedView[props.row.name] = view)
-                                "
+                            <!-- Files without a ROS reader bring their own -->
+                            <slot
+                                v-if="$slots.preview"
+                                name="preview"
+                                :row="props.row"
                             />
-                            <!-- eslint-disable vue/no-v-html -- the highlighter escapes its input -->
-                            <pre
-                                v-if="viewOf(props.row.name) === 'definition'"
-                                class="topic-definition bg-white q-pa-md q-ma-none rounded-borders"
-                                v-html="definitionHtml(props.row.name)"
-                            ></pre>
-                            <!-- eslint-enable vue/no-v-html -->
-                            <MessageViewer
-                                v-show="viewOf(props.row.name) === 'preview'"
-                                :topic-name="props.row.name"
-                                :message-type="props.row.type"
-                                :topic-message-count="props.row.nrMessages"
-                                :total-count="
-                                    expectedCount(
-                                        props.row,
-                                        previews[props.row.name]?.length ?? 0,
-                                        loadingState[props.row.name] || false,
-                                    )
-                                "
-                                :sample-stride="sampleStrideOf(props.row)"
-                                :can-refine="canRefineImage(props.row)"
-                                :messages="previews[props.row.name] || []"
-                                :is-loading="
-                                    loadingState[props.row.name] || false
-                                "
-                                :error="topicErrors[props.row.name] || null"
-                                :topic-size="props.row.size"
-                                :protocol="props.row.protocol"
-                                @load-required="() => loadSmart(props.row)"
-                                @load-more="() => loadMore(props.row.name)"
-                                @load-window="
-                                    (
-                                        from: bigint,
-                                        until: bigint,
-                                        playhead: bigint,
-                                        onFailed: () => void,
-                                    ) =>
-                                        emit(
-                                            'load-window',
-                                            props.row.name,
-                                            from,
-                                            until,
-                                            playhead,
-                                            onFailed,
+                            <template v-else>
+                                <q-btn-toggle
+                                    v-if="definitionOf(props.row.name)"
+                                    :model-value="viewOf(props.row.name)"
+                                    :options="EXPANDED_VIEWS"
+                                    unelevated
+                                    no-caps
+                                    dense
+                                    padding="2px 12px"
+                                    toggle-color="dark"
+                                    class="q-mb-sm topic-expanded__toggle"
+                                    @update:model-value="
+                                        (view: ExpandedView) =>
+                                            (expandedView[props.row.name] =
+                                                view)
+                                    "
+                                />
+                                <!-- eslint-disable vue/no-v-html -- the highlighter escapes its input -->
+                                <pre
+                                    v-if="
+                                        viewOf(props.row.name) === 'definition'
+                                    "
+                                    class="topic-definition bg-white q-pa-md q-ma-none rounded-borders"
+                                    v-html="definitionHtml(props.row.name)"
+                                ></pre>
+                                <!-- eslint-enable vue/no-v-html -->
+                                <MessageViewer
+                                    v-show="
+                                        viewOf(props.row.name) === 'preview'
+                                    "
+                                    :topic-name="props.row.name"
+                                    :message-type="props.row.type"
+                                    :topic-message-count="props.row.nrMessages"
+                                    :total-count="
+                                        expectedCount(
+                                            props.row,
+                                            previews[props.row.name]?.length ??
+                                                0,
+                                            loadingState[props.row.name] ||
+                                                false,
                                         )
-                                "
-                                @pause-preview="
-                                    () => emit('pause-preview', props.row.name)
-                                "
-                            />
+                                    "
+                                    :sample-stride="sampleStrideOf(props.row)"
+                                    :can-refine="canRefineImage(props.row)"
+                                    :messages="previews[props.row.name] || []"
+                                    :is-loading="
+                                        loadingState[props.row.name] || false
+                                    "
+                                    :error="topicErrors[props.row.name] || null"
+                                    :topic-size="props.row.size"
+                                    :protocol="props.row.protocol"
+                                    @load-required="() => loadSmart(props.row)"
+                                    @load-more="() => loadMore(props.row.name)"
+                                    @load-window="
+                                        (
+                                            from: bigint,
+                                            until: bigint,
+                                            playhead: bigint,
+                                            onFailed: () => void,
+                                        ) =>
+                                            emit(
+                                                'load-window',
+                                                props.row.name,
+                                                from,
+                                                until,
+                                                playhead,
+                                                onFailed,
+                                            )
+                                    "
+                                    @pause-preview="
+                                        () =>
+                                            emit(
+                                                'pause-preview',
+                                                props.row.name,
+                                            )
+                                    "
+                                />
+                            </template>
                         </div>
                     </q-td>
                 </q-tr>
             </template>
-        </q-table>
+        </app-table>
     </div>
 </template>
 
 <script setup lang="ts">
 import type { FileTopicStats } from '@kleinkram/shared';
 import AppSearchBar from 'components/common/app-search-bar.vue';
+import AppTable from 'components/common/app-table.vue';
 import type { QTableColumn } from 'quasar';
 import { useQuasar } from 'quasar';
 import type { RecordingInsights } from 'src/services/decoding-strategies/recording-insights';
@@ -229,8 +241,12 @@ import {
     highlightRosMessage,
     isRosMessageEncoding,
 } from 'src/services/highlight-rosmsg';
-import { computed, ref } from 'vue';
-import { detectPreviewType, PreviewType } from '../../services/message-factory';
+import { computed, ref, useSlots, watch } from 'vue';
+import {
+    detectPreviewType,
+    preloadViewers,
+    PreviewType,
+} from '../../services/message-factory';
 import MessageViewer from './message-viewer.vue';
 import TopicCoverageStrip from './topic-coverage-strip.vue';
 
@@ -261,6 +277,12 @@ const properties = defineProps<{
      * file format makes that differ from the messages' own size.
      */
     sampleCost?: (topic: string, stride: number) => number | undefined;
+    /** Column names for files whose topics are something else, e.g. logs. */
+    labels?: { name?: string; type?: string; search?: string };
+    /** Every row has the same type, so the column says nothing. */
+    hideType?: boolean;
+    /** Rates per minute rather than per second, for rare events. */
+    perMinute?: boolean;
 }>();
 
 const emit = defineEmits([
@@ -270,6 +292,7 @@ const emit = defineEmits([
     'load-window',
 ]);
 const $q = useQuasar();
+const slots = useSlots();
 const search = ref('');
 
 const filteredTopics = computed(() => {
@@ -284,6 +307,17 @@ const filteredTopics = computed(() => {
 
 const stats = computed(() => properties.stats);
 
+// Opening a topic must not wait for its viewer's chunk, and must not be the
+// first to find out that a deployment replaced it. A preview passed in as a
+// slot (logs) uses none of these viewers.
+watch(
+    () => properties.topics.map((topic) => topic.type),
+    (types) => {
+        if (!slots.preview) preloadViewers(types);
+    },
+    { immediate: true },
+);
+
 // Topics without per-topic statistics (db3 files, and bags until they are
 // indexed) fall back to the rate stored with the topic. A single message has
 // no rate.
@@ -297,7 +331,7 @@ const meanHzOf = (row: TopicRow): number | undefined => {
 // Files without per-topic statistics only have the whole-recording rate.
 const meanHzHint = computed(() =>
     stats.value
-        ? 'Messages ÷ time from first to last seen. — for one-shot topics.'
+        ? `Messages ÷ ${properties.perMinute ? 'minutes' : 'time'} from first to last seen. — for one-shot topics.`
         : 'Messages ÷ duration of the whole recording. — for single messages.',
 );
 
@@ -370,7 +404,10 @@ const allColumns: QTableColumn[] = [
     {
         name: 'freq',
         label: 'mean Hz',
-        field: (row: TopicRow) => meanHzOf(row),
+        field: (row: TopicRow) => {
+            const hz = meanHzOf(row);
+            return hz === undefined || !properties.perMinute ? hz : hz * 60;
+        },
         format: (hz: number | undefined): string => formatHz(hz),
         sortable: true,
         align: 'right',
@@ -425,12 +462,23 @@ const HIDDEN_COLUMNS_ON_PHONES = new Set(['type', 'freq']);
  * whose index could be read, so the column comes and goes with both.
  */
 const columns = computed<QTableColumn[]>(() =>
-    allColumns.filter((column) => {
-        if (column.name === 'coverage') {
-            return stats.value !== undefined && $q.screen.gt.sm;
-        }
-        return !($q.screen.xs && HIDDEN_COLUMNS_ON_PHONES.has(column.name));
-    }),
+    allColumns
+        .filter((column) => {
+            if (column.name === 'coverage') {
+                return stats.value !== undefined && $q.screen.gt.sm;
+            }
+            if (column.name === 'type' && properties.hideType) return false;
+            return !($q.screen.xs && HIDDEN_COLUMNS_ON_PHONES.has(column.name));
+        })
+        .map((column) => {
+            const label =
+                column.name === 'name'
+                    ? properties.labels?.name
+                    : column.name === 'type'
+                      ? properties.labels?.type
+                      : undefined;
+            return label === undefined ? column : { ...column, label };
+        }),
 );
 
 interface LoadPlan {
@@ -724,8 +772,9 @@ const toggleExpand = (props: { row: TopicRow; expand: boolean }): void => {
             (properties.previews[props.row.name]?.length ?? 0) > 0;
 
         // Only fetch if no data exists (initial load). Sampled sequences
-        // (images, plots) stay in memory while collapsed.
-        if (!hasData) loadSmart(props.row);
+        // (images, plots) stay in memory while collapsed. A preview passed in
+        // as a slot reads its own data.
+        if (!hasData && !slots.preview) loadSmart(props.row);
     } else {
         emit('pause-preview', props.row.name);
     }
