@@ -31,6 +31,9 @@ When developing a new feature or fix, create a branch from `dev` with one of the
 
 ::: tip
 Every Pull Request must pass automated CI/CD checks. For details on what checks run and how to run tests locally see [Testing documentation](/development/testing/getting-started.md).
+A Pull Request to `dev` that only changes the frontend, the documentation or other paths the tests do not cover skips the
+API and CLI tests; their required checks still report success. Pushing a new commit cancels the checks still running for
+the previous one. See [GitHub Actions](/development/github-actions.md#pull-request-checks) for details.
 :::
 
 ## Release Workflow
@@ -62,8 +65,8 @@ approval, this is merged to create a new release.
       `MIN_CLIENT_VERSION` in the release.
 
 2. **Open a Pull Request from `dev` to `main`.** The `check-version-number` workflow fails if the versions do not match
-   or the version was not bumped. Some required checks only run on `dev`, so the head commit of the Pull Request must
-   also be on `dev`.
+   or the version was not bumped. The required `dev-build` check only runs on pushes to `dev`, so the head commit of the
+   Pull Request must also be on `dev`.
 
 3. **Merge.** Pushing to `main` then:
     - creates a GitHub release with the tag `v<version>` (`create-release`). Its description is the merge commit
