@@ -7,7 +7,6 @@ import { GroupMembershipEntity } from '@kleinkram/backend-common/entities/auth/g
 import { ProjectAccessEntity } from '@kleinkram/backend-common/entities/auth/project-access.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
-import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
@@ -22,11 +21,9 @@ import {
     FileWithTopicDto,
     FlatMissionDto,
     GroupMembershipDto,
-    MetadataDto,
     MetadataTypeDto,
     MinimumMissionDto,
     MissionDto,
-    MissionWithCreatorDto,
     MissionWithFilesDto,
     ProjectAccessDto,
     ProjectDto,
@@ -79,18 +76,6 @@ export const missionEntityToDto = (mission: MissionEntity): MissionDto => {
     }
 
     return plainToInstance(MissionDto, mission, {
-        excludeExtraneousValues: true,
-    });
-};
-
-export const missionEntityToDtoWithCreator = (
-    mission: MissionEntity,
-): MissionWithCreatorDto => {
-    if (!mission.creator) {
-        throw new Error('Mission creator is not set');
-    }
-
-    return plainToInstance(MissionWithCreatorDto, mission, {
         excludeExtraneousValues: true,
     });
 };
@@ -254,16 +239,6 @@ export const projectEntityToDtoWithMissionCountAndMetadataTypes = (
 
 export const topicEntityToDto = (topic: TopicEntity): TopicDto => {
     return plainToInstance(TopicDto, topic, {
-        excludeExtraneousValues: true,
-    });
-};
-
-export const metadataEntityToDto = (metadata: MetadataEntity): MetadataDto => {
-    if (!metadata.metadataType) {
-        throw new Error('Metadata type is not set');
-    }
-
-    return plainToInstance(MetadataDto, metadata, {
         excludeExtraneousValues: true,
     });
 };

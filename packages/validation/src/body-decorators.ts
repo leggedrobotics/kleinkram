@@ -161,33 +161,6 @@ export const BodyOptionalSource = (
         ),
     )(parameterName);
 
-export const BodyNotNull = (
-    parameterName: string,
-    parameterDescription: string,
-) =>
-    createParamDecorator(
-        (data: string, context: ExecutionContext) => {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            const request = context.switchToHttp().getRequest();
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-            const value = request.body?.[data];
-
-            if (value === undefined || value === null) {
-                throw new BadRequestException('Parameter is empty');
-            }
-
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-            return value;
-        },
-        metadataApplier(
-            parameterName,
-            parameterDescription,
-            'body',
-            'unknown',
-            true,
-        ),
-    )(parameterName);
-
 export const BodyUUIDArray = (
     parameterName: string,
     parameterDescription: string,

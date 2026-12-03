@@ -21,5 +21,6 @@ export * from './recover-mcap';
 export * from './state-cause';
 export * from './text-decoding';
 export * from './topic-stats';
+export * from './tum-trajectory';
 export * from './universal-http-reader';
 export * from './upload-limits';
