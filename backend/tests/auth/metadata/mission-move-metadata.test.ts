@@ -235,6 +235,17 @@ describe('Mission move with metadata', () => {
         expect(mission.project.uuid).toBe(sourceProject);
     });
 
+    test('should have the unique index on field names that concurrent moves rely on', async () => {
+        // the test stack builds its schema with synchronize, which skips this
+        // index; the API creates it on startup in DEV
+        const indexes = await database.query<{ indexname: string }[]>(
+            `SELECT indexname FROM pg_indexes WHERE tablename = 'metadata_type'`,
+        );
+        expect(indexes.map((index) => index.indexname)).toContain(
+            'IDX_metadata_type_project_lower_name',
+        );
+    });
+
     test('should move two missions at once that both need a new field', async () => {
         const secondMission = await createMissionUsingPost(
             {

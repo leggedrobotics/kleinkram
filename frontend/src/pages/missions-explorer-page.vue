@@ -1,6 +1,15 @@
 <template>
     <div>
-        <title-section :title="project?.name">
+        <PageErrorState
+            v-if="loadError"
+            :error="loadError"
+            resource="project"
+            :back-to="{ name: 'ProjectsPage' }"
+            back-label="All projects"
+            :is-retrying="isRefetching"
+            :retry="refetch"
+        />
+        <title-section v-else :title="project?.name">
             <template v-if="project?.isPublic" #titleAppend>
                 <public-project-chip />
             </template>
@@ -187,7 +196,7 @@
                 </q-tabs>
             </template>
         </title-section>
-        <div>
+        <div v-if="!loadError">
             <div
                 v-if="isReadOnlyPublicView"
                 class="row items-center no-wrap q-pa-md public-project-banner"
@@ -207,7 +216,7 @@
                 </div>
             </div>
             <div
-                v-if="!activeTab"
+                v-if="!activeTab || !project"
                 class="row justify-center q-mt-xl text-grey-7"
             >
                 <q-spinner-dots size="2em" />
@@ -243,6 +252,7 @@ import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-op
 import ConfigureMetadataTypesDialogOpener from 'components/button-wrapper/dialog-opener-configure-metadata-types.vue';
 import EditProjectDialogOpener from 'components/button-wrapper/edit-project-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
+import PageErrorState from 'components/common/page-error-state.vue';
 import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import ProjectInfo from 'components/explorer-page/project-info.vue';
@@ -254,7 +264,6 @@ import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view
 import {
     canDeleteProject,
     canModifyProject,
-    registerNoPermissionErrorHandler,
     usePermissionsQuery,
     useProjectQuery,
 } from 'src/hooks/query-hooks';
@@ -266,9 +275,17 @@ const $q = useQuasar();
 const $route = useRoute();
 const $router = useRouter();
 const projectUuid = useProjectUUID();
-const { data: project, isLoadingError, error } = useProjectQuery(projectUuid);
+const {
+    data: project,
+    error: projectError,
+    isRefetching,
+    refetch,
+} = useProjectQuery(projectUuid);
 
-registerNoPermissionErrorHandler(isLoadingError, projectUuid, 'project', error);
+/** A failed refresh keeps the project on screen, only a failed load does not. */
+const loadError = computed(() =>
+    project.value === undefined ? projectError.value : null,
+);
 
 const { data: permissions } = usePermissionsQuery();
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);

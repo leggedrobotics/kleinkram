@@ -1,5 +1,15 @@
 <template>
-    <title-section :title="accessGroup?.name">
+    <PageErrorState
+        v-if="loadError"
+        :error="loadError"
+        resource="access group"
+        access-hint="Ask a group owner or an admin to add you"
+        :back-to="{ name: 'AccessGroupsPage' }"
+        back-label="Access Control"
+        :is-retrying="isRefetching"
+        :retry="refetch"
+    />
+    <title-section v-else :title="accessGroup?.name">
         <template #title>
             <div class="row items-center no-wrap q-gutter-x-sm">
                 <UserAvatar
@@ -86,7 +96,12 @@
         </template>
     </title-section>
 
-    <q-tab-panels v-model="tab" class="q-mt-lg" style="background: transparent">
+    <q-tab-panels
+        v-if="!loadError"
+        v-model="tab"
+        class="q-mt-lg"
+        style="background: transparent"
+    >
         <q-tab-panel name="projects">
             <div class="flex justify-between items-center q-mb-lg ag-toolbar">
                 <div />
@@ -938,6 +953,7 @@ import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
+import PageErrorState from 'components/common/page-error-state.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
@@ -996,7 +1012,17 @@ const user = useUser();
 
 const refetchOnClick: (event_: Event) => void = () => void refetch();
 
-const { data: accessGroup, refetch } = useAccessGroup(uuid.value);
+const {
+    data: accessGroup,
+    error: accessGroupError,
+    isRefetching,
+    refetch,
+} = useAccessGroup(uuid.value);
+
+/** A failed refresh keeps the group on screen, only a failed load does not. */
+const loadError = computed(() =>
+    accessGroup.value === undefined ? accessGroupError.value : null,
+);
 
 const { mutate: removeUsers } = useMutation({
     mutationFn: (userUuids: string[]) =>

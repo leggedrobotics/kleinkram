@@ -22,7 +22,11 @@ export function useActionDetails(
             return ActionService.getOne(_uuid);
         },
         enabled: computed(() => !!unref(uuid)),
-        refetchInterval: 5000,
+        // stops while the action cannot be loaded at all; Try again starts it
+        refetchInterval: (query) =>
+            query.state.status === 'error' && query.state.data === undefined
+                ? false
+                : 5000,
     });
 }
 

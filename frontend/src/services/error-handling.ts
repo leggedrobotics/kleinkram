@@ -130,3 +130,43 @@ export const focusField = (id: string): void => {
         element?.focus();
     });
 };
+
+/** Why a page could not load the resource it shows. */
+export type LoadErrorKind = 'forbidden' | 'not-found' | 'server' | 'network';
+
+/**
+ * Sorts a failed load into what the user can do about it. The API answers a
+ * uuid that does not exist with 400 (`EntityNotFoundError`) to those who may
+ * see everything, and with 403 to everyone else, so 403 can also mean that
+ * the resource is gone.
+ */
+export const getLoadErrorKind = (error: unknown): LoadErrorKind => {
+    if (isAxiosError(error) && error.response === undefined) return 'network';
+    const status = getErrorStatus(error);
+    if (status === 403) return 'forbidden';
+    if (status === 400 || status === 404) return 'not-found';
+    return 'server';
+};
+
+/** Client errors that a second attempt can fix: a timeout, a rate limit. */
+const RETRYABLE_CLIENT_ERRORS = new Set([408, 429]);
+
+/**
+ * Whether a failed query is tried again: up to three times for network and
+ * server errors, never for a client error such as 403 or 404, whose answer
+ * would only come back the same.
+ */
+export const shouldRetryQuery = (
+    failureCount: number,
+    error: unknown,
+): boolean => {
+    const status = getErrorStatus(error);
+    if (
+        status !== undefined &&
+        status >= 400 &&
+        status < 500 &&
+        !RETRYABLE_CLIENT_ERRORS.has(status)
+    )
+        return false;
+    return failureCount < 3;
+};
