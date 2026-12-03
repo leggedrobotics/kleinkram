@@ -1,8 +1,8 @@
+import { IsStrictBoolean } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
-import { IsBoolean } from 'class-validator';
 
 export class SetAccessGroupUserPermissionsDto {
-    @IsBoolean()
+    @IsStrictBoolean()
     @ApiProperty({
         description:
             'Whether the user can edit the group (Owner=true, Member=false).',

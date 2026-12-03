@@ -1,6 +1,6 @@
+import { IsOptionalStrictBoolean } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
-import { IsBoolean, IsString, ValidateIf } from 'class-validator';
+import { IsBoolean, IsString } from 'class-validator';
 
 /** Instance-wide settings, readable by every signed-in user. */
 export class SystemSettingsDto {
@@ -19,28 +19,6 @@ export class SystemSettingsDto {
     @IsString()
     dockerHubNamespace!: string;
 }
-
-/**
- * A boolean that may be left out, but must be `true` or `false` when sent.
- *
- * The value is kept as sent: the global validation pipe converts types
- * implicitly, which would turn the string "false" into `true`. Only a missing
- * field skips the check; `@IsOptional()` would also let `null` through.
- */
-export const IsOptionalStrictBoolean = (): PropertyDecorator => {
-    const keepRawValue = Transform(
-        ({ obj, key }) => (obj as Record<string, unknown>)[key],
-    );
-    const skipIfMissing = ValidateIf(
-        (_object: unknown, value: unknown) => value !== undefined,
-    );
-    const isBoolean = IsBoolean();
-    return (target: object, propertyKey: string | symbol): void => {
-        keepRawValue(target, propertyKey);
-        skipIfMissing(target, propertyKey);
-        isBoolean(target, propertyKey);
-    };
-};
 
 /** Changes to the instance-wide settings; omitted fields stay as they are. */
 export class UpdateSystemSettingsDto {

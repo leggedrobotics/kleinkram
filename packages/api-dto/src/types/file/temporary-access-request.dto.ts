@@ -1,7 +1,7 @@
-import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { FileSource, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
 import {
     IsNoValidUUID,
+    IsOptionalStrictBoolean,
     IsValidFileName,
     NormalizeUuid,
 } from '@kleinkram/validation';

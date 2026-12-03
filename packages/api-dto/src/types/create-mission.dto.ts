@@ -1,11 +1,11 @@
 import { IsAtLeastOnePresent } from '@api-dto/metadata/update-mission-metadata.dto';
 import {
+    IsOptionalStrictBoolean,
     IsValidName,
     NormalizeUuid,
     NormalizeUuidKeys,
 } from '@kleinkram/validation';
 import {
-    IsBoolean,
     IsNotEmpty,
     IsObject,
     IsOptional,
@@ -37,16 +37,14 @@ export class CreateMission {
     tags?: Record<string, string>;
 
     /** Create the mission even if required metadata is missing. */
-    @IsBoolean()
-    @IsOptional()
+    @IsOptionalStrictBoolean()
     ignoreMissingMetadata?: boolean;
 
     /**
      * Deprecated alias for `ignoreMissingMetadata`. Ignored when
      * `ignoreMissingMetadata` is given.
      */
-    @IsBoolean()
-    @IsOptional()
+    @IsOptionalStrictBoolean()
     ignoreTags?: boolean;
 }
 

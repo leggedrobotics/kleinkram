@@ -1,5 +1,10 @@
 import { ActionState } from '@kleinkram/shared';
-import { IsSkip, IsTake, NormalizeUuid } from '@kleinkram/validation';
+import {
+    IsSkip,
+    IsTake,
+    NormalizeUuid,
+    TransformToBoolean,
+} from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -63,6 +68,7 @@ export class ActionQuery {
 
     @ApiProperty()
     @IsOptional()
+    @TransformToBoolean()
     @IsBoolean()
     exactMatch?: boolean | undefined;
 
