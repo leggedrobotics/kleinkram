@@ -45,10 +45,10 @@ A Pull Request to `dev` runs the API and CLI tests only if it changes a file the
 ([`dorny/paths-filter`](https://github.com/dorny/paths-filter)) checks the changed files against a list of paths that do
 **not** affect the tests, so a new top-level directory runs everything by default:
 
-| Suite     | Skipped if every changed file is in                                                                                       |
-| --------- | ------------------------------------------------------------------------------------------------------------------------- |
-| API tests | `frontend/`, `docs/`, `examples/`, `openjournals/`, `*.md` at the root, `cli/` (except `cli/tests/generate_test_data.py`) |
-| CLI tests | `frontend/`, `docs/`, `examples/`, `openjournals/`, `*.md` at the root                                                    |
+| Suite     | Skipped if every changed file is in                                                                                                         |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| API tests | `frontend/`, `docs/`, `examples/`, `openjournals/`, `*.md` at the root, `cli/` (except `cli/tests/generate_test_data.py`)                   |
+| CLI tests | `frontend/`, `docs/`, `examples/` (except `examples/kleinkram-actions/script-runner/requirements.txt`), `openjournals/`, `*.md` at the root |
 
 Pull Requests to `main` always run every suite. If you add code that makes the tests depend on one of these paths,
 remove it from the filter in the workflow.

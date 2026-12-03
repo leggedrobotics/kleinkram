@@ -22,7 +22,7 @@ jobs:
         permissions:
             pull-requests: read
         outputs:
-            run: ${{ github.base_ref == 'main' || steps.filter.outputs.cli == 'true' }}
+            run: ${{ github.base_ref == 'main' || steps.filter.outputs.cli == 'true' || steps.filter.outputs.cli_runner == 'true' }}
         steps:
             - id: filter
               uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -30,6 +30,8 @@ jobs:
                   predicate-quantifier: every
                   filters: |
                       cli: ['**', '!frontend/**', '!docs/**', '!examples/**', '!openjournals/**', '!*.md']
+                      # test_run_script.py compares the CLI's runner dependencies with it.
+                      cli_runner: ['examples/kleinkram-actions/script-runner/requirements.txt']
 
     cli-tests-matrix:
         name: cli-tests (python ${{ matrix.python-version }})
