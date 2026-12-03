@@ -18,6 +18,7 @@
                 class="metadata-fields__row"
             >
                 <q-input
+                    class="metadata-fields__name"
                     :model-value="field.name"
                     dense
                     outlined
@@ -34,6 +35,7 @@
                     "
                 />
                 <DataTypeDropdown
+                    class="metadata-fields__type"
                     hide-bottom-space
                     :model-value="field.datatype"
                     :aria-label="`Type of ${field.name || 'field'}`"
@@ -41,23 +43,28 @@
                         (value: DataType) => update(index, { datatype: value })
                     "
                 />
-                <q-toggle
-                    :model-value="field.required"
-                    color="button-primary"
-                    :aria-label="`${field.name || 'Field'} is required`"
-                    @update:model-value="
-                        (value: boolean) => update(index, { required: value })
-                    "
-                />
-                <q-btn
-                    flat
-                    round
-                    dense
-                    icon="sym_o_delete"
-                    class="metadata-fields__remove"
-                    :aria-label="`Remove ${field.name || 'field'}`"
-                    @click="() => remove(index)"
-                />
+                <div class="metadata-fields__cell metadata-fields__required">
+                    <q-toggle
+                        :model-value="field.required"
+                        color="button-primary"
+                        label="Required"
+                        :aria-label="`${field.name || 'Field'} is required`"
+                        @update:model-value="
+                            (value: boolean) =>
+                                update(index, { required: value })
+                        "
+                    />
+                </div>
+                <div class="metadata-fields__cell metadata-fields__remove">
+                    <q-btn
+                        flat
+                        round
+                        dense
+                        icon="sym_o_delete"
+                        :aria-label="`Remove ${field.name || 'field'}`"
+                        @click="() => remove(index)"
+                    />
+                </div>
             </div>
         </div>
 
@@ -250,7 +257,6 @@ const copyFrom = async (sourceUuid: string): Promise<void> => {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 170px 72px 32px;
     gap: 12px;
-    align-items: center;
 }
 
 /* $text-secondary column labels */
@@ -261,21 +267,76 @@ const copyFrom = async (sourceUuid: string): Promise<void> => {
     font-size: 12px;
 }
 
-/* $border-subtle-00 separators */
+/*
+ * $border-subtle-00 separators. Cells align to the top, so a hint or error
+ * under the name input grows the row downwards without moving the controls.
+ */
 .metadata-fields__row {
+    align-items: start;
     padding: 8px 0;
     border-bottom: 1px solid #e0e0e0;
 }
 
-/* the dialogs space stacked fields apart; a row keeps them side by side */
-.metadata-fields .metadata-fields__row > .q-field,
-.metadata-fields .metadata-fields__row > .q-toggle {
+/*
+ * The dialogs space stacked fields apart (and a q-field renders as a
+ * <label>, which gets the label spacing); a row keeps them side by side.
+ */
+.metadata-fields .metadata-fields__row > .q-field {
     margin-top: 0;
+    margin-bottom: 0;
+}
+
+/* as tall as a dense input, so the toggle and button center on it */
+.metadata-fields__cell {
+    display: flex;
+    align-items: center;
+    height: 40px;
+}
+
+/* the column header says "Required" on wide screens */
+.metadata-fields__required :deep(.q-toggle__label) {
+    display: none;
 }
 
 /* $icon-secondary */
 .metadata-fields__remove {
+    justify-content: center;
     color: #525252;
+}
+
+/* phones: the name on its own line, the other controls below it */
+@media (max-width: 599px) {
+    .metadata-fields__head {
+        display: none;
+    }
+
+    .metadata-fields__row {
+        grid-template-columns: minmax(0, 1fr) auto 32px;
+        grid-template-areas:
+            'name name name'
+            'type required remove';
+        row-gap: 8px;
+    }
+
+    .metadata-fields__name {
+        grid-area: name;
+    }
+
+    .metadata-fields__type {
+        grid-area: type;
+    }
+
+    .metadata-fields__required {
+        grid-area: required;
+    }
+
+    .metadata-fields__remove {
+        grid-area: remove;
+    }
+
+    .metadata-fields__required :deep(.q-toggle__label) {
+        display: inline;
+    }
 }
 
 /* dashed $button-disabled border */
