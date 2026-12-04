@@ -3,12 +3,12 @@ import { useQuery } from '@tanstack/vue-query';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
 import { missionsOfProjectMinimal } from 'src/services/queries/mission';
-import { computed, type ComputedRef } from 'vue';
+import { computed, type ComputedRef, ref } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
 import { useRoute } from 'vue-router';
 
-// The API accepts up to 10'000 per page; the minimal list only carries
-// uuid and name, so even large projects fit in one request.
+// The API accepts up to 10'000 per request; the minimal list only carries
+// uuid and name.
 const MAX_MISSIONS = 10_000;
 
 const ORDER_STORAGE_KEY = 'kleinkram.missionOrder';
@@ -80,18 +80,50 @@ export interface MissionNeighbours {
     total: ComputedRef<number | undefined>;
 }
 
-const fetchOrderedMissions = (
+/**
+ * The whole ordered list. One request carries at most MAX_MISSIONS, so larger
+ * projects are fetched page by page.
+ */
+const fetchOrderedMissions = async (
     projectUuid: string,
     order: MissionOrder,
-): Promise<MissionsDto> =>
-    missionsOfProjectMinimal(
+): Promise<MissionsDto> => {
+    const search = order.search ? { name: order.search } : undefined;
+    const first = await missionsOfProjectMinimal(
         projectUuid,
         MAX_MISSIONS,
         0,
         order.sortBy,
         order.descending,
-        order.search ? { name: order.search } : undefined,
+        search,
     );
+    const data = [...first.data];
+    while (data.length < first.count) {
+        const page = await missionsOfProjectMinimal(
+            projectUuid,
+            MAX_MISSIONS,
+            data.length,
+            order.sortBy,
+            order.descending,
+            search,
+        );
+        if (page.data.length === 0) break;
+        data.push(...page.data);
+    }
+    return {
+        data,
+        count: first.count,
+        skip: 0,
+        take: data.length,
+    };
+};
+
+/**
+ * The tab the mission page shows. Without a tab in the URL the page picks one
+ * itself (Mission Info with a README, Files otherwise); it publishes that
+ * choice here so that stepping to the next mission stays on it.
+ */
+export const visibleMissionTab = ref('');
 
 /**
  * Previous / next mission of the current project, in the order of the
@@ -146,7 +178,11 @@ export const useMissionNeighbours = (): MissionNeighbours => {
         if (index.value === -1) return undefined;
         const mission = missions.value[index.value + offset];
         if (!mission) return undefined;
-        const tab = route.params.tab;
+        const requested = route.params.tab;
+        const tab =
+            typeof requested === 'string' && requested !== ''
+                ? requested
+                : visibleMissionTab.value;
         return {
             uuid: mission.uuid,
             name: mission.name,
@@ -155,7 +191,7 @@ export const useMissionNeighbours = (): MissionNeighbours => {
                 params: {
                     projectUuid: projectUuid.value ?? '',
                     missionUuid: mission.uuid,
-                    ...(typeof tab === 'string' && tab !== '' ? { tab } : {}),
+                    ...(tab === '' ? {} : { tab }),
                 },
             },
         };
