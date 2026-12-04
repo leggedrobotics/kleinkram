@@ -76,7 +76,9 @@ linted before pushing. The code should be tested before merging.
 ### Logging and Tracing
 
 `src/logger.ts` is a Winston logger that writes to the console and sends the logs to Loki. `src/tracing.ts` sets up
-OpenTelemetry: traces are exported to Tempo over OTLP (`http://tempo:4318`), and Prometheus metrics are served at
+OpenTelemetry: traces are exported to Tempo over OTLP (`http://tempo:4318`). Express and Nest are bundled into
+`dist/main.js`, so their instrumentations can't patch them; `startTracing()` re-requires `http`/`https` after the SDK
+starts and names each server span after the matched route (`GET /files/:uuid`). Prometheus metrics are served at
 `/metrics`, which skips the client version check so Prometheus can scrape it. See
 [Infrastructure](./infrastructure.md) for the observability stack.
 

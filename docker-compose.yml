@@ -136,7 +136,7 @@ services:
 
         container_name: kleinkram-seaweedfs
 
-        command: server -dir=/data -s3 -s3.port=9000
+        command: server -dir=/data -s3 -s3.port=9000 -metricsPort=9324
 
         volumes:
             - seaweedfs_data:/data
