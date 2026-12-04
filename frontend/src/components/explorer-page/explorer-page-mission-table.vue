@@ -392,16 +392,18 @@ import { formatSize } from 'src/services/general-formatting';
 import { missionsOfProject } from 'src/services/queries/mission';
 import { TableRequest } from 'src/services/query-handler';
 import { computed, ref, watch } from 'vue';
-import { RouteLocationRaw, useRouter } from 'vue-router';
+import { RouteLocationRaw, useRoute, useRouter } from 'vue-router';
 
 import DeleteMissionDialogOpener from 'components/button-wrapper/delete-mission-dialog-opener.vue';
 import CreateMissionDialogOpener from 'components/button-wrapper/dialog-opener-create-mission.vue';
 import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dialog-opener.vue';
 import MissionMetadataOpener from 'components/button-wrapper/mission-metadata-opener.vue';
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
+import { rememberMissionOrder } from 'src/composables/use-mission-neighbours';
 import { useProjectUUID } from 'src/hooks/router-hooks';
 
 const queryHandler = useHandler();
+const $route = useRoute();
 const $q = useQuasar();
 
 /**
@@ -466,6 +468,27 @@ const pagination = computed({
 
 const projectUuid = useProjectUUID();
 const { data: project } = useProjectQuery(projectUuid);
+
+// lets the mission page step through missions in the order shown here
+watch(
+    () => [
+        projectUuid.value,
+        queryHandler.value.sortBy,
+        queryHandler.value.descending,
+        queryHandler.value.searchParams.name,
+    ],
+    () => {
+        // the handler follows the URL, so while leaving for a mission page it
+        // briefly holds that page's (file) sorting
+        if ($route.name !== ROUTES.MISSIONS.routeName) return;
+        rememberMissionOrder(projectUuid.value, {
+            sortBy: queryHandler.value.sortBy,
+            descending: queryHandler.value.descending,
+            search: queryHandler.value.searchParams.name ?? '',
+        });
+    },
+    { immediate: true },
+);
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 
 /**
