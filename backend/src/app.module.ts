@@ -121,6 +121,7 @@ export class AppModule implements NestModule {
                 '/integrations/{*path}', // excludes integration endpoints
                 '/hooks/{*path}', // excludes hook endpoints
                 '/api/health', // excludes health check
+                '/metrics', // Prometheus scrapes without a client version
                 '/cli/config', // lets any CLI version discover the instance
                 '/', // excludes root for convenience
                 '/favicon.ico', // excludes favicon for browser requests

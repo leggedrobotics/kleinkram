@@ -76,7 +76,7 @@ headers: {
 }
 ```
 
-**Exception:** The `/api/health` endpoint does not require this header.
+**Exception:** The `/api/health` and `/metrics` endpoints do not require this header.
 
 ### Formatting & Linting
 
