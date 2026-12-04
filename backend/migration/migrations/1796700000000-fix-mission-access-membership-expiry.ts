@@ -23,7 +23,7 @@ export class FixMissionAccessMembershipExpiry1796700000000 implements MigrationI
         await queryRunner.query(
             `DROP VIEW IF EXISTS "mission_access_view_entity"`,
         );
-        await queryRunner.query(`CREATE VIEW "mission_access_view_entity" AS 
+        await queryRunner.query(`CREATE VIEW "mission_access_view_entity" AS
         SELECT
             "mission"."uuid" AS "missionuuid",
             "user"."uuid" AS "useruuid",
