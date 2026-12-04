@@ -150,7 +150,7 @@ A trace contains:
 Database, Redis and outgoing HTTP spans are only recorded inside a request or a job. Work outside of both (cron jobs in
 the API, Bull's polling, sending logs to Loki, creating the buckets at startup) produces no spans or only a short trace
 of its own. Spans for Nest controllers and guards are missing because `@opentelemetry/instrumentation-nestjs-core` does
-not support NestJS 12 yet.
+not support NestJS 12 yet ([#2725](https://github.com/leggedrobotics/kleinkram/issues/2725)).
 
 A request records about 5 to 50 spans, mostly one per SQL statement. All traces are kept by default. On a busy
 instance, keep a share of them with `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG` (see
