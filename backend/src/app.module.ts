@@ -18,6 +18,7 @@ import { CategoryModule } from './endpoints/category/category.module';
 import { CliModule } from './endpoints/cli/cli.module';
 import { FileModule } from './endpoints/file/file.module';
 import { HealthModule } from './endpoints/health/health.module';
+import { MetricsController } from './endpoints/health/metrics.controller';
 import { FoxgloveModule } from './endpoints/integrations/foxglove.module';
 import { MetadataModule } from './endpoints/metadata/metadata.module';
 import { MissionModule } from './endpoints/mission/mission.module';
@@ -37,6 +38,7 @@ import { VersionCheckerMiddlewareService } from './routing/middlewares/version-c
 @Module({
     imports: [
         PrometheusModule.register({
+            controller: MetricsController,
             defaultLabels: {
                 app: 'backend',
                 version: appVersion,
@@ -121,6 +123,7 @@ export class AppModule implements NestModule {
                 '/integrations/{*path}', // excludes integration endpoints
                 '/hooks/{*path}', // excludes hook endpoints
                 '/api/health', // excludes health check
+                '/metrics', // Prometheus scrapes without a client version
                 '/cli/config', // lets any CLI version discover the instance
                 '/', // excludes root for convenience
                 '/favicon.ico', // excludes favicon for browser requests
