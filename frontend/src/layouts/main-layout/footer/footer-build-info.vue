@@ -1,14 +1,4 @@
 <template>
-    <q-icon
-        v-if="!!kleinkramVersion && kleinkramVersion !== BUILD_INFO.version"
-        name="sym_o_warning"
-        color="red"
-    >
-        <q-tooltip>
-            The API is running
-            {{ kleinkramVersion }}
-        </q-tooltip>
-    </q-icon>
     <a
         class="text-placeholder"
         style="text-decoration: none"
@@ -45,9 +35,6 @@
 </template>
 
 <script setup lang="ts">
-// @ts-ignore (build.ts is only available at runtime)
-import { kleinkramVersion } from 'src/api/axios';
-
 // eslint-disable-next-line @typescript-eslint/naming-convention
 import BUILD_INFO from 'src/build';
 import FooterSeparator from './footer-separator.vue';

@@ -3,9 +3,13 @@
         <a
             class="text-placeholder"
             style="text-decoration: none"
-            href="https://uptime.leggedrobotics.com/status/kleinkram"
+            :href="STATUS_PAGE_URL"
         >
             Statuspage</a
         >
     </span>
 </template>
+
+<script setup lang="ts">
+import { STATUS_PAGE_URL } from 'src/components/api-status/api-status';
+</script>
