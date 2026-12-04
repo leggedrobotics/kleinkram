@@ -1,5 +1,6 @@
 import axios, { AxiosRequestConfig, RawAxiosResponseHeaders } from 'axios';
 import { parseISO } from 'date-fns';
+import { recordServerDate } from 'src/services/clock-skew';
 import { ref } from 'vue';
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -151,6 +152,7 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
     if (error.response) {
         const headers = error.response.headers;
         setVersion(headers);
+        recordServerDate(headers);
         markReachable();
         if (error.response.status === 426) clientRejected.value = true;
     } else if (error.code === 'ERR_NETWORK') {
@@ -183,6 +185,7 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
 const parseResponse: AxiosInterceptorParameters[0] = (response) => {
     const headers = response.headers;
     setVersion(headers);
+    recordServerDate(headers);
     markReachable();
     handleDates(response.data);
     return response;

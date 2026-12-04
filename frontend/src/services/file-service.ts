@@ -24,6 +24,10 @@ import { Dialog, Notify } from 'quasar';
 import SparkMD5 from 'spark-md5';
 import RenameFilesDialog from 'src/components/rename-files-dialog.vue';
 import ExistingFilesDialog from 'src/dialogs/existing-files-dialog.vue';
+import {
+    CLOCK_OUT_OF_SYNC_MESSAGE,
+    isClockSkewError,
+} from 'src/services/clock-skew';
 import { getErrorMessage } from 'src/services/error-handling';
 import {
     cancelUploads,
@@ -485,6 +489,7 @@ async function _createFileAction(
     });
 
     const limit = pLimit(5);
+    let failedUploads = 0;
 
     await Promise.all(
         temporaryCredentials.data.map(
@@ -558,26 +563,20 @@ async function _createFileAction(
                             newFileUploadReference,
                         );
 
-                        if (md5Hash === undefined) {
-                            Notify.create({
-                                message: `Upload of File ${file.name} failed`,
-                                color: 'negative',
-                                spinner: false,
-                                timeout: 0,
-                                closeBtn: true,
-                            });
-                            return;
-                        }
-
                         return await confirmUpload(
                             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
                             accessResp.fileUUID,
                             md5Hash,
                         );
                     } catch (error: unknown) {
+                        failedUploads++;
                         newFileUploadReference.value.canceled = true;
                         Notify.create({
-                            message: `Upload of File ${file.name} failed: ${getErrorMessage(error)}`,
+                            message: `Upload of File ${file.name} failed: ${
+                                isClockSkewError(error)
+                                    ? CLOCK_OUT_OF_SYNC_MESSAGE
+                                    : getErrorMessage(error)
+                            }`,
                             color: 'negative',
                             spinner: false,
                             timeout: 0,
@@ -598,12 +597,14 @@ async function _createFileAction(
         ),
     );
 
-    Notify.create({
-        message: `Files for Mission ${selectedMission.name} uploaded`,
-        color: 'positive',
-        spinner: false,
-        timeout: 5000,
-    });
+    // each failed file already has its own message
+    if (failedUploads === 0)
+        Notify.create({
+            message: `Files for Mission ${selectedMission.name} uploaded`,
+            color: 'positive',
+            spinner: false,
+            timeout: 5000,
+        });
     await queryClient.invalidateQueries({
         predicate: (query) =>
             (query.queryKey[0] === 'files' &&
@@ -671,7 +672,7 @@ async function uploadFileMultipart(
     key: string,
     s3Client: S3Client,
     newFileUpload: Ref<FileWithTopicDto>,
-): Promise<string | undefined> {
+): Promise<string> {
     let uploadId: string | undefined;
     try {
         const createMultipartUploadCommand = new CreateMultipartUploadCommand({
@@ -757,9 +758,15 @@ async function uploadFileMultipart(
                     UploadId: uploadId,
                 },
             );
-            await s3Client.send(abortMultipartUploadCommand);
-            // eslint-disable-next-line no-console
-            console.log('Multipart upload aborted.');
+            // fails for the same reason as the upload (e.g. a skewed clock);
+            // that must not skip the cancel below
+            try {
+                await s3Client.send(abortMultipartUploadCommand);
+                // eslint-disable-next-line no-console
+                console.log('Multipart upload aborted.');
+            } catch (abortError) {
+                console.error('Abort of multipart upload failed:', abortError);
+            }
         }
 
         await cancelUploads(
@@ -770,5 +777,6 @@ async function uploadFileMultipart(
             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
             newFileUpload.value.missionUuid ?? '',
         );
+        throw error;
     }
 }

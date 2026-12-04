@@ -142,6 +142,11 @@ Once an upload is confirmed, its content is final: the credentials used for the 
 If an upload is confirmed but its data never reached the file storage (e.g. the transfer was interrupted), the upload
 fails with _File not found in storage. Upload it again._ Upload the file again; the CLI does the same with `klein upload`.
 
+Uploads from your computer fail if its clock differs from the server's by more than 15 minutes. The upload dialog then
+shows _System clock is out of sync._ once you add files and does not start the upload; `klein upload` fails with
+`RequestTimeTooSkewed`. Imports from Google Drive are not affected. Sync the clock (e.g. turn on automatic time) and
+upload again.
+
 ::: details Advanced File States
 These states are typically only relevant for administrators or debugging purposes.
 
