@@ -144,6 +144,17 @@ pytest cli/tests --run-e2e -v --tb=short
 > [!NOTE]
 > See [docs/development/testing/getting-started.md](docs/development/testing/getting-started.md) for detailed testing guide.
 
+## 💬 Code Comments
+
+A comment says why the code is the way it is, where the code cannot say it itself. Rules:
+
+- Do not restate what the code does. Rename or restructure the code instead.
+- Do not tell the history of the code: no "used to", "was removed", "now", "no longer", and no account of the bug,
+  CI failure or review that led to the change. That belongs in the commit message and the Pull Request description.
+- Do not refer to Pull Requests, issues, CI runs or reviewers from a comment, except for a link to an open issue that
+  explains a workaround which will go away.
+- Keep comments short, and delete or fix a comment when the code under it changes.
+
 ## 📚 Documentation Reference
 
 - **General Setup**: [docs/development/getting-started.md](docs/development/getting-started.md)
