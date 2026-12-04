@@ -5,7 +5,7 @@ import {
     userEntityToCurrentAPIUserDto,
     userEntityToDto,
 } from '@/serialization';
-import { ACTIVE_MEMBERSHIP } from '@/services/access-query.service';
+import { ACTIVE_MEMBERSHIP } from '@/services/membership-filters';
 import {
     ApiKeysDto,
     CurrentAPIUserDto,
