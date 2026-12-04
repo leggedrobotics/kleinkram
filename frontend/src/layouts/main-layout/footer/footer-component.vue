@@ -8,7 +8,10 @@
                     <footer-build-info />
                 </span>
             </div>
-            <footer-status-page-link />
+            <span class="app-footer__group">
+                <footer-server-status />
+                <footer-status-page-link />
+            </span>
         </div>
     </footer>
 </template>
@@ -16,6 +19,7 @@
 <script setup lang="ts">
 import FooterBuildInfo from './footer-build-info.vue';
 import FooterSeparator from './footer-separator.vue';
+import FooterServerStatus from './footer-server-status.vue';
 import FooterStatusPageLink from './footer-status-page-link.vue';
 
 const year = new Date().getFullYear();

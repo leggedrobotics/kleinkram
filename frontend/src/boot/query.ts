@@ -1,6 +1,8 @@
 // src/boot/vue-query.js
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { apiReachable } from 'src/api/axios';
 import { shouldRetryQuery } from 'src/services/error-handling';
+import { watch } from 'vue';
 
 const queryClient = new QueryClient({
     defaultOptions: {
@@ -11,6 +13,12 @@ const queryClient = new QueryClient({
             retry: shouldRetryQuery,
         },
     },
+});
+
+// Queries that failed while the server was down (the user, the page's data)
+// are loaded again as soon as it answers.
+watch(apiReachable, (reachable, wasReachable) => {
+    if (reachable && !wasReachable) void queryClient.invalidateQueries();
 });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

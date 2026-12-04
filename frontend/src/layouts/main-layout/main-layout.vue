@@ -17,6 +17,7 @@
                 "
             >
                 <div>
+                    <api-status-banner />
                     <development-instance-warning />
                     <router-view />
                 </div>
@@ -27,6 +28,7 @@
 </template>
 
 <script setup lang="ts">
+import ApiStatusBanner from 'src/components/api-status/api-status-banner.vue';
 import DevelopmentInstanceWarning from 'src/components/banner/dev-instance-warning-banner.vue';
 import FooterComponent from './footer/footer-component.vue';
 import HeaderComponent from './header/header-component.vue';
