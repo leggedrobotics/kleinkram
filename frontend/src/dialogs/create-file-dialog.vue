@@ -2,7 +2,7 @@
     <base-dialog
         ref="dialogRef"
         size="lg"
-        :error="isClockOutOfSync ? CLOCK_OUT_OF_SYNC_MESSAGE : ''"
+        :error="clockBlocksUpload ? CLOCK_OUT_OF_SYNC_MESSAGE : ''"
     >
         <template #title>Upload Files</template>
 
@@ -10,6 +10,7 @@
             <create-file
                 ref="createFileReference"
                 v-model:ready="ready"
+                v-model:has-files="hasFiles"
                 :mission="mission"
                 :uploads="uploads"
                 :disable-scope="!!mission"
@@ -24,7 +25,7 @@
                     flat
                     label="Upload"
                     class="bg-button-primary"
-                    :disable="!ready || isClockOutOfSync"
+                    :disable="!ready || clockBlocksUpload"
                     @click="createFileAction"
                 />
                 <q-tooltip v-if="!ready"
@@ -45,12 +46,18 @@ import {
     CLOCK_OUT_OF_SYNC_MESSAGE,
     isClockOutOfSync,
 } from 'src/services/clock-skew';
-import { Ref, ref } from 'vue';
+import { computed, Ref, ref } from 'vue';
 
 const createFileReference = ref<InstanceType<typeof CreateFile> | undefined>(
     undefined,
 );
 const ready = ref(false);
+const hasFiles = ref(false);
+// only uploads from the device are signed with the local clock; a Drive
+// import runs on the server
+const clockBlocksUpload = computed(
+    () => hasFiles.value && isClockOutOfSync.value,
+);
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 

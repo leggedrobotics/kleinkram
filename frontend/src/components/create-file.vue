@@ -222,7 +222,11 @@ import { formatSize } from 'src/services/general-formatting';
 import { computed, Ref, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
-const emit = defineEmits(['update:ready', 'update:hasErrors']);
+const emit = defineEmits([
+    'update:ready',
+    'update:hasErrors',
+    'update:hasFiles',
+]);
 
 const props = withDefaults(
     defineProps<{
@@ -414,6 +418,16 @@ watch(
     () => ready.value,
     (value) => {
         emit('update:ready', value);
+    },
+    { immediate: true },
+);
+
+// files from the device are uploaded from the browser, a Drive link is
+// imported by the server
+watch(
+    () => entries.value.length > 0,
+    (value) => {
+        emit('update:hasFiles', value);
     },
     { immediate: true },
 );
