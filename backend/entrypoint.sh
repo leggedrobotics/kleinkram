@@ -21,7 +21,7 @@ if [ "$DEVBUILD" = "true" ]; then
 
 else
   echo "Production Build"
-  node dist/main.js &
+  node --require ./dist/instrumentation.js dist/main.js &
 fi
 
 tail -f /dev/null

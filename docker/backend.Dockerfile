@@ -42,4 +42,4 @@ COPY --from=build /prod/backend/node_modules ./backend/node_modules
 
 WORKDIR /app/backend
 
-CMD ["dist/main.js"]
+CMD ["--require", "./dist/instrumentation.js", "dist/main.js"]

@@ -37,6 +37,13 @@ queue consumer died:
 - `copySourceVersionUuid` of a pending copy names the version it is made from. It is cleared by the update that ends the
   copy. Version Retention does not remove an object that an `UPLOADING` copy names.
 
+### Tracing
+
+Each job runs in a span of its own, the root of the job's trace, named after the queue and the job
+(`process file-queue processS3File`). A new `@Process` handler needs the `@TraceJob()` decorator from `src/tracing.ts`
+next to it; without it, the job's SQL statements, Redis commands and S3 calls are not traced. See
+[Tempo](./infrastructure.md#tempo).
+
 ### Action Queues
 
 Every queue consumer has its own action queue, named after its hostname, so the API can send an action to a worker with
