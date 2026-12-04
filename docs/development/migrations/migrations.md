@@ -159,6 +159,19 @@ Every Kleinkram instance that ran `1767946605375` lacks the index and gets it fr
 (datasets.leggedrobotics.com) on 2026-12-03; there the migration changes nothing. The plain `CREATE INDEX` blocks writes
 to `file_entity` while it builds (1.6 s for 28,000 files on the RSL instance).
 
+### Mission Access Membership Expiry (`1796700000000`)
+
+`1796700000000-fix-mission-access-membership-expiry.ts` recreates `mission_access_view_entity` so that it ignores group
+memberships past their `expirationDate`, as `project_access_view_entity` does. Before, a user whose membership had
+expired kept the rights the group was granted on single missions (`mission_access`) until the queue consumer's expiry
+job deleted the membership.
+
+The migration drops and recreates the view (`DROP VIEW IF EXISTS`), so it ends in the same state whether the view is
+unfixed, fixed by hand, or missing. No data is copied, so its run time does not grow with the size of an instance. The
+drop takes an `ACCESS EXCLUSIVE` lock on the view that is held until the migration transaction commits: it first waits
+for running queries that read the view (every mission permission check and listing does), and new ones wait behind
+it. Run it when no long listing query is running; on an idle instance the lock is held for milliseconds.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

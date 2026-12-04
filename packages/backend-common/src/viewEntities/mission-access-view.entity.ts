@@ -1,6 +1,14 @@
 import { AccessGroupRights } from '@kleinkram/shared';
 import { ViewColumn, ViewEntity } from 'typeorm';
 
+/**
+ * The highest rights every user has on every mission granted directly to one
+ * of their access groups. Rights through the mission's project are in
+ * `ProjectAccessViewEntity`.
+ *
+ * Expired memberships stay in `group_membership` until the queue consumer's
+ * expiry job deletes them, so the view has to skip them itself.
+ */
 @ViewEntity({
     expression: `
         SELECT
@@ -10,7 +18,7 @@ import { ViewColumn, ViewEntity } from 'typeorm';
         FROM "mission" "mission"
         INNER JOIN "mission_access" "missionAccesses" ON "missionAccesses"."missionUuid" = "mission"."uuid"
         INNER JOIN "access_group" "accessGroup" ON "accessGroup"."uuid" = "missionAccesses"."accessGroupUuid"
-        INNER JOIN "group_membership" "memberships" ON "memberships"."accessGroupUuid" = "accessGroup"."uuid"
+        INNER JOIN "group_membership" "memberships" ON "memberships"."accessGroupUuid" = "accessGroup"."uuid" AND ("memberships"."expirationDate" IS NULL OR "memberships"."expirationDate" > NOW())
         INNER JOIN "user" "user" ON "user"."uuid" = "memberships"."userUuid"
         GROUP BY "mission"."uuid", "user"."uuid"
     `,
