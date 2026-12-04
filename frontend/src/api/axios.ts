@@ -1,5 +1,6 @@
 import axios, { AxiosRequestConfig, RawAxiosResponseHeaders } from 'axios';
 import { parseISO } from 'date-fns';
+import { recordServerDate } from 'src/services/clock-skew';
 import { ref } from 'vue';
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -56,17 +57,59 @@ const axiosInstance = axios.create({
     timeout: 1000 * 60 * 30,
 });
 
-export const kleinkramVersion = ref('0.0.0');
+/**
+ * The version the API reported in its last `kleinkram-version` header.
+ * Undefined until such a response arrives, so the app never claims a
+ * version the API did not send.
+ */
+export const kleinkramVersion = ref<string | undefined>();
+
+/**
+ * False while requests fail without any response (API down, restarting,
+ * or blocked by CORS). Set back to true by the next response.
+ */
+export const apiReachable = ref(true);
+
+/**
+ * True once the server answered 426 Upgrade Required: it no longer accepts
+ * this page's version, so only a reload helps.
+ */
+export const clientRejected = ref(false);
+
 const validVersion = /^\d+\.\d+\.\d+$/;
 
 const setVersion = (headers: RawAxiosResponseHeaders): void => {
-    if (
-        headers['kleinkram-version'] !== undefined &&
-        validVersion.test(kleinkramVersion.value) &&
-        kleinkramVersion.value !== headers['kleinkram-version']
-    ) {
-        kleinkramVersion.value = headers['kleinkram-version'] as string;
+    const version = headers['kleinkram-version'] as string | undefined;
+    if (version !== undefined && validVersion.test(version)) {
+        kleinkramVersion.value = version;
     }
+};
+
+const HEALTH_POLL_MS = 5000;
+let healthPoll: ReturnType<typeof setInterval> | undefined;
+
+const markReachable = (): void => {
+    apiReachable.value = true;
+    if (healthPoll !== undefined) {
+        clearInterval(healthPoll);
+        healthPoll = undefined;
+    }
+};
+
+/** Poll the health endpoint until the API answers again. */
+const markUnreachable = (): void => {
+    apiReachable.value = false;
+    healthPoll ??= setInterval(() => {
+        axios
+            .get(`${ENV.BACKEND_URL}/api/health`)
+            .then((response) => {
+                setVersion(response.headers);
+                markReachable();
+            })
+            .catch(() => {
+                // still down, keep polling
+            });
+    }, HEALTH_POLL_MS);
 };
 
 type OriginalRequest = AxiosRequestConfig & {
@@ -109,6 +152,11 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
     if (error.response) {
         const headers = error.response.headers;
         setVersion(headers);
+        recordServerDate(headers);
+        markReachable();
+        if (error.response.status === 426) clientRejected.value = true;
+    } else if (error.code === 'ERR_NETWORK') {
+        markUnreachable();
     }
 
     // if the error is not a 401 error, we throw it
@@ -137,6 +185,8 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
 const parseResponse: AxiosInterceptorParameters[0] = (response) => {
     const headers = response.headers;
     setVersion(headers);
+    recordServerDate(headers);
+    markReachable();
     handleDates(response.data);
     return response;
 };

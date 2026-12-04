@@ -828,7 +828,10 @@
                 </template>
                 <template #body-cell-details="props">
                     <q-td :props="props">
-                        <div v-if="props.row.type === 'CREATE_GROUP'">
+                        <div
+                            v-if="props.row.type === 'CREATE_GROUP'"
+                            class="row items-center q-gutter-x-sm"
+                        >
                             <span class="text-grey-7">Created group</span>
                             <span class="text-weight-bold">{{
                                 props.row.details.name

@@ -6,7 +6,7 @@ import { Request } from 'express';
 import 'reflect-metadata';
 import { AppModule } from './app.module';
 import { AuthFlowExceptionRedirectFilter } from './routing/filters/auth-flow-exception';
-import tracer from './tracing';
+import { startTracing } from './tracing';
 
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -63,7 +63,7 @@ function saveEndpointsAsJson(app: INestApplication, filename: string): void {
 }
 
 async function bootstrap(): Promise<void> {
-    tracer.start();
+    startTracing();
 
     const app = await NestFactory.create<NestExpressApplication>(AppModule, {
         logger: new NestLoggerWrapper(),

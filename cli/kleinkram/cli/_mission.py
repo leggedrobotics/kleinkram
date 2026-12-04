@@ -34,9 +34,6 @@ UPDATE_HELP = (
 )
 DELETE_HELP = "delete a mission"
 INFO_HELP = "get information about a mission"
-NOT_IMPLEMENTED_YET = """\
-Not implemented yet, open an issue if you want specific functionality
-"""
 
 mission_typer = typer.Typer(no_args_is_help=True, context_settings={"help_option_names": ["-h", "--help"]})
 
@@ -160,19 +157,6 @@ def delete(
         yes=yes,
     )
     kleinkram.core.delete_mission(client=client, mission_id=mission_parsed.id)
-
-
-@mission_typer.command(help=NOT_IMPLEMENTED_YET)
-def prune(
-    mission: Optional[str] = typer.Argument(None, metavar="MISSION", help=MISSION_ARG_HELP),
-    project: Optional[str] = typer.Option(None, "--project", "-p", help="project id or name"),
-) -> None:
-    """\
-    delete files with bad file states, e.g. missing not uploaded corrupted etc.
-    TODO: open for suggestions what this should do
-    """
-
-    raise NotImplementedError("Not implemented yet")
 
 
 @mission_typer.command(name="list", help="list missions")

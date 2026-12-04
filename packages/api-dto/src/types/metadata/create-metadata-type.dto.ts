@@ -1,6 +1,5 @@
-import { IsOptionalStrictBoolean } from '@api-dto/system-settings.dto';
 import { DataType } from '@kleinkram/shared';
-import { NormalizeUuid } from '@kleinkram/validation';
+import { IsOptionalStrictBoolean, NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     IsIn,

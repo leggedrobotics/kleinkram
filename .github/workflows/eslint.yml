@@ -5,6 +5,14 @@ on:
         types: [opened, synchronize, reopened]
         branches:
             - dev
+            # Required on main; hotfix branches are never pushed to dev, so
+            # they get no `eslint` check from a push run.
+            - main
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    # Cancel superseded runs of a pull request, never runs of a push to a branch.
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     eslint:
@@ -38,6 +46,9 @@ jobs:
             - name: Install pre-commit
               run: pip install pre-commit
 
+            - name: Check that every docs page is in the sidebar
+              run: python .github/scripts/check_docs_drift.py sidebar
+
             - name: Run pre-commit
               run: pre-commit run --all-files --show-diff-on-failure
               env:
@@ -55,3 +66,12 @@ jobs:
 
             - name: Run Prettier Check
               run: pnpm run prettier:check
+
+            # The test stack no longer builds the frontend image, so check here
+            # that the production bundle builds and picks up BACKEND_URL.
+            - name: Build the frontend
+              run: |
+                  pnpm --filter "kleinkram-frontend..." run build
+                  sh ./frontend/scripts/check-backend-url.sh frontend/dist/spa
+              env:
+                  BACKEND_URL: 'https://api.ci-build-check.invalid'

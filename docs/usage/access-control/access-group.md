@@ -17,6 +17,9 @@ if one user is already a member, or you lack the rights on one of the projects, 
 the reason, so you can correct the selection and try again. One step takes at most 100 users or projects; the
 dialog stops at 100, so add those first and then the rest.
 
+Every project keeps at least one access group with <Delete/> rights that do not end. Removing that group from the
+project, or deleting the group, is refused until another group has <Delete/> rights without an end date.
+
 Users with create rights can list all access groups (and all users) under **Access Control** and open each of them. A
 group you are not a member of is marked _View only_: you see its members and projects, but not the members' email
 addresses or the audit log. Projects of the group that you have no access to are shown with a lock and cannot be

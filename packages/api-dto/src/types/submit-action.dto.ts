@@ -1,5 +1,10 @@
 import { ActionState } from '@kleinkram/shared';
-import { IsSkip, IsTake, NormalizeUuid } from '@kleinkram/validation';
+import {
+    IsSkip,
+    IsTake,
+    NormalizeUuid,
+    TransformToBoolean,
+} from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -63,6 +68,7 @@ export class ActionQuery {
 
     @ApiProperty()
     @IsOptional()
+    @TransformToBoolean()
     @IsBoolean()
     exactMatch?: boolean | undefined;
 
@@ -89,12 +95,4 @@ export class ActionQuery {
     @IsOptional()
     @IsString()
     templateName?: string | undefined;
-}
-
-export class ActionDetailsQuery {
-    @IsUUID()
-    @NormalizeUuid()
-
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    action_uuid!: string;
 }

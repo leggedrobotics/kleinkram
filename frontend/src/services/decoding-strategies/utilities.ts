@@ -180,8 +180,15 @@ export const coarseToFineOrder = (count: number): number[] => {
     return order;
 };
 
+/** Bytes of the file read so far while it opens, and its size. */
+export type OpenProgress = (loaded: number, total: number) => void;
+
+/**
+ * Definitions for common message types, for `.db3` files that do not carry
+ * their own (rosbag2 before Iron wrote none). Keys are ROS 2 type names.
+ */
+/* eslint-disable @typescript-eslint/naming-convention -- keys are ROS type names */
 export const STANDARD_ROS2_DEFINITIONS: Record<string, string> = {
-    // eslint-disable-next-line @typescript-eslint/naming-convention
     'sensor_msgs/msg/Image': `
 std_msgs/Header header
 uint32 height
@@ -200,9 +207,7 @@ string frame_id
 MSG: builtin_interfaces/Time
 int32 sec
 uint32 nanosec
-// eslint-disable-next-line @typescript-eslint/naming-convention
 `,
-    // eslint-disable-next-line @typescript-eslint/naming-convention
     'sensor_msgs/msg/CompressedImage': `
 std_msgs/Header header
 string format
@@ -216,10 +221,8 @@ string frame_id
 ================================================================================
 MSG: builtin_interfaces/Time
 int32 sec
-// eslint-disable-next-line @typescript-eslint/naming-convention
 uint32 nanosec
 `,
-    // eslint-disable-next-line @typescript-eslint/naming-convention
     'sensor_msgs/msg/PointCloud2': `
 std_msgs/Header header
 uint32 height
@@ -256,4 +259,65 @@ uint32 offset
 uint8 datatype
 uint32 count
 `,
+    'grid_map_msgs/msg/GridMap': `
+std_msgs/Header header
+grid_map_msgs/GridMapInfo info
+string[] layers
+string[] basic_layers
+std_msgs/Float32MultiArray[] data
+uint16 outer_start_index
+uint16 inner_start_index
+
+================================================================================
+MSG: std_msgs/Header
+builtin_interfaces/Time stamp
+string frame_id
+
+================================================================================
+MSG: builtin_interfaces/Time
+int32 sec
+uint32 nanosec
+
+================================================================================
+MSG: grid_map_msgs/GridMapInfo
+float64 resolution
+float64 length_x
+float64 length_y
+geometry_msgs/Pose pose
+
+================================================================================
+MSG: geometry_msgs/Pose
+Point position
+Quaternion orientation
+
+================================================================================
+MSG: geometry_msgs/Point
+float64 x
+float64 y
+float64 z
+
+================================================================================
+MSG: geometry_msgs/Quaternion
+float64 x
+float64 y
+float64 z
+float64 w
+
+================================================================================
+MSG: std_msgs/Float32MultiArray
+MultiArrayLayout layout
+float32[] data
+
+================================================================================
+MSG: std_msgs/MultiArrayLayout
+MultiArrayDimension[] dim
+uint32 data_offset
+
+================================================================================
+MSG: std_msgs/MultiArrayDimension
+string label
+uint32 size
+uint32 stride
+`,
 };
+/* eslint-enable @typescript-eslint/naming-convention */

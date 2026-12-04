@@ -56,19 +56,6 @@ export const getMyApiKeys = async (
     return response.data;
 };
 
-export const resolveUsers = async (
-    uuids: string[],
-): Promise<Record<string, string>> => {
-    if (uuids.length === 0) return {};
-    const response = await axios.post<Record<string, string>>(
-        '/users/resolve',
-        {
-            uuids,
-        },
-    );
-    return response.data;
-};
-
 export const getMySessions = async (): Promise<SessionsDto> => {
     const response = await axios.get<SessionsDto>('/users/me/sessions');
     return response.data;

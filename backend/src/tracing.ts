@@ -12,7 +12,31 @@ import {
     ParentBasedSampler,
     TraceIdRatioBasedSampler,
 } from '@opentelemetry/sdk-trace';
+import type { IncomingMessage } from 'node:http';
 import logger from './logger';
+
+/** Polled every few seconds; tracing them only adds noise. */
+const UNTRACED_PATHS = new Set(['/metrics', '/api/health']);
+
+/**
+ * The production bundle contains express and Nest, so their instrumentations
+ * can't patch them and nothing sets `http.route`. Name the HTTP server span
+ * after the route express matched (e.g. `GET /files/:uuid`) instead.
+ */
+const httpInstrumentation = new HttpInstrumentation({
+    ignoreIncomingRequestHook: (request) =>
+        UNTRACED_PATHS.has((request.url ?? '').split('?')[0] ?? ''),
+    applyCustomAttributesOnSpan: (span, request) => {
+        const { route, baseUrl, method } = request as IncomingMessage & {
+            route?: { path?: unknown };
+            baseUrl?: string;
+        };
+        if (typeof route?.path !== 'string') return;
+        const path = `${baseUrl ?? ''}${route.path}`;
+        span.setAttribute('http.route', path);
+        span.updateName(`${method ?? 'GET'} ${path}`);
+    },
+});
 
 const exporter = new OTLPTraceExporter({
     url: 'http://tempo:4318/v1/traces',
@@ -46,7 +70,7 @@ const sdk = new NodeSDK({
     instrumentations: [
         new NestInstrumentation(),
         new ExpressInstrumentation(),
-        new HttpInstrumentation(),
+        httpInstrumentation,
         new UndiciInstrumentation(),
         new WinstonInstrumentation(),
         new PgInstrumentation(),
@@ -62,5 +86,26 @@ process.on('SIGTERM', () => {
         )
         .finally(() => process.exit(0));
 });
+
+// eslint-disable-next-line @typescript-eslint/naming-convention -- webpack's name
+declare const __non_webpack_require__: NodeJS.Require | undefined;
+
+/**
+ * Starts the SDK. Webpack caches `http`/`https` the first time the bundle
+ * loads them, which happens before this runs, so the require hook of the HTTP
+ * instrumentation never fires and incoming requests get no span. Requiring
+ * them again through Node's own `require` triggers the hook, which patches the
+ * shared module objects in place.
+ */
+export function startTracing(): void {
+    sdk.start();
+
+    const nodeRequire =
+        typeof __non_webpack_require__ === 'function'
+            ? __non_webpack_require__
+            : require;
+    nodeRequire('node:http');
+    nodeRequire('node:https');
+}
 
 export default sdk;

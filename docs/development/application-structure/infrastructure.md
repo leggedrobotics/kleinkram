@@ -111,6 +111,10 @@ The platform uses a comprehensive stack for monitoring, logging, and tracing.
 
 Prometheus is a time-series database and monitoring toolkit. It scrapes metrics from the application services and infrastructure components to monitor health and performance.
 
+`observability/prometheus/prometheus.yml` scrapes the API (`api-server:3000/metrics`), SeaweedFS (`seaweedfs:9324`, enabled
+with `-metricsPort=9324` in the compose files), Tempo and the Postgres exporter. Tempo's metrics generator also writes
+span metrics (`traces_spanmetrics_*`, request rate and latency per route) into Prometheus through remote write.
+
 ### Grafana
 
 Grafana is the visualization platform used to display metrics, logs, and traces. It provides dashboards to visualize data collected by Prometheus, Loki, and Tempo.

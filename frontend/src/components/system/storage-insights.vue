@@ -1,5 +1,9 @@
 <template>
-    <section class="storage" aria-labelledby="storage-heading">
+    <section
+        class="storage"
+        aria-labelledby="storage-heading"
+        :aria-busy="isLoading"
+    >
         <div>
             <h2 id="storage-heading" class="storage__heading">Storage</h2>
             <p v-if="!isAdmin" class="storage__scope">
@@ -11,14 +15,19 @@
             class="storage__tiles"
             :class="{ 'storage__tiles--three': !isAdmin }"
         >
+            <!-- the skeletons sit inside the white tiles: on the tile itself,
+                 the white background would hide them -->
             <template v-if="isLoading">
-                <q-skeleton
+                <div
                     v-for="index in isAdmin ? 4 : 3"
                     :key="index"
-                    type="rect"
-                    height="96px"
                     class="storage__tile"
-                />
+                    aria-hidden="true"
+                >
+                    <q-skeleton type="text" width="40%" />
+                    <q-skeleton type="rect" width="60%" height="28px" />
+                    <q-skeleton type="text" width="75%" />
+                </div>
             </template>
             <template v-else>
                 <div class="storage__tile">
@@ -102,12 +111,11 @@
             </template>
         </div>
 
-        <q-skeleton
-            v-if="isLoading"
-            type="rect"
-            height="240px"
-            class="storage__card"
-        />
+        <div v-if="isLoading" class="storage__card" aria-hidden="true">
+            <q-skeleton type="text" width="80px" />
+            <q-skeleton type="text" width="220px" class="q-mb-sm" />
+            <q-skeleton type="rect" height="200px" />
+        </div>
         <div v-else-if="isError" class="storage__card storage__empty">
             Could not load the storage insights.
         </div>

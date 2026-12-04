@@ -1,5 +1,4 @@
 import env from '@kleinkram/backend-common/environment';
-import { FileLocation } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import axios from 'axios';
 import { drive_v3, google } from 'googleapis';
@@ -49,10 +48,6 @@ export class GoogleDriveStrategy implements FileSourceStrategy {
         if (auth) {
             this.drive = google.drive({ version: 'v3', auth });
         }
-    }
-
-    supports(location: FileLocation): boolean {
-        return location === FileLocation.DRIVE;
     }
 
     async fetch(fileId: string): Promise<FileSourceResult> {

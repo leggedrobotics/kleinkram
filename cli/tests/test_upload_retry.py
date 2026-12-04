@@ -10,6 +10,9 @@ from kleinkram.api.client import AuthenticatedClient
 from kleinkram.api.file_transfer import UploadState
 from kleinkram.api.file_transfer import upload_file
 
+# needs the testing stack, runs only with --run-e2e
+pytestmark = pytest.mark.e2e
+
 
 @pytest.mark.slow
 def test_upload_file_retries_on_s3_error(mission, tmp_path):

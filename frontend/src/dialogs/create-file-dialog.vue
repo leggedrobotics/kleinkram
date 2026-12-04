@@ -1,11 +1,16 @@
 <template>
-    <base-dialog ref="dialogRef" size="lg">
+    <base-dialog
+        ref="dialogRef"
+        size="lg"
+        :error="clockBlocksUpload ? CLOCK_OUT_OF_SYNC_MESSAGE : ''"
+    >
         <template #title>Upload Files</template>
 
         <template #content>
             <create-file
                 ref="createFileReference"
                 v-model:ready="ready"
+                v-model:has-files="hasFiles"
                 :mission="mission"
                 :uploads="uploads"
                 :disable-scope="!!mission"
@@ -20,7 +25,7 @@
                     flat
                     label="Upload"
                     class="bg-button-primary"
-                    :disable="!ready"
+                    :disable="!ready || clockBlocksUpload"
                     @click="createFileAction"
                 />
                 <q-tooltip v-if="!ready"
@@ -37,12 +42,22 @@ import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
 import CreateFile from 'components/create-file.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { Ref, ref } from 'vue';
+import {
+    CLOCK_OUT_OF_SYNC_MESSAGE,
+    isClockOutOfSync,
+} from 'src/services/clock-skew';
+import { computed, Ref, ref } from 'vue';
 
 const createFileReference = ref<InstanceType<typeof CreateFile> | undefined>(
     undefined,
 );
 const ready = ref(false);
+const hasFiles = ref(false);
+// only uploads from the device are signed with the local clock; a Drive
+// import runs on the server
+const clockBlocksUpload = computed(
+    () => hasFiles.value && isClockOutOfSync.value,
+);
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 

@@ -27,10 +27,6 @@ from kleinkram.utils import split_args
 project_typer = typer.Typer(no_args_is_help=True, context_settings={"help_option_names": ["-h", "--help"]})
 
 
-NOT_IMPLEMENTED_YET = """\
-Not implemented yet, open an issue if you want specific functionality
-"""
-
 CREATE_HELP = "create a project"
 INFO_HELP = "get information about a project"
 UPDATE_HELP = "update a project"
@@ -129,11 +125,6 @@ def delete(
     project_parsed = get_project(client=client, query=_project_query(project), strict=True)
     confirm_deletion(f"delete project {project_parsed.name} ({project_parsed.id})", yes=yes, legacy_no_prompt=True)
     kleinkram.core.delete_project(client=client, project_id=project_parsed.id)
-
-
-@project_typer.command(help=NOT_IMPLEMENTED_YET)
-def prune() -> None:
-    raise NotImplementedError(NOT_IMPLEMENTED_YET)
 
 
 @project_typer.command(name="list", help="list projects")

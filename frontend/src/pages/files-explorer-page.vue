@@ -260,6 +260,7 @@ import MissionPreview from 'components/explorer-page/mission-preview.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
+import { visibleMissionTab } from 'src/composables/use-mission-neighbours';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
 import {
     canModifyMission,
@@ -268,7 +269,7 @@ import {
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const $router = useRouter();
@@ -350,6 +351,18 @@ const activeTab = computed({
             query: {}, // Clear query on tab switch to avoid pollution
         });
     },
+});
+
+// lets the mission stepper in the breadcrumbs keep this tab
+watch(
+    activeTab,
+    (tab) => {
+        visibleMissionTab.value = tab;
+    },
+    { immediate: true },
+);
+onBeforeUnmount(() => {
+    visibleMissionTab.value = '';
 });
 
 const {

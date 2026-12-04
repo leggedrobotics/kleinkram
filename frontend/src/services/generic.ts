@@ -487,31 +487,3 @@ export function categoryTagStyle(uuid: string): {
         }
     );
 }
-
-/** Soft tag colours of a queue state: waiting, running, done, failed */
-export function queueStateTagStyle(state: QueueState): {
-    backgroundColor: string;
-    color: string;
-} {
-    switch (state) {
-        case QueueState.AWAITING_UPLOAD:
-        case QueueState.AWAITING_PROCESSING: {
-            return { backgroundColor: '#FCF4D6', color: '#684E00' };
-        }
-        case QueueState.PROCESSING:
-        case QueueState.DOWNLOADING:
-        case QueueState.CONVERTING_AND_EXTRACTING_TOPICS:
-        case QueueState.UPLOADING: {
-            return { backgroundColor: '#D0E2FF', color: '#0043CE' };
-        }
-        case QueueState.COMPLETED: {
-            return { backgroundColor: '#A7F0BA', color: '#0E6027' };
-        }
-        case QueueState.CANCELED: {
-            return { backgroundColor: '#E0E0E0', color: '#161616' };
-        }
-        default: {
-            return { backgroundColor: '#FFD7D9', color: '#A2191F' };
-        }
-    }
-}

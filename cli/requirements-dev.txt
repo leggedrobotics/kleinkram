@@ -3,5 +3,6 @@ flake8
 mypy
 pre-commit
 pytest
+pytest-socket
 rosbags
 types-boto3

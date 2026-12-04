@@ -51,6 +51,12 @@ import {
     convertGlobToLikePattern,
 } from './utilities';
 
+/** Whether a file query filters by topic name, message type or pattern. */
+const hasTopicFilter = (query: FileQueryDto): boolean =>
+    Boolean(query.topics) ||
+    Boolean(query.messageDatatypes) ||
+    (query.topicPatterns?.length ?? 0) > 0;
+
 const FIND_MANY_SORT_KEYS = {
     name: 'file.filename',
     filename: 'file.filename',
@@ -210,8 +216,14 @@ export class FileQueryService {
             .leftJoin('file.mission', 'mission')
             .leftJoin('mission.project', 'project')
             .leftJoin('file.activeVersion', 'activeVersion')
-            .leftJoin('activeVersion.topics', 'topic')
             .leftJoin('file.creator', 'creator');
+
+        // Joining the topics multiplies every file by its topics (161k topic
+        // rows on production) for the page and for the count, so only join
+        // them when a filter needs them.
+        if (hasTopicFilter(query)) {
+            idQuery.leftJoin('activeVersion.topics', 'topic');
+        }
 
         // ADMIN users see all, others are constrained
         if (user.role !== UserRole.ADMIN) {
@@ -489,7 +501,6 @@ export class FileQueryService {
             .leftJoinAndSelect('file.mission', 'mission')
             .leftJoinAndSelect('mission.project', 'project')
             .leftJoinAndSelect('file.activeVersion', 'activeVersion')
-            .leftJoinAndSelect('activeVersion.topics', 'topic')
             .leftJoinAndSelect('file.creator', 'creator')
             .leftJoinAndSelect('file.categories', 'category')
             .where('file.uuid IN (:...fileIds)', { fileIds });

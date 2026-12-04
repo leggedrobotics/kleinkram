@@ -10,6 +10,7 @@ export * from './property-decorator';
 export * from './query-transform';
 export * from './record-validation';
 export * from './skip-validation';
+export * from './strict-boolean';
 export * from './take-validation';
 export * from './uuid-transform';
 export * from './validation-logic';

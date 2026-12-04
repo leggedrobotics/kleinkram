@@ -27,7 +27,10 @@ export class AddVersionInterceptor implements NestInterceptor {
         response.header('kleinkram-version', appVersion);
 
         // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-        response.header('Access-Control-Expose-Headers', 'kleinkram-version');
+        response.header(
+            'Access-Control-Expose-Headers',
+            'kleinkram-version, Date',
+        );
 
         return next.handle();
     }

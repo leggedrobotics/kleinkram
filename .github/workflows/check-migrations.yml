@@ -5,6 +5,22 @@ on:
         branches:
             - main
             - dev
+        # Not a required check, so a workflow-level filter is fine here (a
+        # skipped required workflow would leave its check pending).
+        paths:
+            - 'backend/**'
+            - 'packages/**'
+            - 'docs/scripts/**'
+            - 'docs/package.json'
+            - 'docs/development/application-structure/database-schema.md'
+            - 'package.json'
+            - 'pnpm-lock.yaml'
+            - '.github/workflows/check-migrations.yml'
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+    # Cancel superseded runs of a pull request, never runs of a push to a branch.
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
     check-migrations:

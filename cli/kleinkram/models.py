@@ -145,14 +145,6 @@ class UploadPlan:
         return self.mission_id is None
 
 
-class ExecutionStatus(str, Enum):
-    QUEUED = "Queued"
-    IN_PROGRESS = "In Progress"
-    SUCCESS = "Success"
-    FAILED = "Failed"
-    CANCELLED = "Cancelled"
-
-
 class ArtifactState(IntEnum):
     AWAITING_ACTION = 10
     UPLOADING = 20

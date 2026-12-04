@@ -105,8 +105,8 @@ def test_verify_skip_hash_emits_deprecation_warning(monkeypatch) -> None:
     with pytest.warns(DeprecationWarning, match="check_file_hash") as record:
         kleinkram.wrappers.verify(mission_id=uuid4(), files=[], skip_hash=True, client=MagicMock())
 
-    # points at the caller, not into kleinkram
-    assert record[0].filename == __file__
+    (deprecation,) = [w for w in record if "check_file_hash" in str(w.message)]
+    assert deprecation.filename == __file__
 
 
 def test_update_project_can_rename(monkeypatch) -> None:

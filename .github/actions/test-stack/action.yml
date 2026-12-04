@@ -1,0 +1,29 @@
+name: Test stack
+description: >
+    Builds, starts and stops the stack from docker-compose.testing.yml that the
+    API and CLI tests run against. A composite action, not a reusable workflow,
+    so the calling jobs keep their check names (test-api, cli-tests).
+
+inputs:
+    command:
+        description: >
+            build: build the images.
+            build-background: start the build and return at once; pair it with
+            wait-for-build before `up`.
+            wait-for-build: wait for a background build, print its log, fail if
+            it failed.
+            up: start the stack on fresh volumes and wait until the API and Loki
+            are ready.
+            logs: print the logs of every container.
+            down: stop the stack and delete its volumes.
+        required: true
+
+runs:
+    using: composite
+    steps:
+        - name: Test stack (${{ inputs.command }})
+          shell: bash
+          working-directory: ${{ github.workspace }}
+          env:
+              TEST_STACK_COMMAND: ${{ inputs.command }}
+          run: bash "$GITHUB_ACTION_PATH/test-stack.sh" "$TEST_STACK_COMMAND"

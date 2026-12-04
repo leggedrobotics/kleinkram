@@ -18,7 +18,13 @@ import {
 } from '../services/decoding-strategies/utilities';
 import { PreviewClient } from '../services/preview-worker/client';
 import type { WireReadOptions } from '../services/preview-worker/protocol';
-import { formatPayload } from './rosmsg-utilities.ts';
+import { formatPayload } from './rosmsg-utilities';
+
+/** How much of a file that is read whole has been downloaded. */
+export interface OpenProgressState {
+    loaded: number;
+    total: number;
+}
 
 export interface FetchOptions {
     limit?: number;
@@ -179,6 +185,8 @@ function createMessageBatcher(
 export function useRosmsgPreview(): {
     isReaderReady: Ref<boolean, boolean>;
     readerError: Ref<string | null, string | null>;
+    /** Bytes downloaded while the file opens, for formats read whole. */
+    openProgress: Ref<OpenProgressState | null>;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     topicPreviews: Record<string, any[]>;
     topicLoadingState: Record<string, boolean>;
@@ -216,6 +224,15 @@ export function useRosmsgPreview(): {
 } {
     const isReaderReady = ref(false);
     const readerError = ref<string | null>(null);
+    const openProgress = ref<OpenProgressState | null>(null);
+    const isReady = (): boolean => isReaderReady.value;
+    /** The file being opened; topic loads asked for meanwhile wait on it. */
+    let opening: Promise<void> | undefined;
+    /**
+     * Topic loads asked for before the file started opening, while the page
+     * still fetches its download link. `init` starts them.
+     */
+    const queued = new Map<string, FetchOptions | undefined>();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const topicPreviews = reactive<Record<string, any[]>>({});
     const topicLoadingState = reactive<Record<string, boolean>>({});
@@ -261,6 +278,7 @@ export function useRosmsgPreview(): {
     }
 
     function cancelTopic(topicName: string): void {
+        if (queued.delete(topicName)) topicLoadingState[topicName] = false;
         windowControllers.get(topicName)?.abort();
         windowControllers.delete(topicName);
         const controller = abortControllers.get(topicName);
@@ -278,6 +296,9 @@ export function useRosmsgPreview(): {
         // too: callers use it to decide whether a preview still needs loading.
         isReaderReady.value = false;
         readerError.value = null;
+        openProgress.value = null;
+        opening = undefined;
+        queued.clear();
         dbSchema.value = null;
         insights.value = null;
         costModels = {};
@@ -307,15 +328,42 @@ export function useRosmsgPreview(): {
         url: string,
         type: 'mcap' | 'rosbag' | 'db3',
     ): Promise<void> {
+        // Loads asked for while the page fetched the link are for this file
+        const waiting = [...queued];
         reset();
         // Clear previous errors on new file load
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         for (const k of Object.keys(topicErrors)) delete topicErrors[k];
 
         const current = ++generation;
+        const opened: Promise<void> = openFile(url, type, current).finally(
+            () => {
+                if (opening === opened) opening = undefined;
+            },
+        );
+        opening = opened;
+        for (const [topicName, options] of waiting) {
+            void fetchTopicMessages(topicName, options);
+        }
+        await opened;
+    }
+
+    async function openFile(
+        url: string,
+        type: 'mcap' | 'rosbag' | 'db3',
+        current: number,
+    ): Promise<void> {
         try {
-            const opened = await getClient().open({ url, kind: type });
+            const opened = await getClient().open(
+                { url, kind: type },
+                (loaded, total) => {
+                    if (current === generation) {
+                        openProgress.value = { loaded, total };
+                    }
+                },
+            );
             if (current !== generation) return;
+            openProgress.value = null;
             if (type === 'db3') dbSchema.value = opened.schema;
             costModels = opened.sampleCostModels;
             supportsWindow = opened.supportsWindow;
@@ -323,6 +371,7 @@ export function useRosmsgPreview(): {
             isReaderReady.value = true;
         } catch (error: unknown) {
             if (current !== generation) return;
+            openProgress.value = null;
             console.error('Preview init failed:', error);
             readerError.value =
                 error instanceof Error ? error.message : String(error);
@@ -337,7 +386,21 @@ export function useRosmsgPreview(): {
         topicName: string,
         options?: FetchOptions,
     ): Promise<void> {
-        if (!client || !isReaderReady.value) return;
+        // The file has not started opening yet: show the topic loading, and
+        // let `init` start the read.
+        if (!isReaderReady.value && !opening) {
+            // The file failed to open: show that on the topic instead of a
+            // spinner, since nothing would read the queued topic.
+            if (readerError.value !== null) {
+                topicLoadingState[topicName] = false;
+                topicErrors[topicName] = readerError.value;
+                return;
+            }
+            queued.set(topicName, options);
+            topicLoadingState[topicName] = true;
+            topicErrors[topicName] = null;
+            return;
+        }
 
         // Cancel any existing request for this topic
         cancelTopic(topicName);
@@ -347,6 +410,22 @@ export function useRosmsgPreview(): {
 
         topicLoadingState[topicName] = true;
         topicErrors[topicName] = null;
+
+        // Expanded while the file still opens: show it loading, and read
+        // once the file is open. Collapsing meanwhile aborts the controller.
+        if (!isReaderReady.value) {
+            const current = generation;
+            await opening;
+            if (controller.signal.aborted || current !== generation) return;
+            // Read through a call: the check above narrowed it to false
+            if (!isReady()) {
+                topicLoadingState[topicName] = false;
+                abortControllers.delete(topicName);
+                topicErrors[topicName] = readerError.value;
+                return;
+            }
+        }
+        if (!client) return;
 
         const limit = options?.limit ?? 10;
         const append = options?.append ?? false;
@@ -513,6 +592,7 @@ export function useRosmsgPreview(): {
     return {
         isReaderReady,
         readerError,
+        openProgress,
         topicPreviews,
         topicLoadingState,
         topicErrors,

@@ -8,7 +8,7 @@
         <!-- a trail of only the current page repeats its title: no bar then -->
         <div
             v-if="hasPath"
-            class="height-xl flex column justify-center scroll-x-nowrap"
+            class="height-xl flex row no-wrap items-center justify-between scroll-x-nowrap"
             style="padding: 0 var(--page-gutter)"
         >
             <q-breadcrumbs
@@ -69,6 +69,10 @@
                     </template>
                 </template>
             </q-breadcrumbs>
+            <mission-stepper
+                v-if="$route.name === ROUTES.FILES.routeName"
+                where="crumb"
+            />
         </div>
         <!--
             Pages without crumbs (e.g. the dashboard) blend into the header. The
@@ -82,6 +86,7 @@
 
 <script setup lang="ts">
 import { AccessGroupType } from '@kleinkram/shared';
+import MissionStepper from 'components/explorer-page/mission-stepper.vue';
 import { useQuasar } from 'quasar';
 import { isDevInstance } from 'src/components/banner/dev-instance';
 import { useCrumbs } from 'src/hooks/crumbs';
@@ -97,6 +102,7 @@ import {
     useProjectUUID,
     useUUID,
 } from 'src/hooks/router-hooks';
+import ROUTES from 'src/router/routes';
 import { PageBreadCrumb } from 'src/router/routes-utilities';
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';

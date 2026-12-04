@@ -142,28 +142,6 @@ export class MetadataDto {
     }
 }
 
-export class MetadataListDto {
-    @ApiProperty({
-        description: 'List of metadata values',
-        type: () => [MetadataDto],
-    })
-    @ValidateNested()
-    @Type(() => MetadataDto)
-    data!: MetadataDto[];
-
-    @ApiProperty()
-    @IsNumber()
-    count!: number;
-
-    @ApiProperty()
-    @IsSkip()
-    skip!: number;
-
-    @ApiProperty()
-    @IsTake()
-    take!: number;
-}
-
 export class MetadataTypesDto implements Paginated<MetadataTypeDto> {
     @ApiProperty({
         description: 'List of metadata types',

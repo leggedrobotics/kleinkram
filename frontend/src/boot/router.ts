@@ -1,6 +1,8 @@
 import { defineBoot } from '#q-app';
+import { apiReachable, clientRejected } from 'src/api/axios';
 import ROUTES, { PUBLIC_ROUTES } from 'src/router/routes';
 import { isAuthenticated } from 'src/services/auth';
+import { watch } from 'vue';
 import { Router } from 'vue-router';
 
 const STALE_BUILD_RELOAD_KEY = 'staleBuildReloadedAt';
@@ -65,6 +67,25 @@ export default defineBoot(({ router }: { router: Router }) => {
         }
     });
 
+    // A page opened while the server was down skipped the login check. Once
+    // the server answers again, check again and send signed-out users to
+    // the login page.
+    watch(apiReachable, async (reachable, wasReachable) => {
+        if (!reachable || wasReachable) return;
+        const route = routerInstance.currentRoute.value;
+        if (
+            PUBLIC_ROUTES.some((publicRoute) => publicRoute.path === route.path)
+        )
+            return;
+        if (route.path === ROUTES.LOGIN.path || (await isAuthenticated()))
+            return;
+        // The server answers again but rejects this outdated page (426):
+        // logging in would not help, the status strip offers a reload.
+        if (clientRejected.value || !apiReachable.value) return;
+        localStorage.setItem('redirectAfterLogin', route.fullPath);
+        await routerInstance.push(ROUTES.LOGIN.path);
+    });
+
     routerInstance.beforeEach(async (to) => {
         // check if it's a public route
         if (PUBLIC_ROUTES.some((route) => route.path === to.path)) {
@@ -73,6 +94,14 @@ export default defineBoot(({ router }: { router: Router }) => {
 
         // check if the user is authenticated, if not redirect to login page
         const auth = await isAuthenticated();
+
+        // The user could not be loaded because the server is down or
+        // rejected this outdated page (426). Logging in would not help;
+        // the API status banner offers a retry or a reload instead. A server
+        // that is only newer still answers 401 to signed-out users, so they
+        // go to the login page as usual.
+        if (!auth && (!apiReachable.value || clientRejected.value)) return;
+
         if (!auth && to.path !== ROUTES.LOGIN.path) {
             // Save the target route to redirect after login
             localStorage.setItem('redirectAfterLogin', to.fullPath);

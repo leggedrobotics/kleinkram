@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 from secrets import token_hex
+from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -20,6 +22,8 @@ from kleinkram import upload
 from kleinkram.api.client import AuthenticatedClient
 from kleinkram.api.query import ExecutionQuery
 from kleinkram.api.routes import get_executions
+from kleinkram.config import CONFIG_PATH
+from kleinkram.config import LOADED_CONFIGS
 from kleinkram.core import cancel_execution
 
 # we expect the mission files to be in this folder that is not commited to the repo
@@ -34,6 +38,11 @@ DATA_FILES = [
 
 PROJECT_DESCRIPTION = "This is a test project"
 
+
+# the end-to-end tests run only against a testing stack on this machine
+E2E_URL_ENV = "KLEINKRAM_E2E_URL"
+DEFAULT_E2E_URL = "http://localhost:3000"
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 WAIT_BEFORE_DELETION = 5
 
@@ -71,7 +80,44 @@ def _delete_project_after_its_executions(project_id) -> None:
 
 
 @pytest.fixture(scope="session")
-def project():
+def e2e_login():
+    """\
+    logs in as the admin user of the fake OAuth provider of the local testing
+    stack; the config goes to the throwaway home directory of the test session
+    """
+    url = os.environ.get(E2E_URL_ENV, DEFAULT_E2E_URL)
+    if urlparse(url).hostname not in LOCAL_HOSTS:
+        pytest.exit(
+            f"refusing to run the end-to-end tests against {url}: {E2E_URL_ENV} must point to a "
+            f"testing stack on this machine ({', '.join(sorted(LOCAL_HOSTS))})",
+            returncode=pytest.ExitCode.USAGE_ERROR,
+        )
+
+    result = subprocess.run(
+        [sys.executable, "-m", "kleinkram", "login", url, "--oauth-provider", "fake-oauth", "--user", "1"],
+        cwd=str(Path(__file__).parent.parent),  # run from the cli root
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        pytest.fail(
+            f"failed to log in to the testing stack at {url} (is it running?)\n"
+            f"stdout: {result.stdout}\nstderr: {result.stderr}"
+        )
+    # the login ran in a subprocess; drop the config this process may have cached before
+    LOADED_CONFIGS.pop(CONFIG_PATH, None)
+
+
+# Session fixtures that contact the stack must request e2e_login themselves:
+# pytest sets them up before this function-scoped fixture.
+@pytest.fixture(autouse=True)
+def _login_for_e2e(request):
+    if request.node.get_closest_marker("e2e") is not None:
+        request.getfixturevalue("e2e_login")
+
+
+@pytest.fixture(scope="session")
+def project(e2e_login):
     project_name = token_hex(8)
 
     create_project(project_name, description="This is a test project")
@@ -121,26 +167,3 @@ def action_template(empty_mission):
     template = get_template(template_id)
 
     yield template
-
-
-@pytest.fixture(scope="session", autouse=True)
-def auto_login():
-    """
-    Automatically logs in using the CLI before running any tests.
-    """
-    try:
-        # Run: python3 -m kleinkram login --oauth-provider fake-oauth --user 1
-        # (logs in to the active server, set it up first with `klein login <url>`)
-        result = subprocess.run(
-            [sys.executable, "-m", "kleinkram", "login", "--oauth-provider", "fake-oauth", "--user", "1"],
-            cwd=str(Path(__file__).parent.parent),  # Run from cli root
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode != 0:
-            pytest.fail(
-                f"Failed to auto-login. Return code: {result.returncode}\nStdout: {result.stdout}\nStderr: {result.stderr}"
-            )
-
-    except Exception as e:
-        pytest.fail(f"Failed to auto-login: {e}")

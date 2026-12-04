@@ -22,8 +22,6 @@ export function parseDate(date: string) {
     return new Date(`${year}-${month}-${day}T${hours}:${minutes}`);
 }
 
-export const dateMask = 'DD.MM.YYYY HH:mm';
-
 export function formatDuration(seconds: number): string {
     // Handle edge cases: NaN, Infinity, or negative values
     if (!Number.isFinite(seconds) || seconds < 0) {

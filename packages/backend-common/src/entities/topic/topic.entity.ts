@@ -1,6 +1,6 @@
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { FileVersionEntity } from '@backend-common/entities/file/file-version.entity';
-import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 
 @Entity({ name: 'topic' })
 export class TopicEntity extends BaseEntity {
@@ -71,6 +71,9 @@ export class TopicEntity extends BaseEntity {
         },
     )
     @JoinColumn({ name: 'fileVersionUuid' })
+    // the topics of a file version: file details, and every version delete
+    // (ON DELETE CASCADE) would otherwise scan the whole table
+    @Index()
     fileVersion?: FileVersionEntity;
 
     @Column({ type: 'uuid', nullable: true })

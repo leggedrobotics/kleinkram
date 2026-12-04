@@ -20,6 +20,19 @@ docker compose up --build --watch -d
 > [!NOTE]
 > See [docs/development/getting-started.md](docs/development/getting-started.md) for detailed setup instructions.
 
+## 🌍 Kleinkram Runs on Other Instances Too
+
+Kleinkram is open source, and other groups run their own dedicated instances. The RSL deployments
+(datasets.leggedrobotics.com and its dev instance) are only two of them. So:
+
+- Never assume a database is in the state of the RSL instance. A fix applied by hand there (an index, a data repair)
+  must also come as a migration, so that every other instance gets it.
+- Write such migrations so they work both where the hand fix was applied and where it was not (e.g.
+  `CREATE INDEX IF NOT EXISTS`, under the same name the hand fix used).
+- In code comments, migrations, docs and Pull Request descriptions, say "the RSL instance" or name the host instead of
+  "production", and do not describe its state as the state of every installation.
+- Note in the migration docs what a migration costs on a large instance (locks, run time), not only on ours.
+
 ## 📝 Keep the Documentation in Sync
 
 The documentation in `docs/` is part of every change. Whenever you change behavior that a user, an action author, an
@@ -43,6 +56,10 @@ Rules:
   functions, endpoints, environment variables) with `grep -rn <name> docs/` and fix what is out of date.
 - Removing or renaming something means removing or renaming it in the docs as well; do not leave stale examples.
 - A new page must be added to the sidebar in `docs/.vitepress/config.mts`.
+- CI enforces two of these rules with `.github/scripts/check_docs_drift.py`: every docs page must be in the sidebar
+  (`sidebar`, in `eslint.yml`) and every visible `klein` command and option must appear in `docs/usage/python/cli.md`
+  (`cli`, in `cli-tests.yml`). Run both locally before you push; deliberate omissions go into the allowlists in the
+  script.
 - If a change needs no docs update, say so in the Pull Request description.
 - Keep this file (`AGENTS.md`) up to date too when the commands or workflows it describes change.
 
@@ -59,7 +76,7 @@ headers: {
 }
 ```
 
-**Exception:** The `/api/health` endpoint does not require this header.
+**Exception:** The `/api/health` and `/metrics` endpoints do not require this header.
 
 ### Formatting & Linting
 
@@ -98,7 +115,17 @@ pnpm --filter "./backend" test -- tests/actions/action-crud.test.ts
 
 ### CLI / Python Tests
 
-The CLI integration/E2E tests require a fully running stack and a seeded database.
+`pytest cli/tests` runs only the unit tests. They need no stack, never contact a server and never read or write
+`~/.kleinkram.json`: the tests run with a throwaway `HOME` and may only open connections to `127.0.0.1`/`::1`.
+
+```bash
+source cli/.venv/bin/activate
+pytest cli/tests
+```
+
+The end-to-end tests (marker `e2e`) need a running testing stack and a seeded database, and run only with `--run-e2e`.
+They log in to `http://localhost:3000` with fake OAuth by themselves; set `KLEINKRAM_E2E_URL` for another local port.
+They refuse any server that is not on this machine.
 
 ```bash
 # 1. Start the testing docker stack if it is not already running
@@ -107,16 +134,26 @@ docker compose -f docker-compose.testing.yml up -d
 # 2. Seed the database (since SEED=false in docker-compose.testing.yml)
 npx dotenv-cli -e .env -- pnpm --filter "@kleinkram/backend-common" seed:run
 
-# 3. Authenticate the CLI with fake OAuth
-source cli/.venv/bin/activate
-klein login http://localhost:3000 --oauth-provider fake-oauth --user 1
+# 3. Generate the bag files the tests upload (cli/tests/data)
+python3 cli/tests/generate_test_data.py
 
-# 4. Run the Python E2E/integration tests
-pytest cli/tests/ -v --tb=short
+# 4. Run the unit and end-to-end tests (add `-m e2e` for the end-to-end tests only)
+pytest cli/tests --run-e2e -v --tb=short
 ```
 
 > [!NOTE]
 > See [docs/development/testing/getting-started.md](docs/development/testing/getting-started.md) for detailed testing guide.
+
+## 💬 Code Comments
+
+A comment says why the code is the way it is, where the code cannot say it itself. Rules:
+
+- Do not restate what the code does. Rename or restructure the code instead.
+- Do not tell the history of the code: no "used to", "was removed", "now", "no longer", and no account of the bug,
+  CI failure or review that led to the change. That belongs in the commit message and the Pull Request description.
+- Do not refer to Pull Requests, issues, CI runs or reviewers from a comment, except for a link to an open issue that
+  explains a workaround which will go away.
+- Keep comments short, and delete or fix a comment when the code under it changes.
 
 ## 📚 Documentation Reference
 

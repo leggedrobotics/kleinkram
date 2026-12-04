@@ -242,14 +242,31 @@ function lon2tile(lon: number, zoom: number): number {
 
 const TILE_SIZE = 256;
 
+/**
+ * nav_msgs/Path holds PoseStamped entries (`{ header, pose }`), PoseArray bare
+ * Pose entries: wrap the latter so both read as `pose.position`.
+ */
+interface StampedPose {
+    pose: { position: { x: number; y: number; z: number } };
+}
+
+function asStampedPoses(poses: unknown): StampedPose[] | undefined {
+    if (!Array.isArray(poses)) return undefined;
+    return poses.map((p: unknown) =>
+        typeof p === 'object' && p !== null && 'pose' in p
+            ? (p as StampedPose)
+            : ({ pose: p } as StampedPose),
+    );
+}
+
 async function renderPath() {
     const canvas = canvasReference.value;
     const container = containerReference.value;
     if (!canvas || !container || !currentMessage.value) return;
 
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    const poses = currentMessage.value.data.poses;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    const poses = asStampedPoses(currentMessage.value.data.poses);
+
     if (!poses || poses.length === 0) {
         const context = canvas.getContext('2d');
         if (context) context.clearRect(0, 0, canvas.width, canvas.height);
@@ -270,24 +287,23 @@ async function renderPath() {
         minY = Infinity,
         maxY = -Infinity;
     for (const p of poses) {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
         const x = p.pose.position.x;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+
         const y = p.pose.position.y;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+
         if (x < minX) minX = x;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+
         if (x > maxX) maxX = x;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+
         if (y < minY) minY = y;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+
         if (y > maxY) maxY = y;
     }
 
     if (showMap.value) {
         await renderGeoPath(
             context,
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+
             poses,
             minX,
             maxX,
@@ -299,7 +315,7 @@ async function renderPath() {
     } else {
         renderLocalPath(
             context,
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+
             poses,
             minX,
             maxX,

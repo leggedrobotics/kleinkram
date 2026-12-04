@@ -142,6 +142,11 @@ Once an upload is confirmed, its content is final: the credentials used for the 
 If an upload is confirmed but its data never reached the file storage (e.g. the transfer was interrupted), the upload
 fails with _File not found in storage. Upload it again._ Upload the file again; the CLI does the same with `klein upload`.
 
+Uploads from your computer fail if its clock differs from the server's by more than 15 minutes. The upload dialog then
+shows _System clock is out of sync._ once you add files and does not start the upload; `klein upload` fails with
+`RequestTimeTooSkewed`. Imports from Google Drive are not affected. Sync the clock (e.g. turn on automatic time) and
+upload again.
+
 ::: details Advanced File States
 These states are typically only relevant for administrators or debugging purposes.
 
@@ -171,6 +176,12 @@ The file page of a `.mcap`, `.bag` or `.db3` lists its topics. Next to the messa
 Both are read from the file's chunk index, so they are exact to one chunk. Kleinkram stores them when it processes a
 file and backfills them for older files. Until a `.mcap` has been backfilled, the page reads them from the file itself;
 a `.bag` shows them only once they are stored.
+
+Expanding a topic previews its messages in the browser. A `.db3` is downloaded whole before its messages can be read,
+so the preview shows how far that download is. To decode a `.db3`, the preview uses the message definitions that
+rosbag2 stores in the file (Iron and newer). Older files have none; for those, Kleinkram knows a few common types
+(`sensor_msgs/Image`, `CompressedImage`, `PointCloud2` and `grid_map_msgs/GridMap`). Messages of other types show as
+raw bytes.
 
 ## Moving and Copying Files
 

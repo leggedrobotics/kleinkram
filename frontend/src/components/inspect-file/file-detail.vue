@@ -283,6 +283,7 @@
                 :loading-state="preview.topicLoadingState"
                 :topic-errors="preview.topicErrors"
                 :sample-cost="preview.sampleCost"
+                :open-progress="preview.openProgress.value"
                 @load-preview="preview.fetchTopicMessages"
                 @pause-preview="preview.cancelTopic"
                 @load-window="preview.fetchTopicWindow"
@@ -770,6 +771,8 @@ watch(
             console.error(error_);
             // The download link itself failed: say so instead of spinning.
             if (isLog.value && !isStale()) logFormat.value = 'failed';
+            // Topics expanded meanwhile wait for a file that will not open
+            if (isSupportedBinary.value && !isStale()) preview.reset();
         }
     },
     { immediate: true },

@@ -114,7 +114,9 @@ klein --no-verbose verify -p testProject -m testMission -r ./recordings || exit 
 | `klein login`              | Logs in to the active server again.                                                                                             |
 | `klein login --headless`   | Prints the login code instead of opening a browser.                                                                             |
 | `klein login --key <key>`  | Stores an API key for the active server (add `<url>` if none is set up yet).                                                    |
+| `klein login --user <id>`  | Development only: picks the user of the `fake-oauth` provider (`--oauth-provider fake-oauth`) without a browser.                |
 | `klein host`               | Lists the saved servers and marks the active one.                                                                               |
+| `klein host list`          | Same as `klein host`.                                                                                                           |
 | `klein host use <name>`    | Makes a saved server the active one.                                                                                            |
 | `klein host remove <name>` | Forgets a server and its login.                                                                                                 |
 | `klein logout [--all]`     | Logs out of the active server (all servers with `--all`). The server ends the session, so copies of the token stop working too. |
@@ -139,6 +141,11 @@ klein file list --project testProject --mission testMission
 
 # List all bag files of every mission whose name starts with "2024"
 klein file list --mission "2024*" "*.bag"
+
+# canceled files are hidden by default; show them, or filter by state (repeat the flag for several states)
+klein file list -p testProject -m testMission --include-canceled
+klein file list -p testProject -m testMission --include-states ERROR --include-states CORRUPTED
+klein file list -p testProject -m testMission --exclude-states OK
 ```
 
 ### Downloading Part of a Recording
@@ -294,6 +301,10 @@ klein download -p testProject -m testMission --dest ./downloaded_data --nested
 A file that already exists in the destination is kept if its hash matches. If it differs, it is skipped and the
 command exits with code 1; pass `--overwrite` to replace it. See [Exit Codes](#exit-codes).
 
+`download` asks before it creates a missing destination directory and before it downloads files marked as `CORRUPTED`
+(`--include-corrupt-files`). `--create-dirs` and `--allow-corrupt` answer the respective prompt with yes, and `--yes`
+answers both.
+
 ### Verifying Resources
 
 Use the `verify` command to double-check if your local files were successfully uploaded and processed by the Kleinkram backend.
@@ -301,6 +312,10 @@ Use the `verify` command to double-check if your local files were successfully u
 ```bash
 klein verify --project testProject --mission testMission data.bag
 ```
+
+By default, `verify` compares the size and then the MD5 hash of each file with the uploaded one. `--no-check-file-size`
+and `--no-check-file-hash` skip the respective check; without the hash check, a large file is verified without being
+read.
 
 `verify` doesn't check the naming rules, so files uploaded under an older rule (e.g. `-dash.bag`) can still be
 verified. It looks a file up under its local name first, and otherwise under the name `--fix-filenames` would give it.
@@ -386,6 +401,9 @@ logs are streamed and the command exits non-zero if the run did not finish clean
 ```bash
 klein action run-script ./analyse.py -p testProject -m testMission
 
+# lower the runtime budget to 10 minutes; --no-follow returns right after the action was submitted
+klein action run-script ./analyse.py -p testProject -m testMission --timeout 10 --no-follow
+
 # what the runner image ships; a script may not import anything else
 klein action deps
 ```
@@ -408,6 +426,9 @@ klein action fail "bag header is truncated" --file run_2.bag
 
 # a note that leaves the action reading as clean
 klein action info "checked 42 recordings"
+
+# attach extra context as a JSON object (warn, fail and info)
+klein action warn "clock jumps backwards" --file run_3.bag --details '{"jumps": 3, "max_jump_s": 0.4}'
 ```
 
 See [Write Custom Action Templates](../actions/write-actions.md#raising-warnings) for the full description.

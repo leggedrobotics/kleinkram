@@ -298,6 +298,81 @@ describe('Batch Access Group Members', () => {
             }
             expect(await memberUuids(groupUuid)).toEqual([creator.uuid]);
         });
+
+        test('should answer 400 and add no user if canEditGroup is not a real boolean', async () => {
+            const { creator, groupUuid } = await setupGroup();
+            const target = await externalUser();
+            const path = `/access-groups/${groupUuid}/users`;
+
+            // implicit conversion used to read the string "false" as true
+            for (const canEditGroup of ['false', 'true', 0, 1, null]) {
+                const response = await post(creator, path, {
+                    userUuids: [target.uuid],
+                    canEditGroup,
+                });
+                expect(response.status).toBe(400);
+            }
+            expect(await memberUuids(groupUuid)).toEqual([creator.uuid]);
+        });
+
+        test('should add a member who cannot edit the group for canEditGroup false', async () => {
+            const { creator, groupUuid } = await setupGroup();
+            const target = await externalUser();
+
+            const response = await post(
+                creator,
+                `/access-groups/${groupUuid}/users`,
+                { userUuids: [target.uuid], canEditGroup: false },
+            );
+
+            expect(response.status).toBe(201);
+            const membership = await database
+                .getRepository(GroupMembershipEntity)
+                .findOneOrFail({
+                    where: {
+                        accessGroup: { uuid: groupUuid },
+                        user: { uuid: target.uuid },
+                    },
+                });
+            expect(membership.canEditGroup).toBe(false);
+        });
+    });
+
+    describe('PUT /access-groups/:uuid/users/:userUuid/permissions', () => {
+        test('should answer 400 and keep the member a member if canEditGroup is not a real boolean', async () => {
+            const { creator, groupUuid } = await setupGroup();
+            const target = await externalUser();
+            const added = await post(
+                creator,
+                `/access-groups/${groupUuid}/users`,
+                { userUuids: [target.uuid], canEditGroup: false },
+            );
+            expect(added.status).toBe(201);
+
+            const headers = new HeaderCreator(creator);
+            headers.addHeader('Content-Type', 'application/json');
+            for (const canEditGroup of ['false', 'true', 1, null, undefined]) {
+                const response = await fetch(
+                    `${DEFAULT_URL}/access-groups/${groupUuid}/users/${target.uuid}/permissions`,
+                    {
+                        method: 'PUT',
+                        headers: headers.getHeaders(),
+                        body: JSON.stringify({ canEditGroup }),
+                    },
+                );
+                expect(response.status).toBe(400);
+            }
+
+            const membership = await database
+                .getRepository(GroupMembershipEntity)
+                .findOneOrFail({
+                    where: {
+                        accessGroup: { uuid: groupUuid },
+                        user: { uuid: target.uuid },
+                    },
+                });
+            expect(membership.canEditGroup).toBe(false);
+        });
     });
 
     describe('POST /access-groups/:uuid/projects', () => {

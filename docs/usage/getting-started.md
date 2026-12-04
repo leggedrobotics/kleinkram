@@ -21,6 +21,10 @@ Kleinkram organizes data in a three-level hierarchy: **Project**, **Mission**, a
 - **Mission**: A specific data collection event or experiment. A mission belongs to exactly one project. For example, `2024-05-14_calibration-run` or `obstacle-avoidance-v1.2`.
 - **File**: The actual data files (e.g., `.bag`, `.mcap`, `.db3`, `.yaml`) collected during a mission. Files belong to exactly one mission.
 
+On a mission page, the arrows at the end of the breadcrumb bar ("Mission 6 of 14") open the previous or next mission of
+the project, on the same tab. The order is the one the project's mission list last had in this browser tab (its sorting
+and search), by name otherwise. The keys `K` and `J` do the same.
+
 ### READMEs
 
 Describe your data where others look for it. Both READMEs are written in Markdown:
