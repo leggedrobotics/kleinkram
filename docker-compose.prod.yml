@@ -86,6 +86,22 @@ services:
             - webnet
             - privatenet
 
+    # Compacts SeaweedFS volumes once a night; see docs/development/application-structure/infrastructure.md
+    seaweedfs-vacuum:
+        image: chrislusf/seaweedfs:4.17
+        container_name: kleinkram-seaweedfs-vacuum-prod
+        entrypoint: ['/seaweedfs-vacuum-cron.sh']
+        volumes:
+            - ./docker/seaweedfs-vacuum-cron.sh:/seaweedfs-vacuum-cron.sh:ro
+        environment:
+            SEAWEEDFS_VACUUM_SCHEDULE: ${SEAWEEDFS_VACUUM_SCHEDULE:-0 3 * * *}
+            SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD: ${SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD:-0.15}
+            TZ: ${SEAWEEDFS_VACUUM_TZ:-UTC}
+        depends_on:
+            - seaweedfs
+        networks:
+            - privatenet
+
     frontend:
         image: rslethz/kleinkram:frontend-latest
         container_name: kleinkram-frontend-prod
