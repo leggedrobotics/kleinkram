@@ -1,5 +1,9 @@
 <template>
-    <base-dialog ref="dialogRef" size="lg">
+    <base-dialog
+        ref="dialogRef"
+        size="lg"
+        :error="isClockOutOfSync ? CLOCK_OUT_OF_SYNC_MESSAGE : ''"
+    >
         <template #title>Upload Files</template>
 
         <template #content>
@@ -20,7 +24,7 @@
                     flat
                     label="Upload"
                     class="bg-button-primary"
-                    :disable="!ready"
+                    :disable="!ready || isClockOutOfSync"
                     @click="createFileAction"
                 />
                 <q-tooltip v-if="!ready"
@@ -37,6 +41,10 @@ import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
 import CreateFile from 'components/create-file.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
+import {
+    CLOCK_OUT_OF_SYNC_MESSAGE,
+    isClockOutOfSync,
+} from 'src/services/clock-skew';
 import { Ref, ref } from 'vue';
 
 const createFileReference = ref<InstanceType<typeof CreateFile> | undefined>(

@@ -32,7 +32,10 @@ export class GlobalErrorFilter implements ExceptionFilter {
     public catch(exception: Error, host: ArgumentsHost): void {
         const response: Response = host.switchToHttp().getResponse();
         response.header('kleinkram-version', appVersion);
-        response.header('Access-Control-Expose-Headers', 'kleinkram-version');
+        response.header(
+            'Access-Control-Expose-Headers',
+            'kleinkram-version, Date',
+        );
 
         //////////////////////////////
         // Errors that don't get logged
@@ -266,7 +269,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
         response.header('Retry-After', retryAfterSeconds.toString());
         response.header(
             'Access-Control-Expose-Headers',
-            'kleinkram-version, Retry-After',
+            'kleinkram-version, Date, Retry-After',
         );
         response.status(503).json({
             statusCode: 503,
