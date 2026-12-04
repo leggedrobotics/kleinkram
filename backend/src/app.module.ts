@@ -18,6 +18,7 @@ import { CategoryModule } from './endpoints/category/category.module';
 import { CliModule } from './endpoints/cli/cli.module';
 import { FileModule } from './endpoints/file/file.module';
 import { HealthModule } from './endpoints/health/health.module';
+import { MetricsController } from './endpoints/health/metrics.controller';
 import { FoxgloveModule } from './endpoints/integrations/foxglove.module';
 import { MetadataModule } from './endpoints/metadata/metadata.module';
 import { MissionModule } from './endpoints/mission/mission.module';
@@ -37,6 +38,7 @@ import { VersionCheckerMiddlewareService } from './routing/middlewares/version-c
 @Module({
     imports: [
         PrometheusModule.register({
+            controller: MetricsController,
             defaultLabels: {
                 app: 'backend',
                 version: appVersion,
