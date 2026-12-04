@@ -387,44 +387,6 @@
             </div>
         </template>
     </app-table>
-
-    <div class="flex row justify-center q-mt-sm">
-        <RouterLink
-            :to="nextMissionUuid === '' ? '' : `../${nextMissionUuid}/files`"
-        >
-            <q-btn
-                round
-                :disable="nextMissionUuid === ''"
-                flat
-                color="grey-6"
-                icon="sym_o_keyboard_double_arrow_left"
-            >
-                <q-tooltip> Previous Mission</q-tooltip>
-            </q-btn>
-        </RouterLink>
-
-        <span class="flex column justify-center text-grey-8">
-            navigate between missions
-        </span>
-
-        <RouterLink
-            :to="
-                previousMissionUuid === ''
-                    ? ''
-                    : `../${previousMissionUuid}/files`
-            "
-        >
-            <q-btn
-                round
-                :disable="previousMissionUuid === ''"
-                flat
-                color="grey-6"
-                icon="sym_o_keyboard_double_arrow_right"
-            >
-                <q-tooltip> Next Mission</q-tooltip>
-            </q-btn>
-        </RouterLink>
-    </div>
 </template>
 
 <script setup lang="ts">
@@ -449,11 +411,7 @@ import { fileColumns } from 'components/explorer-page/explorer-page-table-column
 import { Notify, useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
-import {
-    useHandler,
-    useMission,
-    useMissionsOfProjectMinimal,
-} from 'src/hooks/query-hooks';
+import { useHandler, useMission } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
 import { formatDate, parseDate } from 'src/services/date-formating';
@@ -467,7 +425,7 @@ import {
 } from 'src/services/generic';
 import { filesOfMission } from 'src/services/queries/file';
 import { TableRequest } from 'src/services/query-handler';
-import { computed, Ref, ref, unref, watch } from 'vue';
+import { computed, Ref, ref, watch } from 'vue';
 import { RouteLocationRaw, useRouter } from 'vue-router';
 
 const selected = defineModel('selected', { required: true, type: Array });
@@ -530,30 +488,6 @@ const hasActiveFilters = computed(() => {
 function resetFilters(): void {
     $emit('reset-filter');
 }
-
-const { data: missions } = useMissionsOfProjectMinimal(projectUuid, 100, 0);
-
-const nextMissionUuid = computed(() => {
-    const indexOfMission = unref(missions)?.data.findIndex(
-        (mission) => mission.uuid === missionUuid.value,
-    );
-    if (indexOfMission === undefined || indexOfMission === -1) {
-        return '';
-    }
-    const nextMission = unref(missions)?.data[indexOfMission + 1];
-    return nextMission ? nextMission.uuid : '';
-});
-
-const previousMissionUuid = computed(() => {
-    const indexOfMission = unref(missions)?.data.findIndex(
-        (mission) => mission.uuid === missionUuid.value,
-    );
-    if (indexOfMission === undefined || indexOfMission === -1) {
-        return '';
-    }
-    const previousMission = unref(missions)?.data[indexOfMission - 1];
-    return previousMission ? previousMission.uuid : '';
-});
 
 const queryHandler = useHandler();
 
