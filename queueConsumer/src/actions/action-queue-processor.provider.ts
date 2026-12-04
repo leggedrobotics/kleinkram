@@ -28,6 +28,7 @@ import { Job, Queue } from 'bull';
 import os from 'node:os';
 import { Repository } from 'typeorm';
 import logger from '../logger';
+import { TraceJob } from '../tracing';
 import { HardwareDependencyError } from './helper/hardware-dependency-error';
 import { createWorker, getDiskSpace } from './helper/hardware-detect';
 import { ActionManagerService } from './services/action-manager.service';
@@ -89,6 +90,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
     }
 
     @Process({ concurrency: 1, name: `action` })
+    @TraceJob()
     async processAction(job: Job<{ uuid: string }>): Promise<boolean> {
         const action = await this.actionRepository.findOneOrFail({
             where: { uuid: job.data.uuid },

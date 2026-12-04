@@ -7,6 +7,7 @@ import { OnQueueFailed, Process, Processor } from '@nestjs/bull';
 import { Injectable } from '@nestjs/common';
 import { Job } from 'bull';
 import logger from '../logger';
+import { TraceJob } from '../tracing';
 import { FileCopyService } from './file-copy.service';
 
 @Processor(FILE_COPY_QUEUE)
@@ -15,6 +16,7 @@ export class FileCopyProcessor {
     constructor(private readonly fileCopyService: FileCopyService) {}
 
     @Process({ concurrency: FILE_COPY_CONCURRENCY })
+    @TraceJob()
     async copy(job: Job<FileCopyJob>): Promise<void> {
         const isLastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
         await this.fileCopyService.copy(job.data, isLastAttempt);

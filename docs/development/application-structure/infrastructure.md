@@ -127,6 +127,36 @@ Grafana Loki is a log aggregation system. It collects logs from all containers, 
 
 Grafana Tempo is a distributed tracing backend. It stores traces to help visualize the flow of requests through the microservices, aiding in performance debugging.
 
+The API server (`service.name` `backend`) and the queue consumer (`queue-consumer`) send their traces to Tempo over
+OTLP/HTTP. Both start OpenTelemetry from `dist/instrumentation.js`, which Node loads with `--require` before the
+application. Their webpack builds bundle only Kleinkram's own packages (`@kleinkram/*`) and leave everything from
+`node_modules` external: the instrumentations patch a package when Node's `require` loads it, so a bundled `pg` or
+`ioredis` would never be traced. The images ship `node_modules` for this.
+
+A trace contains:
+
+- **The root span**: the HTTP request in the API (`GET /files/:uuid`), or the Bull job in the queue consumer
+  (`process file-queue processS3File`). Every `@Process` handler carries the `@TraceJob()` decorator from
+  `queueConsumer/src/tracing.ts`.
+- **One span per SQL statement** (`pg.query:SELECT …`), with the statement in `db.query.text`. Parameter values are not
+  recorded: TypeORM sends them separately (`WHERE "uuid" = $1`), and the option that would record them
+  (`enhancedDatabaseReporting`) is off. A query that builds values into its SQL text would show them, so pass values as
+  parameters.
+- **Redis commands**, with only the command and its keys (`serializeRedisCommand` in
+  `packages/backend-common/src/tracing/redis-statement.ts`). The arguments are left out because Bull passes the job data
+  to Redis as arguments.
+- **S3 and STS calls** (`S3.HeadObject`, `STS.AssumeRole`) and other outgoing HTTP requests.
+
+Database, Redis and outgoing HTTP spans are only recorded inside a request or a job. Work outside of both (cron jobs in
+the API, Bull's polling, sending logs to Loki, creating the buckets at startup) produces no spans or only a short trace
+of its own. Spans for Nest controllers and guards are missing because `@opentelemetry/instrumentation-nestjs-core` does
+not support NestJS 12 yet.
+
+A request records about 5 to 50 spans, mostly one per SQL statement. All traces are kept by default. On a busy
+instance, keep a share of them with `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG` (see
+[Environment Variables](../environment-variables.md#tracing)); where no OTLP receiver runs, `OTEL_SDK_DISABLED=true`
+turns tracing off.
+
 ## Documentation
 
 ### Docs Service

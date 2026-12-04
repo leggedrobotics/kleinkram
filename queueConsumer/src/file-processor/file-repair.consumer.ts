@@ -6,6 +6,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bull';
 import { Repository } from 'typeorm';
 import logger from '../logger';
+import { TraceJob } from '../tracing';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
 
 @Processor('file-cleanup')
@@ -19,6 +20,7 @@ export class FileRepairProcessor {
     ) {}
 
     @Process('extract-topics-repair')
+    @TraceJob()
     async handleTopicExtraction(
         job: Job<{ fileUuid: string; filename: string }>,
     ): Promise<void> {

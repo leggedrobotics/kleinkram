@@ -44,21 +44,28 @@ module.exports = function (options, webpackOptions) {
         webpackOptions.mode === 'production' ||
         process.env.NODE_ENV === 'production';
 
+    const mainEntry = path.resolve(__dirname, 'src/main.ts');
+
     return {
         ...options,
-        entry: isProd
-            ? path.resolve(__dirname, 'src/main.ts')
-            : ['webpack/hot/poll?100', path.resolve(__dirname, 'src/main.ts')],
+        entry: {
+            main: isProd ? mainEntry : ['webpack/hot/poll?100', mainEntry],
+            instrumentation: path.resolve(__dirname, 'src/instrumentation.ts'),
+        },
+        output: { ...options.output, filename: '[name].js' },
+        // Only our own workspace packages are bundled. OpenTelemetry patches
+        // packages when Node's `require` loads them, so anything bundled
+        // (pg, express, ioredis, the AWS SDK) would never be traced. The
+        // image ships `node_modules` for them.
         externals: [
-            !isProd &&
-                nodeExternals({
-                    allowlist: [
-                        'webpack/hot/poll?100',
-                        /^@kleinkram/,
-                        /^@backend-common/,
-                    ],
-                }),
-        ].filter(Boolean),
+            nodeExternals({
+                allowlist: [
+                    'webpack/hot/poll?100',
+                    /^@kleinkram/,
+                    /^@backend-common/,
+                ],
+            }),
+        ],
         module: {
             ...options.module,
             rules: [
@@ -98,12 +105,6 @@ module.exports = function (options, webpackOptions) {
                 },
             }),
             ignoreOptionalNestPackages(),
-            // Nest 12 loads its HTTP adapter and optional packages via
-            // `import()`, which webpack turns into async chunks. The
-            // production image only ships `dist/main.js`, so keep the
-            // production bundle to a single file.
-            isProd &&
-                new webpack.optimize.LimitChunkCountPlugin({ maxChunks: 1 }),
             !isProd && new webpack.HotModuleReplacementPlugin(),
             !isProd &&
                 new webpack.WatchIgnorePlugin({
@@ -112,7 +113,12 @@ module.exports = function (options, webpackOptions) {
             !isProd &&
                 options.watch &&
                 new RunScriptWebpackPlugin({
-                    name: options.output.filename,
+                    name: 'main.js',
+                    nodeArgs: [
+                        ...process.execArgv,
+                        '--require',
+                        path.join(options.output.path, 'instrumentation.js'),
+                    ],
                     autoRestart: true,
                 }),
         ].filter(Boolean),

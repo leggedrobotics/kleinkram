@@ -42,6 +42,20 @@ browsers only send them over https (or to `http://localhost`), and the CLI refus
 plain http address other than `localhost`, logging in does not work.
 :::
 
+## Tracing
+
+The API server and the queue consumer read the standard
+[OpenTelemetry variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/). All are
+optional. See [Tempo](./application-structure/infrastructure.md#tempo) for what a trace contains.
+
+| Variable                             | Description                                                                                | Default                 |
+| :----------------------------------- | :----------------------------------------------------------------------------------------- | :---------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`        | Optional. Base URL of the OTLP/HTTP receiver; `/v1/traces` is appended.                    | `http://tempo:4318`     |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Optional. Full URL for the traces. Takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`.    | -                       |
+| `OTEL_TRACES_SAMPLER`                | Optional. Which traces to keep, e.g. `parentbased_traceidratio` to keep a share of them.   | `parentbased_always_on` |
+| `OTEL_TRACES_SAMPLER_ARG`            | Optional. The share of traces to keep for the ratio samplers, between `0` and `1`.         | `1`                     |
+| `OTEL_SDK_DISABLED`                  | Optional. Set to `true` to turn tracing off, e.g. on an instance without an OTLP receiver. | `false`                 |
+
 ## S3 Configuration (Object Storage)
 
 Configuration for SeaweedFS (or S3-compatible storage), which is used for object storage.
