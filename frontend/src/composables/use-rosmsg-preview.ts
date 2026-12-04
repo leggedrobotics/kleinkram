@@ -389,6 +389,13 @@ export function useRosmsgPreview(): {
         // The file has not started opening yet: show the topic loading, and
         // let `init` start the read.
         if (!isReaderReady.value && !opening) {
+            // The file failed to open: show that on the topic instead of a
+            // spinner, since nothing would read the queued topic.
+            if (readerError.value !== null) {
+                topicLoadingState[topicName] = false;
+                topicErrors[topicName] = readerError.value;
+                return;
+            }
             queued.set(topicName, options);
             topicLoadingState[topicName] = true;
             topicErrors[topicName] = null;

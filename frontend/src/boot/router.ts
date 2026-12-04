@@ -79,6 +79,9 @@ export default defineBoot(({ router }: { router: Router }) => {
             return;
         if (route.path === ROUTES.LOGIN.path || (await isAuthenticated()))
             return;
+        // The server answers again but rejects this outdated page (426):
+        // logging in would not help, the status strip offers a reload.
+        if (clientRejected.value || !apiReachable.value) return;
         localStorage.setItem('redirectAfterLogin', route.fullPath);
         await routerInstance.push(ROUTES.LOGIN.path);
     });
