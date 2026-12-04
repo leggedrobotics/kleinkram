@@ -69,6 +69,12 @@ export const kleinkramVersion = ref<string | undefined>();
  */
 export const apiReachable = ref(true);
 
+/**
+ * True once the server answered 426 Upgrade Required: it no longer accepts
+ * this page's version, so only a reload helps.
+ */
+export const clientRejected = ref(false);
+
 const validVersion = /^\d+\.\d+\.\d+$/;
 
 const setVersion = (headers: RawAxiosResponseHeaders): void => {
@@ -146,6 +152,7 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
         const headers = error.response.headers;
         setVersion(headers);
         markReachable();
+        if (error.response.status === 426) clientRejected.value = true;
     } else if (error.code === 'ERR_NETWORK') {
         markUnreachable();
     }
