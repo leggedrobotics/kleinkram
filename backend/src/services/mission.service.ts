@@ -1,7 +1,6 @@
 import { addAccessConstraintsToMissionQuery } from '@/endpoints/auth/auth-helper';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
-    missionEntityToDtoWithFiles,
     missionEntityToFlatDto,
     missionEntityToMinimumDto,
 } from '@/serialization';
@@ -11,7 +10,6 @@ import {
     MinimumMissionsDto,
     MissionQueryDto,
     MissionsDto,
-    MissionWithFilesDto,
 } from '@kleinkram/api-dto';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
@@ -51,13 +49,13 @@ import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types'
  * Number of files of a mission, same definition as the `fileCount` of
  * {@link getMissionFileStats}, so that the sort order matches the displayed value.
  */
-const MISSION_FILE_COUNT_SQL = `(SELECT COUNT(file.uuid) FROM file_entity file WHERE file."missionUuid" = "mission"."uuid")`;
+const MISSION_FILE_COUNT_SQL = `(SELECT COUNT(file.uuid) FROM file_entity file WHERE file."missionUuid" = "mission"."uuid" AND file."deletedAt" IS NULL)`;
 
 /**
  * Total file size of a mission, same definition as the `fileSize` of
  * {@link getMissionFileStats}.
  */
-const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(version.size), 0) FROM file_entity file JOIN file_version_entity version ON version.uuid = file."activeVersionUuid" WHERE file."missionUuid" = "mission"."uuid")`;
+const MISSION_SIZE_SQL = `(SELECT COALESCE(SUM(version.size), 0) FROM file_entity file JOIN file_version_entity version ON version.uuid = file."activeVersionUuid" AND version."deletedAt" IS NULL WHERE file."missionUuid" = "mission"."uuid" AND file."deletedAt" IS NULL)`;
 
 /**
  * Number of metadata types required by the project of a mission that are not
@@ -218,32 +216,22 @@ export class MissionService {
             .then((m) => missionEntityToFlatDto(m));
     }
 
-    async findOne(uuid: string): Promise<MissionWithFilesDto> {
-        const mission = await this.missionRepository.findOneOrFail({
-            where: { uuid },
-            relations: {
-                project: {
-                    metadataTypes: true,
-                },
-
-                creator: true,
-
-                metadata: {
-                    metadataType: true,
-                },
-
-                files: {
+    async findOne(uuid: string): Promise<FlatMissionDto> {
+        const [mission, stats] = await Promise.all([
+            this.missionRepository.findOneOrFail({
+                where: { uuid },
+                relations: {
+                    project: true,
                     creator: true,
-
-                    mission: {
-                        creator: true,
-                        project: true,
-                    },
+                    metadata: { metadataType: true },
                 },
-            },
-        });
+            }),
+            getMissionFileStats(this.missionRepository.manager, [uuid]),
+        ]);
 
-        return missionEntityToDtoWithFiles(mission);
+        mission.fileCount = stats.get(uuid)?.fileCount ?? 0;
+        mission.size = stats.get(uuid)?.fileSize ?? 0;
+        return missionEntityToFlatDto(mission);
     }
 
     async findMany(

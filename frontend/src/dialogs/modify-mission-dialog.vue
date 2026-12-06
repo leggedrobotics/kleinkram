@@ -40,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useQueryClient } from '@tanstack/vue-query';
 import NameField from 'components/common/name-field.vue';
 import { QForm, useDialogPluginComponent, useQuasar } from 'quasar';
@@ -63,7 +63,7 @@ const queryClient = useQueryClient();
 const serverErrorMessage = ref('');
 
 const properties = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
 }>();
 
 const missionName = ref(properties.mission.name);

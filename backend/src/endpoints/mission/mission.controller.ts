@@ -10,7 +10,6 @@ import {
     MissionDownloadEntryDto,
     MissionQueryDto,
     MissionsDto,
-    MissionWithFilesDto,
     SuccessResponseDto,
     UpdateMissionMetadataDto,
     UpdateMissionMetadataRequestDto,
@@ -106,12 +105,13 @@ export class MissionController {
     @Get(':uuid')
     @CanReadMission()
     @ApiOkResponse({
-        description: 'Returns the mission',
-        type: MissionWithFilesDto,
+        description:
+            'Returns the mission with the number and total size of its files. The files themselves are listed by GET /files?missionUUID=…',
+        type: FlatMissionDto,
     })
     async getMissionById(
         @ParameterUID('uuid') uuid: string,
-    ): Promise<MissionWithFilesDto> {
+    ): Promise<FlatMissionDto> {
         return this.missionService.findOne(uuid);
     }
 

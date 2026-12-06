@@ -1,14 +1,14 @@
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
-import type { MissionsDto } from '@kleinkram/api-dto/types/mission/mission.dto';
+import type {
+    FlatMissionDto,
+    MissionsDto,
+} from '@kleinkram/api-dto/types/mission/mission.dto';
 import { AxiosResponse } from 'axios';
 import qs from 'qs';
 import axios from 'src/api/axios';
 
-export const getMission = async (
-    uuid: string,
-): Promise<MissionWithFilesDto> => {
-    const response: AxiosResponse<MissionWithFilesDto> =
-        await axios.get<MissionWithFilesDto>(`/missions/${uuid}`);
+export const getMission = async (uuid: string): Promise<FlatMissionDto> => {
+    const response: AxiosResponse<FlatMissionDto> =
+        await axios.get<FlatMissionDto>(`/missions/${uuid}`);
     return response.data;
 };
 

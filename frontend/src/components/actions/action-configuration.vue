@@ -273,7 +273,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { ProjectDto } from '@kleinkram/api-dto/types/project/base-project.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import { isImageInDockerNamespace } from '@kleinkram/validation/frontend';
@@ -681,7 +681,7 @@ function selectTemplate(template: ActionTemplateDto): void {
     editingTemplate.value = structuredClone(template);
 }
 
-function missionSelected(mission: MissionWithFilesDto): void {
+function missionSelected(mission: FlatMissionDto): void {
     if (hasMissionUUIDs.value) {
         addedMissions.value.push(mission.uuid);
     } else {

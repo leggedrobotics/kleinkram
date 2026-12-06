@@ -362,7 +362,6 @@
 
 <script setup lang="ts">
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import type {
     FlatMissionDto,
     MissionsDto,
@@ -645,7 +644,7 @@ const openMission = async (row: FlatMissionDto): Promise<void> => {
  */
 const { onRowClick } = useRowActivation(selected, openMission);
 
-const missingMetadataTypes = (row: MissionWithFilesDto): MetadataTypeDto[] => {
+const missingMetadataTypes = (row: FlatMissionDto): MetadataTypeDto[] => {
     const mapped = project.value?.requiredMetadataTypes.map((metadataType) => {
         const setTypes = row.metadata.map((metadata) => metadata.type);
 
@@ -657,7 +656,7 @@ const missingMetadataTypes = (row: MissionWithFilesDto): MetadataTypeDto[] => {
     return mapped?.filter((value): value is MetadataTypeDto => !!value) ?? [];
 };
 
-const missingMetadataText = (row: MissionWithFilesDto): string => {
+const missingMetadataText = (row: FlatMissionDto): string => {
     const missing = missingMetadataTypes(row);
     if (missing.length === 1) {
         return `1 Metadata missing`;

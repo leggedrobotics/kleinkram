@@ -32,10 +32,10 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 
 const { mission } = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
 }>();
 
 const copyCommandAction = async (): Promise<void> => {

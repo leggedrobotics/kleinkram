@@ -291,7 +291,7 @@
 
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import {
     getNameValidationError,
     isValidFileName,
@@ -343,7 +343,7 @@ interface TransferRequest {
 const NEW_MISSION = '__new_mission__';
 
 const props = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
     files: FileWithTopicDto[];
 }>();
 

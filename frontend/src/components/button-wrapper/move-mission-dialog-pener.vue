@@ -5,7 +5,7 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useQuasar } from 'quasar';
 import MoveMission from 'src/dialogs/modify-mission-location-dialog.vue';
 import { canDeleteMission, usePermissionsQuery } from 'src/hooks/query-hooks';
@@ -16,7 +16,7 @@ import { useRouter } from 'vue-router';
 const $q = useQuasar();
 
 const { mission } = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
 }>();
 const urlMissionUUID = useMissionUUID();
 const { data: permissions } = usePermissionsQuery();

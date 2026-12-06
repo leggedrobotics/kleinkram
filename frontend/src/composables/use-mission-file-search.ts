@@ -1,5 +1,5 @@
 import { FileType } from '@kleinkram/shared';
-import { useQuery } from '@tanstack/vue-query';
+import { keepPreviousData, useQuery } from '@tanstack/vue-query';
 import { useAllMetadataTypes } from 'src/hooks/query-hooks';
 import { Filter } from 'src/services/filters/filter-interface';
 import { CategoryFilter } from 'src/services/filters/implementations/category-filter';
@@ -13,6 +13,7 @@ import { FilenameFilter } from 'src/services/filters/implementations/filename-fi
 import { HealthFilter } from 'src/services/filters/implementations/health-filter';
 import { TopicFilter } from 'src/services/filters/implementations/topic-filter';
 import { getCategories } from 'src/services/queries/categories';
+import { filesOfMission } from 'src/services/queries/file';
 import { allTopicsNames, allTopicTypes } from 'src/services/queries/topic';
 import { CompositeFilterProvider } from 'src/services/suggestions/strategies/composite-filter-provider';
 import { KeywordStrategy } from 'src/services/suggestions/strategies/keyword-strategy';
@@ -20,11 +21,9 @@ import {
     MetadataTypeOption,
     SuggestionProvider,
 } from 'src/services/suggestions/suggestion-types';
-import { computed, Ref } from 'vue';
+import { computed, onScopeDispose, ref, Ref, watch } from 'vue';
 import { FilterParserContext } from './use-filter-parser';
 import { MissionFilterState } from './use-mission-file-filter';
-
-import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 
 export interface MissionFileSearchContextData extends FilterParserContext {
     topics: string[];
@@ -38,9 +37,21 @@ export interface MissionFileSearchContextData extends FilterParserContext {
     missions: { name: string; uuid: string }[];
 }
 
+const FILENAME_SUGGESTION_LIMIT = 8;
+
+/**
+ * The text typed after a trailing `filename:`, or undefined while the input
+ * does not end in one.
+ */
+const typedFilename = (input: string): string | undefined => {
+    const match = /(?:^|\s)filename:"?([^"\s]*)$/i.exec(input);
+    return match ? (match[1] ?? '') : undefined;
+};
+
 export function useMissionFileSearch(
     projectUuid: Ref<string | undefined>,
-    files: Ref<FileWithTopicDto[] | undefined>,
+    missionUuid: Ref<string | undefined>,
+    input: Ref<string>,
 ) {
     // --- Data Fetching ---
 
@@ -78,10 +89,42 @@ export function useMissionFileSearch(
         (f) => f !== FileType.ALL,
     );
 
-    // Filenames
-    const allFilenames = computed(() => {
-        return files.value?.map((f) => f.filename) ?? [];
+    // Filenames: a mission can hold thousands of files, so the suggestions
+    // are searched on the server for what was typed after `filename:`.
+    const filenameQuery = ref<string>();
+    let filenameTimer: ReturnType<typeof setTimeout> | undefined;
+    watch(
+        () => typedFilename(input.value),
+        (typed) => {
+            clearTimeout(filenameTimer);
+            filenameTimer = setTimeout(() => {
+                filenameQuery.value = typed;
+            }, 250);
+        },
+    );
+    onScopeDispose(() => {
+        clearTimeout(filenameTimer);
     });
+
+    const { data: filenameMatches } = useQuery({
+        queryKey: ['missionFilenames', missionUuid, filenameQuery],
+        queryFn: async () => {
+            const matches = await filesOfMission(
+                missionUuid.value ?? '',
+                FILENAME_SUGGESTION_LIMIT,
+                0,
+                undefined,
+                filenameQuery.value,
+            );
+            return matches.data.map((file) => file.filename);
+        },
+        enabled: computed(
+            () => !!missionUuid.value && filenameQuery.value !== undefined,
+        ),
+        placeholderData: keepPreviousData,
+    });
+
+    const allFilenames = computed(() => filenameMatches.value ?? []);
 
     // --- Context Construction ---
 

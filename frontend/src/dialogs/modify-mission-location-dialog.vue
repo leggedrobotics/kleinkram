@@ -97,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { ProjectWithRequiredMetadataTypesDto } from '@kleinkram/api-dto/types/project/project-with-required-metadata-types.dto';
 import { useQueryClient } from '@tanstack/vue-query';
 import ScopeSelector from 'components/common/scope-selector.vue';
@@ -119,7 +119,7 @@ import { computed, onMounted, ref, watch } from 'vue';
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
 const properties = defineProps<{
-    mission?: MissionWithFilesDto;
+    mission?: FlatMissionDto;
 }>();
 
 const queryClient = useQueryClient();
@@ -143,7 +143,7 @@ const formReference = ref<QForm>();
  * deleted or renamed since then would show a wrong preview and could block
  * a move the server accepts. the query also updates the shared cache.
  */
-const missionWithMetadata = ref<MissionWithFilesDto>();
+const missionWithMetadata = ref<FlatMissionDto>();
 const targetProject = ref<ProjectWithRequiredMetadataTypesDto>();
 const targetProjectUuid = computed(() =>
     alreadyThere.value ? undefined : selectedProjectUuid.value,

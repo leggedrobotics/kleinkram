@@ -164,6 +164,37 @@ describe('Mission sorting', () => {
         ]);
     });
 
+    test('if files are deleted, should sort by the files that are left', async () => {
+        const fixture = await setup();
+        const { user, empty, partial, complete } = fixture;
+        const fileRepository = database.getRepository(FileEntity);
+        for (const filename of ['gone_1.bag', 'gone_2.bag', 'gone_3.bag']) {
+            const file = await insertFile(
+                fileRepository.manager,
+                buildFile({
+                    filename,
+                    mission: { uuid: empty },
+                    creator: { uuid: user.uuid },
+                    date: new Date(),
+                    type: FileType.BAG,
+                    size: 5000,
+                }),
+            );
+            await fileRepository.softDelete(file.uuid);
+        }
+
+        expect(await fetchSorted(fixture, 'filesCount', 'ASC')).toEqual([
+            empty,
+            complete,
+            partial,
+        ]);
+        expect(await fetchSorted(fixture, 'size', 'ASC')).toEqual([
+            empty,
+            partial,
+            complete,
+        ]);
+    });
+
     test('sorts missions by size (sortBy=size)', async () => {
         const fixture = await setup();
         const { empty, partial, complete } = fixture;
