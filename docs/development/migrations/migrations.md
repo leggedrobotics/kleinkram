@@ -235,6 +235,14 @@ instance.
 `down` restores the full constraints. They would fail on a soft-deleted row that shares its key with another row, so
 `down` hard-deletes those rows first, keeping the live row, or else the most recently deleted one.
 
+::: warning Deploy the backend first
+This migration breaks the project access upsert of older backends: their `ON CONFLICT ("projectUuid",
+"accessGroupUuid")` names no index predicate, so Postgres finds no matching conflict target once the index is partial,
+and `POST /projects/:uuid/access` fails with a 500. The backend that ships with this migration passes
+`WHERE "deletedAt" IS NULL`, which matches both the old full constraint and the new partial index. Deploy that backend
+first, then run the migration, unlike the usual order in the release checklist below.
+:::
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

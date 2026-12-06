@@ -30,6 +30,11 @@ const quotedColumns = (columns: readonly string[]): string =>
  * `up` drops the constraint or index under either form, so it ends in the
  * same state whether an instance has the original constraint, a partial
  * index created by hand, or neither. Soft-deleted rows are kept.
+ *
+ * Deploy the backend that ships with this migration first, then run it. The
+ * project access upsert of older backends names no index predicate, so it
+ * matches no conflict target once the index is partial and fails with a 500.
+ * The new upsert matches both the full constraint and the partial index.
  */
 export class PartialUniqueAccessConstraints1797000000000 implements MigrationInterface {
     name = 'PartialUniqueAccessConstraints1797000000000';
