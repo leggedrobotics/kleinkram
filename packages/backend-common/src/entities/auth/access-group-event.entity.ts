@@ -43,7 +43,11 @@ export class AccessGroupEventEntity {
     @Index()
     accessGroup!: AccessGroupEntity;
 
-    /** The group's name when the event was written. */
-    @Column()
-    groupName!: string;
+    /**
+     * The group's name when the event was written. Nullable so that a
+     * backend without this column can still write events while the
+     * migration that adds it runs ahead of the deploy.
+     */
+    @Column({ type: 'varchar', nullable: true })
+    groupName!: string | null;
 }

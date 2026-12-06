@@ -39,9 +39,6 @@ export class GroupGrantsRestrictKeepAuditLog1797000000000 implements MigrationIn
             `UPDATE "access_group_event" "event" SET "groupName" = COALESCE((SELECT "accessGroup"."name" FROM "access_group" "accessGroup" WHERE "accessGroup"."uuid" = "event"."accessGroupUuid"), "event"."accessGroupUuid"::text) WHERE "event"."groupName" IS NULL`,
         );
         await queryRunner.query(
-            `ALTER TABLE "access_group_event" ALTER COLUMN "groupName" SET NOT NULL`,
-        );
-        await queryRunner.query(
             `ALTER TABLE "access_group_event" DROP CONSTRAINT IF EXISTS "FK_20370d0ed93a530bd8c30fa06df"`,
         );
         await queryRunner.query(
@@ -61,7 +58,7 @@ export class GroupGrantsRestrictKeepAuditLog1797000000000 implements MigrationIn
         await queryRunner.query(
             `ALTER TABLE "mission_access" ADD CONSTRAINT "FK_4c2f153a8894f810bcf56f400bb" FOREIGN KEY ("accessGroupUuid") REFERENCES "access_group"("uuid") ON DELETE RESTRICT ON UPDATE NO ACTION`,
         );
-        await queryRunner.query(`CREATE VIEW "mission_access_view_entity" AS 
+        await queryRunner.query(`CREATE VIEW "mission_access_view_entity" AS
         SELECT
             "mission"."uuid" AS "missionuuid",
             "user"."uuid" AS "useruuid",
@@ -82,7 +79,7 @@ export class GroupGrantsRestrictKeepAuditLog1797000000000 implements MigrationIn
                 'SELECT\n            "mission"."uuid" AS "missionuuid",\n            "user"."uuid" AS "useruuid",\n            MAX("missionAccesses"."rights") AS "rights"\n        FROM "mission" "mission"\n        INNER JOIN "mission_access" "missionAccesses" ON "missionAccesses"."missionUuid" = "mission"."uuid"\n        INNER JOIN "access_group" "accessGroup" ON "accessGroup"."uuid" = "missionAccesses"."accessGroupUuid" AND "accessGroup"."deletedAt" IS NULL\n        INNER JOIN "group_membership" "memberships" ON "memberships"."accessGroupUuid" = "accessGroup"."uuid" AND ("memberships"."expirationDate" IS NULL OR "memberships"."expirationDate" > NOW())\n        INNER JOIN "user" "user" ON "user"."uuid" = "memberships"."userUuid"\n        GROUP BY "mission"."uuid", "user"."uuid"',
             ],
         );
-        await queryRunner.query(`CREATE VIEW "project_access_view_entity" AS 
+        await queryRunner.query(`CREATE VIEW "project_access_view_entity" AS
         SELECT
             "access"."projectuuid" AS "projectuuid",
             "access"."useruuid" AS "useruuid",

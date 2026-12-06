@@ -39,15 +39,15 @@ Defined in: `auth/access-group-event.entity.ts`
 
 ### Columns
 
-| Column        | Type                                                 | Constraints                      | Description                                                                                                                                |
-| :------------ | :--------------------------------------------------- | :------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
-| `uuid`        | `uuid`                                               | PK, Not Null                     |                                                                                                                                            |
-| `createdAt`   | `timestamptz`                                        | Not Null                         |                                                                                                                                            |
-| `type`        | `enum`                                               | Not Null                         |                                                                                                                                            |
-| `details`     | `jsonb`                                              | Not Null                         | JSON payload for specific details. e.g. { projectUuid: "...", rights: 10 } Only store UUIDs here, names are resolved when the log is read. |
-| `actor`       | [UserEntity](#userentity-user)                       | FK, On Delete SET NULL, Nullable |                                                                                                                                            |
-| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | No FK, Not Null                  | Without a foreign key, so the log outlives the group. The relation loads as `null` once the group is deleted.                              |
-| `groupName`   | `varchar`                                            | Not Null                         | The group's name when the event was written.                                                                                               |
+| Column        | Type                                                 | Constraints                      | Description                                                                                                                                                                   |
+| :------------ | :--------------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`        | `uuid`                                               | PK, Not Null                     |                                                                                                                                                                               |
+| `createdAt`   | `timestamptz`                                        | Not Null                         |                                                                                                                                                                               |
+| `type`        | `enum`                                               | Not Null                         |                                                                                                                                                                               |
+| `details`     | `jsonb`                                              | Not Null                         | JSON payload for specific details. e.g. { projectUuid: "...", rights: 10 } Only store UUIDs here, names are resolved when the log is read.                                    |
+| `actor`       | [UserEntity](#userentity-user)                       | FK, On Delete SET NULL, Nullable |                                                                                                                                                                               |
+| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | No FK, Not Null                  | Without a foreign key, so the log outlives the group. The relation loads as `null` once the group is deleted.                                                                 |
+| `groupName`   | `varchar`                                            | Nullable                         | The group's name when the event was written. Nullable so that a backend without this column can still write events while the migration that adds it runs ahead of the deploy. |
 
 ---
 

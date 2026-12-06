@@ -227,6 +227,10 @@ so that grants of soft-deleted groups give no access.
 - `groupName` is backfilled from `access_group`, including soft-deleted groups. Events whose group no longer exists
   (possible only where the foreign key was dropped by hand) get the group's UUID as name. Events of groups deleted
   before this migration were removed by the old `CASCADE` and cannot be recovered.
+- `groupName` stays nullable. A backend that does not know the column yet keeps writing events, without a name, when
+  the migration runs before the new backend is deployed. The new backend always sets it.
+- The old backend keeps working against the migrated schema: it deletes a group's grants before the group, as the
+  `RESTRICT` constraints require.
 - Every step uses `IF EXISTS`/`IF NOT EXISTS` or fixed constraint names, so it ends in the same state on an instance
   where a step was done by hand.
 - `down` restores the old constraints. It has to delete the events of groups that no longer exist and all

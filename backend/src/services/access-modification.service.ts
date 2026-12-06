@@ -753,13 +753,17 @@ export class AccessModificationService {
         transaction: EntityManager,
         uuid: string,
     ): Promise<Record<string, unknown>> {
+        // `withDeleted`: grants on soft-deleted projects and missions are
+        // deleted with the group too
         const projects = await transaction.find(ProjectAccessEntity, {
             where: { accessGroup: { uuid } },
             relations: { project: true },
+            withDeleted: true,
         });
         const missions = await transaction.find(MissionAccessEntity, {
             where: { accessGroup: { uuid } },
             relations: { mission: true },
+            withDeleted: true,
         });
         const memberCount = await transaction.count(GroupMembershipEntity, {
             where: { accessGroup: { uuid } },
@@ -786,10 +790,18 @@ export class AccessModificationService {
         projectUuid: string,
         newProjectAccess: ProjectAccessDto[],
     ): Promise<void> {
-        // remove all old access rights
-        await transaction.delete(ProjectAccessEntity, {
-            project: { uuid: projectUuid },
-        });
+        // The grants of soft-deleted groups are not listed, so they are not
+        // in `newProjectAccess` either. They stay, so a group that comes back
+        // into the access config gets its access back.
+        await transaction
+            .createQueryBuilder()
+            .delete()
+            .from(ProjectAccessEntity)
+            .where('"projectUuid" = :projectUuid', { projectUuid })
+            .andWhere(
+                '"accessGroupUuid" IN (SELECT "uuid" FROM "access_group" WHERE "deletedAt" IS NULL)',
+            )
+            .execute();
 
         // set the new access rights
         const accessUpdates = newProjectAccess.map((access) =>

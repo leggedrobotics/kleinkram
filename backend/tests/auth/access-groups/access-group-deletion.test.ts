@@ -4,7 +4,7 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import { AccessGroupEventType, AccessGroupRights } from '@kleinkram/shared';
-import { getAuthHeaders } from '../../utils/api-calls';
+import { createProjectUsingPost, getAuthHeaders } from '../../utils/api-calls';
 import {
     database,
     getUserFromDatabase,
@@ -272,6 +272,73 @@ describe('Access Group Deletion', () => {
         expect(response.status).toBe(409);
         expect((response.json as { message: string }).message).toContain(
             'is the only group with delete rights',
+        );
+    });
+
+    test('should record the access to a deleted project in the deletion event', async () => {
+        const { user } = await setupTestEnvironment();
+        const projectUuid = await createProjectUsingPost(
+            { name: 'deleted_project', description: 'deleted first' },
+            user,
+        );
+        const groupUuid = await createGroup(user, 'outlives-project');
+        await grant(user, groupUuid, projectUuid, AccessGroupRights.READ);
+        const projectDeletion = await send(
+            user,
+            'DELETE',
+            `/projects/${projectUuid}`,
+        );
+        expect(projectDeletion.status).toBeLessThan(300);
+
+        const response = await send(
+            user,
+            'DELETE',
+            `/access-groups/${groupUuid}`,
+        );
+
+        expect(response.status).toBeLessThan(300);
+        const rows = await auditRows(groupUuid);
+        const deletion = rows.find(
+            (row) => row.type === AccessGroupEventType.DELETE_GROUP,
+        );
+        expect(deletion?.details.projects).toEqual([
+            { projectUuid, rights: AccessGroupRights.READ },
+        ]);
+    });
+
+    test('should keep the grants of a soft-deleted group when the project access is saved', async () => {
+        const { user, projectUuid } = await setupTestEnvironment();
+        const groupUuid = await createGroup(user, 'returning-affiliation');
+        await grant(user, groupUuid, projectUuid, AccessGroupRights.WRITE);
+        await softDeleteGroup(groupUuid);
+        const listed = await send(
+            user,
+            'GET',
+            `/projects/${projectUuid}/access`,
+        );
+        const visible = (listed.json as { data: unknown[] }).data;
+
+        const save = await send(
+            user,
+            'POST',
+            `/projects/${projectUuid}/access`,
+            visible,
+        );
+        expect(save.status).toBeLessThan(300);
+        await database
+            .getRepository(AccessGroupEntity)
+            .restore({ uuid: groupUuid });
+
+        const access = await send(
+            user,
+            'GET',
+            `/projects/${projectUuid}/access`,
+        );
+        const entries = (
+            access.json as { data: { uuid: string; rights: number }[] }
+        ).data;
+        expect(entries.find((entry) => entry.uuid === groupUuid)?.rights).toBe(
+            AccessGroupRights.WRITE,
         );
     });
 });
