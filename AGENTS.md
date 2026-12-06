@@ -135,6 +135,8 @@ bump the version in a feature Pull Request; the release does that with `pnpm bum
 **Comments** say why the code is the way it is, where the code cannot say it itself.
 
 - Do not restate what the code does; rename or restructure instead.
+- Explain why the code is written this way, not what would go wrong if it were written another way. Write "a query of
+  its own keeps the topics at one row each", not "a join would multiply the rows".
 - Do not tell the history of the code ("used to", "now", "no longer", the bug or review that led to it). That belongs
   in the commit message and the Pull Request description.
 - Do not refer to Pull Requests, issues, CI runs or reviewers, except a link to an open issue explaining a temporary
