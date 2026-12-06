@@ -210,6 +210,39 @@ The migration locks `action_trigger` (`ACCESS EXCLUSIVE`) and scans it twice, on
 the constraint. Reads and writes of triggers wait until the migration transaction commits; the table holds one row per
 trigger, so this takes milliseconds even on a large instance. `down` drops the constraint.
 
+### Partial Unique Access Constraints (`1797000000000`)
+
+`1797000000000-partial-unique-access-constraints.ts` turns three unique constraints into unique indexes that ignore
+soft-deleted rows (`WHERE "deletedAt" IS NULL`), as `unique_access_group_name` already does
+([#2735](https://github.com/leggedrobotics/kleinkram/issues/2735)):
+
+| Table              | Index                                     | Columns                              |
+| ------------------ | ----------------------------------------- | ------------------------------------ |
+| `group_membership` | `no_duplicated_user_in_access_group`      | `("accessGroupUuid", "userUuid")`    |
+| `project_access`   | `no_duplicated_access_groups_per_project` | `("accessGroupUuid", "projectUuid")` |
+| `mission_access`   | `no_duplicated_access_groups_per_mission` | `("accessGroupUuid", "missionUuid")` |
+
+The backend checks for an existing membership or grant through TypeORM, which skips soft-deleted rows. With the full
+constraint, a soft-deleted row passed that check and then made the insert fail, so the user or project could not be
+added again. Soft-deleted rows are kept; the partial index ignores them.
+
+`up` drops each name both as a constraint and as an index (`IF EXISTS`) and creates the partial index, so it ends in
+the same state on every instance, including one where the index was already made partial by hand. Each index is
+rebuilt under an `ACCESS EXCLUSIVE` lock on its table, which blocks permission checks until the migration transaction
+commits. The three tables hold one row per membership or grant, so the rebuild takes milliseconds even on a large
+instance.
+
+`down` restores the full constraints. They would fail on a soft-deleted row that shares its key with another row, so
+`down` hard-deletes those rows first, keeping the live row, or else the most recently deleted one.
+
+::: warning Deploy the backend first
+This migration breaks the project access upsert of older backends: their `ON CONFLICT ("projectUuid",
+"accessGroupUuid")` names no index predicate, so Postgres finds no matching conflict target once the index is partial,
+and `POST /projects/:uuid/access` fails with a 500. The backend that ships with this migration passes
+`WHERE "deletedAt" IS NULL`, which matches both the old full constraint and the new partial index. Deploy that backend
+first, then run the migration, unlike the usual order in the release checklist below.
+:::
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.
