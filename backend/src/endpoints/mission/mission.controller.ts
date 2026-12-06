@@ -105,8 +105,7 @@ export class MissionController {
     @Get(':uuid')
     @CanReadMission()
     @ApiOkResponse({
-        description:
-            'Returns the mission with the number and total size of its files. The files themselves are listed by GET /files?missionUUID=…',
+        description: 'Returns the mission',
         type: FlatMissionDto,
     })
     async getMissionById(

@@ -82,10 +82,3 @@ its `datatypes`, `projectCount` and `metadataTypeUuids`; pass those uuids in `me
 name across projects. There is no global `POST /metadata-types` any more.
 
 Clients older than 0.67.0 are rejected with `426 Upgrade Required`, since they still resolve metadata names globally.
-
-## Missions and Their Files
-
-`GET /missions/:uuid` returns the mission like `GET /missions` does: with its project, creator and metadata, plus
-`filesCount` and `size` (the summed size of the files' current versions). It does not list the files, since a mission can
-hold thousands. List them with `GET /files?missionUUID=<uuid>`, which is paged with `take` and `skip` and can be filtered
-by `fileName`. Deleted files are counted neither here nor in `GET /missions`.
