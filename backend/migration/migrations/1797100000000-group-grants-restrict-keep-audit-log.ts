@@ -26,8 +26,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * both grant tables once. Permission checks wait for that time, which grows
  * with the number of grants and audit events.
  */
-export class GroupGrantsRestrictKeepAuditLog1797000000000 implements MigrationInterface {
-    name = 'GroupGrantsRestrictKeepAuditLog1797000000000';
+export class GroupGrantsRestrictKeepAuditLog1797100000000 implements MigrationInterface {
+    name = 'GroupGrantsRestrictKeepAuditLog1797100000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(

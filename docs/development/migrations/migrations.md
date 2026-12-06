@@ -210,9 +210,42 @@ The migration locks `action_trigger` (`ACCESS EXCLUSIVE`) and scans it twice, on
 the constraint. Reads and writes of triggers wait until the migration transaction commits; the table holds one row per
 trigger, so this takes milliseconds even on a large instance. `down` drops the constraint.
 
-### Access Group Deletion (`1797000000000`)
+### Partial Unique Access Constraints (`1797000000000`)
 
-`1797000000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
+`1797000000000-partial-unique-access-constraints.ts` turns three unique constraints into unique indexes that ignore
+soft-deleted rows (`WHERE "deletedAt" IS NULL`), as `unique_access_group_name` already does
+([#2735](https://github.com/leggedrobotics/kleinkram/issues/2735)):
+
+| Table              | Index                                     | Columns                              |
+| ------------------ | ----------------------------------------- | ------------------------------------ |
+| `group_membership` | `no_duplicated_user_in_access_group`      | `("accessGroupUuid", "userUuid")`    |
+| `project_access`   | `no_duplicated_access_groups_per_project` | `("accessGroupUuid", "projectUuid")` |
+| `mission_access`   | `no_duplicated_access_groups_per_mission` | `("accessGroupUuid", "missionUuid")` |
+
+The backend checks for an existing membership or grant through TypeORM, which skips soft-deleted rows. With the full
+constraint, a soft-deleted row passed that check and then made the insert fail, so the user or project could not be
+added again. Soft-deleted rows are kept; the partial index ignores them.
+
+`up` drops each name both as a constraint and as an index (`IF EXISTS`) and creates the partial index, so it ends in
+the same state on every instance, including one where the index was already made partial by hand. Each index is
+rebuilt under an `ACCESS EXCLUSIVE` lock on its table, which blocks permission checks until the migration transaction
+commits. The three tables hold one row per membership or grant, so the rebuild takes milliseconds even on a large
+instance.
+
+`down` restores the full constraints. They would fail on a soft-deleted row that shares its key with another row, so
+`down` hard-deletes those rows first, keeping the live row, or else the most recently deleted one.
+
+::: warning Deploy the backend first
+This migration breaks the project access upsert of older backends: their `ON CONFLICT ("projectUuid",
+"accessGroupUuid")` names no index predicate, so Postgres finds no matching conflict target once the index is partial,
+and `POST /projects/:uuid/access` fails with a 500. The backend that ships with this migration passes
+`WHERE "deletedAt" IS NULL`, which matches both the old full constraint and the new partial index. Deploy that backend
+first, then run the migration, unlike the usual order in the release checklist below.
+:::
+
+### Access Group Deletion (`1797100000000`)
+
+`1797100000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
 when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/issues/2736)):
 
 | Table                              | Before      | After                                  |
@@ -241,6 +274,10 @@ first, while it locks only that table. Then the constraint and view changes take
 `project_access`, `mission_access` and both views, held until the migration transaction commits. Adding the two
 foreign keys scans both grant tables once. Permission checks wait for that time, which on most instances is well
 below a second. The value added with `ALTER TYPE ... ADD VALUE` is not used before the transaction commits.
+
+The `RESTRICT` check on a group delete looks up the group's grants, soft-deleted ones included, so it cannot use the
+partial unique indexes from `1797000000000` and scans `project_access` and `mission_access`. Both hold one row per
+grant, and groups are deleted rarely.
 
 ## Release Checklist
 

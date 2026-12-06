@@ -1,11 +1,14 @@
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { Column, Entity, Index, ManyToOne, Unique } from 'typeorm';
+import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { AccessGroupEntity } from './access-group.entity';
 
-@Unique('no_duplicated_user_in_access_group', ['accessGroup', 'user'])
-// The unique constraint starts with the group, so it does not serve lookups
-// of a user's memberships, which every permission check does.
+@Index('no_duplicated_user_in_access_group', ['accessGroup', 'user'], {
+    where: '"deletedAt" IS NULL',
+    unique: true,
+})
+// The unique index starts with the group, so it does not serve lookups of a
+// user's memberships, which every permission check does.
 @Index('IDX_group_membership_user', ['user'])
 @Entity({ name: 'group_membership' })
 export class GroupMembershipEntity extends BaseEntity {

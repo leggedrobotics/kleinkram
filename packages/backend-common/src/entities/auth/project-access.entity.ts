@@ -1,11 +1,14 @@
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { ProjectEntity } from '@backend-common/entities/project/project.entity';
-import { Column, Entity, ManyToOne, Unique } from 'typeorm';
+import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { AccessGroupEntity } from './access-group.entity';
 
 import { AccessGroupRights } from '@kleinkram/shared';
 
-@Unique('no_duplicated_access_groups_per_project', ['accessGroup', 'project'])
+@Index('no_duplicated_access_groups_per_project', ['accessGroup', 'project'], {
+    where: '"deletedAt" IS NULL',
+    unique: true,
+})
 @Entity({ name: 'project_access' })
 export class ProjectAccessEntity extends BaseEntity {
     @Column({ type: 'enum', enum: AccessGroupRights })
@@ -13,8 +16,8 @@ export class ProjectAccessEntity extends BaseEntity {
 
     @ManyToOne(() => AccessGroupEntity, (group) => group.project_accesses, {
         nullable: false,
-        // not CASCADE: grants go through `deleteAccessGroup`, which keeps a
-        // group with delete rights on every project
+        // grants are removed only by `deleteAccessGroup`, which keeps a group
+        // with delete rights on every project
         onDelete: 'RESTRICT',
     })
     accessGroup?: AccessGroupEntity;
