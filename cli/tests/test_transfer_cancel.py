@@ -36,7 +36,7 @@ from kleinkram.api.file_transfer import download_files
 from kleinkram.api.file_transfer import upload_files
 from kleinkram.cli._progress import run_interruptible
 from kleinkram.cli.app import app
-from kleinkram.errors import TransferCancelledError
+from kleinkram.errors import TransferCanceledError
 from kleinkram.errors import get_transfer_result
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
@@ -247,7 +247,7 @@ def test_b64_md5_matches_hashlib_and_stops_on_cancel(tmp_path: Path) -> None:
 
     cancel_event = threading.Event()
     cancel_event.set()
-    with pytest.raises(TransferCancelledError):
+    with pytest.raises(TransferCanceledError):
         b64_md5(path, cancel_event=cancel_event)
 
 
@@ -259,7 +259,7 @@ def test_download_file_cancel_while_checking_local_copy_leaves_it(tmp_path: Path
 
     def hash_then_ctrl_c(p: Path, cancel_event: threading.Event) -> str:
         cancel_event.set()
-        raise TransferCancelledError("Transfer cancelled by user")
+        raise TransferCanceledError("Transfer canceled by user")
 
     # The pre-download check passes the cancel event through; it is set while hashing.
     monkeypatch.setattr(file_transfer, "b64_md5", hash_then_ctrl_c)
@@ -434,7 +434,7 @@ def test_ctrl_c_inside_a_result_callback_counts_the_file_once(tmp_path: Path, mo
         assert result.total_bytes == 7
 
 
-def test_overwrite_download_cancelled_before_it_starts_keeps_existing_file(tmp_path: Path, monkeypatch) -> None:
+def test_overwrite_download_canceled_before_it_starts_keeps_existing_file(tmp_path: Path, monkeypatch) -> None:
     """Ctrl+C while the download URL is requested must not delete the file being overwritten."""
     path = tmp_path / "a.mcap"
     path.write_bytes(b"old contents")

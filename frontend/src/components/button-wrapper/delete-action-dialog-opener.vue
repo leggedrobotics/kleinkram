@@ -11,7 +11,7 @@
         <slot />
         <q-tooltip v-if="!actionInDeletableState">
             You can only delete actions if they're DONE, FAILED, UNPROCESSABLE
-            or CANCELLED
+            or CANCELED
         </q-tooltip>
     </div>
 </template>

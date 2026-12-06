@@ -65,7 +65,7 @@ const toNumber = (value: Numeric): number => Number(value ?? 0);
  *
  * Only existing files (`deletedAt IS NULL`) count, except for the monthly
  * history, which also counts files deleted after the end of a month. A row
- * reserved for an upload that has not finished or was cancelled is not a
+ * reserved for an upload that has not finished or was canceled is not a
  * stored file and never counts.
  *
  * Admins see everything; everyone else only the files of projects and

@@ -269,7 +269,7 @@ export const resolveLaunchTargets = (
 };
 
 /**
- * Cancelling an action: admins, its creator, or anyone with the template's
+ * Canceling an action: admins, its creator, or anyone with the template's
  * access rights on the mission (CancelActionGuard in the backend).
  */
 export const canCancelAction = (

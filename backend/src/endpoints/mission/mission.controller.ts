@@ -28,7 +28,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import { Request } from 'express';
-import { ParameterUuid as ParameterUID } from '../../validation/parameter-decorators';
+import { ParameterUuid } from '../../validation/parameter-decorators';
 import {
     CanAddMetadata,
     CanCreateInProjectByBody,
@@ -69,7 +69,7 @@ export class MissionController {
         type: FlatMissionDto,
     })
     async updateMissionName(
-        @ParameterUID('uuid') missionUUID: string,
+        @ParameterUuid('uuid') missionUUID: string,
         @Body() body: UpdateMissionNameDto,
     ): Promise<FlatMissionDto> {
         const updatedMission = await this.missionService.updateName(
@@ -110,7 +110,7 @@ export class MissionController {
         type: MissionWithFilesDto,
     })
     async getMissionById(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<MissionWithFilesDto> {
         return this.missionService.findOne(uuid);
     }
@@ -122,7 +122,7 @@ export class MissionController {
         type: [MissionDownloadEntryDto],
     })
     async downloadWithToken(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<MissionDownloadEntryDto[]> {
         return this.missionService.download(uuid);
     }
@@ -134,7 +134,7 @@ export class MissionController {
         type: SuccessResponseDto,
     })
     async moveMission(
-        @ParameterUID('uuid') missionUUID: string,
+        @ParameterUuid('uuid') missionUUID: string,
         @QueryUUID('projectUUID', 'Project UUID') projectUUID: string,
     ): Promise<SuccessResponseDto> {
         await this.missionService.moveMission(missionUUID, projectUUID);
@@ -148,7 +148,7 @@ export class MissionController {
         type: SuccessResponseDto,
     })
     async deleteMission(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<SuccessResponseDto> {
         await this.missionService.deleteMission(uuid);
         return { success: true };
@@ -173,7 +173,7 @@ export class MissionController {
         type: UpdateMissionMetadataDto,
     })
     async updateMetadata(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body() body: UpdateMissionMetadataRequestDto,
     ): Promise<UpdateMissionMetadataDto> {
         const metadata = body.metadata ?? body.tags ?? {};

@@ -701,7 +701,7 @@ function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
         },
     ];
 
-    // Deleting and cancelling need DELETE on the mission
+    // Deleting and canceling need DELETE on the mission
     // (CanDeleteQueueItem in the backend), so hide them otherwise.
     if (
         !canDeleteMission(

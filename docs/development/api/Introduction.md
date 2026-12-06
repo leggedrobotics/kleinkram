@@ -57,6 +57,12 @@ as deprecated aliases. If a request contains both, the canonical field wins.
 | `GET /files` query                          | `metadataByTypeUuid`    | `tags`           |
 | `PUT /projects/:uuid/metadata-types` (body) | `metadataTypeUUIDs`     | `tagTypeUUIDs`   |
 
+## Spelling of "Canceled"
+
+States and causes use the US spelling, as `FileState.CANCELED` and the queue state always did: the action state is
+`CANCELED` and its cause `CANCELED_BY_USER`. Kleinkram 0.68 and older spelled both with a double L. Responses only
+use the new spelling. `GET /actions?states=` still accepts `CANCELLED` and reads it as `CANCELED`.
+
 ## Metadata Fields
 
 Every metadata type (a "metadata field" in the UI) belongs to one project. Names are unique per project, ignoring case;

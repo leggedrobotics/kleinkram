@@ -41,7 +41,7 @@ from kleinkram.config import get_config
 from kleinkram.errors import AccessDenied
 from kleinkram.errors import FileTypeNotSupported
 from kleinkram.errors import InsufficientStorageError
-from kleinkram.errors import TransferCancelledError
+from kleinkram.errors import TransferCanceledError
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
 from kleinkram.models import FileState
@@ -293,7 +293,7 @@ def upload_file(
 
             def boto3_cb(bytes_amount):
                 if cancel_event is not None and cancel_event.is_set():
-                    raise TransferCancelledError("Transfer cancelled by user")
+                    raise TransferCanceledError("Transfer canceled by user")
                 if on_file_progress_cb is not None:
                     on_file_progress_cb(path, bytes_amount)
 
@@ -303,10 +303,10 @@ def upload_file(
         try:
             _s3_upload(path, endpoint=s3_endpoint, credentials=creds, callback=boto3_cb)
         except Exception as e:
-            # Check cancellation first — TransferCancelledError or any other
+            # Check cancellation first — TransferCanceledError or any other
             # exception raised while cancel_event is set means user-requested abort.
             if cancel_event is not None and cancel_event.is_set():
-                logger.info(f"Upload cancelled for {path}")
+                logger.info(f"Upload canceled for {path}")
                 try:
                     _cancel_file_upload(client, creds.file_id, mission_id)
                 except Exception as cancel_e:
@@ -333,16 +333,16 @@ def upload_file(
                 raise
             try:
                 retrier.wait(e)
-            except TransferCancelledError:
+            except TransferCanceledError:
                 return UploadState.CANCELED, 0
             continue
 
         else:
             try:
                 file_hash = b64_md5(path, cancel_event=cancel_event)
-            except TransferCancelledError:
+            except TransferCanceledError:
                 # The bytes are in S3 but unconfirmed; drop them like any other cancel.
-                logger.info(f"Upload cancelled for {path} while hashing")
+                logger.info(f"Upload canceled for {path} while hashing")
                 try:
                     _cancel_file_upload(client, creds.file_id, mission_id)
                 except Exception as cancel_e:
@@ -419,7 +419,7 @@ def _url_download(
                 with open(path, mode) as f:
                     for chunk in response.iter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
                         if cancel_event is not None and cancel_event.is_set():
-                            raise TransferCancelledError("Transfer cancelled by user")
+                            raise TransferCanceledError("Transfer canceled by user")
                         retrier.reset()  # progress was made, so start counting failures again
                         if not chunk:
                             break
@@ -428,7 +428,7 @@ def _url_download(
                         if on_file_progress_cb is not None:
                             on_file_progress_cb(path, len(chunk))
             break  # download complete
-        except TransferCancelledError:
+        except TransferCanceledError:
             raise
         except Exception as e:
             if not retrier.record_failure(e):
@@ -530,7 +530,7 @@ def download_file(
         if file.size == path.stat().st_size:
             try:
                 local_hash = b64_md5(path, cancel_event=cancel_event)
-            except TransferCancelledError:
+            except TransferCanceledError:
                 return DownloadState.CANCELED, 0
             if local_hash != file.hash and not overwrite and file.hash is not None:
                 return DownloadState.SKIPPED_INVALID_HASH, 0
@@ -576,7 +576,7 @@ def download_file(
     except Exception as e:
         # If cancel was requested, treat as cancellation regardless of exception type
         if cancel_event is not None and cancel_event.is_set():
-            logger.info(f"Download cancelled for {path}")
+            logger.info(f"Download canceled for {path}")
             if (not had_prior_bytes or overwrite) and path.exists():
                 try:
                     path.unlink()
@@ -597,10 +597,10 @@ def download_file(
 
     try:
         observed_hash = b64_md5(path, cancel_event=cancel_event)
-    except TransferCancelledError:
+    except TransferCanceledError:
         # The download itself finished, so keep the file: the next run checks
         # its hash and skips it if it is fine.
-        logger.info(f"Download cancelled for {path} while verifying its hash")
+        logger.info(f"Download canceled for {path} while verifying its hash")
         return DownloadState.CANCELED, 0
     if file.hash is not None and observed_hash != file.hash:
         logger.warning(f"HASH MISMATCH: {path} expected={file.hash} observed={observed_hash}")
@@ -772,14 +772,14 @@ def _resolve_upload_future(
         on_overall_progress_cb()
 
 
-def _wait_for_cancelled_workers(futures: Dict[Future, object]) -> None:
+def _wait_for_canceled_workers(futures: Dict[Future, object]) -> None:
     """After Ctrl+C, wait until the running workers have seen the cancel event.
 
     They stop at their next chunk or callback, cancel unconfirmed uploads and
     remove partial downloads, so their final state is known before the summary
     is built. A second Ctrl+C stops waiting.
     """
-    # Futures that `shutdown(cancel_futures=True)` cancelled never count as
+    # Futures that `shutdown(cancel_futures=True)` canceled never count as
     # done for `wait()` on older Pythons, so only wait for the running ones.
     running = [f for f in futures if not f.cancelled()]
     try:
@@ -847,17 +847,17 @@ def upload_files(
             )
 
     except KeyboardInterrupt:
-        logger.info("Upload interrupted by user, cancelling...")
+        logger.info("Upload interrupted by user, canceling...")
         interrupted = True
         cancel_event.set()
         executor.shutdown(wait=False, cancel_futures=True)
-        _wait_for_cancelled_workers(futures)
+        _wait_for_canceled_workers(futures)
     except BaseException:
         # any other error, e.g. from a callback: stop the transfers as Ctrl+C
         # does, so none of them keeps running after this call has failed
         cancel_event.set()
         executor.shutdown(wait=False, cancel_futures=True)
-        _wait_for_cancelled_workers(futures)
+        _wait_for_canceled_workers(futures)
         raise
     else:
         executor.shutdown(wait=True)
@@ -914,7 +914,7 @@ def _download_mcap_slice(
 
     def check_cancel() -> None:
         if cancel_event is not None and cancel_event.is_set():
-            raise TransferCancelledError("Transfer cancelled by user")
+            raise TransferCanceledError("Transfer canceled by user")
 
     def on_start(total: int) -> None:
         check_cancel()
@@ -941,7 +941,7 @@ def _download_mcap_slice(
         )
     except Exception as e:
         if cancel_event is not None and cancel_event.is_set():
-            logger.info(f"Partial download cancelled for {path}")
+            logger.info(f"Partial download canceled for {path}")
             return DownloadState.CANCELED, 0
         logger.error(f"Error during partial download of {path}: {e}")
         raise
@@ -1068,17 +1068,17 @@ def download_files(
             )
 
     except KeyboardInterrupt:
-        logger.info("Download interrupted by user, cancelling...")
+        logger.info("Download interrupted by user, canceling...")
         interrupted = True
         cancel_event.set()
         executor.shutdown(wait=False, cancel_futures=True)
-        _wait_for_cancelled_workers(futures)
+        _wait_for_canceled_workers(futures)
     except BaseException:
         # any other error, e.g. from a callback: stop the transfers as Ctrl+C
         # does, so none of them keeps running after this call has failed
         cancel_event.set()
         executor.shutdown(wait=False, cancel_futures=True)
-        _wait_for_cancelled_workers(futures)
+        _wait_for_canceled_workers(futures)
         raise
     else:
         executor.shutdown(wait=True)

@@ -392,7 +392,7 @@ export class DeleteActionGuard extends BaseActionModificationGuard {
 
         if (!isTerminalActionState(action.state)) {
             throw new BadRequestException(
-                "can't delete action unless its DONE, FAILED, UNPROCESSABLE or CANCELLED",
+                "can't delete action unless its DONE, FAILED, UNPROCESSABLE or CANCELED",
             );
         }
         if (action.creator.uuid === user.uuid) {

@@ -260,7 +260,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
     /**
      * Stops a running action by removing it from the specific worker queue
      *
-     * @param actorUuid the user who cancelled it, recorded in its history
+     * @param actorUuid the user who canceled it, recorded in its history
      */
     async stopAction(actionRunId: string, actorUuid?: string): Promise<void> {
         let actionIdentifier: string | undefined;
@@ -278,8 +278,8 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                     throw new Error('No worker found for this action');
 
                 await transitionAction(manager, action.uuid, {
-                    state: ActionState.CANCELLED,
-                    cause: { code: ActionStateCause.CANCELLED_BY_USER },
+                    state: ActionState.CANCELED,
+                    cause: { code: ActionStateCause.CANCELED_BY_USER },
                     actorUuid,
                 });
                 actionIdentifier = action.worker.identifier;

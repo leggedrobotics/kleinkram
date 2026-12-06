@@ -59,7 +59,7 @@ To persist data beyond the lifetime of the action, Kleinkram provides two approa
 
 When the action's container has stopped, Kleinkram packs the `/out` directory into a single `<execution-id>.tar.gz`
 archive and stores it with the execution. This happens whether the action succeeded or failed, but not when the
-execution was cancelled. Inside the archive, the files are in an `out/` directory. Download the archive from the
+execution was canceled. Inside the archive, the files are in an `out/` directory. Download the archive from the
 execution page, with `klein execution download <EXECUTION_ID>` (`--extract` unpacks it), or with
 `kleinkram.download_artifact()`. Artifacts are deleted after 90 days.
 
@@ -92,21 +92,21 @@ Actions have certain limitations to for resource management, scheduling, and sec
 
 Every finished action carries two independent pieces of information.
 
-| Field        | Answers                         | Values                                         |
-| ------------ | ------------------------------- | ---------------------------------------------- |
-| **State**    | Did the run reach the end?      | `DONE`, `FAILED`, `CANCELLED`, `UNPROCESSABLE` |
-| **Severity** | What did it find along the way? | `OK`, `WARNING`, `ERROR`                       |
+| Field        | Answers                         | Values                                        |
+| ------------ | ------------------------------- | --------------------------------------------- |
+| **State**    | Did the run reach the end?      | `DONE`, `FAILED`, `CANCELED`, `UNPROCESSABLE` |
+| **Severity** | What did it find along the way? | `OK`, `WARNING`, `ERROR`                      |
 
 Keeping these apart matters: an action that completes its work and finds three bags with a missing `/tf` topic did not
 fail. It is `DONE` with severity `WARNING`, and Kleinkram shows it as such, in amber rather than red or green.
 
-| State       | Severity  | Shown as                  | Means                                                  |
-| ----------- | --------- | ------------------------- | ------------------------------------------------------ |
-| `DONE`      | `OK`      | green "DONE"              | Exited 0, reported nothing.                            |
-| `DONE`      | `WARNING` | amber "DONE · N findings" | Exited 0, reported warnings.                           |
-| `DONE`      | `ERROR`   | red "DONE · N findings"   | Exited 0, but reported an error — a swallowed failure. |
-| `FAILED`    | `ERROR`   | red "FAILED"              | Exited non-zero.                                       |
-| `CANCELLED` | `OK`      | grey "CANCELLED"          | Someone stopped the run.                               |
+| State      | Severity  | Shown as                  | Means                                                  |
+| ---------- | --------- | ------------------------- | ------------------------------------------------------ |
+| `DONE`     | `OK`      | green "DONE"              | Exited 0, reported nothing.                            |
+| `DONE`     | `WARNING` | amber "DONE · N findings" | Exited 0, reported warnings.                           |
+| `DONE`     | `ERROR`   | red "DONE · N findings"   | Exited 0, but reported an error — a swallowed failure. |
+| `FAILED`   | `ERROR`   | red "FAILED"              | Exited non-zero.                                       |
+| `CANCELED` | `OK`      | grey "CANCELED"           | Someone stopped the run.                               |
 
 #### Raising Warnings
 
@@ -243,7 +243,7 @@ klein execution diagnostics <execution-id>
 
 Every change of state is recorded with a timestamp and a reason. The **State History** on the action detail page shows
 them in order, for example _Submitted by Jane Doe_, _Pulling the image and starting the container_, _The action
-container is running_, _Cancelled by John Doe_. The API returns the same list from `GET /actions/{uuid}/state-history`.
+container is running_, _Canceled by John Doe_. The API returns the same list from `GET /actions/{uuid}/state-history`.
 
 Next to the human-readable `stateCause`, the API returns a stable `stateCauseCode`. Match on the code rather than the
 text, which may be reworded:
@@ -274,7 +274,7 @@ text, which may be reworded:
 | `INTERNAL_ERROR`            | `FAILED`        | `SYSTEM`  | Any other error; the message is the original error text.          |
 | `NO_WORKER_AVAILABLE`       | `UNPROCESSABLE` | `SYSTEM`  | No worker has the hardware the template asks for.                 |
 | `QUEUE_ERROR`               | `UNPROCESSABLE` | `SYSTEM`  | The action could not be queued.                                   |
-| `CANCELLED_BY_USER`         | `CANCELLED`     |           | Someone cancelled the action; the history says who.               |
+| `CANCELED_BY_USER`          | `CANCELED`      |           | Someone canceled the action; the history says who.                |
 
 New codes are added over time. Treat the code as an open set: if your client does not know a code, show `stateCause`.
 Actions from before codes existed may have no code.

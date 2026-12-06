@@ -82,7 +82,7 @@ import {
 } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import logger from '../../logger';
-import { ParameterUuid as ParameterUID } from '../../validation/parameter-decorators';
+import { ParameterUuid } from '../../validation/parameter-decorators';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     AdminOnly,
@@ -171,7 +171,7 @@ export class FileController {
         type: DownloadResponseDto,
     })
     async download(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @QueryBoolean(
             'expires',
             'Whether the download link should stay valid for on week (false) or 4h (true)',
@@ -209,7 +209,7 @@ export class FileController {
         type: ActionSubmitResponseDto,
     })
     async recover(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @AddUser() auth: AuthHeader,
     ): Promise<ActionSubmitResponseDto> {
         const actionUUID = await this.fileLifecycleService.recoverMcap(
@@ -226,7 +226,7 @@ export class FileController {
         type: FileDto,
     })
     async update(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body() dto: UpdateFile,
         @AddUser() auth: AuthHeader,
     ): Promise<FileDto> {
@@ -337,7 +337,7 @@ export class FileController {
     @CanDeleteFile()
     @OutputDto(DeleteFileResponseDto)
     async deleteFile(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @AddUser() auth: AuthHeader,
     ): Promise<DeleteFileResponseDto> {
         await this.fileLifecycleService.deleteFile(
@@ -493,8 +493,8 @@ export class FileController {
         type: FileVersionResponseDto,
     })
     async restoreVersion(
-        @ParameterUID('uuid') uuid: string,
-        @ParameterUID('versionUuid') versionUuid: string,
+        @ParameterUuid('uuid') uuid: string,
+        @ParameterUuid('versionUuid') versionUuid: string,
         @AddUser() auth: AuthHeader,
     ): Promise<FileVersionResponseDto> {
         await this.fileVersionService.restore(
@@ -513,8 +513,8 @@ export class FileController {
         type: FileVersionResponseDto,
     })
     async keepVersion(
-        @ParameterUID('uuid') uuid: string,
-        @ParameterUID('versionUuid') versionUuid: string,
+        @ParameterUuid('uuid') uuid: string,
+        @ParameterUuid('versionUuid') versionUuid: string,
         @Body() body: KeepFileVersionDto,
     ): Promise<FileVersionResponseDto> {
         await this.fileVersionService.setKeepForever(
@@ -532,8 +532,8 @@ export class FileController {
         type: FileVersionResponseDto,
     })
     async deleteVersion(
-        @ParameterUID('uuid') uuid: string,
-        @ParameterUID('versionUuid') versionUuid: string,
+        @ParameterUuid('uuid') uuid: string,
+        @ParameterUuid('versionUuid') versionUuid: string,
         @AddUser() auth: AuthHeader,
     ): Promise<FileVersionResponseDto> {
         await this.fileVersionService.delete(
@@ -552,7 +552,7 @@ export class FileController {
         type: FileEventsDto,
     })
     async getEvents(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @AddUser() auth: AuthHeader,
     ): Promise<FileEventsDto> {
         return this.fileQueryService.getFileEvents(
@@ -581,7 +581,7 @@ export class FileController {
         type: FoxgloveLinkResponseDto,
     })
     async getFoxgloveLink(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @AddUser() auth: AuthHeader,
     ): Promise<{ url: string }> {
         const url = await this.foxgloveService.generateFoxgloveUrl(
@@ -714,7 +714,7 @@ export class FileController {
     })
     async deleteQueueItem(
         @BodyUUID('missionUUID', 'Mission UUID') missionUUID: string,
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<DeleteMissionResponseDto> {
         return this.queueService.delete(missionUUID, uuid);
     }
@@ -725,7 +725,7 @@ export class FileController {
         type: CancelProcessingResponseDto,
     })
     async cancelProcessing(
-        @ParameterUID('uuid') queueUUID: string,
+        @ParameterUuid('uuid') queueUUID: string,
         @BodyUUID('missionUUID', 'Mission UUID of Queue') missionUUID: string,
     ): Promise<CancelProcessingResponseDto> {
         return this.queueService.cancelProcessing(queueUUID, missionUUID);
@@ -737,7 +737,7 @@ export class FileController {
         type: StopJobResponseDto,
     })
     async stopJob(
-        @ParameterUID('uuid') queueUUID: string,
+        @ParameterUuid('uuid') queueUUID: string,
     ): Promise<StopJobResponseDto> {
         await this.queueService.stopJob(queueUUID);
         return { success: true };
@@ -750,7 +750,7 @@ export class FileController {
         type: FileWithTopicDto,
     })
     async getFileById(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<FileWithTopicDto> {
         const file = await this.fileQueryService.findOne(uuid);
         return plainToInstance(FileWithTopicDto, file, {

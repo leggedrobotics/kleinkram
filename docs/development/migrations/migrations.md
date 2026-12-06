@@ -172,6 +172,24 @@ drop takes an `ACCESS EXCLUSIVE` lock on the view that is held until the migrati
 for running queries that read the view (every mission permission check and listing does), and new ones wait behind
 it. Run it when no long listing query is running; on an idle instance the lock is held for milliseconds.
 
+### Canceled Action State (`1796800000000`)
+
+`1796800000000-rename-cancelled-action-state.ts` renames the value `CANCELLED` to `CANCELED` in `action_state_enum`
+and `action_state_transition_state_enum` with `ALTER TYPE ... RENAME VALUE`, and rewrites the cause code
+`CANCELLED_BY_USER` to `CANCELED_BY_USER` in `action.state_cause_code` and `action_state_transition."causeCode"`. `down`
+does the reverse.
+
+- `RENAME VALUE` changes only the catalog entry of the value. No table is rewritten and its run time does not depend
+  on the number of actions. Rows, indexes and views keep pointing at the same value.
+- Each rename is skipped when the old value is missing (`RENAME VALUE` fails then), so the migration also runs where
+  the value was renamed by hand.
+- The cause codes are plain `varchar` columns without an index, so each `UPDATE` scans `action` and
+  `action_state_transition` once and takes row locks on the canceled rows only. Reads are not blocked. On an instance
+  with millions of state transitions, expect seconds rather than milliseconds.
+- The rename is not compatible with the backend and queue consumer that are still running: they write `CANCELLED`,
+  which the enum no longer accepts, so canceling an action fails between `migration:run` and the deploy of the new
+  services. Run the migration right before the deploy.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

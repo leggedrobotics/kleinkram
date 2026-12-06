@@ -205,7 +205,7 @@ latest state and cause so that lists can filter without a join.
 | `message`     | `text`                                 | Nullable     | The raw message if there is one, otherwise the text at write time. Shown only for codes the reader does not know; never parsed. |
 | `action`      | [ActionEntity](#actionentity-action)   | FK, Not Null |                                                                                                                                 |
 | `actionUuid`  | `uuid`                                 | Not Null     |                                                                                                                                 |
-| `actor`       | [UserEntity](#userentity-user) \| null | FK, Nullable | Who caused the change, e.g. who cancelled. Kept when the user is not.                                                           |
+| `actor`       | [UserEntity](#userentity-user) \| null | FK, Nullable | Who caused the change, e.g. who canceled. Kept when the user is not.                                                            |
 | `actorUuid`   | `uuid`                                 | Nullable     |                                                                                                                                 |
 
 ---

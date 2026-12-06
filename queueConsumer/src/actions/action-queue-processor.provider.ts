@@ -233,12 +233,12 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
                 return;
             }
 
-            // A cancelled action also ends up here, as the error that
-            // stopped it; it stays cancelled.
+            // A canceled action also ends up here, as the error that
+            // stopped it; it stays canceled.
             await transitionAction(this.actionRepository.manager, action.uuid, {
                 state: ActionState.FAILED,
                 cause: stateCauseOfError(error),
-                unlessIn: [ActionState.CANCELLED],
+                unlessIn: [ActionState.CANCELED],
                 set: {
                     severity: ActionSeverity.ERROR,
                     // Before a container ran there was nothing to upload, and
@@ -263,7 +263,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
      */
     private async markJobAsCompleted(job: Job<SubmittedAction>): Promise<void> {
         // update the state of the action in the database
-        // the action may already be gone: a cancelled action reaches a
+        // the action may already be gone: a canceled action reaches a
         // terminal state before this hook runs and the user is free to delete
         // it right away, so a missing row is expected and not an error
         const action = await this.actionRepository.findOne({
@@ -283,7 +283,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
             );
         }
 
-        // keep a state that is already final (e.g. FAILED or CANCELLED);
+        // keep a state that is already final (e.g. FAILED or CANCELED);
         // only a non-terminal action is promoted to DONE
         await transitionAction(this.actionRepository.manager, action.uuid, {
             state: ActionState.DONE,

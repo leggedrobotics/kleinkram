@@ -151,7 +151,7 @@ interface MessageBatcher {
  */
 function createMessageBatcher(
     commit: (batch: TimedMessage[]) => void,
-    isCancelled: () => boolean,
+    isCanceled: () => boolean,
 ): MessageBatcher {
     const pending: TimedMessage[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -163,9 +163,9 @@ function createMessageBatcher(
 
     const flush = (): void => {
         clear();
-        // A flush that was scheduled before the topic got cancelled must
+        // A flush that was scheduled before the topic got canceled must
         // not write into the preview of the load that replaced it.
-        if (isCancelled() || pending.length === 0) return;
+        if (isCanceled() || pending.length === 0) return;
         commit(pending.splice(0));
     };
 
