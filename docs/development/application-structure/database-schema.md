@@ -11,6 +11,7 @@ Defined in: `auth/access-group.entity.ts`
 | Index Definition                                                                                |
 | :---------------------------------------------------------------------------------------------- |
 | `@Index('unique_access_group_name', ['name'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('IDX_access_group_type', ['type'])`                                                     |
 
 ### Columns
 
@@ -354,6 +355,8 @@ Defined in: `file/file.entity.ts`
 | :----------------------------------------------------------------------------------------------------------------- |
 | `@Index('IDX_cff24fb6f37558b50778134d28', ['mission'])`                                                            |
 | `@Index('unique_file_name_per_mission', ['filename', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('IDX_file_entity_active_mission_updated', ['mission', 'updatedAt'], { where: '"deletedAt" IS NULL', })`    |
+| `@Index('IDX_file_entity_active_updated', ['updatedAt', 'mission'], { where: '"deletedAt" IS NULL', })`            |
 
 ### Columns
 
@@ -452,6 +455,12 @@ Defined in: `file/file-version.entity.ts`
 <h2 id="groupmembershipentity-group_membership">GroupMembershipEntity (group_membership)</h2>
 
 Defined in: `auth/group-membership.entity.ts`
+
+### Indices
+
+| Index Definition                                |
+| :---------------------------------------------- |
+| `@Index('IDX_group_membership_user', ['user'])` |
 
 ### Columns
 
@@ -558,6 +567,7 @@ Defined in: `mission/mission.entity.ts`
 | Index Definition                                                                                                  |
 | :---------------------------------------------------------------------------------------------------------------- |
 | `@Index('unique_mission_name_per_project', ['name', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('IDX_6d71c0142267fbeaba6cae0e5d', ['project'])`                                                           |
 
 ### Columns
 

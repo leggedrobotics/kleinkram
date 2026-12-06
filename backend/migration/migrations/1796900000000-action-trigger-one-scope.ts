@@ -19,8 +19,8 @@ interface OffendingTrigger {
  * Takes an ACCESS EXCLUSIVE lock on `action_trigger` and scans it once, so
  * reads and writes of triggers wait until the migration transaction commits.
  */
-export class ActionTriggerOneScope1796800000000 implements MigrationInterface {
-    name = 'ActionTriggerOneScope1796800000000';
+export class ActionTriggerOneScope1796900000000 implements MigrationInterface {
+    name = 'ActionTriggerOneScope1796900000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         // taken before the check, so no row breaking the rule can be written
