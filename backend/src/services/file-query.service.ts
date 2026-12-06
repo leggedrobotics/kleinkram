@@ -538,9 +538,9 @@ export class FileQueryService {
             },
         });
 
-        // Joining the topics as well would multiply the rows by own × parent
-        // × derived topics: a bag and the mcap converted from it point at each
-        // other, so such a file gets about topics³ rows.
+        // A query of their own keeps the topics at one row each, although the
+        // file, its parent and its derived files all bring theirs and a bag and
+        // the mcap converted from it are each other's parent and derived file.
         const topicVersions = [
             file.activeVersion,
             file.parent?.activeVersion,

@@ -149,6 +149,8 @@ pytest cli/tests --run-e2e -v --tb=short
 A comment says why the code is the way it is, where the code cannot say it itself. Rules:
 
 - Do not restate what the code does. Rename or restructure the code instead.
+- Explain why the code is written this way, not what would go wrong if it were written another way. Write "a query of
+  its own keeps the topics at one row each", not "a join would multiply the rows".
 - Do not tell the history of the code: no "used to", "was removed", "now", "no longer", and no account of the bug,
   CI failure or review that led to the change. That belongs in the commit message and the Pull Request description.
 - Do not refer to Pull Requests, issues, CI runs or reviewers from a comment, except for a link to an open issue that
