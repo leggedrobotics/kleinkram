@@ -172,6 +172,22 @@ drop takes an `ACCESS EXCLUSIVE` lock on the view that is held until the migrati
 for running queries that read the view (every mission permission check and listing does), and new ones wait behind
 it. Run it when no long listing query is running; on an idle instance the lock is held for milliseconds.
 
+### Action Trigger Scope (`1796800000000`)
+
+`1796800000000-action-trigger-one-scope.ts` adds `CHK_action_trigger_one_scope`
+(`num_nonnulls("missionUuid", "projectUuid") = 1`): every row of `action_trigger` belongs to exactly one mission or one
+project ([#2737](https://github.com/leggedrobotics/kleinkram/issues/2737)). Mission triggers are created through the API
+with only `missionUuid`; the automatic MCAP recovery trigger of a project has only `projectUuid`. A row with neither has
+no scope that dispatch or the access guards can resolve, and a row with both is ambiguous.
+
+On the RSL instance every row already follows the rule. If an instance has rows that break it (soft-deleted rows
+included), the migration changes nothing and fails with a message that lists each offending trigger UUID and which
+columns are set. Set exactly one of the two columns on each of them, or delete them, then run the migrations again.
+
+The migration locks `action_trigger` (`ACCESS EXCLUSIVE`) and scans it twice, once for the check and once to validate
+the constraint. Reads and writes of triggers wait until the migration transaction commits; the table holds one row per
+trigger, so this takes milliseconds even on a large instance. `down` drops the constraint.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

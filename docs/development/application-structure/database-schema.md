@@ -246,6 +246,16 @@ Defined in: `action/action-template.entity.ts`
 
 Defined in: `action/action-trigger.entity.ts`
 
+A trigger belongs either to one mission or to a whole project, never to both
+or neither: dispatch and the access guards resolve its scope from that one
+column.
+
+### Check Constraints
+
+| Check Definition                                                                           |
+| :----------------------------------------------------------------------------------------- |
+| `@Check('CHK_action_trigger_one_scope', 'num_nonnulls("missionUuid", "projectUuid") = 1')` |
+
 ### Columns
 
 | Column         | Type                                                          | Constraints  | Description |
