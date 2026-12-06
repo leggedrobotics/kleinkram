@@ -1765,12 +1765,14 @@ describe('Verify Access Groups Internal User Access - CRUD and Admin', () => {
         await eventRepo.save([
             eventRepo.create({
                 accessGroup: { uuid: groupUuid },
+                groupName: 'audit_names_group',
                 actor: { uuid: creator.uuid },
                 type: AccessGroupEventType.UPDATE_PROJECT_ACCESS,
                 details: { projectUuid, rights: AccessGroupRights.DELETE },
             }),
             eventRepo.create({
                 accessGroup: { uuid: groupUuid },
+                groupName: 'audit_names_group',
                 actor: { uuid: creator.uuid },
                 type: AccessGroupEventType.PROMOTE_USER,
                 details: {
@@ -1781,6 +1783,7 @@ describe('Verify Access Groups Internal User Access - CRUD and Admin', () => {
             }),
             eventRepo.create({
                 accessGroup: { uuid: groupUuid },
+                groupName: 'audit_names_group',
                 actor: { uuid: creator.uuid },
                 type: AccessGroupEventType.REMOVE_USER,
                 details: { userUuids: [member.uuid] },

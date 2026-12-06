@@ -194,6 +194,34 @@ Each plain `CREATE INDEX` blocks writes to its table while it builds. On a copy 
 `file_entity."updatedAt"` is now indexed, updates of a file row can no longer be HOT updates; every index on
 `file_entity` is written on each update.
 
+### Access Group Deletion (`1796900000000`)
+
+`1796900000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
+when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/issues/2736)):
+
+| Table                              | Before      | After                                  |
+| ---------------------------------- | ----------- | -------------------------------------- |
+| `project_access`, `mission_access` | `NO ACTION` | `RESTRICT`                             |
+| `group_membership`                 | `CASCADE`   | `CASCADE` (unchanged)                  |
+| `access_group_event`               | `CASCADE`   | no foreign key, new column `groupName` |
+
+It also adds the event type `DELETE_GROUP` and recreates `project_access_view_entity` and `mission_access_view_entity`
+so that grants of soft-deleted groups give no access.
+
+- `groupName` is backfilled from `access_group`, including soft-deleted groups. Events whose group no longer exists
+  (possible only where the foreign key was dropped by hand) get the group's UUID as name. Events of groups deleted
+  before this migration were removed by the old `CASCADE` and cannot be recovered.
+- Every step uses `IF EXISTS`/`IF NOT EXISTS` or fixed constraint names, so it ends in the same state on an instance
+  where a step was done by hand.
+- `down` restores the old constraints. It has to delete the events of groups that no longer exist and all
+  `DELETE_GROUP` events, since the cascading foreign key cannot point to them.
+
+Cost: the backfill rewrites every row of `access_group_event` (about 0.5 s per 100,000 events on a laptop) and runs
+first, while it locks only that table. Then the constraint and view changes take `ACCESS EXCLUSIVE` locks on
+`project_access`, `mission_access` and both views, held until the migration transaction commits. Adding the two
+foreign keys scans both grant tables once. Permission checks wait for that time, which on most instances is well
+below a second. The value added with `ALTER TYPE ... ADD VALUE` is not used before the transaction commits.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

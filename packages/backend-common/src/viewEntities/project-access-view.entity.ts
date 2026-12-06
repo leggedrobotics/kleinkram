@@ -11,7 +11,9 @@ import { ViewColumn, ViewEntity } from 'typeorm';
  *    rights are always READ, regardless of what is stored on the row.
  *
  * Grants past their `expirationDate` give no rights (the public group's
- * grant cannot have one).
+ * grant cannot have one), and neither do grants of a soft-deleted group: the
+ * config sync soft-deletes stale affiliation groups and keeps their grants,
+ * so they return if the group comes back into the config.
  */
 @ViewEntity({
     expression: `
@@ -25,7 +27,7 @@ import { ViewColumn, ViewEntity } from 'typeorm';
                 "memberships"."userUuid" AS "useruuid",
                 "projectAccesses"."rights" AS "rights"
             FROM "project_access" "projectAccesses"
-            INNER JOIN "access_group" "accessGroup" ON "accessGroup"."uuid" = "projectAccesses"."accessGroupUuid"
+            INNER JOIN "access_group" "accessGroup" ON "accessGroup"."uuid" = "projectAccesses"."accessGroupUuid" AND "accessGroup"."deletedAt" IS NULL
             INNER JOIN "group_membership" "memberships" ON "memberships"."accessGroupUuid" = "accessGroup"."uuid" AND ("memberships"."expirationDate" IS NULL OR "memberships"."expirationDate" > NOW())
             WHERE "projectAccesses"."expirationDate" IS NULL OR "projectAccesses"."expirationDate" > NOW()
             UNION ALL

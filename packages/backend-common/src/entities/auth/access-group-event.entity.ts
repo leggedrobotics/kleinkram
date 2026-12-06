@@ -32,10 +32,18 @@ export class AccessGroupEventEntity {
     @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
     actor?: UserEntity;
 
+    /**
+     * Without a foreign key, so the log outlives the group. The relation
+     * loads as `null` once the group is deleted.
+     */
     @ManyToOne(() => AccessGroupEntity, {
         nullable: false,
-        onDelete: 'CASCADE',
+        createForeignKeyConstraints: false,
     })
     @Index()
     accessGroup!: AccessGroupEntity;
+
+    /** The group's name when the event was written. */
+    @Column()
+    groupName!: string;
 }
