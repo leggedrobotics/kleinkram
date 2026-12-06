@@ -16,6 +16,7 @@ import {
 } from '@kleinkram/api-dto';
 import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import {
     isConfirmed,
     resolveFileUuid,
@@ -25,6 +26,7 @@ import { resolveUploadedFileUuid } from '@kleinkram/backend-common/entities/file
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
+import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import {
     DataType,
@@ -527,26 +529,39 @@ export class FileQueryService {
                     project: true,
                 },
 
-                activeVersion: {
-                    topics: true,
-                },
+                activeVersion: true,
                 versions: { author: true },
                 creator: true,
                 categories: true,
-
-                parent: {
-                    activeVersion: {
-                        topics: true,
-                    },
-                },
-
-                derivedFiles: {
-                    activeVersion: {
-                        topics: true,
-                    },
-                },
+                parent: { activeVersion: true },
+                derivedFiles: { activeVersion: true },
             },
         });
+
+        // Joining the topics as well would multiply the rows by own × parent
+        // × derived topics: a bag and the mcap converted from it point at each
+        // other, so such a file gets about topics³ rows.
+        const topicVersions = [
+            file.activeVersion,
+            file.parent?.activeVersion,
+            ...(file.derivedFiles ?? []).map(
+                (derived) => derived.activeVersion,
+            ),
+        ].filter((version): version is FileVersionEntity => version != null);
+        const topics = await this.fileRepository.manager
+            .getRepository(TopicEntity)
+            .find({
+                where: {
+                    fileVersionUuid: In(
+                        topicVersions.map((version) => version.uuid),
+                    ),
+                },
+            });
+        for (const version of topicVersions) {
+            version.topics = topics.filter(
+                (topic) => topic.fileVersionUuid === version.uuid,
+            );
+        }
 
         // Newest first. One that is still uploading is not a version of the
         // file yet.
