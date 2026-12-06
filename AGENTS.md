@@ -160,15 +160,6 @@ A comment says why the code is the way it is, where the code cannot say it itsel
 Write American English everywhere: identifiers, enum values, API fields, user-facing text, comments, docs and test
 names. It is the convention of the open-source and tech world and of the libraries Kleinkram builds on.
 
-- `canceled`, `canceling`, `cancelable` (but `cancellation`), `color`, `behavior`, `honor`, `favor`, `center`, `meter`,
-  `gray`, `artifact`, `defense`, `modeled`, `traveled`, and `-ize` / `-yze` (`normalize`, `recognize`, `analyze`), not
-  the British forms.
-- Keep names that a library, a standard or an older client defines: `aria-labelledby`, Python's
-  `Future.cancelled()`, GitHub Actions' `cancelled()`, Quasar's `grey-*` colors, and the old `CANCELLED` action state
-  that the API still accepts on input. Migrations that already ran stay as they are.
-- Renaming a stored or returned value (an enum value, a JSON field) needs a migration and a way for old clients to keep
-  working. See the canceled action state (`1796800000000`) and `docs/development/api/Introduction.md`.
-
 ## 📚 Documentation Reference
 
 - **General Setup**: [docs/development/getting-started.md](docs/development/getting-started.md)
