@@ -522,6 +522,8 @@ export class FileQueryService {
             where: {
                 uuid: await resolveFileUuid(this.fileRepository.manager, uuid),
             },
+            // keeps the topics of a file, its parent and derived files at one row each
+            relationLoadStrategy: 'query',
             relations: {
                 mission: {
                     project: true,
