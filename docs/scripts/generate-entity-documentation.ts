@@ -206,6 +206,13 @@ function getIndices(entity: ClassDeclaration): string[] {
     return indices;
 }
 
+function getChecks(entity: ClassDeclaration): string[] {
+    return entity
+        .getDecorators()
+        .filter((d) => d.getName() === 'Check')
+        .map((dec) => `\`@Check(${decoratorArguments(dec)})\``);
+}
+
 // Helper to slugify anchor links (simple version matching VitePress/GitHub)
 function slugify(text: string): string {
     return text
@@ -292,6 +299,17 @@ function generateMarkdown(entities: ClassDeclaration[]): string {
             md += `| :--- |\n`;
             for (const index of indices) {
                 md += `| ${index} |\n`;
+            }
+            md += `\n`;
+        }
+
+        const checks = getChecks(entity);
+        if (checks.length > 0) {
+            md += `### Check Constraints\n\n`;
+            md += `| Check Definition |\n`;
+            md += `| :--- |\n`;
+            for (const check of checks) {
+                md += `| ${check} |\n`;
             }
             md += `\n`;
         }

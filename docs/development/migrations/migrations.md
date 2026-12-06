@@ -194,9 +194,25 @@ Each plain `CREATE INDEX` blocks writes to its table while it builds. On a copy 
 `file_entity."updatedAt"` is now indexed, updates of a file row can no longer be HOT updates; every index on
 `file_entity` is written on each update.
 
-### Access Group Deletion (`1796900000000`)
+### Action Trigger Scope (`1796900000000`)
 
-`1796900000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
+`1796900000000-action-trigger-one-scope.ts` adds `CHK_action_trigger_one_scope`
+(`num_nonnulls("missionUuid", "projectUuid") = 1`): every row of `action_trigger` belongs to exactly one mission or one
+project ([#2737](https://github.com/leggedrobotics/kleinkram/issues/2737)). Mission triggers are created through the API
+with only `missionUuid`; the automatic MCAP recovery trigger of a project has only `projectUuid`. A row with neither has
+no scope that dispatch or the access guards can resolve, and a row with both is ambiguous.
+
+On the RSL instance every row already follows the rule. If an instance has rows that break it (soft-deleted rows
+included), the migration changes nothing and fails with a message that lists each offending trigger UUID and which
+columns are set. Set exactly one of the two columns on each of them, or delete them, then run the migrations again.
+
+The migration locks `action_trigger` (`ACCESS EXCLUSIVE`) and scans it twice, once for the check and once to validate
+the constraint. Reads and writes of triggers wait until the migration transaction commits; the table holds one row per
+trigger, so this takes milliseconds even on a large instance. `down` drops the constraint.
+
+### Access Group Deletion (`1797000000000`)
+
+`1797000000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
 when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/issues/2736)):
 
 | Table                              | Before      | After                                  |
