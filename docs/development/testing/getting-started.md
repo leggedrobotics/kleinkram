@@ -19,8 +19,10 @@ Every Pull Request is validated by GitHub Actions. The following checks must pas
 | CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ --run-e2e -v --tb=short`                                                                        |
 | Migrations                    | `check-migrations.yml` | `./backend`       | `pnpm run migration:check`                                                                                     |
 
-`pnpm verify` runs the `eslint.yml` checks above except the frontend build, plus both docs drift checks
-(`.github/scripts/check_docs_drift.py`), in one go. It needs `pre-commit` installed.
+`pnpm verify` runs the `eslint.yml` checks above except the frontend build, plus the docs drift checks
+(`.github/scripts/check_docs_drift.py`), in one go. It needs `pre-commit` installed. The `cli` docs check runs only when
+the `kleinkram` package can be imported from `cli/.venv` or `python3`; otherwise `pnpm verify` prints a warning, skips it
+and can still pass. Install the CLI with `pip install -e cli` to include it.
 
 The CLI tests run on Python 3.14 for PRs to `dev`, and on every supported version (3.10 to 3.14) for PRs to `main`.
 

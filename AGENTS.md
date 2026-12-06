@@ -31,6 +31,10 @@ pytest cli/tests   # when you touched cli/
 plus the tests for the area you changed: backend (see Testing) or `pnpm --filter ./queueConsumer test`. Format with `pnpm run prettier` and `black .`, and fix
 lint with `pnpm run eslint`. Do not call a task done on a narrower check.
 
+`pnpm verify` checks `docs/usage/python/cli.md` against the CLI only when `kleinkram` can be imported (from
+`cli/.venv` or `python3`); otherwise it prints a warning and skips that check. Install the CLI with `pip install -e cli`
+when you touched `cli/`.
+
 ## Running the stack
 
 ```bash
@@ -67,7 +71,7 @@ The end-to-end tests run with `--run-e2e` against a seeded testing stack; see
 - **Linting a fresh checkout.** Without `frontend/src/build.ts` (`sh create_build_info.sh` in `frontend/`) and
   `quasar prepare`, type-check fails and eslint reports types it cannot resolve. `pnpm verify` does both.
 - **Optional booleans in request bodies.** The global `ValidationPipe` converts implicitly, so `"false"` passes
-  `@IsBoolean()` as `true`. Use `@IsOptionalStrictBoolean()` from `packages/api-dto`; query parameters use
+  `@IsBoolean()` as `true`. Use `@IsOptionalStrictBoolean()` from `@kleinkram/validation`; query parameters use
   `@TransformToBoolean()`.
 - **Tables in the frontend.** Use `<app-table table-id="...">` (`frontend/src/components/common/app-table.vue`), not
   `<q-table>`, and pass no `rows-per-page-options`.
