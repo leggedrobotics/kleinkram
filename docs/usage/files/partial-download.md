@@ -202,7 +202,7 @@ Slicing is the right tool when you want a specific interval or a few topics on
 your own machine — a manoeuvre to inspect in Foxglove, a few seconds around an
 incident, the log output of a run.
 
-It is the wrong tool for analysing most of a recording. If the selection is
+It is the wrong tool for analyzing most of a recording. If the selection is
 most of the file, transferring it is worse than not transferring it at all: run
 a [Kleinkram Action](../actions/use-actions.md) instead, which executes inside
 the cluster next to the storage and never moves the data.

@@ -1,7 +1,7 @@
 <template>
     <a
         class="flex items-center flex-no-wrap"
-        style="color: grey; text-decoration: none"
+        style="color: gray; text-decoration: none"
         :href="link"
     >
         <q-icon name="sym_o_help" style="font-size: 20px" />

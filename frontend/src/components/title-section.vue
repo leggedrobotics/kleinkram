@@ -70,7 +70,7 @@ defineSlots<{
     padding: 0 var(--page-gutter);
 }
 
-/* a grey band across the bottom, like the footer of a dialog */
+/* a gray band across the bottom, like the footer of a dialog */
 .title-section__footer {
     margin: 14px calc(-1 * var(--page-gutter)) 0;
     padding: 10px var(--page-gutter);

@@ -68,7 +68,7 @@ function isSelected(option: Option): boolean {
 function getButtonClass(option: Option): string {
     const selected = isSelected(option);
     if (selected) {
-        return 'bg-white text-grey-10 border-solid-grey';
+        return 'bg-white text-grey-10 border-solid-gray';
     }
     return 'bg-grey-2 text-grey-8';
 }
@@ -102,7 +102,7 @@ function onToggle(option: Option) {
 </script>
 
 <style scoped>
-.border-solid-grey {
+.border-solid-gray {
     border: 1px solid #424242; /* grey-9 */
 }
 </style>

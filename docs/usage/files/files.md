@@ -41,7 +41,7 @@ and the **Audit Log**.
 | Text                                        | Entries, errors and warnings, and the time of the first and last entry, then one row per level (`FATAL`, `ERROR`, `WARN`, `INFO`, `DEBUG`, `no level`) with its coverage, count and rate per minute. Open a row to see its entries. **All lines** below the table shows the file itself: filter by level or search; large logs show the first or the last 2 MB. |
 | Anything else (another vendor's binary log) | None. The file is kept and can be downloaded.                                                                                                                                                                                                                                                                                                                   |
 
-A NovAtel log is recognised by its message frames and their CRC-32 checksums; it needs no special name. The map and the
+A NovAtel log is recognized by its message frames and their CRC-32 checksums; it needs no special name. The map and the
 summary are read in the browser: the track is sampled across the whole file.
 
 When a log is uploaded, Kleinkram reads it once in full and stores its log types or levels as the file's topics. This
@@ -66,7 +66,7 @@ extension: the upload dialog renames such a file to `.log` for you, and `klein u
 
 A `.tum` file holds one pose per line in the format of the
 [TUM RGB-D benchmark](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats): `timestamp tx ty tz qx qy qz qw`,
-separated by spaces. The timestamp is in seconds, the position in metres, and the orientation is a unit quaternion.
+separated by spaces. The timestamp is in seconds, the position in meters, and the orientation is a unit quaternion.
 Lines starting with `#` are comments. This is the format that `evo_traj tum` reads.
 
 ```text

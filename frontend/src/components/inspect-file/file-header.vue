@@ -346,7 +346,7 @@ const STATE_LABELS: Record<FileState, string> = {
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 const stateLabel = computed(() => STATE_LABELS[properties.file?.state] ?? '');
 
-/** colour family of the state pill: done, running, failed or neutral */
+/** color family of the state pill: done, running, failed or neutral */
 const stateTone = computed(() => {
     switch (properties.file.state) {
         case FileState.OK:

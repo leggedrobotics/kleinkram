@@ -268,7 +268,7 @@ async function downloadFiles(files: { url: string; filename: string }[]) {
 }
 
 /**
- * How an action should read at a glance: the colour of its badge and the words
+ * How an action should read at a glance: the color of its badge and the words
  * on it.
  *
  * State alone is no longer enough. A run that finished and reported warnings is
@@ -299,7 +299,7 @@ export function getActionBadge(
         const count = options.diagnosticCount ?? 0;
         // `diagnosticCount` counts every diagnostic, including `INFO` notes
         // that did not raise the verdict, so it cannot be called a count of
-        // warnings. The colour carries the severity; the number is findings.
+        // warnings. The color carries the severity; the number is findings.
         const detail =
             count > 0
                 ? `${count.toString()} ${count === 1 ? 'finding' : 'findings'}`
@@ -454,7 +454,7 @@ export function getColorFileState(state: FileState) {
 }
 
 /**
- * Carbon "soft tag" colours: a light tint with dark text of the same hue,
+ * Carbon "soft tag" colors: a light tint with dark text of the same hue,
  * every pair at least 4.5:1 contrast.
  */
 const categoryTagPalette: { backgroundColor: string; color: string }[] = [
@@ -470,7 +470,7 @@ const categoryTagPalette: { backgroundColor: string; color: string }[] = [
     { backgroundColor: '#E5E0DF', color: '#171414' }, // warm gray
 ];
 
-/** The colours of a category's tag, always the same for one category */
+/** The colors of a category's tag, always the same for one category */
 export function categoryTagStyle(uuid: string): {
     backgroundColor: string;
     color: string;

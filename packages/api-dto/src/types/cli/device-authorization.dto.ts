@@ -10,7 +10,7 @@ import {
 
 /**
  * Sent by the CLI to start a device login. All fields are shown to the user
- * on the approval page so they can recognise the machine.
+ * on the approval page so they can recognize the machine.
  */
 export class CreateDeviceAuthorizationDto {
     @ApiProperty({

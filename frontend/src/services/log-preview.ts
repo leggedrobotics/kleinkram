@@ -258,7 +258,7 @@ const thin = (
  * The bytes after the head. Up to `NOVATEL_SAMPLE_WINDOWS + 1` windows' worth
  * they are read whole; beyond that, windows are spread over them without
  * overlapping, the last one ending at the end of the file. Each window starts
- * mid-message and resynchronises.
+ * mid-message and resynchronizes.
  */
 async function sampleWindows(
     url: string,

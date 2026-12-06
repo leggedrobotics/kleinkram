@@ -794,7 +794,7 @@ const columns = [
     padding-right: 8px;
 }
 
-/* the selection shows in the checkbox, the label keeps its colour */
+/* the selection shows in the checkbox, the label keeps its color */
 .multi-option__label {
     color: #161616;
 }

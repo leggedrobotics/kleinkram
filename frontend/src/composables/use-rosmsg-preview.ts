@@ -252,7 +252,7 @@ export function useRosmsgPreview(): {
     /** Counts `init` calls, so a slow one cannot replace a newer file. */
     let generation = 0;
     let costModels: Record<string, SampleCostModel | null> = {};
-    /** Whether the open file's reader honours `ReadOptions.window`. */
+    /** Whether the open file's reader honors `ReadOptions.window`. */
     let supportsWindow = false;
     const dbSchema = ref<string | null>(null);
     // Holds bigints and large maps that nothing mutates, so it is not made

@@ -106,7 +106,7 @@ fail. It is `DONE` with severity `WARNING`, and Kleinkram shows it as such, in a
 | `DONE`     | `WARNING` | amber "DONE · N findings" | Exited 0, reported warnings.                           |
 | `DONE`     | `ERROR`   | red "DONE · N findings"   | Exited 0, but reported an error — a swallowed failure. |
 | `FAILED`   | `ERROR`   | red "FAILED"              | Exited non-zero.                                       |
-| `CANCELED` | `OK`      | grey "CANCELED"           | Someone stopped the run.                               |
+| `CANCELED` | `OK`      | gray "CANCELED"           | Someone stopped the run.                               |
 
 #### Raising Warnings
 

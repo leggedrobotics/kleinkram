@@ -39,7 +39,7 @@
 <script setup lang="ts">
 import type { NovatelSummary } from 'src/services/log-preview';
 import { computed } from 'vue';
-import { trackLengthMetres } from './common/geo';
+import { trackLengthMeters } from './common/geo';
 import TrackMap from './common/track-map.vue';
 
 const properties = defineProps<{
@@ -48,16 +48,16 @@ const properties = defineProps<{
 }>();
 
 const trackLength = computed(() =>
-    trackLengthMetres(properties.summary?.track ?? []),
+    trackLengthMeters(properties.summary?.track ?? []),
 );
 
 const formatCoordinate = (value: number | undefined): string =>
     value === undefined ? '' : value.toFixed(5);
 
-const formatDistance = (metres: number): string =>
-    metres >= 1000
-        ? `${(metres / 1000).toFixed(2)} km`
-        : `${metres.toFixed(0)} m`;
+const formatDistance = (meters: number): string =>
+    meters >= 1000
+        ? `${(meters / 1000).toFixed(2)} km`
+        : `${meters.toFixed(0)} m`;
 </script>
 
 <style scoped>

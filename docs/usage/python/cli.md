@@ -399,10 +399,10 @@ Use `klein action run-script` to run a single `.py` file on a mission without bu
 logs are streamed and the command exits non-zero if the run did not finish cleanly.
 
 ```bash
-klein action run-script ./analyse.py -p testProject -m testMission
+klein action run-script ./analyze.py -p testProject -m testMission
 
 # lower the runtime budget to 10 minutes; --no-follow returns right after the action was submitted
-klein action run-script ./analyse.py -p testProject -m testMission --timeout 10 --no-follow
+klein action run-script ./analyze.py -p testProject -m testMission --timeout 10 --no-follow
 
 # what the runner image ships; a script may not import anything else
 klein action deps

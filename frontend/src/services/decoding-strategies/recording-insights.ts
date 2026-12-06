@@ -26,7 +26,7 @@ export interface RecordingMetadata {
 /**
  * What a recording says about itself in the index the preview reads anyway.
  *
- * Everything here is available as soon as the reader is initialised. Only
+ * Everything here is available as soon as the reader is initialized. Only
  * attachment bodies and metadata records need a further read each.
  */
 export interface RecordingInsights {
