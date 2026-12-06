@@ -1,11 +1,11 @@
 import { EntityManager } from 'typeorm';
 
 /**
- * Up to this many missions, the latest file of each mission is looked up one by
- * one. Above it, the files are walked newest first instead (see
+ * Above this many readable missions, looking up the latest file of each mission
+ * costs more than walking the files newest first (see
  * {@link findRecentProjects}).
  */
-export const MISSIONS_PROBED_AT_MOST = 100;
+export const PER_MISSION_LOOKUP_THRESHOLD = 100;
 
 export interface RecentProjectRow {
     projectUuid: string;
@@ -142,7 +142,7 @@ export async function findRecentProjects(
     )) as [{ missions: number }];
 
     const query =
-        missions <= MISSIONS_PROBED_AT_MOST
+        missions <= PER_MISSION_LOOKUP_THRESHOLD
             ? probeMissionsQuery(restricted, takeParameter)
             : walkFilesQuery(restricted, takeParameter);
     return (await manager.query(query, [

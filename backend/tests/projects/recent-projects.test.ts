@@ -1,4 +1,4 @@
-import { MISSIONS_PROBED_AT_MOST } from '@/services/recent-projects';
+import { PER_MISSION_LOOKUP_THRESHOLD } from '@/services/recent-projects';
 import {
     AccessGroupEntity,
     FileEntity,
@@ -77,7 +77,7 @@ const setUpdatedAt = async (
  */
 describe.each([
     ['few missions', 0],
-    ['many missions', MISSIONS_PROBED_AT_MOST],
+    ['many missions', PER_MISSION_LOOKUP_THRESHOLD],
 ])('Recent projects (%s)', (_, extraMissions) => {
     setupDatabaseHooks();
 
