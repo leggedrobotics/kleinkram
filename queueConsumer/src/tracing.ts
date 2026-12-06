@@ -1,68 +1,33 @@
-import { Exception, trace } from '@opentelemetry/api';
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
-import { ExpressInstrumentation } from '@opentelemetry/instrumentation-express';
-import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
-import { NestInstrumentation } from '@opentelemetry/instrumentation-nestjs-core';
-import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
-import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
-import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
-import { NodeSDK } from '@opentelemetry/sdk-node';
 import {
-    BatchSpanProcessor,
-    ParentBasedSampler,
-    TraceIdRatioBasedSampler,
-} from '@opentelemetry/sdk-trace';
-import logger from './logger';
-
-const exporter = new OTLPTraceExporter({
-    url: 'http://tempo:4318/v1/traces',
-    concurrencyLimit: 10, // an optional limit on pending requests
-    timeoutMillis: 500,
-});
-
-const sdk = new NodeSDK({
-    traceExporter: exporter,
-    spanProcessors: [
-        new BatchSpanProcessor({
-            exporter,
-            exportTimeoutMillis: 20_000,
-            maxQueueSize: 512,
-            scheduledDelayMillis: 5000,
-            maxExportBatchSize: 512,
-        }),
-    ],
-    serviceName: 'backend',
-    sampler: new ParentBasedSampler({
-        // here you can adjust the sampling rate (currently 100%)
-        root: new TraceIdRatioBasedSampler(1),
-    }),
-    autoDetectResources: true,
-    instrumentations: [
-        new NestInstrumentation(),
-        new ExpressInstrumentation(),
-        new HttpInstrumentation(),
-        new UndiciInstrumentation(),
-        new WinstonInstrumentation(),
-        new PgInstrumentation(),
-    ],
-});
+    Exception,
+    ROOT_CONTEXT,
+    SpanKind,
+    SpanStatusCode,
+    trace,
+} from '@opentelemetry/api';
+import type { Job } from 'bull';
 
 /**
- * Flushes and stops the tracing SDK. `main.ts` calls it on SIGTERM, after the
- * worker has revoked the API keys of its running actions.
+ * Exports the spans that are still buffered. `main.ts` calls it on SIGTERM,
+ * after the worker has revoked the API keys of its running actions. The SDK
+ * lives in the separate `instrumentation.js` bundle, so it is reached through
+ * the global tracer provider.
  */
-export const shutdownTracing = async (): Promise<void> => {
+export const flushTraces = async (): Promise<void> => {
+    const globalProvider: object = trace.getTracerProvider();
+    const provider: object =
+        'getDelegate' in globalProvider
+            ? (globalProvider as { getDelegate: () => object }).getDelegate()
+            : globalProvider;
+    if (!('forceFlush' in provider)) return;
     try {
-        await sdk.shutdown();
-        logger.debug('Tracing terminated');
-    } catch (error: unknown) {
-        logger.debug('Error terminating tracing', error);
+        await (provider as { forceFlush: () => Promise<void> }).forceFlush();
+    } catch {
+        // Losing the last spans must not keep the worker from exiting.
     }
 };
 
-export default sdk;
-
-const tracer = trace.getTracer('graphQL-backend');
+const tracer = trace.getTracer('queue-consumer');
 
 /**
  *
@@ -214,4 +179,69 @@ export function tracing<A extends unknown[], C>(
         }
         return;
     };
+}
+
+const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
+    const handler = descriptor.value as unknown as (
+        job: Job,
+        ...rest: unknown[]
+    ) => unknown;
+
+    const traced = function (
+        this: unknown,
+        job: Job,
+        ...rest: unknown[]
+    ): Promise<unknown> {
+        const queue = job.queue.name;
+        const name =
+            job.name === '__default__'
+                ? `process ${queue}`
+                : `process ${queue} ${job.name}`;
+        return tracer.startActiveSpan(
+            name,
+            {
+                kind: SpanKind.CONSUMER,
+                /* eslint-disable @typescript-eslint/naming-convention -- OpenTelemetry attribute names */
+                attributes: {
+                    'messaging.system': 'bull',
+                    'messaging.operation.type': 'process',
+                    'messaging.destination.name': queue,
+                    'messaging.message.id': String(job.id),
+                    'bull.job.name': job.name,
+                    'bull.job.attempts_made': job.attemptsMade,
+                },
+                /* eslint-enable @typescript-eslint/naming-convention */
+            },
+            ROOT_CONTEXT,
+            async (span) => {
+                try {
+                    return await Reflect.apply(handler, this, [job, ...rest]);
+                } catch (error) {
+                    span.recordException(error as Exception);
+                    span.setStatus({ code: SpanStatusCode.ERROR });
+                    throw error;
+                } finally {
+                    span.end();
+                }
+            },
+        );
+    };
+
+    // `@Process` stores its options as metadata on the handler function;
+    // copy it so the order of the two decorators does not matter.
+    for (const key of Reflect.getMetadataKeys(handler)) {
+        Reflect.defineMetadata(key, Reflect.getMetadata(key, handler), traced);
+    }
+    descriptor.value = traced as unknown as typeof descriptor.value;
+    return descriptor;
+};
+
+/**
+ * Runs a Bull job handler in a span of its own, the root of the job's trace.
+ * Bull calls handlers outside of any request, and the pg, Redis and HTTP
+ * instrumentations only record inside a parent span, so a job without this
+ * decorator leaves no trace of its queries and S3 calls.
+ */
+export function TraceJob(): MethodDecorator {
+    return traceJob;
 }

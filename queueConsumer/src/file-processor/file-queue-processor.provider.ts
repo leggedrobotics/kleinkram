@@ -18,6 +18,7 @@ import { S3Strategy } from './strategies/s3.strategy';
 import { TopicStatsBackfillService } from './topic-stats-backfill.service';
 
 import { createHash } from 'node:crypto';
+import { TraceJob } from '../tracing';
 
 @Processor('file-queue')
 @Injectable()
@@ -38,6 +39,7 @@ export class FileQueueProcessorProvider {
     ) {}
 
     @Process({ name: 'processDriveFile', concurrency: 1 })
+    @TraceJob()
     async processDriveFile(job: Job<{ queueUuid: string }>): Promise<void> {
         logger.debug(`Processing Drive File Job: ${job.data.queueUuid}`);
 
@@ -71,6 +73,7 @@ export class FileQueueProcessorProvider {
     }
 
     @Process({ name: 'processS3File', concurrency: 1 })
+    @TraceJob()
     async processS3File(job: Job<{ queueUuid: string }>): Promise<void> {
         logger.debug(`Processing S3 File Job: ${job.data.queueUuid}`);
         const queueItem = await this.queueRepo.findOneOrFail({
@@ -87,6 +90,7 @@ export class FileQueueProcessorProvider {
     }
 
     @Process({ name: 'extractHashFromS3' })
+    @TraceJob()
     async extractHashFromS3(job: Job<{ fileUuid: string }>): Promise<void> {
         const { fileUuid } = job.data;
         logger.debug(`Extracting hash for file ${fileUuid}`);
@@ -143,6 +147,7 @@ export class FileQueueProcessorProvider {
      * by the periodic backfill and by the maintenance endpoint.
      */
     @Process({ name: RECORDING_TIMES_BACKFILL_JOB, concurrency: 2 })
+    @TraceJob()
     async extractRecordingTimesFromS3(
         job: Job<{ fileUuid: string }>,
     ): Promise<void> {
@@ -156,6 +161,7 @@ export class FileQueueProcessorProvider {
      * Scheduled by the topic stats backfill.
      */
     @Process({ name: TOPIC_STATS_BACKFILL_JOB, concurrency: 2 })
+    @TraceJob()
     async backfillTopicStats(job: Job<{ fileUuid: string }>): Promise<void> {
         await this.topicStatsBackfillService.backfillFile(job.data.fileUuid);
     }

@@ -38,6 +38,63 @@ The default provided `docker-compose.prod.yml` runs SeaweedFS with a single `ser
 In production deployments, you should typically run these components separately instead of using our default configuration. This provides better fault isolation and horizontal scaling. For more information, please see the [official SeaweedFS Components Documentation](https://github.com/seaweedfs/seaweedfs/wiki/Components).
 :::
 
+### Reclaiming Deleted Space (Vacuum)
+
+Deleting an object in SeaweedFS only marks it as deleted; its bytes stay in the volume file until SeaweedFS compacts
+("vacuums") that volume. Compaction copies the live data of the volume into a new file and swaps it in at the end, so
+an interrupted compaction leaves the old file in place. While a volume is compacted it keeps serving reads, new uploads
+go to other volumes, and only the final swap pauses it for a moment. It needs free space for the live data of one
+volume (at most the 30 GiB volume size) on the same disk.
+
+Compaction also costs disk I/O, and `docker/seaweedfs-entrypoint.sh` caps it at `SEAWEEDFS_COMPACTION_MBPS` (default
+`50` MB/s). Without a cap, a compaction on a slow or network disk can keep the disk so busy that the volume server
+misses its heartbeats (`no heartbeat for 15s` in the SeaweedFS log). The master then drops the volume server, and every
+volume is unavailable until it re-registers, which on the RSL instance took 2 s. At 50 MB/s, compacting a volume with
+25 GiB of live data takes about 9 minutes.
+
+Compaction happens in two places:
+
+- The SeaweedFS master compacts every volume above 30% deleted data, about every 15 minutes at any time of day
+  (SeaweedFS's default).
+- The `seaweedfs-vacuum` service in `docker-compose.prod.yml` runs `volume.vacuum` once a night, the way the SeaweedFS
+  wiki schedules maintenance in Docker Swarm: a separate container with `crond` that calls `weed shell`. It compacts
+  every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
+  store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
+  `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`. Because `volume.vacuum` can stop early without an error (for
+  example when the volume server re-registers during the run), the job lists the volumes afterwards and reports
+  `FAILED: N volumes still above threshold` when writable volumes above the threshold are left.
+
+**Monitoring.** The job also pushes its `started`, `ok` and `FAILED` lines to Loki (`{job="seaweedfs-vacuum"}`, with
+`level` `info` or `error`), so a dashboard can show them and alert on a night without `ok`. Alert on the missing `ok`
+line, not on an error line: a job that stopped running logs nothing. The SeaweedFS metrics (`-metricsPort=9324`) cover
+the rest:
+
+| Metric                                                         | Shows                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `SeaweedFS_volumeServer_total_disk_size{type="deleted_bytes"}` | Deleted data that is not compacted yet                                                                        |
+| `SeaweedFS_master_admin_lock`                                  | `1` while a `weed shell` holds the cluster lock, e.g. the job                                                 |
+| `SeaweedFS_volumeServer_vacuuming_commit_count{success}`       | Compacted volumes (counter)                                                                                   |
+| `SeaweedFS_volumeServer_vacuuming_seconds`                     | Time per compaction (histogram)                                                                               |
+| `SeaweedFS_volumeServer_master_disconnections`                 | Lost connections to the master; an increase outside a restart means every volume was unavailable for a moment |
+
+A lower threshold frees more space but rewrites more: at threshold `t`, every byte freed costs `(1 - t) / t` bytes of
+rewritten live data (2.3 at `0.3`, 5.7 at `0.15`, 9 at `0.1`).
+
+::: warning The first run can be long
+`volume.vacuum` compacts one volume after the other until all are below the threshold; it does not stop in the morning.
+On a store that has never been compacted below 30%, the first run can take many hours (at 50 MB/s about 6 hours per
+TiB of live data in the volumes to compact). The job stops a run after 23 hours. Check how much is waiting with
+`volume.list` (it shows `Size` and `DeletedByteCount` per volume), and step the threshold down over a few nights
+(for example `0.25`, `0.2`, then `0.15`).
+:::
+
+To compact by hand, run in the SeaweedFS container (it blocks until done, and fails instead of waiting while another
+vacuum is running):
+
+```bash
+echo "lock; volume.vacuum -garbageThreshold=0.15; unlock" | weed shell -master=127.0.0.1:9333
+```
+
 ### Database Backups
 
 Kleinkram does not back up its own database. The production images are distroless and contain neither a shell nor
@@ -126,6 +183,36 @@ Grafana Loki is a log aggregation system. It collects logs from all containers, 
 ### Tempo
 
 Grafana Tempo is a distributed tracing backend. It stores traces to help visualize the flow of requests through the microservices, aiding in performance debugging.
+
+The API server (`service.name` `backend`) and the queue consumer (`queue-consumer`) send their traces to Tempo over
+OTLP/HTTP. Both start OpenTelemetry from `dist/instrumentation.js`, which Node loads with `--require` before the
+application. Their webpack builds bundle only Kleinkram's own packages (`@kleinkram/*`) and leave everything from
+`node_modules` external: the instrumentations patch a package when Node's `require` loads it, so a bundled `pg` or
+`ioredis` would never be traced. The images ship `node_modules` for this.
+
+A trace contains:
+
+- **The root span**: the HTTP request in the API (`GET /files/:uuid`), or the Bull job in the queue consumer
+  (`process file-queue processS3File`). Every `@Process` handler carries the `@TraceJob()` decorator from
+  `queueConsumer/src/tracing.ts`.
+- **One span per SQL statement** (`pg.query:SELECT …`), with the statement in `db.query.text`. Parameter values are not
+  recorded: TypeORM sends them separately (`WHERE "uuid" = $1`), and the option that would record them
+  (`enhancedDatabaseReporting`) is off. A query that builds values into its SQL text would show them, so pass values as
+  parameters.
+- **Redis commands**, with only the command and its keys (`serializeRedisCommand` in
+  `packages/backend-common/src/tracing/redis-statement.ts`). The arguments are left out because Bull passes the job data
+  to Redis as arguments.
+- **S3 and STS calls** (`S3.HeadObject`, `STS.AssumeRole`) and other outgoing HTTP requests.
+
+Database, Redis and outgoing HTTP spans are only recorded inside a request or a job. Work outside of both (cron jobs in
+the API, Bull's polling, sending logs to Loki, creating the buckets at startup) produces no spans or only a short trace
+of its own. Spans for Nest controllers and guards are missing because `@opentelemetry/instrumentation-nestjs-core` does
+not support NestJS 12 yet ([#2725](https://github.com/leggedrobotics/kleinkram/issues/2725)).
+
+A request records about 5 to 50 spans, mostly one per SQL statement. All traces are kept by default. On a busy
+instance, keep a share of them with `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG` (see
+[Environment Variables](../environment-variables.md#tracing)); where no OTLP receiver runs, `OTEL_SDK_DISABLED=true`
+turns tracing off.
 
 ## Documentation
 

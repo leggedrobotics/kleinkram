@@ -400,10 +400,13 @@ describe('File Copy Service', () => {
 
 const job = (attemptsMade: number): Job<FileCopyJob> =>
     ({
+        id: attemptsMade,
+        name: '__default__',
+        queue: { name: 'file-copy' },
         data: JOB,
         attemptsMade,
         opts: { attempts: 3 },
-    }) as Job<FileCopyJob>;
+    }) as unknown as Job<FileCopyJob>;
 
 /** A queued job in the given Bull state. */
 const jobIn = (state: string): { getState: () => Promise<string> } => ({

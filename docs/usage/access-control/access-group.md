@@ -47,8 +47,8 @@ When you add a user to a custom access group, you can let the membership expire:
 one year, or on a date you choose. The default is _Never_. The group's member list shows each membership as _Active_ or
 _Expired_.
 
-Access to projects through the group ends when the membership expires. Kleinkram removes expired memberships from the
-group every four hours.
+All access through the group ends when the membership expires. Kleinkram removes expired memberships from the group
+every four hours.
 
 To end one user's or group's access to a single project instead, set [Access until](./project.md#access-until) on the
 project.

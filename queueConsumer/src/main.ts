@@ -1,11 +1,9 @@
-// this input must be at the top of the file
-import tracer, { shutdownTracing } from './tracing';
-
 import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ActionManagerService } from './actions/services/action-manager.service';
 import { AppModule } from './app.module';
 import logger, { NestLoggerWrapper } from './logger';
+import { flushTraces } from './tracing';
 
 let app: INestApplication | undefined;
 
@@ -22,13 +20,12 @@ process.once('SIGTERM', () => {
                 `Failed to revoke action API keys on shutdown: ${String(error)}`,
             );
         }
-        await shutdownTracing();
+        await flushTraces();
         process.exit(0);
     })();
 });
 
 async function bootstrap(): Promise<void> {
-    tracer.start();
     const instance = await NestFactory.create(AppModule, {
         logger: new NestLoggerWrapper(),
     });

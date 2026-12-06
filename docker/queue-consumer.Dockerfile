@@ -54,4 +54,4 @@ COPY --from=build /prod/queueConsumer/node_modules ./queueConsumer/node_modules
 
 WORKDIR /app/queueConsumer
 
-CMD ["node", "dist/main.js"]
+CMD ["node", "--require", "./dist/instrumentation.js", "dist/main.js"]

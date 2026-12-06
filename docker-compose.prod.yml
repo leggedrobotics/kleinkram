@@ -76,6 +76,7 @@ services:
             S3_SCRIPTS_BUCKET_NAME: ${S3_SCRIPTS_BUCKET_NAME}
             S3_ACCESS_KEY: ${S3_ACCESS_KEY}
             S3_SECRET_KEY: ${S3_SECRET_KEY}
+            SEAWEEDFS_COMPACTION_MBPS: ${SEAWEEDFS_COMPACTION_MBPS:-50}
 
         entrypoint: ['/docker-entrypoint.sh']
 
@@ -84,6 +85,24 @@ services:
             - '127.0.0.1:9333:9333' # management console
         networks:
             - webnet
+            - privatenet
+
+    # Compacts SeaweedFS volumes once a night; see docs/development/application-structure/infrastructure.md
+    seaweedfs-vacuum:
+        image: chrislusf/seaweedfs:4.17
+        container_name: kleinkram-seaweedfs-vacuum-prod
+        entrypoint: ['/seaweedfs-vacuum-cron.sh']
+        volumes:
+            - ./docker/seaweedfs-vacuum-cron.sh:/seaweedfs-vacuum-cron.sh:ro
+        environment:
+            SEAWEEDFS_VACUUM_SCHEDULE: ${SEAWEEDFS_VACUUM_SCHEDULE:-0 3 * * *}
+            SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD: ${SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD:-0.15}
+            TZ: ${SEAWEEDFS_VACUUM_TZ:-UTC}
+            LOKI_URL: ${LOKI_URL:-http://loki:3100}
+        depends_on:
+            - seaweedfs
+            - loki
+        networks:
             - privatenet
 
     frontend:

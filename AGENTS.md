@@ -1,42 +1,110 @@
-# AI Agent Instructions
+# Kleinkram
 
-This document provides a quick reference for AI agents working on the Kleinkram project. For detailed information, always refer to the official documentation in the `docs/` directory.
+Kleinkram stores, browses and processes robotics recordings (ROS bags, MCAP) and runs user-defined actions on them.
+The detailed documentation lives in `docs/`; this file holds what an agent needs on every task.
 
-## 🚀 Quick Start (Launch)
+## Repository map
 
-To launch the full application stack:
+| Path                       | What it is                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------- |
+| `backend/`                 | NestJS API server (port 3000); migrations in `migration/`, tests in `tests/`. |
+| `queueConsumer/`           | NestJS worker: file processing, actions, triggers, cleanup jobs.              |
+| `frontend/`                | Vue 3 + Quasar single-page app (port 8003).                                   |
+| `packages/backend-common/` | TypeORM entities, seeds and services shared by API and worker.                |
+| `packages/api-dto/`        | DTOs and validation decorators shared by API and frontend.                    |
+| `packages/shared/`         | Enums and helpers used everywhere.                                            |
+| `packages/validation/`     | Validation decorators and rules (names, files, metadata values).              |
+| `cli/`                     | Python `klein` CLI and SDK (`kleinkram` on PyPI).                             |
+| `system-actions/`          | Actions shipped with Kleinkram, e.g. `recover-mcap`.                          |
+| `examples/`                | Example actions for users.                                                    |
+| `docs/`                    | VitePress documentation (port 4000).                                          |
+
+## Done means
+
+A task is done when these pass:
 
 ```bash
-docker compose up --build --watch -d
+pnpm verify        # what CI's eslint workflow runs: pre-commit (black, flake8, isort), type-check, lint, prettier, docs checks
+pytest cli/tests   # when you touched cli/
 ```
 
-**Access Points:**
+plus the tests for the area you changed: backend (see Testing) or `pnpm --filter ./queueConsumer test`. Format with `pnpm run prettier` and `black .`, and fix
+lint with `pnpm run eslint`. Do not call a task done on a narrower check.
 
-- **API Server**: [http://localhost:3000](http://localhost:3000)
-- **Frontend**: [http://localhost:8003](http://localhost:8003)
-- **SeaweedFS Dashboard**: [http://localhost:9333](http://localhost:9333)
-- **Documentation**: [http://localhost:4000](http://localhost:4000)
+`pnpm verify` checks `docs/usage/python/cli.md` against the CLI only when `kleinkram` can be imported (from
+`cli/.venv` or `python3`); otherwise it prints a warning and skips that check. Install the CLI with `pip install -e cli`
+when you touched `cli/`.
 
-> [!NOTE]
-> See [docs/development/getting-started.md](docs/development/getting-started.md) for detailed setup instructions.
+## Running the stack
 
-## 🌍 Kleinkram Runs on Other Instances Too
+```bash
+docker compose up --build -d && docker compose watch --no-up
+```
 
-Kleinkram is open source, and other groups run their own dedicated instances. The RSL deployments
-(datasets.leggedrobotics.com and its dev instance) are only two of them. So:
+API on 3000, frontend on 8003, SeaweedFS on 9333, docs on 4000. Every API request needs the header
+`kleinkram-client-version: <version in the root package.json>`, except `/api/health` and `/metrics`. Setup details:
+`docs/development/getting-started.md`.
 
-- Never assume a database is in the state of the RSL instance. A fix applied by hand there (an index, a data repair)
-  must also come as a migration, so that every other instance gets it.
-- Write such migrations so they work both where the hand fix was applied and where it was not (e.g.
-  `CREATE INDEX IF NOT EXISTS`, under the same name the hand fix used).
-- In code comments, migrations, docs and Pull Request descriptions, say "the RSL instance" or name the host instead of
-  "production", and do not describe its state as the state of every installation.
-- Note in the migration docs what a migration costs on a large instance (locks, run time), not only on ours.
+## Testing
 
-## 📝 Keep the Documentation in Sync
+Backend (needs the testing stack; the `test` script already runs jest with `--runInBand --forceExit`):
 
-The documentation in `docs/` is part of every change. Whenever you change behavior that a user, an action author, an
-operator or a contributor can observe, update the matching page in the same commit or Pull Request:
+```bash
+docker compose -f docker-compose.testing.yml up -d
+pnpm --filter "./backend" test -- tests/actions/action-crud.test.ts
+```
+
+Run `docker compose -f docker-compose.testing.yml down -v` only when the database must start empty, e.g. after
+switching the base branch; it wipes the volumes.
+
+`pytest cli/tests` runs the CLI unit tests. They need no stack, use a throwaway `HOME` and only connect to localhost.
+The end-to-end tests run with `--run-e2e` against a seeded testing stack; see
+`docs/development/testing/getting-started.md` for the steps.
+
+## Ways to break things
+
+- **Running `klein` or the CLI tests against a real server.** `klein` reads `~/.kleinkram.json`, which may point at the
+  RSL instance. Run `klein` with `HOME` set to a scratch directory and log in to `http://localhost:3000` with
+  `--oauth-provider fake-oauth`.
+- **Running tests next to another stack.** `docker-compose.testing.yml` fixes container names and ports, and some tests
+  talk to S3 at `localhost:9000`. Whatever owns those ports receives the test data.
+- **Linting a fresh checkout.** Without `frontend/src/build.ts` (`sh create_build_info.sh` in `frontend/`) and
+  `quasar prepare`, type-check fails and eslint reports types it cannot resolve. `pnpm verify` does both.
+- **Optional booleans in request bodies.** The global `ValidationPipe` converts implicitly, so `"false"` passes
+  `@IsBoolean()` as `true`. Use `@IsOptionalStrictBoolean()` from `@kleinkram/validation`; query parameters use
+  `@TransformToBoolean()`.
+- **Tables in the frontend.** Use `<app-table table-id="...">` (`frontend/src/components/common/app-table.vue`), not
+  `<q-table>`, and pass no `rows-per-page-options`.
+- **Overwriting `.env`.** It is tracked in git. Do not copy another checkout's `.env` over it.
+
+## Other instances
+
+Kleinkram is open source and other groups run their own instances. The RSL deployments (datasets.leggedrobotics.com and
+its dev instance) are only two of them.
+
+- Never assume a database is in the state of the RSL instance. A fix applied there by hand (an index, a data repair)
+  must also ship as a migration, written to work both where the fix was applied and where it was not (e.g.
+  `CREATE INDEX IF NOT EXISTS` under the same name).
+- Say "the RSL instance" or name the host instead of "production" in comments, migrations, docs and Pull Requests.
+- Note in the migration docs what a migration costs on a large instance (locks, run time).
+
+## Migrations
+
+Development stacks use TypeORM `synchronize`, so entity changes apply without a migration locally. Before a Pull
+Request, in `backend/`:
+
+```bash
+pnpm run migration:generate:clean <name>   # generates against a clean Postgres in Docker
+pnpm run migration:check                   # what CI's check-migrations runs
+```
+
+Read every generated migration: an index missing from the entity shows up as a `DROP INDEX`. Details:
+`docs/development/migrations/migrations.md`.
+
+## Documentation in sync
+
+The docs are part of every change. When you change something a user, action author, operator or contributor can
+observe, update the matching page in the same Pull Request:
 
 | You changed                                                           | Update                                                                     |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------- |
@@ -50,147 +118,31 @@ operator or a contributor can observe, update the matching page in the same comm
 | CI workflows, versioning, releases                                    | `docs/development/contributing.md`, `github-actions.md`                    |
 | Database schema or migrations                                         | `docs/development/migrations/`, `application-structure/database-schema.md` |
 
-Rules:
-
-- Before you finish, check the docs for every user-visible name you added, renamed or removed (commands, options,
-  functions, endpoints, environment variables) with `grep -rn <name> docs/` and fix what is out of date.
-- Removing or renaming something means removing or renaming it in the docs as well; do not leave stale examples.
-- A new page must be added to the sidebar in `docs/.vitepress/config.mts`.
-- CI enforces two of these rules with `.github/scripts/check_docs_drift.py`: every docs page must be in the sidebar
-  (`sidebar`, in `eslint.yml`) and every visible `klein` command and option must appear in `docs/usage/python/cli.md`
-  (`cli`, in `cli-tests.yml`). Run both locally before you push; deliberate omissions go into the allowlists in the
-  script.
+- Check every name you added, renamed or removed with `grep -rn <name> docs/`; leave no stale examples.
+- A new page goes into the sidebar in `docs/.vitepress/config.mts`. `pnpm verify` checks this and that `cli.md` names
+  every `klein` command and option; deliberate omissions go into the allowlists in `.github/scripts/check_docs_drift.py`.
 - If a change needs no docs update, say so in the Pull Request description.
-- Keep this file (`AGENTS.md`) up to date too when the commands or workflows it describes change.
+- Keep this file up to date when the commands or workflows it describes change.
 
-## 🛠️ Development Workflow
+## Git and Pull Requests
 
-### API Interaction
+Branch from `dev` and open Pull Requests against `dev`. `main` only receives release Pull Requests from `dev`. Do not
+bump the version in a feature Pull Request; the release does that with `pnpm bump` (see
+`docs/development/contributing.md`).
 
-**IMPORTANT**: All API calls to the backend must include the `kleinkram-client-version` header matching the current app version (the `version` in the root `package.json`).
+## Conventions
 
-```typescript
-headers: {
-    'kleinkram-client-version': '<version from package.json>',
-    ...
-}
-```
+**Comments** say why the code is the way it is, where the code cannot say it itself.
 
-**Exception:** The `/api/health` and `/metrics` endpoints do not require this header.
+- Do not restate what the code does; rename or restructure instead.
+- Explain why the code is written this way, not what would go wrong if it were written another way. Write "a query of
+  its own keeps the topics at one row each", not "a join would multiply the rows".
+- Do not tell the history of the code ("used to", "now", "no longer", the bug or review that led to it). That belongs
+  in the commit message and the Pull Request description.
+- Do not refer to Pull Requests, issues, CI runs or reviewers, except a link to an open issue explaining a temporary
+  workaround.
+- Keep comments short, and fix or delete them when the code under them changes.
 
-### Formatting & Linting
-
-Run these commands before submitting changes:
-
-```bash
-# Format Python code
-black .
-
-# Format TypeScript/JavaScript/JSON/Markdown
-pnpm run prettier
-
-# Type-check and lint (CI runs the same: `pnpm run eslint:check`)
-pnpm run eslint
-```
-
-### Testing
-
-### Backend Tests
-
-To run the NestJS API integration and unit tests, ensure the testing stack is running first, then execute the tests.
-
-```bash
-# Clear any previous test volumes and containers
-docker compose -f docker-compose.testing.yml down -v
-
-# Start the testing docker containers (api-server, database, loki, seaweedfs, fake-oauth, etc.)
-docker compose -f docker-compose.testing.yml up -d
-
-# Run all backend tests
-pnpm --filter "./backend" test
-
-# Run a specific backend test file
-pnpm --filter "./backend" test -- tests/actions/action-crud.test.ts
-```
-
-### CLI / Python Tests
-
-`pytest cli/tests` runs only the unit tests. They need no stack, never contact a server and never read or write
-`~/.kleinkram.json`: the tests run with a throwaway `HOME` and may only open connections to `127.0.0.1`/`::1`.
-
-```bash
-source cli/.venv/bin/activate
-pytest cli/tests
-```
-
-The end-to-end tests (marker `e2e`) need a running testing stack and a seeded database, and run only with `--run-e2e`.
-They log in to `http://localhost:3000` with fake OAuth by themselves; set `KLEINKRAM_E2E_URL` for another local port.
-They refuse any server that is not on this machine.
-
-```bash
-# 1. Start the testing docker stack if it is not already running
-docker compose -f docker-compose.testing.yml up -d
-
-# 2. Seed the database (since SEED=false in docker-compose.testing.yml)
-npx dotenv-cli -e .env -- pnpm --filter "@kleinkram/backend-common" seed:run
-
-# 3. Generate the bag files the tests upload (cli/tests/data)
-python3 cli/tests/generate_test_data.py
-
-# 4. Run the unit and end-to-end tests (add `-m e2e` for the end-to-end tests only)
-pytest cli/tests --run-e2e -v --tb=short
-```
-
-> [!NOTE]
-> See [docs/development/testing/getting-started.md](docs/development/testing/getting-started.md) for detailed testing guide.
-
-## 💬 Code Comments
-
-A comment says why the code is the way it is, where the code cannot say it itself. Rules:
-
-- Do not restate what the code does. Rename or restructure the code instead.
-- Do not tell the history of the code: no "used to", "was removed", "now", "no longer", and no account of the bug,
-  CI failure or review that led to the change. That belongs in the commit message and the Pull Request description.
-- Do not refer to Pull Requests, issues, CI runs or reviewers from a comment, except for a link to an open issue that
-  explains a workaround which will go away.
-- Keep comments short, and delete or fix a comment when the code under it changes.
-
-## 📚 Documentation Reference
-
-- **General Setup**: [docs/development/getting-started.md](docs/development/getting-started.md)
-- **Testing**: [docs/development/testing/getting-started.md](docs/development/testing/getting-started.md)
-- **Python/CLI**: [docs/development/python/getting-started.md](docs/development/python/getting-started.md)
-
-## 🧪 Test Naming Conventions
-
-To ensure consistency and readability, please adhere to the following naming conventions for test files and test cases:
-
-### File Naming
-
-- **Format**: `kebab-case.test.ts`
-- **Location**: `tests/<component>/` or `tests/functional/`
-- **Examples**:
-    - `user-authentication.test.ts`
-    - `file-upload.test.ts`
-    - `action-execution.test.ts`
-
-### Test Suite Naming (`describe`)
-
-- **Format**: Title Case or Sentence case describing the component or feature under test.
-- **Examples**:
-    - `describe('User Authentication', ...)`
-    - `describe('File Upload Service', ...)`
-
-### Test Case Naming (`test` / `it`)
-
-- **Format**: Should start with a verb (e.g., "should", "if") and describe the expected behavior or scenario.
-- **Style**:
-    - **"should" style**: `test('should return 200 OK when valid credentials are provided', ...)`
-    - **"if" style**: `test('if a user can view details of a submitted action', ...)`
-- **Clarity**: Be specific about the condition and the expected result.
-
-### General Rules
-
-- Keep tests focused on a single behavior.
-- Use descriptive variable names within tests.
-- Clean up resources in `afterEach` or `afterAll` to prevent state leakage.
+**Tests**: files in `kebab-case.test.ts` under `tests/<component>/` or `tests/functional/`. `describe` names the
+feature (`'File Upload Service'`), test names start with "should" or "if" and state the condition and the result. One
+behavior per test; clean up in `afterEach`/`afterAll`.

@@ -11,6 +11,7 @@ Defined in: `auth/access-group.entity.ts`
 | Index Definition                                                                                |
 | :---------------------------------------------------------------------------------------------- |
 | `@Index('unique_access_group_name', ['name'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('IDX_access_group_type', ['type'])`                                                     |
 
 ### Columns
 
@@ -246,6 +247,16 @@ Defined in: `action/action-template.entity.ts`
 
 Defined in: `action/action-trigger.entity.ts`
 
+A trigger belongs either to one mission or to a whole project, never to both
+or neither: dispatch and the access guards resolve its scope from that one
+column.
+
+### Check Constraints
+
+| Check Definition                                                                           |
+| :----------------------------------------------------------------------------------------- |
+| `@Check('CHK_action_trigger_one_scope', 'num_nonnulls("missionUuid", "projectUuid") = 1')` |
+
 ### Columns
 
 | Column         | Type                                                          | Constraints  | Description |
@@ -344,6 +355,8 @@ Defined in: `file/file.entity.ts`
 | :----------------------------------------------------------------------------------------------------------------- |
 | `@Index('IDX_cff24fb6f37558b50778134d28', ['mission'])`                                                            |
 | `@Index('unique_file_name_per_mission', ['filename', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('IDX_file_entity_active_mission_updated', ['mission', 'updatedAt'], { where: '"deletedAt" IS NULL', })`    |
+| `@Index('IDX_file_entity_active_updated', ['updatedAt', 'mission'], { where: '"deletedAt" IS NULL', })`            |
 
 ### Columns
 
@@ -443,6 +456,13 @@ Defined in: `file/file-version.entity.ts`
 
 Defined in: `auth/group-membership.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                                         |
+| :----------------------------------------------------------------------------------------------------------------------- |
+| `@Index('no_duplicated_user_in_access_group', ['accessGroup', 'user'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('IDX_group_membership_user', ['user'])`                                                                          |
+
 ### Columns
 
 | Column           | Type                                                 | Constraints  | Description                                                                                                                                                                                                                                                          |
@@ -529,6 +549,12 @@ it. Databases built by `synchronize` (DEV, tests) get it from
 
 Defined in: `auth/mission-access.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                                                 |
+| :------------------------------------------------------------------------------------------------------------------------------- |
+| `@Index('no_duplicated_access_groups_per_mission', ['accessGroup', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
 | Column        | Type                                                 | Constraints  | Description |
@@ -548,6 +574,7 @@ Defined in: `mission/mission.entity.ts`
 | Index Definition                                                                                                  |
 | :---------------------------------------------------------------------------------------------------------------- |
 | `@Index('unique_mission_name_per_project', ['name', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| `@Index('IDX_6d71c0142267fbeaba6cae0e5d', ['project'])`                                                           |
 
 ### Columns
 
@@ -568,6 +595,12 @@ Defined in: `mission/mission.entity.ts`
 <h2 id="projectaccessentity-project_access">ProjectAccessEntity (project_access)</h2>
 
 Defined in: `auth/project-access.entity.ts`
+
+### Indices
+
+| Index Definition                                                                                                                 |
+| :------------------------------------------------------------------------------------------------------------------------------- |
+| `@Index('no_duplicated_access_groups_per_project', ['accessGroup', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
 
 ### Columns
 

@@ -1,6 +1,6 @@
 {
     "name": "kleinkram-queue-consumer",
-    "version": "0.68.0",
+    "version": "0.68.1",
     "license": "MIT",
     "scripts": {
         "build": "nest build --webpack",
@@ -8,7 +8,7 @@
         "start": "nest start --webpack",
         "start:dev": "nest start --webpack --watch --preserveWatchOutput",
         "start:debug": "nest start --webpack --debug --watch",
-        "start:prod": "node dist/main.js",
+        "start:prod": "node --require ./dist/instrumentation.js dist/main.js",
         "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
         "test": "jest --runInBand --detectOpenHandles --forceExit",
         "test:verbose": "jest --silent=false"
@@ -36,9 +36,9 @@
         "@opentelemetry/api": "^1.10.0",
         "@opentelemetry/exporter-prometheus": "^0.301.2",
         "@opentelemetry/exporter-trace-otlp-http": "^0.301.2",
-        "@opentelemetry/instrumentation-express": "^0.73.0",
+        "@opentelemetry/instrumentation-aws-sdk": "^0.80.0",
         "@opentelemetry/instrumentation-http": "^0.301.2",
-        "@opentelemetry/instrumentation-nestjs-core": "^0.72.1",
+        "@opentelemetry/instrumentation-ioredis": "^0.73.0",
         "@opentelemetry/instrumentation-pg": "^0.78.0",
         "@opentelemetry/instrumentation-undici": "^0.35.1",
         "@opentelemetry/instrumentation-winston": "^0.70.0",

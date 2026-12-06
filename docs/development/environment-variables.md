@@ -42,22 +42,47 @@ browsers only send them over https (or to `http://localhost`), and the CLI refus
 plain http address other than `localhost`, logging in does not work.
 :::
 
+## Tracing
+
+The API server and the queue consumer read the standard
+[OpenTelemetry variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/). All are
+optional. See [Tempo](./application-structure/infrastructure.md#tempo) for what a trace contains.
+
+| Variable                             | Description                                                                                | Default                 |
+| :----------------------------------- | :----------------------------------------------------------------------------------------- | :---------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`        | Optional. Base URL of the OTLP/HTTP receiver; `/v1/traces` is appended.                    | `http://tempo:4318`     |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Optional. Full URL for the traces. Takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`.    | -                       |
+| `OTEL_TRACES_SAMPLER`                | Optional. Which traces to keep, e.g. `parentbased_traceidratio` to keep a share of them.   | `parentbased_always_on` |
+| `OTEL_TRACES_SAMPLER_ARG`            | Optional. The share of traces to keep for the ratio samplers, between `0` and `1`.         | `1`                     |
+| `OTEL_SDK_DISABLED`                  | Optional. Set to `true` to turn tracing off, e.g. on an instance without an OTLP receiver. | `false`                 |
+
 ## S3 Configuration (Object Storage)
 
 Configuration for SeaweedFS (or S3-compatible storage), which is used for object storage.
 
-| Variable                   | Description                                                                                                | Default                                    |
-| :------------------------- | :--------------------------------------------------------------------------------------------------------- | :----------------------------------------- |
-| `S3_ACCESS_KEY`            | The access key for S3 clients.                                                                             | `pMEKIOCnYJhmssiKZDGU`                     |
-| `S3_SECRET_KEY`            | The secret key for S3 clients.                                                                             | `ECnXGyUR5ZrPsxeD5JEWxtI1CMZFMJ8kTJMMAQ5B` |
-| `S3_DATA_BUCKET_NAME`      | The bucket name for main data storage.                                                                     | `data`                                     |
-| `S3_DB_BUCKET_NAME`        | Bucket for database dumps (created by SeaweedFS, written by the deployment's backup job).                  | `dbdumps`                                  |
-| `S3_ARTIFACTS_BUCKET_NAME` | The bucket name for build artifacts.                                                                       | `artifacts`                                |
-| `S3_SCRIPTS_BUCKET_NAME`   | Optional. The bucket name for single-file action scripts.                                                  | `action-scripts`                           |
-| `S3_ENDPOINT`              | The S3 address that clients outside Docker (browsers, the CLI, action containers) use.                     | `localhost`                                |
-| `S3_FILER_ENDPOINT`        | Optional. The SeaweedFS filer, used to move a confirmed upload to its final key without copying it.        | `S3_ENDPOINT_INTERNAL` on port 8888        |
-| `S3_ENDPOINT_INTERNAL`     | Optional. The S3 address the API and the queue consumer use inside the Docker network.                     | `seaweedfs:9000`                           |
-| `S3_REGION`                | Optional. Region for requesting temporary upload credentials (STS). The S3 clients always use `us-east-1`. | `us-east-1`                                |
+| Variable                    | Description                                                                                                                                                        | Default                                    |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------- |
+| `S3_ACCESS_KEY`             | The access key for S3 clients.                                                                                                                                     | `pMEKIOCnYJhmssiKZDGU`                     |
+| `S3_SECRET_KEY`             | The secret key for S3 clients.                                                                                                                                     | `ECnXGyUR5ZrPsxeD5JEWxtI1CMZFMJ8kTJMMAQ5B` |
+| `S3_DATA_BUCKET_NAME`       | The bucket name for main data storage.                                                                                                                             | `data`                                     |
+| `S3_DB_BUCKET_NAME`         | Bucket for database dumps (created by SeaweedFS, written by the deployment's backup job).                                                                          | `dbdumps`                                  |
+| `S3_ARTIFACTS_BUCKET_NAME`  | The bucket name for build artifacts.                                                                                                                               | `artifacts`                                |
+| `S3_SCRIPTS_BUCKET_NAME`    | Optional. The bucket name for single-file action scripts.                                                                                                          | `action-scripts`                           |
+| `S3_ENDPOINT`               | The S3 address that clients outside Docker (browsers, the CLI, action containers) use.                                                                             | `localhost`                                |
+| `S3_FILER_ENDPOINT`         | Optional. The SeaweedFS filer, used to move a confirmed upload to its final key without copying it.                                                                | `S3_ENDPOINT_INTERNAL` on port 8888        |
+| `S3_ENDPOINT_INTERNAL`      | Optional. The S3 address the API and the queue consumer use inside the Docker network.                                                                             | `seaweedfs:9000`                           |
+| `S3_REGION`                 | Optional. Region for requesting temporary upload credentials (STS). The S3 clients always use `us-east-1`.                                                         | `us-east-1`                                |
+| `SEAWEEDFS_COMPACTION_MBPS` | Optional. Speed limit in MB/s for compacting a volume (see [Reclaiming Deleted Space](./application-structure/infrastructure.md#reclaiming-deleted-space-vacuum)). | `50`                                       |
+
+The `seaweedfs-vacuum` service in `docker-compose.prod.yml` (see
+[Reclaiming Deleted Space](./application-structure/infrastructure.md#reclaiming-deleted-space-vacuum)) reads:
+
+| Variable                             | Description                                                                                                                                                 | Default            |
+| :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
+| `SEAWEEDFS_VACUUM_SCHEDULE`          | Optional. Cron schedule of the nightly compaction.                                                                                                          | `0 3 * * *`        |
+| `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` | Optional. Share of deleted data above which the nightly run compacts a volume.                                                                              | `0.15`             |
+| `SEAWEEDFS_VACUUM_TZ`                | Optional. Time zone of the schedule, as a POSIX TZ rule (the image has no time zone database), e.g. `CET-1CEST,M3.5.0,M10.5.0/3` for Central European time. | `UTC`              |
+| `LOKI_URL`                           | Optional. Loki to push each run's result line to (`job="seaweedfs-vacuum"`); empty turns the push off.                                                      | `http://loki:3100` |
 
 ## Database Configuration
 

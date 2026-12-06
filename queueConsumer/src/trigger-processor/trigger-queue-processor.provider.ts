@@ -21,6 +21,7 @@ import { Job } from 'bull';
 import { CronExpressionParser } from 'cron-parser';
 import { minimatch } from 'minimatch';
 import { Repository } from 'typeorm';
+import { TraceJob } from '../tracing';
 
 @Processor('trigger-queue')
 @Injectable()
@@ -38,6 +39,7 @@ export class TriggerQueueProcessorProvider {
     ) {}
 
     @Process('fileEvent')
+    @TraceJob()
     async handleFileEvent(
         job: Job<{ fileUuid: string; event: TriggerEvent }>,
     ): Promise<void> {
@@ -131,6 +133,7 @@ export class TriggerQueueProcessorProvider {
     }
 
     @Process('cronCheck')
+    @TraceJob()
     async handleCronCheck(job: Job<{ timestamp: string }>): Promise<void> {
         const timestamp = new Date(job.data.timestamp);
         this.logger.debug(
