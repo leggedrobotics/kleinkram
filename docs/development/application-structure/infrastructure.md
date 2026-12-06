@@ -43,8 +43,14 @@ In production deployments, you should typically run these components separately 
 Deleting an object in SeaweedFS only marks it as deleted; its bytes stay in the volume file until SeaweedFS compacts
 ("vacuums") that volume. Compaction copies the live data of the volume into a new file and swaps it in at the end, so
 an interrupted compaction leaves the old file in place. While a volume is compacted it keeps serving reads, new uploads
-go to other volumes, and only the final swap pauses it for a moment. It does cost disk I/O, and it needs free space for
-the live data of one volume (at most the 30 GiB volume size) on the same disk.
+go to other volumes, and only the final swap pauses it for a moment. It needs free space for the live data of one
+volume (at most the 30 GiB volume size) on the same disk.
+
+Compaction also costs disk I/O, and `docker/seaweedfs-entrypoint.sh` caps it at `SEAWEEDFS_COMPACTION_MBPS` (default
+`50` MB/s). Without a cap, a compaction on a slow or network disk can keep the disk so busy that the volume server
+misses its heartbeats (`no heartbeat for 15s` in the SeaweedFS log). The master then drops the volume server, and every
+volume is unavailable until it re-registers, which on the RSL instance took 2 s. At 50 MB/s, compacting a volume with
+25 GiB of live data takes about 9 minutes.
 
 Compaction happens in two places:
 
@@ -54,14 +60,30 @@ Compaction happens in two places:
   wiki schedules maintenance in Docker Swarm: a separate container with `crond` that calls `weed shell`. It compacts
   every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
   store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
-  `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`.
+  `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`. Because `volume.vacuum` can stop early without an error (for
+  example when the volume server re-registers during the run), the job lists the volumes afterwards and reports
+  `FAILED: N volumes still above threshold` when writable volumes above the threshold are left.
+
+**Monitoring.** The job also pushes its `started`, `ok` and `FAILED` lines to Loki (`{job="seaweedfs-vacuum"}`, with
+`level` `info` or `error`), so a dashboard can show them and alert on a night without `ok`. Alert on the missing `ok`
+line, not on an error line: a job that stopped running logs nothing. The SeaweedFS metrics (`-metricsPort=9324`) cover
+the rest:
+
+| Metric                                                         | Shows                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `SeaweedFS_volumeServer_total_disk_size{type="deleted_bytes"}` | Deleted data that is not compacted yet                                                                        |
+| `SeaweedFS_master_admin_lock`                                  | `1` while a `weed shell` holds the cluster lock, e.g. the job                                                 |
+| `SeaweedFS_volumeServer_vacuuming_commit_count{success}`       | Compacted volumes (counter)                                                                                   |
+| `SeaweedFS_volumeServer_vacuuming_seconds`                     | Time per compaction (histogram)                                                                               |
+| `SeaweedFS_volumeServer_master_disconnections`                 | Lost connections to the master; an increase outside a restart means every volume was unavailable for a moment |
 
 A lower threshold frees more space but rewrites more: at threshold `t`, every byte freed costs `(1 - t) / t` bytes of
 rewritten live data (2.3 at `0.3`, 5.7 at `0.15`, 9 at `0.1`).
 
 ::: warning The first run can be long
 `volume.vacuum` compacts one volume after the other until all are below the threshold; it does not stop in the morning.
-On a store that has never been compacted below 30%, the first run can take many hours. Check how much is waiting with
+On a store that has never been compacted below 30%, the first run can take many hours (at 50 MB/s about 6 hours per
+TiB of live data in the volumes to compact). The job stops a run after 23 hours. Check how much is waiting with
 `volume.list` (it shows `Size` and `DeletedByteCount` per volume), and step the threshold down over a few nights
 (for example `0.25`, `0.2`, then `0.15`).
 :::
