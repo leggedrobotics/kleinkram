@@ -98,8 +98,10 @@ services:
             SEAWEEDFS_VACUUM_SCHEDULE: ${SEAWEEDFS_VACUUM_SCHEDULE:-0 3 * * *}
             SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD: ${SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD:-0.15}
             TZ: ${SEAWEEDFS_VACUUM_TZ:-UTC}
+            LOKI_URL: ${LOKI_URL:-http://loki:3100}
         depends_on:
             - seaweedfs
+            - loki
         networks:
             - privatenet
 

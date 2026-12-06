@@ -64,6 +64,19 @@ Compaction happens in two places:
   example when the volume server re-registers during the run), the job lists the volumes afterwards and reports
   `FAILED: N volumes still above threshold` when writable volumes above the threshold are left.
 
+**Monitoring.** The job also pushes its `started`, `ok` and `FAILED` lines to Loki (`{job="seaweedfs-vacuum"}`, with
+`level` `info` or `error`), so a dashboard can show them and alert on a night without `ok`. Alert on the missing `ok`
+line, not on an error line: a job that stopped running logs nothing. The SeaweedFS metrics (`-metricsPort=9324`) cover
+the rest:
+
+| Metric                                                         | Shows                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `SeaweedFS_volumeServer_total_disk_size{type="deleted_bytes"}` | Deleted data that is not compacted yet                                                                        |
+| `SeaweedFS_master_admin_lock`                                  | `1` while a `weed shell` holds the cluster lock, e.g. the job                                                 |
+| `SeaweedFS_volumeServer_vacuuming_commit_count{success}`       | Compacted volumes (counter)                                                                                   |
+| `SeaweedFS_volumeServer_vacuuming_seconds`                     | Time per compaction (histogram)                                                                               |
+| `SeaweedFS_volumeServer_master_disconnections`                 | Lost connections to the master; an increase outside a restart means every volume was unavailable for a moment |
+
 A lower threshold frees more space but rewrites more: at threshold `t`, every byte freed costs `(1 - t) / t` bytes of
 rewritten live data (2.3 at `0.3`, 5.7 at `0.15`, 9 at `0.1`).
 

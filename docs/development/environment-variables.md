@@ -77,11 +77,12 @@ Configuration for SeaweedFS (or S3-compatible storage), which is used for object
 The `seaweedfs-vacuum` service in `docker-compose.prod.yml` (see
 [Reclaiming Deleted Space](./application-structure/infrastructure.md#reclaiming-deleted-space-vacuum)) reads:
 
-| Variable                             | Description                                                                                                                                                 | Default     |
-| :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
-| `SEAWEEDFS_VACUUM_SCHEDULE`          | Optional. Cron schedule of the nightly compaction.                                                                                                          | `0 3 * * *` |
-| `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` | Optional. Share of deleted data above which the nightly run compacts a volume.                                                                              | `0.15`      |
-| `SEAWEEDFS_VACUUM_TZ`                | Optional. Time zone of the schedule, as a POSIX TZ rule (the image has no time zone database), e.g. `CET-1CEST,M3.5.0,M10.5.0/3` for Central European time. | `UTC`       |
+| Variable                             | Description                                                                                                                                                 | Default            |
+| :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
+| `SEAWEEDFS_VACUUM_SCHEDULE`          | Optional. Cron schedule of the nightly compaction.                                                                                                          | `0 3 * * *`        |
+| `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` | Optional. Share of deleted data above which the nightly run compacts a volume.                                                                              | `0.15`             |
+| `SEAWEEDFS_VACUUM_TZ`                | Optional. Time zone of the schedule, as a POSIX TZ rule (the image has no time zone database), e.g. `CET-1CEST,M3.5.0,M10.5.0/3` for Central European time. | `UTC`              |
+| `LOKI_URL`                           | Optional. Loki to push each run's result line to (`job="seaweedfs-vacuum"`); empty turns the push off.                                                      | `http://loki:3100` |
 
 ## Database Configuration
 
