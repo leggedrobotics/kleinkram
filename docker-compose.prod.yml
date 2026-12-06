@@ -76,6 +76,7 @@ services:
             S3_SCRIPTS_BUCKET_NAME: ${S3_SCRIPTS_BUCKET_NAME}
             S3_ACCESS_KEY: ${S3_ACCESS_KEY}
             S3_SECRET_KEY: ${S3_SECRET_KEY}
+            SEAWEEDFS_COMPACTION_MBPS: ${SEAWEEDFS_COMPACTION_MBPS:-50}
 
         entrypoint: ['/docker-entrypoint.sh']
 

@@ -16,10 +16,33 @@ echo "\$(date) seaweedfs-vacuum started (threshold ${THRESHOLD})"
 # many volumes can take hours.
 # It also exits 0 when a command fails, so look for an error in its output.
 if ! output=\$(echo "lock; volume.vacuum -garbageThreshold=${THRESHOLD}; unlock" | timeout -s KILL ${TIMEOUT_SECONDS} weed shell -master=${MASTER} 2>&1); then
-  echo "\$(date) seaweedfs-vacuum FAILED: weed shell did not finish within ${TIMEOUT_SECONDS} s"
-elif echo "\$output" | grep -qi "error"; then
+  echo "\$(date) seaweedfs-vacuum FAILED: weed shell failed or did not finish within ${TIMEOUT_SECONDS} s"
+  echo "\$output" | tail -n 5
+  exit
+fi
+if echo "\$output" | grep -qi "error"; then
   echo "\$(date) seaweedfs-vacuum FAILED:"
   echo "\$output" | grep -i "error"
+  exit
+fi
+
+# volume.vacuum also returns without an error when it stops early, e.g. when a volume server re-registers with the
+# master during the run, so count the volumes it should have compacted. Read-only volumes are skipped by design; the
+# 0.01 margin covers the small difference between this ratio and the one the volume server computes. The master
+# learns the new volume sizes only with the next heartbeats, hence the wait.
+sleep 30
+remaining=\$(echo "volume.list" | timeout -s KILL 300 weed shell -master=${MASTER} 2>&1 | awk -v t="${THRESHOLD}" '
+  /^ *volume Id:/ {
+    listed++
+    size = \$0; sub(/.*Size:/, "", size); sub(/,.*/, "", size)
+    deleted = \$0; sub(/.*DeletedByteCount:/, "", deleted); sub(/,.*/, "", deleted)
+    if (\$0 ~ /ReadOnly:false/ && size > 0 && deleted / size >= t + 0.01) left++
+  }
+  END { if (listed) print left + 0 }')
+if [ -z "\$remaining" ]; then
+  echo "\$(date) seaweedfs-vacuum FAILED: could not list the volumes after the run"
+elif [ "\$remaining" -gt 0 ]; then
+  echo "\$(date) seaweedfs-vacuum FAILED: \$remaining volumes still above threshold ${THRESHOLD}"
 else
   echo "\$(date) seaweedfs-vacuum ok"
 fi
