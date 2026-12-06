@@ -243,6 +243,20 @@ and `POST /projects/:uuid/access` fails with a 500. The backend that ships with 
 first, then run the migration, unlike the usual order in the release checklist below.
 :::
 
+### Access Views Ignore Soft-Deleted Rows (`1797100000000`)
+
+`1797100000000-access-views-ignore-soft-deleted.ts` recreates `project_access_view_entity` and
+`mission_access_view_entity` so that they skip soft-deleted rows of `project_access`, `mission_access`,
+`group_membership` and `access_group`. The views are raw SQL and get no soft-delete filter from TypeORM, so they counted
+those rows: a soft-deleted membership still gave its group's rights, and since `1797000000000` a soft-deleted grant kept
+its rights next to a lower grant added later, because the views take `MAX(rights)`. On an instance with soft-deleted
+memberships or grants (the RSL instance has 3 soft-deleted memberships), the affected users lose those rights when the
+migration runs.
+
+Like `1796700000000`, it drops and recreates the views (`DROP VIEW IF EXISTS`), copies no data, and takes an
+`ACCESS EXCLUSIVE` lock on each view until the migration transaction commits; on an idle instance that lasts
+milliseconds. It works with the 0.68.0 backend.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

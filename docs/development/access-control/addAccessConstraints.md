@@ -18,8 +18,10 @@ every row. `addAccessConstraints` does not: skip it for admins.
 Both views ignore group memberships past their `expirationDate`, and the project view also ignores project grants past
 theirs (`mission_access` has no end date). Expired memberships stay in `group_membership` until the queue consumer's
 expiry job deletes them, so a query that reads memberships without the views has to filter them too (see
-`backend/src/services/membership-filters.ts`). The guards (`ProjectGuardService`, `MissionGuardService`) and
-`AccessControlService` read the same views.
+`backend/src/services/membership-filters.ts`). The views also skip soft-deleted memberships, grants and access groups:
+they are raw SQL, which gets no soft-delete filter from TypeORM. A query with `withDeleted()` has to restore that filter
+on its joins in the same way. The guards (`ProjectGuardService`, `MissionGuardService`) and `AccessControlService` read
+the same views.
 
 ```ts
 let query = this.projectRepository.createQueryBuilder('project');
