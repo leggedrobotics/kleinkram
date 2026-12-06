@@ -1,9 +1,12 @@
 import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { Column, Entity, ManyToOne, Unique } from 'typeorm';
+import { Column, Entity, Index, ManyToOne } from 'typeorm';
 import { AccessGroupEntity } from './access-group.entity';
 
-@Unique('no_duplicated_user_in_access_group', ['accessGroup', 'user'])
+@Index('no_duplicated_user_in_access_group', ['accessGroup', 'user'], {
+    where: '"deletedAt" IS NULL',
+    unique: true,
+})
 @Entity({ name: 'group_membership' })
 export class GroupMembershipEntity extends BaseEntity {
     @ManyToOne(

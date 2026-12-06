@@ -172,6 +172,31 @@ drop takes an `ACCESS EXCLUSIVE` lock on the view that is held until the migrati
 for running queries that read the view (every mission permission check and listing does), and new ones wait behind
 it. Run it when no long listing query is running; on an idle instance the lock is held for milliseconds.
 
+### Partial Unique Access Constraints (`1796800000000`)
+
+`1796800000000-partial-unique-access-constraints.ts` turns three unique constraints into unique indexes that ignore
+soft-deleted rows (`WHERE "deletedAt" IS NULL`), as `unique_access_group_name` already does
+([#2735](https://github.com/leggedrobotics/kleinkram/issues/2735)):
+
+| Table              | Index                                     | Columns                              |
+| ------------------ | ----------------------------------------- | ------------------------------------ |
+| `group_membership` | `no_duplicated_user_in_access_group`      | `("accessGroupUuid", "userUuid")`    |
+| `project_access`   | `no_duplicated_access_groups_per_project` | `("accessGroupUuid", "projectUuid")` |
+| `mission_access`   | `no_duplicated_access_groups_per_mission` | `("accessGroupUuid", "missionUuid")` |
+
+The backend checks for an existing membership or grant through TypeORM, which skips soft-deleted rows. With the full
+constraint, a soft-deleted row passed that check and then made the insert fail, so the user or project could not be
+added again. Soft-deleted rows are kept; the partial index ignores them.
+
+`up` drops each name both as a constraint and as an index (`IF EXISTS`) and creates the partial index, so it ends in
+the same state on every instance, including one where the index was already made partial by hand. Each index is
+rebuilt under an `ACCESS EXCLUSIVE` lock on its table, which blocks permission checks until the migration transaction
+commits. The three tables hold one row per membership or grant, so the rebuild takes milliseconds even on a large
+instance.
+
+`down` restores the full constraints. They would fail on a soft-deleted row that shares its key with another row, so
+`down` hard-deletes those rows first, keeping the live row, or else the most recently deleted one.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

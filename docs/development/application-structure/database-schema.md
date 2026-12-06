@@ -443,6 +443,12 @@ Defined in: `file/file-version.entity.ts`
 
 Defined in: `auth/group-membership.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                                         |
+| :----------------------------------------------------------------------------------------------------------------------- |
+| `@Index('no_duplicated_user_in_access_group', ['accessGroup', 'user'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
 | Column           | Type                                                 | Constraints  | Description                                                                                                                                                                                                                                                          |
@@ -529,6 +535,12 @@ it. Databases built by `synchronize` (DEV, tests) get it from
 
 Defined in: `auth/mission-access.entity.ts`
 
+### Indices
+
+| Index Definition                                                                                                                 |
+| :------------------------------------------------------------------------------------------------------------------------------- |
+| `@Index('no_duplicated_access_groups_per_mission', ['accessGroup', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
 ### Columns
 
 | Column        | Type                                                 | Constraints  | Description |
@@ -568,6 +580,12 @@ Defined in: `mission/mission.entity.ts`
 <h2 id="projectaccessentity-project_access">ProjectAccessEntity (project_access)</h2>
 
 Defined in: `auth/project-access.entity.ts`
+
+### Indices
+
+| Index Definition                                                                                                                 |
+| :------------------------------------------------------------------------------------------------------------------------------- |
+| `@Index('no_duplicated_access_groups_per_project', ['accessGroup', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
 
 ### Columns
 

@@ -746,7 +746,11 @@ export class AccessModificationService {
                     rights: access.rights,
                     expirationDate: access.expirationDate ?? null,
                 },
-                ['project.uuid', 'accessGroup.uuid'],
+                {
+                    conflictPaths: ['project.uuid', 'accessGroup.uuid'],
+                    // must match the predicate of the partial unique index
+                    indexPredicate: '"deletedAt" IS NULL',
+                },
             ),
         );
 
