@@ -20,6 +20,7 @@
         "count-lint-ignores": "./scripts/count-lint-ignores.sh",
         "prettier": "prettier --write --cache --experimental-cli .",
         "prettier:check": "prettier --check .",
+        "verify": "bash scripts/verify.sh",
         "bump": "grunt bumpVersion",
         "bump:patch": "grunt bumpVersion:patch",
         "bump:minor": "grunt bumpVersion:minor",

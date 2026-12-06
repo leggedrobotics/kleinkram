@@ -112,7 +112,7 @@ def main(argv: List[str]) -> int:
         print(f"::error::{problem}")
     if problems:
         print(
-            f"{len(problems)} docs drift problem(s), see AGENTS.md (Keep the Documentation in Sync)",
+            f"{len(problems)} docs drift problem(s), see AGENTS.md (Documentation in sync)",
             file=sys.stderr,
         )
         return 1
