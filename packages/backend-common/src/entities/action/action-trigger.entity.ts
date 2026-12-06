@@ -1,13 +1,22 @@
 import type { TriggerConfig } from '@kleinkram/api-dto/types/actions/action-trigger.dto';
 import { TriggerType } from '@kleinkram/shared';
-import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Check, Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../base-entity.entity';
 import { MissionEntity } from '../mission/mission.entity';
 import { ProjectEntity } from '../project/project.entity';
 import { UserEntity } from '../user/user.entity';
 import { ActionTemplateEntity } from './action-template.entity';
 
+/**
+ * A trigger belongs either to one mission or to a whole project, never to both
+ * or neither: dispatch and the access guards resolve its scope from that one
+ * column.
+ */
 @Entity({ name: 'action_trigger' })
+@Check(
+    'CHK_action_trigger_one_scope',
+    'num_nonnulls("missionUuid", "projectUuid") = 1',
+)
 export class ActionTriggerEntity extends BaseEntity {
     @Column()
     name!: string;
