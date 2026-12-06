@@ -522,10 +522,7 @@ export class FileQueryService {
             where: {
                 uuid: await resolveFileUuid(this.fileRepository.manager, uuid),
             },
-            // A query per relation keeps the topics at one row each, although
-            // the file, its parent and its derived files all bring theirs and a
-            // bag and the mcap converted from it are each other's parent and
-            // derived file.
+            // keeps the topics of a file, its parent and derived files at one row each
             relationLoadStrategy: 'query',
             relations: {
                 mission: {
