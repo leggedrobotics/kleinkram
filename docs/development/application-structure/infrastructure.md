@@ -38,6 +38,41 @@ The default provided `docker-compose.prod.yml` runs SeaweedFS with a single `ser
 In production deployments, you should typically run these components separately instead of using our default configuration. This provides better fault isolation and horizontal scaling. For more information, please see the [official SeaweedFS Components Documentation](https://github.com/seaweedfs/seaweedfs/wiki/Components).
 :::
 
+### Reclaiming Deleted Space (Vacuum)
+
+Deleting an object in SeaweedFS only marks it as deleted; its bytes stay in the volume file until SeaweedFS compacts
+("vacuums") that volume. Compaction copies the live data of the volume into a new file and swaps it in at the end, so
+an interrupted compaction leaves the old file in place. While a volume is compacted it keeps serving reads, new uploads
+go to other volumes, and only the final swap pauses it for a moment. It does cost disk I/O, and it needs free space for
+the live data of one volume (at most the 30 GiB volume size) on the same disk.
+
+Compaction happens in two places:
+
+- The SeaweedFS master compacts every volume above 30% deleted data, about every 15 minutes at any time of day
+  (SeaweedFS's default).
+- The `seaweedfs-vacuum` service in `docker-compose.prod.yml` runs `volume.vacuum` once a night, the way the SeaweedFS
+  wiki schedules maintenance in Docker Swarm: a separate container with `crond` that calls `weed shell`. It compacts
+  every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
+  store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
+  `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`.
+
+A lower threshold frees more space but rewrites more: at threshold `t`, every byte freed costs `(1 - t) / t` bytes of
+rewritten live data (2.3 at `0.3`, 5.7 at `0.15`, 9 at `0.1`).
+
+::: warning The first run can be long
+`volume.vacuum` compacts one volume after the other until all are below the threshold; it does not stop in the morning.
+On a store that has never been compacted below 30%, the first run can take many hours. Check how much is waiting with
+`volume.list` (it shows `Size` and `DeletedByteCount` per volume), and step the threshold down over a few nights
+(for example `0.25`, `0.2`, then `0.15`).
+:::
+
+To compact by hand, run in the SeaweedFS container (it blocks until done, and fails instead of waiting while another
+vacuum is running):
+
+```bash
+echo "lock; volume.vacuum -garbageThreshold=0.15; unlock" | weed shell -master=127.0.0.1:9333
+```
+
 ### Database Backups
 
 Kleinkram does not back up its own database. The production images are distroless and contain neither a shell nor

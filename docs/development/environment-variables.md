@@ -73,6 +73,15 @@ Configuration for SeaweedFS (or S3-compatible storage), which is used for object
 | `S3_ENDPOINT_INTERNAL`     | Optional. The S3 address the API and the queue consumer use inside the Docker network.                     | `seaweedfs:9000`                           |
 | `S3_REGION`                | Optional. Region for requesting temporary upload credentials (STS). The S3 clients always use `us-east-1`. | `us-east-1`                                |
 
+The `seaweedfs-vacuum` service in `docker-compose.prod.yml` (see
+[Reclaiming Deleted Space](./application-structure/infrastructure.md#reclaiming-deleted-space-vacuum)) reads:
+
+| Variable                             | Description                                                                                                                                                 | Default     |
+| :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------- |
+| `SEAWEEDFS_VACUUM_SCHEDULE`          | Optional. Cron schedule of the nightly compaction.                                                                                                          | `0 3 * * *` |
+| `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` | Optional. Share of deleted data above which the nightly run compacts a volume.                                                                              | `0.15`      |
+| `SEAWEEDFS_VACUUM_TZ`                | Optional. Time zone of the schedule, as a POSIX TZ rule (the image has no time zone database), e.g. `CET-1CEST,M3.5.0,M10.5.0/3` for Central European time. | `UTC`       |
+
 ## Database Configuration
 
 Configuration for the PostgreSQL database.
