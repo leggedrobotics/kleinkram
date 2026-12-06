@@ -17,6 +17,8 @@ import { ProjectAccessEntity } from './project-access.entity';
     where: '"deletedAt" IS NULL',
     unique: true,
 })
+// Every project permission check looks up the public group by its type.
+@Index('IDX_access_group_type', ['type'])
 @Entity({ name: 'access_group' })
 export class AccessGroupEntity extends BaseEntity {
     @Column()

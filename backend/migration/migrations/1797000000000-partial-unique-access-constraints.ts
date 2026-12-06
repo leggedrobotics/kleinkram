@@ -31,8 +31,8 @@ const quotedColumns = (columns: readonly string[]): string =>
  * same state whether an instance has the original constraint, a partial
  * index created by hand, or neither. Soft-deleted rows are kept.
  */
-export class PartialUniqueAccessConstraints1796800000000 implements MigrationInterface {
-    name = 'PartialUniqueAccessConstraints1796800000000';
+export class PartialUniqueAccessConstraints1797000000000 implements MigrationInterface {
+    name = 'PartialUniqueAccessConstraints1797000000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         for (const { name, table, columns } of INDEXES) {

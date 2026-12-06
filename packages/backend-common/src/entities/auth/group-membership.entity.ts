@@ -7,6 +7,9 @@ import { AccessGroupEntity } from './access-group.entity';
     where: '"deletedAt" IS NULL',
     unique: true,
 })
+// The unique index starts with the group, so it does not serve lookups of a
+// user's memberships, which every permission check does.
+@Index('IDX_group_membership_user', ['user'])
 @Entity({ name: 'group_membership' })
 export class GroupMembershipEntity extends BaseEntity {
     @ManyToOne(

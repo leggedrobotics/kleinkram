@@ -152,7 +152,7 @@ rejects clients older than 0.67.0.
 `IDX_6d71c0142267fbeaba6cae0e5d` on `mission."projectUuid"`. Despite its name and commit message ("add back missing
 indexes"), that migration was generated from entities that did not declare these indexes, so its `up` drops them.
 Without the index, the file count and size of every mission in the mission list scanned all of `file_entity`.
-`FileEntity` now declares the index, so generated migrations keep it.
+`FileEntity` now declares the index, so generated migrations keep it. The index on `mission."projectUuid"` comes back with `1796800000000` (see below).
 
 Every Kleinkram instance that ran `1767946605375` lacks the index and gets it from this migration. It uses
 `CREATE INDEX IF NOT EXISTS` only because the index was created by hand (`CONCURRENTLY`) on the RSL instance
@@ -172,9 +172,47 @@ drop takes an `ACCESS EXCLUSIVE` lock on the view that is held until the migrati
 for running queries that read the view (every mission permission check and listing does), and new ones wait behind
 it. Run it when no long listing query is running; on an idle instance the lock is held for milliseconds.
 
-### Partial Unique Access Constraints (`1796800000000`)
+### Recent Projects and Permission Indexes (`1796800000000`)
 
-`1796800000000-partial-unique-access-constraints.ts` turns three unique constraints into unique indexes that ignore
+`1796800000000-add-recent-projects-and-permission-indexes.ts` adds five indexes for the recent projects on the dashboard
+(`GET /projects/recent`) and for the permission checks (`GET /users/me/permissions` and every lookup in
+`project_access_view_entity`):
+
+| Index                                    | Columns                                                       |
+| ---------------------------------------- | ------------------------------------------------------------- |
+| `IDX_file_entity_active_mission_updated` | `file_entity ("missionUuid", "updatedAt")`, files not deleted |
+| `IDX_file_entity_active_updated`         | `file_entity ("updatedAt", "missionUuid")`, files not deleted |
+| `IDX_6d71c0142267fbeaba6cae0e5d`         | `mission ("projectUuid")`                                     |
+| `IDX_group_membership_user`              | `group_membership ("userUuid")`                               |
+| `IDX_access_group_type`                  | `access_group ("type")`                                       |
+
+`IDX_6d71c0142267fbeaba6cae0e5d` is the index on `mission."projectUuid"` that `1767946605375-recreate-indexes.ts`
+dropped (see above), under its old name.
+
+Each plain `CREATE INDEX` blocks writes to its table while it builds. On a copy of the RSL instance (28,000 files,
+1,400 missions) each took less than 20 ms, and the two `file_entity` indexes are about 1 MB each. Because
+`file_entity."updatedAt"` is now indexed, updates of a file row can no longer be HOT updates; every index on
+`file_entity` is written on each update.
+
+### Action Trigger Scope (`1796900000000`)
+
+`1796900000000-action-trigger-one-scope.ts` adds `CHK_action_trigger_one_scope`
+(`num_nonnulls("missionUuid", "projectUuid") = 1`): every row of `action_trigger` belongs to exactly one mission or one
+project ([#2737](https://github.com/leggedrobotics/kleinkram/issues/2737)). Mission triggers are created through the API
+with only `missionUuid`; the automatic MCAP recovery trigger of a project has only `projectUuid`. A row with neither has
+no scope that dispatch or the access guards can resolve, and a row with both is ambiguous.
+
+On the RSL instance every row already follows the rule. If an instance has rows that break it (soft-deleted rows
+included), the migration changes nothing and fails with a message that lists each offending trigger UUID and which
+columns are set. Set exactly one of the two columns on each of them, or delete them, then run the migrations again.
+
+The migration locks `action_trigger` (`ACCESS EXCLUSIVE`) and scans it twice, once for the check and once to validate
+the constraint. Reads and writes of triggers wait until the migration transaction commits; the table holds one row per
+trigger, so this takes milliseconds even on a large instance. `down` drops the constraint.
+
+### Partial Unique Access Constraints (`1797000000000`)
+
+`1797000000000-partial-unique-access-constraints.ts` turns three unique constraints into unique indexes that ignore
 soft-deleted rows (`WHERE "deletedAt" IS NULL`), as `unique_access_group_name` already does
 ([#2735](https://github.com/leggedrobotics/kleinkram/issues/2735)):
 

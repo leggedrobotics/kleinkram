@@ -13,6 +13,9 @@ import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
     where: '"deletedAt" IS NULL',
     unique: true,
 })
+// Missions of a project. Named like TypeORM's generated name, which the index
+// had before migration 1767946605375 dropped it.
+@Index('IDX_6d71c0142267fbeaba6cae0e5d', ['project'])
 @Entity({ name: 'mission' })
 export class MissionEntity extends BaseEntity {
     @Column()
