@@ -31,7 +31,7 @@ export class AccessViewsIgnoreSoftDeleted1797100000000 implements MigrationInter
         await queryRunner.query(
             `DROP VIEW IF EXISTS "project_access_view_entity"`,
         );
-        await queryRunner.query(`CREATE VIEW "mission_access_view_entity" AS 
+        await queryRunner.query(`CREATE VIEW "mission_access_view_entity" AS
         SELECT
             "mission"."uuid" AS "missionuuid",
             "user"."uuid" AS "useruuid",
@@ -52,7 +52,7 @@ export class AccessViewsIgnoreSoftDeleted1797100000000 implements MigrationInter
                 'SELECT\n            "mission"."uuid" AS "missionuuid",\n            "user"."uuid" AS "useruuid",\n            MAX("missionAccesses"."rights") AS "rights"\n        FROM "mission" "mission"\n        INNER JOIN "mission_access" "missionAccesses" ON "missionAccesses"."missionUuid" = "mission"."uuid" AND "missionAccesses"."deletedAt" IS NULL\n        INNER JOIN "access_group" "accessGroup" ON "accessGroup"."uuid" = "missionAccesses"."accessGroupUuid" AND "accessGroup"."deletedAt" IS NULL\n        INNER JOIN "group_membership" "memberships" ON "memberships"."accessGroupUuid" = "accessGroup"."uuid" AND "memberships"."deletedAt" IS NULL AND ("memberships"."expirationDate" IS NULL OR "memberships"."expirationDate" > NOW())\n        INNER JOIN "user" "user" ON "user"."uuid" = "memberships"."userUuid"\n        GROUP BY "mission"."uuid", "user"."uuid"',
             ],
         );
-        await queryRunner.query(`CREATE VIEW "project_access_view_entity" AS 
+        await queryRunner.query(`CREATE VIEW "project_access_view_entity" AS
         SELECT
             "access"."projectuuid" AS "projectuuid",
             "access"."useruuid" AS "useruuid",
