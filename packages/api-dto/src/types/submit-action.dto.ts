@@ -16,7 +16,10 @@ import {
     IsUUID,
 } from 'class-validator';
 
-/** Older clients and saved scripts may still filter by this spelling. */
+/**
+ * Older clients and saved scripts may still filter by this spelling
+ * (https://github.com/leggedrobotics/kleinkram/issues/2738).
+ */
 const LEGACY_CANCELED_ACTION_STATE = 'CANCELLED';
 
 export class SubmitActionMulti {

@@ -673,7 +673,7 @@ def print_project_info(project: Project, *, pprint: bool) -> None:
         print(json.dumps(project_dict, default=kleinkram_json_default))
 
 
-# older servers spell the state `CANCELLED`
+# older servers spell the state `CANCELLED` (https://github.com/leggedrobotics/kleinkram/issues/2738)
 CANCELED_EXECUTION_STATES = frozenset({"CANCELED", "CANCELLED"})
 TERMINAL_EXECUTION_STATES = frozenset({"DONE", "FAILED", "UNPROCESSABLE"}) | CANCELED_EXECUTION_STATES
 
