@@ -11,7 +11,6 @@ import secrets
 import threading
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturesTimeoutError
 from concurrent.futures import as_completed
 from concurrent.futures import wait
 from dataclasses import dataclass
@@ -802,14 +801,12 @@ def _url_download(
 
 def _wait_for_part(future: Future[None], cancel_event: Optional[threading.Event]) -> None:
     """Wait for a part, or stop waiting on Ctrl+C."""
-    while True:
-        try:
-            future.result(timeout=0.2)
-            return
-        except FuturesTimeoutError:
-            if cancel_event is not None and cancel_event.is_set():
-                # The part may still be queued behind other files; do not wait for it.
-                raise TransferCancelledError("Transfer cancelled by user")
+    # `wait` keeps a slow part apart from a part that failed with TimeoutError.
+    while not wait([future], timeout=0.2).done:
+        if cancel_event is not None and cancel_event.is_set():
+            # The part may still be queued behind other files; do not wait for it.
+            raise TransferCancelledError("Transfer cancelled by user")
+    future.result()
 
 
 def _end_parts(

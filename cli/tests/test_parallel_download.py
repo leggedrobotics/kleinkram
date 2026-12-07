@@ -428,6 +428,28 @@ def test_if_cancelled_while_its_parts_are_queued_should_stop_without_waiting(tmp
     assert list(tmp_path.iterdir()) == []
 
 
+def test_if_a_part_fails_with_timeout_error_should_raise_it(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    errors: List[BaseException] = []
+
+    def on_progress(_path: Path, _done: int) -> None:
+        raise TimeoutError("callback timed out")
+
+    def download() -> None:
+        try:
+            _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB), on_file_progress_cb=on_progress)
+        except BaseException as e:
+            errors.append(e)
+
+    thread = threading.Thread(target=download, daemon=True)
+    thread.start()
+    thread.join(timeout=5)
+
+    assert not thread.is_alive()
+    assert [type(e) for e in errors] == [TimeoutError]
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_if_the_object_has_another_size_should_fail(tmp_path: Path, monkeypatch) -> None:
     larger = BLOB + b"more"
     serve(monkeypatch, lambda request: partial_content(larger, request))
