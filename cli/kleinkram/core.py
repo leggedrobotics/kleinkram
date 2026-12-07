@@ -1017,14 +1017,12 @@ def resolve_template(client: AuthenticatedClient, template: Union[str, UUID]) ->
         _ = kleinkram.api.routes.get_template(client, template_uuid)  # check if template exists
         return template_uuid
 
-    templates = list(kleinkram.api.routes.get_templates(client))
-    found_template = next((t for t in templates if t.name == template_str), None)
-    if not found_template:
-        raise TemplateNotFound(
-            name=f"'{template_str}'",
-            suggestions=close_matches(template_str, [t.name for t in templates]),
-        )
-    return found_template.uuid
+    names = []
+    for template_ in kleinkram.api.routes.get_templates(client):
+        if template_.name == template_str:
+            return template_.uuid
+        names.append(template_.name)
+    raise TemplateNotFound(name=f"'{template_str}'", suggestions=close_matches(template_str, names))
 
 
 def launch_execution(

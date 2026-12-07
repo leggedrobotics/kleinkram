@@ -14,6 +14,7 @@ import pytest
 
 import kleinkram.api.routes
 import kleinkram.cli._not_found as not_found
+import kleinkram.core
 from kleinkram.api.query import FileQuery
 from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
@@ -260,3 +261,60 @@ def test_if_the_server_matches_no_project_or_mission_listing_should_raise_not_fo
 )
 def test_close_matches_should_find_typos_ignoring_case(name, candidates, expected):
     assert close_matches(name, candidates) == expected
+
+
+@pytest.mark.parametrize(
+    "message, error, summary",
+    [
+        (
+            "The following Project patterns matched no accessible resources: typo",
+            ProjectNotFound,
+            "No project 'typo'.",
+        ),
+        (
+            "The following Mission patterns matched no accessible resources: typo",
+            MissionNotFound,
+            "No mission 'typo' in project 'existing', 'typo'.",
+        ),
+    ],
+)
+def test_if_some_names_of_a_listing_exist_should_name_only_the_missing_ones(monkeypatch, message, error, summary):
+    def answer_404(*_args, **_kwargs):
+        raise NoMatchingResources(message)
+        yield  # a generator, like the real one
+
+    monkeypatch.setattr(kleinkram.api.routes, "paginated_request", answer_404)
+    query = FileQuery(
+        mission_query=MissionQuery(patterns=["existing", "typo"], project_query=ProjectQuery(patterns=["existing", "typo"]))
+    )
+
+    with pytest.raises(error) as info:
+        list(kleinkram.api.routes.get_files(None, query))
+
+    assert str(info.value) == summary
+
+
+def test_resolve_template_should_stop_listing_at_the_first_match(monkeypatch):
+    wanted = SimpleNamespace(name="extract", uuid=uuid4())
+    listed = []
+
+    def templates(_client):
+        for template in [wanted, SimpleNamespace(name="other", uuid=uuid4())]:
+            listed.append(template.name)
+            yield template
+
+    monkeypatch.setattr(kleinkram.api.routes, "get_templates", templates)
+
+    assert kleinkram.core.resolve_template(None, "extract") == wanted.uuid
+    assert listed == ["extract"]
+
+
+def test_if_no_template_has_the_name_should_suggest_close_ones(monkeypatch):
+    monkeypatch.setattr(
+        kleinkram.api.routes, "get_templates", lambda _client: iter([SimpleNamespace(name="extract", uuid=uuid4())])
+    )
+
+    with pytest.raises(TemplateNotFound) as info:
+        kleinkram.core.resolve_template(None, "extrct")
+
+    assert info.value.suggestions == ["extract"]

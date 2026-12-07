@@ -197,11 +197,25 @@ def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool
         yield
     except NoMatchingResources as e:
         message = str(e)
+        project_query = mission_query.project_query
         if message.startswith("The following Project patterns"):
-            raise project_not_found(mission_query.project_query, exact_match=exact_match) from e
+            missing = _patterns_named_in(message, project_query.patterns)
+            raise project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match) from e
         if message.startswith("The following Mission patterns"):
-            raise mission_not_found(mission_query, exact_match=exact_match) from e
+            missing = _patterns_named_in(message, mission_query.patterns)
+            raise mission_not_found(
+                MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match
+            ) from e
         raise
+
+
+def _patterns_named_in(message: str, patterns: List[str]) -> List[str]:
+    """\
+    the patterns the server lists as matching nothing, out of those sent; the
+    server joins them with ", ", so a name containing one falls back to all
+    """
+    named = message.partition(": ")[2].split(", ")
+    return [pattern for pattern in patterns if pattern in named] or patterns
 
 
 def get_files(
