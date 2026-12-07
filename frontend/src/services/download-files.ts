@@ -67,6 +67,10 @@ const wait = (ms: number, signal: AbortSignal): Promise<void> =>
         });
     });
 
+/**
+ * Whether the folder holds a file of that name. Any other entry of that name,
+ * e.g. a directory, rejects, and the file fails without touching it.
+ */
 const fileExists = (
     directory: FileSystemDirectoryHandle,
     filename: string,
@@ -74,7 +78,15 @@ const fileExists = (
     directory
         .getFileHandle(filename)
         .then(() => true)
-        .catch(() => false);
+        .catch((error: unknown) => {
+            if (
+                error instanceof DOMException &&
+                error.name === 'NotFoundError'
+            ) {
+                return false;
+            }
+            throw error;
+        });
 
 /**
  * Asks for a folder and streams the files into it one after the other.
@@ -120,15 +132,18 @@ export async function saveFilesToFolder(
         try {
             // Signed links expire, so each one is requested right before its
             // file downloads rather than all of them up front.
-            const url = await downloadFile(file.uuid, true);
+            const url = await downloadFile(file.uuid, true, false, undefined, {
+                signal,
+            });
             const response = await fetch(url, { signal });
             if (!response.ok || response.body === null) {
                 throw new Error(`HTTP ${String(response.status)}`);
             }
-            created = !(await fileExists(directory, file.filename));
+            const existed = await fileExists(directory, file.filename);
             const handle = await directory.getFileHandle(file.filename, {
                 create: true,
             });
+            created = !existed;
             const writable = await handle.createWritable();
 
             let bytesWritten = 0;
@@ -190,11 +205,13 @@ export async function startBrowserDownloads(
         if (isAborted(signal)) break;
         onProgress({ index, total: files.length, filename: file.filename });
         try {
-            const url = await downloadFile(file.uuid, true);
-            if (isAborted(signal)) break;
+            const url = await downloadFile(file.uuid, true, false, undefined, {
+                signal,
+            });
             clickDownloadLink(url, file.filename);
             result.succeeded++;
         } catch (error) {
+            if (isAborted(signal)) break;
             console.error(`Failed to download ${file.filename}:`, error);
             result.failed.push(file.filename);
         }
