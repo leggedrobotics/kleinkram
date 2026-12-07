@@ -16,6 +16,9 @@ export class ProjectAccessEntity extends BaseEntity {
 
     @ManyToOne(() => AccessGroupEntity, (group) => group.project_accesses, {
         nullable: false,
+        // grants are removed only by `deleteAccessGroup`, which keeps a group
+        // with delete rights on every project
+        onDelete: 'RESTRICT',
     })
     accessGroup?: AccessGroupEntity;
 

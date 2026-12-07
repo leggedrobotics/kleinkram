@@ -257,6 +257,41 @@ Like `1796700000000`, it drops and recreates the views (`DROP VIEW IF EXISTS`), 
 `ACCESS EXCLUSIVE` lock on each view until the migration transaction commits; on an idle instance that lasts
 milliseconds. It works with the 0.68.0 backend.
 
+### Access Group Deletion (`1797200000000`)
+
+`1797200000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
+when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/issues/2736)):
+
+| Table                              | Before      | After                                  |
+| ---------------------------------- | ----------- | -------------------------------------- |
+| `project_access`, `mission_access` | `NO ACTION` | `RESTRICT`                             |
+| `group_membership`                 | `CASCADE`   | `CASCADE` (unchanged)                  |
+| `access_group_event`               | `CASCADE`   | no foreign key, new column `groupName` |
+
+It also adds the event type `DELETE_GROUP`.
+
+- `groupName` is backfilled from `access_group`, including soft-deleted groups. Events whose group no longer exists
+  (possible only where the foreign key was dropped by hand) get the group's UUID as name. Events of groups deleted
+  before this migration were removed by the old `CASCADE` and cannot be recovered.
+- `groupName` stays nullable. A backend that does not know the column yet keeps writing events, without a name, when
+  the migration runs before the new backend is deployed. The new backend always sets it.
+- The old backend keeps working against the migrated schema: it deletes a group's grants before the group, as the
+  `RESTRICT` constraints require.
+- Every step uses `IF EXISTS`/`IF NOT EXISTS` or fixed constraint names, so it ends in the same state on an instance
+  where a step was done by hand.
+- `down` restores the old constraints. It has to delete the events of groups that no longer exist and all
+  `DELETE_GROUP` events, since the cascading foreign key cannot point to them.
+
+Cost: the backfill rewrites every row of `access_group_event` (about 0.5 s per 100,000 events on a laptop) and runs
+first, while it locks only that table. Then the constraint changes take `ACCESS EXCLUSIVE` locks on
+`project_access` and `mission_access`, held until the migration transaction commits. Adding the two
+foreign keys scans both grant tables once. Permission checks wait for that time, which on most instances is well
+below a second. The value added with `ALTER TYPE ... ADD VALUE` is not used before the transaction commits.
+
+The `RESTRICT` check on a group delete looks up the group's grants, soft-deleted ones included, so it cannot use the
+partial unique indexes from `1797000000000` and scans `project_access` and `mission_access`. Both hold one row per
+grant, and groups are deleted rarely.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

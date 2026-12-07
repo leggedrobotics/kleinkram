@@ -2,12 +2,14 @@
     <AccessRightsTable
         :access-rights="groupAccessRights"
         :allow-expiration="allowExpiration"
+        :readonly="readonly"
         @update-rights="onUpdateRights"
         @update-expiration="onUpdateExpiration"
         @remove="onRemoveGroup"
     />
 
     <q-btn
+        v-if="!readonly"
         flat
         no-caps
         dense
@@ -89,6 +91,7 @@
     <GeneralAccessSelector
         v-model="isPublic"
         :disable="generalAccessDisabled"
+        :readonly="readonly"
     />
 </template>
 
@@ -115,10 +118,12 @@ const accessRights = defineModel<AccessRightRow[]>({ default: () => [] });
  * Disables making the project public or restricted again, which needs delete
  * rights on the project.
  */
-const { generalAccessDisabled, allowExpiration } = defineProps<{
+const { generalAccessDisabled, allowExpiration, readonly } = defineProps<{
     generalAccessDisabled?: boolean;
     /** Lets entries have an end date ("Access until") */
     allowExpiration?: boolean;
+    /** Lists the access rights without controls to change them */
+    readonly?: boolean;
 }>();
 
 /**

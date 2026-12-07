@@ -134,7 +134,8 @@
                     padding="6px"
                     icon="sym_o_download"
                     color="white"
-                    @click="downloadCallback"
+                    :loading="downloading"
+                    @click="downloadSelected"
                 >
                     Download
                 </q-btn>
@@ -197,6 +198,7 @@ import ExplorerPageTableHeader from 'components/explorer-page/explorer-page-tabl
 import { Notify, useQuasar } from 'quasar';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
+import { useDownloadFiles } from 'src/composables/use-download-files';
 import { KEYWORDS, useFilterParser } from 'src/composables/use-filter-parser';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import {
@@ -216,7 +218,6 @@ import {
     useUser,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
-import { _downloadFiles } from 'src/services/generic';
 import { deleteFiles } from 'src/services/mutations/file';
 import { computed, inject, onMounted, Ref, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -471,29 +472,8 @@ const previewCallback = (): void => {
     });
 };
 
-const downloadCallback = async (): Promise<void> => {
-    try {
-        await _downloadFiles(selectedFiles.value);
-        Notify.create({
-            message: 'Files downloaded successfully',
-            color: 'positive',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    } catch (error_: unknown) {
-        let errorMessage = '';
-        if (error_ instanceof Error) {
-            errorMessage = error_.message;
-        }
-
-        Notify.create({
-            message: `Error downloading files: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    }
-};
+const { downloading, download } = useDownloadFiles();
+const downloadSelected = (): Promise<void> => download(selectedFiles.value);
 
 const isDragging = ref(false);
 

@@ -391,6 +391,32 @@ body.kk-col-resizing * {
     color: white;
 }
 
+// progress toast of multi-file downloads (use-download-files.ts)
+.download-toast {
+    min-width: min(360px, calc(100vw - 32px));
+
+    .download-toast__detail {
+        overflow: hidden;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .download-toast__bar {
+        height: 3px;
+        margin-top: 8px;
+        border-radius: 2px;
+        background: $text-secondary;
+
+        > div {
+            height: 100%;
+            border-radius: 2px;
+            background: #78a9ff; // Carbon blue-40, readable on the dark toast
+            transition: width 0.25s linear;
+        }
+    }
+}
+
 // Unified disabled/readonly input style
 .q-field--readonly,
 .q-field--disabled {

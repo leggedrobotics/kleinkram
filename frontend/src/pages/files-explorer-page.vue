@@ -15,9 +15,10 @@
                 ellipsized) mission name, so it is rendered underneath the
                 title instead of beside it.
             -->
-            <template v-if="mission?.metadata" #[metadataChipSlot]>
-                <div class="q-shrink">
+            <template v-if="mission" #[metadataChipSlot]>
+                <div class="q-shrink row no-wrap items-center" style="gap: 8px">
                     <q-btn
+                        v-if="mission.metadata"
                         unelevated
                         no-caps
                         dense
@@ -46,6 +47,10 @@
                             >
                         </span>
                     </q-btn>
+                    <my-access-chip
+                        :project-uuid="projectUuid"
+                        :mission-uuid="missionUuid"
+                    />
                 </div>
             </template>
 
@@ -257,6 +262,7 @@ import MissionFiles from 'components/explorer-page/mission-files.vue';
 import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
 import MissionPreview from 'components/explorer-page/mission-preview.vue';
+import MyAccessChip from 'components/my-access/my-access-chip.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';

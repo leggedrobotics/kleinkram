@@ -12,6 +12,7 @@ from kleinkram.api.query import FileQuery
 from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
 from kleinkram.api.routes import get_file
+from kleinkram.api.routes import get_file_listing
 from kleinkram.api.routes import get_files
 from kleinkram.cli._deprecation import CompatCommand
 from kleinkram.cli._deprecation import confirm_deletion
@@ -20,10 +21,13 @@ from kleinkram.cli._deprecation import prefer_new_list
 from kleinkram.cli._deprecation import require
 from kleinkram.cli._deprecation import warn_deprecated
 from kleinkram.cli._exit_codes import EXIT_INTERRUPTED
+from kleinkram.cli._list_limit import limit_option
+from kleinkram.cli._list_limit import resolve_limit
 from kleinkram.config import get_shared_state
 from kleinkram.models import FileState
 from kleinkram.printing import print_file_info
 from kleinkram.printing import print_files
+from kleinkram.printing import print_listing_footer
 from kleinkram.printing import print_mcap_info
 from kleinkram.utils import split_args
 
@@ -252,6 +256,7 @@ def list_files(
     exclude_states: Optional[List[FileState]] = typer.Option(
         None, "--exclude-states", help="file states to exclude. Repeat flag for multiple values"
     ),
+    limit: Optional[int] = limit_option(),
 ) -> None:
     file_ids, file_patterns = split_args(files or [])
     mission_ids, mission_patterns = split_args(missions or [])
@@ -274,5 +279,8 @@ def list_files(
     )
 
     client = AuthenticatedClient()
-    parsed_files = list(get_files(client, file_query=file_query))
-    print_files(parsed_files, pprint=get_shared_state().verbose)
+    listing = get_file_listing(client, file_query, limit=resolve_limit(limit))
+    verbose = get_shared_state().verbose
+    print_files(listing.entries, pprint=verbose)
+    if verbose:
+        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="files")

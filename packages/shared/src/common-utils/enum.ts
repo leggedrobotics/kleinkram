@@ -99,6 +99,7 @@ export enum AccessGroupEventType {
     UPDATE_PROJECT_ACCESS = 'UPDATE_PROJECT_ACCESS',
     PROMOTE_USER = 'PROMOTE_USER',
     DEMOTE_USER = 'DEMOTE_USER',
+    DELETE_GROUP = 'DELETE_GROUP',
 }
 
 export enum ActionState {

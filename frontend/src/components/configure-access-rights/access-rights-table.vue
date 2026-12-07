@@ -2,7 +2,10 @@
     <div
         v-if="accessRights.length > 0"
         class="row-grid"
-        :class="{ 'row-grid--with-end': allowExpiration }"
+        :class="{
+            'row-grid--with-end': allowExpiration,
+            'row-grid--readonly': readonly,
+        }"
     >
         <div
             v-for="(group, index) in accessRights"
@@ -21,7 +24,18 @@
                 </div>
             </div>
 
-            <div class="row-grid__setting">
+            <div v-if="readonly" class="row-grid__selected">
+                {{ getAccessRightDescription(group.rights) }}
+                <span
+                    v-if="group.expirationDate"
+                    class="row-grid__until"
+                    :class="{ 'row-grid__until--ended': hasEnded(group) }"
+                >
+                    · {{ hasEnded(group) ? 'ended' : 'until' }}
+                    {{ formatDay(group.expirationDate) }}
+                </span>
+            </div>
+            <div v-else class="row-grid__setting">
                 <q-select
                     no-error-icon
                     :model-value="group.rights"
@@ -115,7 +129,7 @@
                 </q-select>
             </div>
 
-            <div class="row-grid__action">
+            <div v-if="!readonly" class="row-grid__action">
                 <q-btn
                     flat
                     round
@@ -157,6 +171,8 @@ const properties = defineProps<{
      * menu. Off while creating a project.
      */
     allowExpiration?: boolean;
+    /** Shows each entry's rights as text, without controls */
+    readonly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -337,6 +353,12 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
 
 .row-grid__selected {
     white-space: nowrap;
+}
+
+/* name | rights, without the remove column */
+.row-grid--readonly,
+.row-grid--readonly.row-grid--with-end {
+    grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* $text-secondary */

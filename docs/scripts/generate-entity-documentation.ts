@@ -126,11 +126,15 @@ function getConstraints(property: PropertyDeclaration): string {
             (relation.getName() === 'OneToOne' &&
                 property.getDecorator('JoinColumn') !== undefined);
         if (!ownsColumn) return relation.getName();
+        const reference =
+            getOption(relation, 'createForeignKeyConstraints') === 'false'
+                ? 'No FK'
+                : `FK, On Delete ${getOption(relation, 'onDelete') ?? 'NO ACTION'}`;
         // relations are nullable unless they say otherwise, whether or not
         // the property is optional in TypeScript
         return getOption(relation, 'nullable') === 'false'
-            ? 'FK, Not Null'
-            : 'FK, Nullable';
+            ? `${reference}, Not Null`
+            : `${reference}, Nullable`;
     }
 
     const dec = getColumnDecorator(property);
