@@ -243,9 +243,23 @@ and `POST /projects/:uuid/access` fails with a 500. The backend that ships with 
 first, then run the migration, unlike the usual order in the release checklist below.
 :::
 
-### Access Group Deletion (`1797100000000`)
+### Access Views Ignore Soft-Deleted Rows (`1797100000000`)
 
-`1797100000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
+`1797100000000-access-views-ignore-soft-deleted.ts` recreates `project_access_view_entity` and
+`mission_access_view_entity` so that they skip soft-deleted rows of `project_access`, `mission_access`,
+`group_membership` and `access_group`. The views are raw SQL and get no soft-delete filter from TypeORM, so they counted
+those rows: a soft-deleted membership still gave its group's rights, and since `1797000000000` a soft-deleted grant kept
+its rights next to a lower grant added later, because the views take `MAX(rights)`. On an instance with soft-deleted
+memberships or grants (the RSL instance has 3 soft-deleted memberships), the affected users lose those rights when the
+migration runs.
+
+Like `1796700000000`, it drops and recreates the views (`DROP VIEW IF EXISTS`), copies no data, and takes an
+`ACCESS EXCLUSIVE` lock on each view until the migration transaction commits; on an idle instance that lasts
+milliseconds. It works with the 0.68.0 backend.
+
+### Access Group Deletion (`1797200000000`)
+
+`1797200000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
 when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/issues/2736)):
 
 | Table                              | Before      | After                                  |
@@ -254,8 +268,7 @@ when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/i
 | `group_membership`                 | `CASCADE`   | `CASCADE` (unchanged)                  |
 | `access_group_event`               | `CASCADE`   | no foreign key, new column `groupName` |
 
-It also adds the event type `DELETE_GROUP` and recreates `project_access_view_entity` and `mission_access_view_entity`
-so that grants of soft-deleted groups give no access.
+It also adds the event type `DELETE_GROUP`.
 
 - `groupName` is backfilled from `access_group`, including soft-deleted groups. Events whose group no longer exists
   (possible only where the foreign key was dropped by hand) get the group's UUID as name. Events of groups deleted
@@ -270,8 +283,8 @@ so that grants of soft-deleted groups give no access.
   `DELETE_GROUP` events, since the cascading foreign key cannot point to them.
 
 Cost: the backfill rewrites every row of `access_group_event` (about 0.5 s per 100,000 events on a laptop) and runs
-first, while it locks only that table. Then the constraint and view changes take `ACCESS EXCLUSIVE` locks on
-`project_access`, `mission_access` and both views, held until the migration transaction commits. Adding the two
+first, while it locks only that table. Then the constraint changes take `ACCESS EXCLUSIVE` locks on
+`project_access` and `mission_access`, held until the migration transaction commits. Adding the two
 foreign keys scans both grant tables once. Permission checks wait for that time, which on most instances is well
 below a second. The value added with `ALTER TYPE ... ADD VALUE` is not used before the transaction commits.
 

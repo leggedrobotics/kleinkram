@@ -107,14 +107,20 @@ export class AccessQueryService {
         let accessGroupQuery = this.accessGroupRepository
             .createQueryBuilder('accessGroup')
             .withDeleted()
-            .leftJoinAndSelect('accessGroup.memberships', 'memberships')
+            // withDeleted() also lifts the soft-delete filter of the joins, so
+            // they restore it: a deleted membership or grant, or a deleted
+            // project's grant, must not show up
+            .leftJoinAndSelect(
+                'accessGroup.memberships',
+                'memberships',
+                'memberships.deletedAt IS NULL',
+            )
             .leftJoinAndSelect('memberships.user', 'user')
             .leftJoinAndSelect(
                 'accessGroup.project_accesses',
                 'project_accesses',
+                'project_accesses.deletedAt IS NULL',
             )
-            // withDeleted() also lifts the soft-delete filter of the joins;
-            // a deleted project's grant stays behind and must not show up
             .leftJoinAndSelect(
                 'project_accesses.project',
                 'project',
