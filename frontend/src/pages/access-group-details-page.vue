@@ -1020,7 +1020,7 @@ import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
 import { Notify, useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
+import { useUrlPagination } from 'src/composables/use-url-pagination';
 import AddProjectToAccessGroupDialog from 'src/dialogs/add-project-access-group-dialog.vue';
 import SetAccessGroupExpirationDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import {
@@ -1038,11 +1038,17 @@ import {
     setAccessGroupUserPermissions,
 } from 'src/services/mutations/access';
 import { computed, ComputedRef, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 const $q = useQuasar();
 const router = useRouter();
-const tab = ref('members');
+const route = useRoute();
+const TABS = ['members', 'projects', 'auditLogs'];
+const tabFromUrl = TABS.find((name) => name === route.query.tab);
+const tab = ref(tabFromUrl ?? 'members');
+watch(tab, (name) => {
+    void router.replace({ query: { ...route.query, tab: name } });
+});
 const uuid: ComputedRef<string> = computed(
     () => router.currentRoute.value.params.uuid,
 ) as ComputedRef<string>;
@@ -1055,18 +1061,16 @@ const selectedUsers = ref<GroupMembershipDto[]>([]);
 
 const search = ref('');
 
-const pagination = ref({
+const { pagination } = useUrlPagination({
+    tableId: 'access-group-projects',
     sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
+    prefix: 'projects',
 });
 
-const pagination2 = ref({
+const { pagination: pagination2 } = useUrlPagination({
+    tableId: 'access-group-members',
     sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
+    prefix: 'members',
 });
 
 const queryClient = useQueryClient();

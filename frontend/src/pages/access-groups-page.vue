@@ -461,7 +461,7 @@ import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
+import { useUrlPagination } from 'src/composables/use-url-pagination';
 import {
     canCreateProject,
     usePermissionsQuery,
@@ -517,7 +517,15 @@ const prefilterOptions = computed(() => [
           ]
         : []),
 ]);
-const prefilter = ref<Prefilter>(MINE);
+const PREFILTERS: Prefilter[] = [
+    MINE,
+    AccessGroupType.CUSTOM,
+    AccessGroupType.AFFILIATION,
+];
+const prefilterFromUrl = PREFILTERS.find(
+    (value) => value === route.query.filter,
+);
+const prefilter = ref<Prefilter>(prefilterFromUrl ?? MINE);
 
 const selectedAccessGroups: Ref<ProjectWithMissionsDto[]> = ref([]);
 
@@ -532,7 +540,7 @@ const filterOptions: Ref<{
     member: boolean;
 }> = ref({
     type: undefined,
-    search: '',
+    search: typeof route.query.search === 'string' ? route.query.search : '',
     creator: false,
     member: true,
 });
@@ -555,9 +563,16 @@ watch(
 
 watch(
     () => tab.value,
-    (newTab) => {
+    (newTab, oldTab) => {
         selectedAccessGroups.value = [];
-        void $router.replace({ query: { ...route.query, tab: newTab } });
+        const query = { ...route.query, tab: newTab };
+        // the page and sorting belong to the other tab's list
+        if (oldTab !== undefined) {
+            delete query.page;
+            delete query.sortBy;
+            delete query.descending;
+        }
+        void $router.replace({ query });
         if (newTab === 'users') {
             filterOptions.value.type = AccessGroupType.PRIMARY;
             filterOptions.value.creator = false;
@@ -612,12 +627,20 @@ function updatePrefilter(value: string | string[]) {
     }
 }
 
-const pagination = ref({
+const { pagination, resetPage } = useUrlPagination({
+    tableId: 'access-groups',
     sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
 });
+
+watch(
+    () => [prefilter.value, filterOptions.value.search] as const,
+    ([filter, search]) => {
+        resetPage({
+            filter: filter === MINE ? undefined : filter,
+            search: search || undefined,
+        });
+    },
+);
 const accessGroupKey = computed(() => ['accessGroups', filterOptions.value]);
 
 // The endpoints cannot sort, so the table sorts and pages on the client and
@@ -858,12 +881,13 @@ const sortLabel = computed(
 );
 
 const setSort = (columnName: string): void => {
-    if (pagination.value.sortBy === columnName) {
-        pagination.value.descending = !pagination.value.descending;
-    } else {
-        pagination.value.sortBy = columnName;
-        pagination.value.descending = false;
-    }
+    pagination.value = {
+        ...pagination.value,
+        sortBy: columnName,
+        descending:
+            pagination.value.sortBy === columnName &&
+            !pagination.value.descending,
+    };
 };
 </script>
 

@@ -340,6 +340,10 @@ import { useQueryClient } from '@tanstack/vue-query';
 import AppTable from 'components/common/app-table.vue';
 import { QTable, useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
+import {
+    UrlPagination,
+    useUrlPagination,
+} from 'src/composables/use-url-pagination';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import ROUTES from 'src/router/routes';
 import { formatDate, parseDate } from 'src/services/date-formating';
@@ -362,7 +366,6 @@ import {
     useDeleteQueueItem,
     useQueue,
 } from 'src/composables/use-file-queue';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 import { canDeleteMission, usePermissionsQuery } from 'src/hooks/query-hooks';
 
 const $router = useRouter();
@@ -372,24 +375,23 @@ const $q = useQuasar();
 const tableReference: Ref<QTable | undefined> = ref(undefined);
 const now = new Date();
 const startDate = ref(formatDate(new Date(now.getTime() - 1000 * 60 * 30)));
-const pagination = ref({
+const { pagination: urlPagination, resetPage } = useUrlPagination({
+    tableId: 'queue',
     sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
-    rowsNumber: 0,
 });
+const rowsNumber = ref(0);
 
 // The table is server-paginated (it has rowsNumber), so QTable only asks
 // for a new page; the query below follows the pagination.
-function onRequest(request: {
-    pagination: { page: number; rowsPerPage: number };
-}): void {
-    pagination.value = {
-        ...pagination.value,
-        page: request.pagination.page,
-        rowsPerPage: request.pagination.rowsPerPage,
-    };
+const pagination = computed({
+    get: () => ({ ...urlPagination.value, rowsNumber: rowsNumber.value }),
+    set: (value) => {
+        urlPagination.value = value;
+    },
+});
+
+function onRequest(request: { pagination: UrlPagination }): void {
+    urlPagination.value = { ...urlPagination.value, ...request.pagination };
 }
 
 const queryPagination = computed(() => ({
@@ -563,8 +565,12 @@ const { data: queueEntries, isLoading } = useQueue(
 
 watch(queueEntries, (newValue) => {
     if (newValue) {
-        pagination.value.rowsNumber = newValue.count;
+        rowsNumber.value = newValue.count;
     }
+});
+
+watch([startDateIso, fileStateFilterEnums], () => {
+    resetPage();
 });
 
 const { mutateAsync: removeFile } = useDeleteQueueItem();
