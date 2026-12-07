@@ -20,9 +20,11 @@ import pytest
 from kleinkram.api import file_transfer
 from kleinkram.api import retry
 from kleinkram.api.file_transfer import DownloadState
+from kleinkram.api.file_transfer import McapSlice
 from kleinkram.api.file_transfer import _PartScheduler
 from kleinkram.api.file_transfer import _url_download
 from kleinkram.api.file_transfer import download_files
+from kleinkram.api.mcap_filter import McapFilterResult
 from kleinkram.errors import TransferCancelledError
 from tests.test_transfer_cancel import _remote_file
 
@@ -247,21 +249,107 @@ def test_should_run_the_parts_of_the_file_that_started_first_first() -> None:
 
 def test_if_the_download_is_stopped_a_part_should_send_no_further_request(tmp_path: Path, monkeypatch) -> None:
     requests = serve(monkeypatch, lambda request: partial_content(BLOB, request))
-    partial = tmp_path / "file.mcap.part"
-    partial.write_bytes(bytes(len(BLOB)))
+    out = file_transfer._PartFile(tmp_path / "file.mcap", len(BLOB))
 
-    with pytest.raises(TransferCancelledError):
-        file_transfer._download_part(
-            file_transfer._storage_client(1),
-            URL,
-            partial=partial,
-            start=10,
-            end=20,
-            size=len(BLOB),
-            name="file.mcap",
-            on_progress=lambda _n: None,
-            stop=lambda: True,
-            cancel_event=None,
-        )
+    try:
+        with pytest.raises(TransferCancelledError):
+            file_transfer._download_part(
+                file_transfer._storage_client(1),
+                URL,
+                out=out,
+                start=10,
+                end=20,
+                size=len(BLOB),
+                name="file.mcap",
+                on_progress=lambda _n: None,
+                stop=lambda: True,
+                cancel_event=None,
+            )
+    finally:
+        out.discard()
 
     assert requests == []
+
+
+def test_should_leave_a_file_planted_at_the_part_name_untouched(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    victim = tmp_path / "victim"
+    victim.write_bytes(b"keep me")
+    (tmp_path / "file.mcap.part").symlink_to(victim)
+    path = tmp_path / "file.mcap"
+
+    _url_download(URL, path=path, size=len(BLOB))
+
+    assert path.read_bytes() == BLOB
+    assert victim.read_bytes() == b"keep me"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["file.mcap", "file.mcap.part", "victim"]
+
+
+def test_should_give_the_downloaded_file_the_mode_open_would_give_it(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    path = tmp_path / "file.mcap"
+
+    _url_download(URL, path=path, size=len(BLOB))
+
+    reference = tmp_path / "reference"
+    reference.touch()
+    assert path.stat().st_mode == reference.stat().st_mode
+
+
+def test_if_a_part_fails_should_stop_the_queued_parts_at_once(tmp_path: Path, monkeypatch, sleeps) -> None:
+    failed = threading.Event()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start, _end = requested_range(request)
+        if start == 0:
+            failed.wait(timeout=5)  # the first part is slow; the hash waits for it
+        if start == 10:
+            failed.set()
+            return httpx.Response(404)
+        return partial_content(BLOB, request)
+
+    requests = serve(monkeypatch, handler)
+
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB), connections=file_transfer.DownloadConnections(2))
+
+    assert sorted(requested_range(r)[0] for r in requests) == [0, 10]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_if_closed_without_waiting_should_close_the_client_once_the_parts_end() -> None:
+    connections = file_transfer.DownloadConnections(1)
+    release = threading.Event()
+    connections.scheduler.submit((0, 0), release.wait)
+
+    connections.close(wait=False)
+    assert not connections.client.is_closed
+    release.set()
+
+    deadline = time.monotonic() + 5
+    while not connections.client.is_closed and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert connections.client.is_closed
+
+
+def test_should_fetch_mcap_slices_over_the_shared_connections(tmp_path: Path, monkeypatch) -> None:
+    seen = {}
+
+    def fake_filter(url, dest, **kwargs):
+        seen.update(kwargs)
+        return McapFilterResult()
+
+    monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: URL)
+    monkeypatch.setattr(file_transfer, "filter_mcap_from_url", fake_filter)
+
+    with file_transfer.DownloadConnections(3) as connections:
+        file_transfer._download_mcap_slice(
+            None,  # type: ignore[arg-type]
+            file=_remote_file("a.mcap", size=len(BLOB)),
+            path=tmp_path / "a.mcap",
+            mcap_slice=McapSlice(topics=["/imu"]),
+            connections=connections,
+        )
+
+    assert seen["client"] is connections.client
+    assert seen["concurrency"] == 3

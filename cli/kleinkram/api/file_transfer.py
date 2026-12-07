@@ -7,6 +7,7 @@ import itertools
 import logging
 import os
 import queue
+import tempfile
 import threading
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +19,6 @@ from enum import Enum
 from pathlib import Path
 from time import monotonic
 from typing import Any
-from typing import BinaryIO
 from typing import Callable
 from typing import Collection
 from typing import Dict
@@ -400,8 +400,11 @@ def _download_error(e: Exception) -> Exception:
 
 def _storage_client(connections: int) -> httpx.Client:
     return httpx.Client(
-        timeout=S3_READ_TIMEOUT,
+        # No pool timeout: more threads than connections share this client (MCAP
+        # slices of several files), and each waits until a connection is free.
+        timeout=httpx.Timeout(S3_READ_TIMEOUT, pool=None),
         limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections),
+        follow_redirects=True,
     )
 
 
@@ -446,8 +449,11 @@ class _PartScheduler:
         for _ in self._threads:
             self._queue.put((self._STOP, next(self._seq), None, None, None))
         if wait:
-            for thread in self._threads:
-                thread.join()
+            self.join()
+
+    def join(self) -> None:
+        for thread in self._threads:
+            thread.join()
 
 
 class DownloadConnections:
@@ -469,10 +475,16 @@ class DownloadConnections:
         return next(self._files)
 
     def close(self, wait: bool = True) -> None:
-        """Release the connections; with `wait=False`, do not wait for parts still running."""
+        """Release the connections; with `wait=False`, once the parts still running have ended."""
         self.scheduler.shutdown(wait=wait)
         if wait:
             self.client.close()
+        else:
+            threading.Thread(target=self._close_when_idle, name="kleinkram-download-close", daemon=True).start()
+
+    def _close_when_idle(self) -> None:
+        self.scheduler.join()
+        self.client.close()
 
     def __enter__(self) -> DownloadConnections:
         return self
@@ -481,8 +493,78 @@ class DownloadConnections:
         self.close()
 
 
-def _partial_path(path: Path) -> Path:
-    return path.with_name(path.name + ".part")
+def _current_umask() -> int:
+    mask = os.umask(0)
+    os.umask(mask)
+    return mask
+
+
+# mkstemp creates files readable by the owner only; a downloaded file gets the
+# mode `open` would give it.
+_DOWNLOADED_FILE_MODE = 0o666 & ~_current_umask()
+
+
+class _PartFile:
+    """The temporary file a download is written to, next to its target.
+
+    Its name is fresh and created exclusively, and the parts write through its
+    descriptor, so a name another user can predict or swap is never opened.
+    """
+
+    def __init__(self, target: Path, size: int) -> None:
+        fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".part")
+        self.path = Path(name)
+        self._fd: Optional[int] = fd
+        # Platforms without pwrite/pread share the file offset between threads.
+        self._lock = threading.Lock()
+        try:
+            os.ftruncate(fd, size)
+        except BaseException:
+            self.discard()
+            raise
+
+    def write_at(self, data: bytes, offset: int) -> None:
+        view = memoryview(data)
+        while view:
+            n = self._pwrite(view, offset)
+            view = view[n:]
+            offset += n
+
+    def read_at(self, n: int, offset: int) -> bytes:
+        assert self._fd is not None
+        if hasattr(os, "pread"):
+            return os.pread(self._fd, n, offset)
+        with self._lock:
+            os.lseek(self._fd, offset, os.SEEK_SET)
+            return os.read(self._fd, n)
+
+    def _pwrite(self, view: memoryview, offset: int) -> int:
+        assert self._fd is not None
+        if hasattr(os, "pwrite"):
+            return os.pwrite(self._fd, view, offset)
+        with self._lock:
+            os.lseek(self._fd, offset, os.SEEK_SET)
+            return os.write(self._fd, view)
+
+    def close(self) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+
+    def move_to(self, target: Path) -> None:
+        if hasattr(os, "fchmod"):
+            assert self._fd is not None
+            os.fchmod(self._fd, _DOWNLOADED_FILE_MODE)
+        # Closed first: Windows cannot rename an open file.
+        self.close()
+        os.replace(self.path, target)
+
+    def discard(self) -> None:
+        self.close()
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError as e:
+            logger.error(f"Could not remove partial file {self.path}: {e}")
 
 
 def _check_range_response(response: httpx.Response, start: int, end: int, size: int) -> None:
@@ -503,7 +585,7 @@ def _download_part(
     client: httpx.Client,
     url: str,
     *,
-    partial: Path,
+    out: _PartFile,
     start: int,
     end: int,
     size: int,
@@ -512,52 +594,48 @@ def _download_part(
     stop: Callable[[], bool],
     cancel_event: Optional[threading.Event],
 ) -> None:
-    """Write bytes `start` to `end` of the object into `partial` at the same offset.
+    """Write bytes `start` to `end` of the object into `out` at the same offset.
 
     A retry asks only for the bytes still missing from this part.
     """
     retrier = Retrier(DOWNLOAD_RETRY, cancel_event=cancel_event, name=f"download of {name}")
     offset = start
-    with open(partial, "r+b", buffering=0) as f:
-        while offset < end:
-            # Checked before every request too: a retry that waited out its backoff
-            # must not start over once another part has failed.
-            if stop():
-                raise TransferCancelledError("Transfer cancelled by user")
-            try:
-                headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
-                with client.stream("GET", url, headers=headers) as response:
-                    _check_range_response(response, offset, end, size)
-                    f.seek(offset)
-                    for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
-                        if stop():
-                            raise TransferCancelledError("Transfer cancelled by user")
-                        if offset + len(chunk) > end:
-                            raise RuntimeError(f"Server sent more than the requested bytes {start}-{end - 1}")
-                        f.write(chunk)
-                        offset += len(chunk)
-                        retrier.reset()  # progress was made, so start counting failures again
-                        on_progress(len(chunk))
-                if offset < end:
-                    raise httpx.ReadError(f"Connection closed after {offset - start} of {end - start} bytes")
-            except TransferCancelledError:
-                raise
-            except Exception as e:
-                if not retrier.record_failure(e):
-                    raise _download_error(e) from e
-                retrier.wait(e)
+    while offset < end:
+        # Checked before every request too: a retry that waited out its backoff
+        # must not start over once another part has failed.
+        if stop():
+            raise TransferCancelledError("Transfer cancelled by user")
+        try:
+            headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
+            with client.stream("GET", url, headers=headers) as response:
+                _check_range_response(response, offset, end, size)
+                for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
+                    if stop():
+                        raise TransferCancelledError("Transfer cancelled by user")
+                    if offset + len(chunk) > end:
+                        raise RuntimeError(f"Server sent more than the requested bytes {start}-{end - 1}")
+                    out.write_at(chunk, offset)
+                    offset += len(chunk)
+                    retrier.reset()  # progress was made, so start counting failures again
+                    on_progress(len(chunk))
+            if offset < end:
+                raise httpx.ReadError(f"Connection closed after {offset - start} of {end - start} bytes")
+        except TransferCancelledError:
+            raise
+        except Exception as e:
+            if not retrier.record_failure(e):
+                raise _download_error(e) from e
+            retrier.wait(e)
 
 
-def _hash_range(f: BinaryIO, start: int, end: int, md5: Any, buffer: bytearray) -> None:
-    view = memoryview(buffer)
-    f.seek(start)
-    remaining = end - start
-    while remaining > 0:
-        n = f.readinto(view[: min(len(view), remaining)])
-        if not n:
-            raise RuntimeError(f"Downloaded file ended {remaining} bytes early")
-        md5.update(view[:n])
-        remaining -= n
+def _hash_range(f: _PartFile, start: int, end: int, md5: Any) -> None:
+    offset = start
+    while offset < end:
+        data = f.read_at(min(HASH_CHUNK_SIZE, end - offset), offset)
+        if not data:
+            raise RuntimeError(f"Downloaded file ended {end - offset} bytes early")
+        md5.update(data)
+        offset += len(data)
 
 
 def _url_download(
@@ -573,10 +651,11 @@ def _url_download(
 ) -> str:
     """Download `url` to `path` in parts over parallel connections; return its base64 MD5.
 
-    The parts go into `<path>.part`, each at its own offset, which replaces
-    `path` once complete, so `path` never holds a partial download. The hash is
-    computed while the download runs, over each part in order as soon as it and
-    all parts before it have arrived; they are still in the page cache by then.
+    The parts go into a temporary `.<name>.<random>.part` next to `path`, each
+    at its own offset, which replaces `path` once complete, so `path` never
+    holds a partial download. The hash is computed while the download runs, over
+    each part in order as soon as it and all parts before it have arrived; they
+    are still in the page cache by then.
     """
     if path.exists() and not overwrite:
         raise FileExistsError(f"file already exists: {path}")
@@ -593,24 +672,34 @@ def _url_download(
     def stop() -> bool:
         return abort.is_set() or (cancel_event is not None and cancel_event.is_set())
 
+    out = _PartFile(path, size)
     own_connections = connections is None
     if connections is None:
         connections = DownloadConnections()
-    partial = _partial_path(path)
     complete = False
     try:
-        with open(partial, "wb") as f:
-            f.truncate(size)
         parts = [(start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)]
         file_priority = connections.next_file()
-        futures = [
-            connections.scheduler.submit(
+
+        # A part that failed for good dooms the file: stop the other parts now,
+        # not only once the hash below reaches the failed one.
+        failures: List[BaseException] = []
+
+        def on_part_done(future: Future[None]) -> None:
+            error = None if future.cancelled() else future.exception()
+            if error is not None and not isinstance(error, TransferCancelledError):
+                failures.append(error)
+                abort.set()
+
+        futures = []
+        for i, (start, end) in enumerate(parts):
+            future = connections.scheduler.submit(
                 (file_priority, i),
                 functools.partial(
                     _download_part,
                     connections.client,
                     url,
-                    partial=partial,
+                    out=out,
                     start=start,
                     end=end,
                     size=size,
@@ -620,31 +709,28 @@ def _url_download(
                     cancel_event=cancel_event,
                 ),
             )
-            for i, (start, end) in enumerate(parts)
-        ]
+            future.add_done_callback(on_part_done)
+            futures.append(future)
         md5 = hashlib.md5()
         try:
-            buffer = bytearray(HASH_CHUNK_SIZE)
-            # Unbuffered, so every read sees the bytes the part threads have written by then.
-            with open(partial, "rb", buffering=0) as f:
-                for (start, end), future in zip(parts, futures):
-                    future.result()
-                    _hash_range(f, start, end, md5, buffer)
-        except BaseException:
+            for (start, end), future in zip(parts, futures):
+                future.result()
+                _hash_range(out, start, end, md5)
+        except BaseException as e:
             abort.set()
             running = [future for future in futures if not future.cancel()]
-            # These still hold the file open; let them stop before it is removed.
+            # These still write to the file; let them stop before it is removed.
             wait(running)
+            if isinstance(e, TransferCancelledError) and failures:
+                # The part the hash waited for was stopped because another one failed.
+                raise failures[0] from None
             raise
-        os.replace(partial, path)
+        out.move_to(path)
         complete = True
         return base64.b64encode(md5.digest()).decode("utf-8")
     finally:
         if not complete:
-            try:
-                partial.unlink(missing_ok=True)
-            except OSError as e:
-                logger.error(f"Could not remove partial file {partial}: {e}")
+            out.discard()
         if own_connections:
             connections.close()
 
@@ -737,6 +823,7 @@ def download_file(
             on_file_start_cb=on_file_start_cb,
             on_file_progress_cb=on_file_progress_cb,
             cancel_event=cancel_event,
+            connections=connections,
         )
 
     was_overwritten = False
@@ -1092,6 +1179,7 @@ def _download_mcap_slice(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
+    connections: Optional[DownloadConnections] = None,
 ) -> Tuple[DownloadState, int]:
     """Write a filtered copy of a remote MCAP, fetching only the bytes it needs.
 
@@ -1119,6 +1207,10 @@ def _download_mcap_slice(
         if on_file_progress_cb is not None:
             on_file_progress_cb(path, n)
 
+    # The shared client holds the connection limit of the whole download.
+    slice_connections: Dict[str, Any] = (
+        {} if connections is None else {"client": connections.client, "concurrency": connections.connections}
+    )
     try:
         result = filter_mcap_from_url(
             download_url,
@@ -1129,6 +1221,7 @@ def _download_mcap_slice(
             on_start=on_start,
             on_progress=on_progress,
             cancel_event=cancel_event,
+            **slice_connections,
         )
     except Exception as e:
         if cancel_event is not None and cancel_event.is_set():
