@@ -12,6 +12,7 @@ from typing import TypeVar
 from typing import cast
 
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.errors import NoMatchingResources
 
 DataPage = Dict[str, Any]
 T = TypeVar("T")
@@ -50,7 +51,7 @@ def _pages(
 
         # explicitly handle 404 if json contains message
         if resp.status_code == 404 and "message" in resp.json():
-            raise ValueError(resp.json()["message"])
+            raise NoMatchingResources(resp.json()["message"])
 
         # raise for other errors
         resp.raise_for_status()

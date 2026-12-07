@@ -54,10 +54,7 @@ def list_hosts() -> None:
 def use_host(name: str = typer.Argument(..., help="Name of the server, as shown by `klein host`")) -> None:
     """Make a saved server the active one."""
     config = get_config()
-    try:
-        select_endpoint(config, name)
-    except ValueError:
-        raise typer.BadParameter(f"no saved server named `{name}`, see `klein host`")
+    select_endpoint(config, name)
     Console().print(f"Now using [bold]{name}[/bold].")
 
 
@@ -65,8 +62,5 @@ def use_host(name: str = typer.Argument(..., help="Name of the server, as shown 
 def remove_host(name: str = typer.Argument(..., help="Name of the server, as shown by `klein host`")) -> None:
     """Forget a saved server and its login."""
     config = get_config()
-    try:
-        remove_endpoint(config, name)
-    except ValueError:
-        raise typer.BadParameter(f"no saved server named `{name}`, see `klein host`")
+    remove_endpoint(config, name)
     Console().print(f"Removed [bold]{name}[/bold].")

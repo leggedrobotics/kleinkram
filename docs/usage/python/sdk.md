@@ -33,6 +33,12 @@ saved config, for the current process only (see [API keys for scripts and CI](./
 
 If you are not logged in, every call raises `kleinkram.errors.NotAuthenticated`.
 
+A project, mission, file, template, execution or trigger that does not exist, or that you cannot access, raises a
+subclass of `kleinkram.errors.NotFound`: `ProjectNotFound`, `MissionNotFound`, `FileNotFound`, `TemplateNotFound`,
+`ExecutionNotFound` or `TriggerNotFound`. Its message names what was looked up, e.g.
+`No mission 'run 1' in project 'robot'.` Listing files or missions below a project or mission that does not exist
+raises `ProjectNotFound` or `MissionNotFound` for that part.
+
 ### Reusing a Client
 
 Each call creates its own HTTP client unless you pass one. To make many calls, create one client and pass it as
