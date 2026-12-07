@@ -312,8 +312,9 @@ export class AccessController {
     @OutputDto(DeleteAccessGroupResponseDto)
     async deleteAccessGroup(
         @ParameterUID('uuid', 'UUID of AccessGroup to be deleted') uuid: string,
+        @AddUser() auth: AuthHeader,
     ): Promise<DeleteAccessGroupResponseDto> {
-        await this.accessModificationService.deleteAccessGroup(uuid);
+        await this.accessModificationService.deleteAccessGroup(uuid, auth);
         return { success: true };
     }
 

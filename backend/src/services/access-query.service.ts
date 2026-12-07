@@ -33,6 +33,8 @@ import {
     FindOptionsWhere,
     ILike,
     In,
+    IsNull,
+    Not,
     Repository,
 } from 'typeorm';
 import logger from '../logger';
@@ -394,7 +396,12 @@ export class AccessQueryService {
     ): Promise<ProjectAccessListDto> {
         const [access, count] = await this.projectAccessRepository.findAndCount(
             {
-                where: { project: { uuid: projectUUID } },
+                // a soft-deleted group keeps its grants but gives no access;
+                // the join leaves it out, so its grants have no group
+                where: {
+                    project: { uuid: projectUUID },
+                    accessGroup: { uuid: Not(IsNull()) },
+                },
                 order: { accessGroup: { name: 'ASC' } },
                 relations: {
                     project: true,

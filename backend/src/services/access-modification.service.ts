@@ -57,6 +57,18 @@ const accessGroupNameTaken = (name: string): ConflictException =>
 /** Rolls back a group deletion that has to start over, see `deleteAccessGroup`. */
 class RetryAccessGroupDeletion extends Error {}
 
+/**
+ * A grant that keeps a project manageable: delete rights without an end date,
+ * held by a group that is not soft-deleted (a stale affiliation group keeps its
+ * grants, but no members). The join leaves soft-deleted groups out, so their
+ * grants are the ones without a group.
+ */
+const ownerGrant = {
+    rights: AccessGroupRights.DELETE,
+    expirationDate: IsNull(),
+    accessGroup: { uuid: Not(IsNull()) },
+} as const;
+
 /** Whether a project access entry's end date has passed. */
 const hasEnded = (access: ProjectAccessEntity): boolean =>
     !!access.expirationDate && access.expirationDate.getTime() <= Date.now();
@@ -616,7 +628,7 @@ export class AccessModificationService {
             );
     }
 
-    async deleteAccessGroup(uuid: string): Promise<void> {
+    async deleteAccessGroup(uuid: string, auth: AuthHeader): Promise<void> {
         assertNotPublicAccessGroup(uuid);
 
         // A grant added meanwhile for a project not locked yet makes the
@@ -632,6 +644,7 @@ export class AccessModificationService {
                         transaction,
                         uuid,
                         projectUuids,
+                        auth,
                     ),
                 );
                 return;
@@ -680,6 +693,7 @@ export class AccessModificationService {
         transaction: EntityManager,
         uuid: string,
         projectUuids: string[],
+        auth: AuthHeader,
     ): Promise<void> {
         for (const projectUuid of projectUuids) {
             await this.lockProjectForAccessChange(transaction, projectUuid);
@@ -695,6 +709,8 @@ export class AccessModificationService {
             throw new RetryAccessGroupDeletion();
         }
 
+        const deletedGroup = await this.describeDeletedGroup(transaction, uuid);
+
         await transaction.delete(ProjectAccessEntity, {
             accessGroup: { uuid },
         });
@@ -707,8 +723,7 @@ export class AccessModificationService {
         for (const projectUuid of current) {
             const remaining = await transaction.count(ProjectAccessEntity, {
                 where: {
-                    rights: AccessGroupRights.DELETE,
-                    expirationDate: IsNull(),
+                    ...ownerGrant,
                     project: { uuid: projectUuid },
                 },
             });
@@ -723,7 +738,51 @@ export class AccessModificationService {
             }
         }
 
+        await this.accessGroupAuditService.logWith(
+            transaction,
+            accessGroup,
+            AccessGroupEventType.DELETE_GROUP,
+            deletedGroup,
+            auth.user,
+        );
         await transaction.remove(accessGroup);
+    }
+
+    /** What a group had when it is deleted, for its audit log. */
+    private async describeDeletedGroup(
+        transaction: EntityManager,
+        uuid: string,
+    ): Promise<Record<string, unknown>> {
+        // `withDeleted`: grants on soft-deleted projects and missions are
+        // deleted with the group too
+        const projects = await transaction.find(ProjectAccessEntity, {
+            where: { accessGroup: { uuid } },
+            relations: { project: true },
+            withDeleted: true,
+        });
+        const missions = await transaction.find(MissionAccessEntity, {
+            where: { accessGroup: { uuid } },
+            relations: { mission: true },
+            withDeleted: true,
+        });
+        const memberCount = await transaction.count(GroupMembershipEntity, {
+            where: { accessGroup: { uuid } },
+        });
+        return {
+            projects: projects
+                .filter((grant) => grant.project)
+                .map((grant) => ({
+                    projectUuid: grant.project?.uuid,
+                    rights: grant.rights,
+                })),
+            missions: missions
+                .filter((grant) => grant.mission)
+                .map((grant) => ({
+                    missionUuid: grant.mission?.uuid,
+                    rights: grant.rights,
+                })),
+            memberCount,
+        };
     }
 
     private async uncheckedProjectAccessTransactionalUpdate(
@@ -731,10 +790,18 @@ export class AccessModificationService {
         projectUuid: string,
         newProjectAccess: ProjectAccessDto[],
     ): Promise<void> {
-        // remove all old access rights
-        await transaction.delete(ProjectAccessEntity, {
-            project: { uuid: projectUuid },
-        });
+        // The grants of soft-deleted groups are not listed, so they are not
+        // in `newProjectAccess` either. They stay, so a group that comes back
+        // into the access config gets its access back.
+        await transaction
+            .createQueryBuilder()
+            .delete()
+            .from(ProjectAccessEntity)
+            .where('"projectUuid" = :projectUuid', { projectUuid })
+            .andWhere(
+                '"accessGroupUuid" IN (SELECT "uuid" FROM "access_group" WHERE "deletedAt" IS NULL)',
+            )
+            .execute();
 
         // set the new access rights
         const accessUpdates = newProjectAccess.map((access) =>
@@ -929,11 +996,7 @@ export class AccessModificationService {
         // at least one group with delete rights that do not end, or the
         // project is left without an owner once the date passes
         const deleteAccess = await transaction.find(ProjectAccessEntity, {
-            where: {
-                rights: AccessGroupRights.DELETE,
-                project: { uuid: projectUuid },
-                expirationDate: IsNull(),
-            },
+            where: { ...ownerGrant, project: { uuid: projectUuid } },
         });
 
         if (deleteAccess.length === 0) {

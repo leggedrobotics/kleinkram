@@ -32,6 +32,26 @@ syncs the affiliation groups and memberships of all users with the config: missi
 created, groups are renamed, and groups and memberships no longer covered by the config are removed. Each change is
 logged by `AffiliationGroupService`.
 
+A group that is no longer in the config is soft-deleted and its memberships are deleted. Its grants on projects and
+missions stay, but give no access and are not listed: the access views, the project access list and the check that
+every project keeps a group with delete rights skip grants of soft-deleted groups. If the group comes back into the
+config, it is restored and its grants apply again.
+
+#### Deleting Access Groups
+
+`AccessModificationService.deleteAccessGroup` is the only code that deletes access groups. It deletes the group's
+grants, checks that every affected project keeps a group with delete rights, writes a `DELETE_GROUP` audit event and
+deletes the group, all in one transaction. The database backs this up:
+
+| Table                              | On delete of the group                                               |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| `project_access`, `mission_access` | `RESTRICT`: a group with grants cannot be deleted, not even with SQL |
+| `group_membership`                 | `CASCADE`                                                            |
+| `access_group_event`               | no foreign key: events keep the group's UUID and name (`groupName`)  |
+
+To delete a group by hand, delete its grants first, and make sure each affected project keeps a group with delete
+rights.
+
 #### Example
 
 ```json

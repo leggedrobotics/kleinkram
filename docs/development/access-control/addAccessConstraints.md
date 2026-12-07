@@ -15,8 +15,8 @@ Each helper takes the query builder and the UUID of the user, and restricts the 
 through the access views (`project_access_view_entity`, `mission_access_view_entity`). The first four let admins see
 every row. `addAccessConstraints` does not: skip it for admins.
 
-Both views ignore group memberships past their `expirationDate`, and the project view also ignores project grants past
-theirs (`mission_access` has no end date). Expired memberships stay in `group_membership` until the queue consumer's
+Both views ignore group memberships past their `expirationDate`, and the project
+view also ignores project grants past theirs (`mission_access` has no end date). Expired memberships stay in `group_membership` until the queue consumer's
 expiry job deletes them, so a query that reads memberships without the views has to filter them too (see
 `backend/src/services/membership-filters.ts`). The views also skip soft-deleted memberships, grants and access groups:
 they are raw SQL, which gets no soft-delete filter from TypeORM. A query with `withDeleted()` has to restore that filter
