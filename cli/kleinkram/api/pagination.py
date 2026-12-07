@@ -9,6 +9,7 @@ from typing import Optional
 from typing import cast
 
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.errors import NoMatchingResources
 
 DataPage = Dict[str, Any]
 
@@ -41,7 +42,7 @@ def paginated_request(
 
         # explicitly handle 404 if json contains message
         if resp.status_code == 404 and "message" in resp.json():
-            raise ValueError(resp.json()["message"])
+            raise NoMatchingResources(resp.json()["message"])
 
         # raise for other errors
         resp.raise_for_status()

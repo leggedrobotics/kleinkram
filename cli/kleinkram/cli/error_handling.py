@@ -14,9 +14,14 @@ from click import ClickException
 from rich.console import Console
 from rich.panel import Panel
 
+from kleinkram.api.client import AuthenticatedClient
+from kleinkram.cli._not_found import complete_not_found
+from kleinkram.cli._not_found import render_not_found
+from kleinkram.cli._not_found import render_not_found_line
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
 from kleinkram.errors import InsufficientStorageError
+from kleinkram.errors import NotFound
 from kleinkram.errors import NotInsideAction
 from kleinkram.utils import format_traceback
 from kleinkram.utils import upper_camel_case_to_words
@@ -300,6 +305,23 @@ def handle_not_inside_action(exc: NotInsideAction) -> int:
     return 1
 
 
+def handle_not_found(exc: NotFound) -> int:
+    shared_state = get_shared_state()
+    completed = complete_not_found(exc, AuthenticatedClient)
+
+    display_error(
+        exc=completed,
+        verbose=shared_state.verbose,
+        title=f"{completed.kind.title()} Not Found",
+        message=render_not_found(completed) if shared_state.verbose else render_not_found_line(completed),
+    )
+    logger.error(format_traceback(exc))
+
+    if shared_state.debug:
+        raise exc
+    return 1
+
+
 def register_error_handlers(app: ErrorHandledTyper) -> None:
     """Register all CLI error handlers. Note: since ErrorHandledTyper dispatches
     handlers in reverse order of registration, the most generic Exception handler
@@ -307,6 +329,7 @@ def register_error_handlers(app: ErrorHandledTyper) -> None:
     """
     app.error_handler(Exception)(handle_generic_exception)
     app.error_handler(InsufficientStorageError)(handle_insufficient_storage_error)
+    app.error_handler(NotFound)(handle_not_found)
     app.error_handler(NotInsideAction)(handle_not_inside_action)
     app.error_handler(httpx.RequestError)(handle_request_error)
     app.error_handler(httpx.HTTPStatusError)(handle_http_status_error)

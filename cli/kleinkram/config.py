@@ -28,7 +28,9 @@ from rich.text import Text
 from kleinkram._version import __version__
 from kleinkram.discovery import canonical_url
 from kleinkram.errors import EnvOverrideActive
+from kleinkram.errors import HostNotFound
 from kleinkram.errors import NoEndpointConfigured
+from kleinkram.utils import close_matches
 from kleinkram.utils import format_traceback
 
 logger = logging.getLogger(__name__)
@@ -344,7 +346,7 @@ def _refuse_changing_overridden_host(config: Config, name: str, command: str) ->
 def select_endpoint(config: Config, name: str, path: Path = CONFIG_PATH) -> None:
     _refuse_changing_overridden_host(config, name, "host use")
     if name not in config.endpoints:
-        raise ValueError(f"Endpoint {name} not found.")
+        raise HostNotFound(name=f"'{name}'", suggestions=close_matches(name, config.endpoints))
     config.selected_endpoint = name
     save_config(config, path)
 
@@ -358,7 +360,7 @@ def add_endpoint(config: Config, endpoint: Endpoint, path: Path = CONFIG_PATH) -
 def remove_endpoint(config: Config, name: str, path: Path = CONFIG_PATH) -> None:
     _refuse_changing_overridden_host(config, name, "host remove")
     if name not in config.endpoints:
-        raise ValueError(f"Host {name} not found.")
+        raise HostNotFound(name=f"'{name}'", suggestions=close_matches(name, config.endpoints))
     del config.endpoints[name]
     config.endpoint_credentials.pop(name, None)
     if config.selected_endpoint == name:
