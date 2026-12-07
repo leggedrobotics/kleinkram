@@ -37,6 +37,8 @@ from kleinkram.api.deser import _parse_execution
 from kleinkram.api.deser import _parse_file
 from kleinkram.api.deser import _parse_mission
 from kleinkram.api.deser import _parse_project
+from kleinkram.api.pagination import Listing
+from kleinkram.api.pagination import limited_request
 from kleinkram.api.pagination import paginated_request
 from kleinkram.api.query import ExecutionQuery
 from kleinkram.api.query import FileQuery
@@ -219,6 +221,28 @@ def get_projects(
     yield from map(lambda p: _parse_project(ProjectObject(p)), response_stream)
 
 
+# lists cut to a limit keep the newest entries
+NEWEST_FIRST = {"sortBy": "createdAt", "sortOrder": "desc"}
+
+
+def get_file_listing(client: AuthenticatedClient, file_query: FileQuery, *, limit: Optional[int]) -> Listing[File]:
+    params = {**_file_query_to_params(file_query), **NEWEST_FIRST}
+    listing = limited_request(client, FILE_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_file(FileObject(f)) for f in listing.entries], total=listing.total)
+
+
+def get_mission_listing(client: AuthenticatedClient, mission_query: MissionQuery, *, limit: Optional[int]) -> Listing[Mission]:
+    params = {**_mission_query_to_params(mission_query), **NEWEST_FIRST}
+    listing = limited_request(client, MISSION_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_mission(MissionObject(m)) for m in listing.entries], total=listing.total)
+
+
+def get_project_listing(client: AuthenticatedClient, project_query: ProjectQuery, *, limit: Optional[int]) -> Listing[Project]:
+    params = {**_project_query_to_params(project_query), **NEWEST_FIRST}
+    listing = limited_request(client, PROJECT_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_project(ProjectObject(p)) for p in listing.entries], total=listing.total)
+
+
 LIST_ACTIONS_ENDPOINT = "/actions"
 
 
@@ -229,6 +253,15 @@ def get_executions(
     params = _execution_query_to_params(query) if query else None
     response_stream = paginated_request(client, LIST_ACTIONS_ENDPOINT, params=params)
     yield from map(lambda p: _parse_execution(ExecutionObject(p)), response_stream)
+
+
+def get_execution_listing(
+    client: AuthenticatedClient, query: Optional[ExecutionQuery] = None, *, limit: Optional[int]
+) -> Listing[Execution]:
+    # the server lists executions newest first
+    params = _execution_query_to_params(query) if query else None
+    listing = limited_request(client, LIST_ACTIONS_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_execution(ExecutionObject(e)) for e in listing.entries], total=listing.total)
 
 
 def get_execution(
@@ -285,18 +318,42 @@ def get_templates(
 
 
 LIST_ACTIONTRIGGERS_ENDPOINT = "/triggers"
+# MAX_TAKE of the API
+TRIGGER_MAX_TAKE = 10_000
 
 # every single-trigger operation (get / update / delete) addresses the same route
 TRIGGER_ENDPOINT = "/triggers/{}"
 
 
 def get_triggers(client: AuthenticatedClient, query: Optional[TriggerQuery] = None) -> List[ActionTrigger]:
-    params = {"missionUuid": str(query.mission_uuid)} if query and query.mission_uuid else None
-    # the backend does not support pagination for triggers currently, so we do a single request
-    resp = client.get(LIST_ACTIONTRIGGERS_ENDPOINT, params=params)
-    resp.raise_for_status()
-    payload = resp.json()
-    return list(map(lambda p: _parse_action_trigger(TriggerObject(p)), payload))
+    return get_trigger_listing(client, query, limit=None).entries
+
+
+def get_trigger_listing(
+    client: AuthenticatedClient, query: Optional[TriggerQuery] = None, *, limit: Optional[int]
+) -> Listing[ActionTrigger]:
+    base: Dict[str, Any] = {"missionUuid": str(query.mission_uuid)} if query and query.mission_uuid else {}
+    raw: List[Dict[str, Any]] = []
+    while True:
+        params = dict(base)
+        if limit is not None:
+            params["skip"] = len(raw)
+            params["take"] = min(limit - len(raw), TRIGGER_MAX_TAKE)
+        # each page is one array, with the number of all matching triggers in a header
+        resp = client.get(LIST_ACTIONTRIGGERS_ENDPOINT, params=params)
+        resp.raise_for_status()
+        page = resp.json()
+        total_header = resp.headers.get("X-Total-Count")
+        if total_header is None:
+            # servers without trigger paging ignore `skip` and `take`, return every
+            # trigger in no fixed order and need sorting here
+            page.sort(key=lambda t: t.get("createdAt") or "", reverse=True)
+            entries = page if limit is None else page[:limit]
+            return Listing(entries=[_parse_action_trigger(TriggerObject(p)) for p in entries], total=len(page))
+        raw.extend(page)
+        total = int(total_header)
+        if limit is None or not page or len(raw) >= min(limit, total):
+            return Listing(entries=[_parse_action_trigger(TriggerObject(p)) for p in raw], total=total)
 
 
 def get_trigger(

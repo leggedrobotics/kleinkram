@@ -14,12 +14,16 @@ import kleinkram.core
 from kleinkram.api.client import AuthenticatedClient
 from kleinkram.api.query import ProjectQuery
 from kleinkram.api.routes import get_project
+from kleinkram.api.routes import get_project_listing
 from kleinkram.api.routes import get_projects
 from kleinkram.cli._deprecation import CompatCommand
 from kleinkram.cli._deprecation import confirm_deletion
 from kleinkram.cli._deprecation import prefer_new
 from kleinkram.cli._deprecation import require
+from kleinkram.cli._list_limit import limit_option
+from kleinkram.cli._list_limit import resolve_limit
 from kleinkram.config import get_shared_state
+from kleinkram.printing import print_listing_footer
 from kleinkram.printing import print_project_info
 from kleinkram.printing import print_projects
 from kleinkram.utils import split_args
@@ -130,13 +134,17 @@ def delete(
 @project_typer.command(name="list", help="list projects")
 def list_projects(
     projects: Optional[List[str]] = typer.Argument(None, help="project names, ids or patterns"),
+    limit: Optional[int] = limit_option(),
 ) -> None:
     project_ids, project_patterns = split_args(projects or [])
     project_query = ProjectQuery(patterns=project_patterns, ids=project_ids)
 
     client = AuthenticatedClient()
-    parsed_projects = list(get_projects(client, project_query=project_query))
-    print_projects(parsed_projects, pprint=get_shared_state().verbose)
+    listing = get_project_listing(client, project_query, limit=resolve_limit(limit))
+    verbose = get_shared_state().verbose
+    print_projects(listing.entries, pprint=verbose)
+    if verbose:
+        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="projects")
 
 
 def _read_readme(file: Path) -> str:

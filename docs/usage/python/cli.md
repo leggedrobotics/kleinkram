@@ -63,7 +63,7 @@ These options go before the command, e.g. `klein --no-verbose file list -m testM
 | Option                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--no-verbose`        | Output for scripts: `list` commands print one ID per line instead of a table, `info` commands print JSON, `upload` and `download` show no progress bars, and errors are shorter. When listing files, files that are not in the `OK` state are printed to stderr instead of stdout. `upload`, `download` and `verify` still print every problem on stderr, and their exit code does not change (see [Exit Codes](#exit-codes)). |
-| `--max-lines <n>`     | Maximum number of rows in a table. `-1` prints all rows.                                                                                                                                                                                                                                                                                                                                                                       |
+| `--max-lines <n>`     | Maximum number of rows in the tables of `upload` and `file inspect`. `-1` prints all rows. `list` commands take `-n` instead.                                                                                                                                                                                                                                                                                                  |
 | `--debug`             | Show the Python traceback when a command fails, and write the log file at `DEBUG` level.                                                                                                                                                                                                                                                                                                                                       |
 | `--log-level <level>` | Log level for the log file (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). Each run writes a log file to `~/.local/state/kleinkram/` (on Windows `%LOCALAPPDATA%\kleinkram`).                                                                                                                                                                                                                                               |
 | `--version`, `-v`     | Print the CLI version.                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -129,17 +129,21 @@ See the [Setup Guide](./setup.md#authentication) for how the login works.
 
 Every resource has a `list` command. The positional arguments filter by name, ID or glob pattern.
 
+A table shows the newest 20 entries, and a line on stderr says how many there are in total. `-n`/`--limit` sets the
+number of entries, `-n 0` lists all of them. With `--no-verbose` a `list` command prints every ID unless `-n` is given.
+
 ```bash
-# List all projects your user has access to
+# List the projects your user has access to
 klein project list
 
-# List all missions within a specific project
+# List the missions of a project
 klein mission list --project testProject
 
-# List all files currently inside a mission
-klein file list --project testProject --mission testMission
+# List the files of a mission, the newest 100 or all of them
+klein file list --project testProject --mission testMission -n 100
+klein file list --project testProject --mission testMission -n 0
 
-# List all bag files of every mission whose name starts with "2024"
+# List the bag files of every mission whose name starts with "2024"
 klein file list --mission "2024*" "*.bag"
 
 # canceled files are hidden by default; show them, or filter by state (repeat the flag for several states)
