@@ -193,6 +193,10 @@
                                             View Missions
                                         </q-item-section>
                                     </q-item>
+                                    <copy-menu-items
+                                        :name="props.row.name"
+                                        :uuid="props.row.uuid"
+                                    />
                                     <EditProjectDialogOpener
                                         :project-uuid="props.row.uuid"
                                     >
@@ -301,6 +305,10 @@
                                         View Missions
                                     </q-item-section>
                                 </q-item>
+                                <copy-menu-items
+                                    :name="props.row.name"
+                                    :uuid="props.row.uuid"
+                                />
                                 <EditProjectDialogOpener
                                     :project-uuid="props.row.uuid"
                                 >
@@ -357,6 +365,7 @@ import ConfigureMetadataTypesDialogOpener from 'components/button-wrapper/dialog
 import DialogOpenerCreateProject from 'components/button-wrapper/dialog-opener-create-project.vue';
 import EditProjectDialogOpener from 'components/button-wrapper/edit-project-dialog-opener.vue';
 import AppTable from 'components/common/app-table.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';

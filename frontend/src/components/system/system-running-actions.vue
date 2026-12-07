@@ -41,7 +41,9 @@
                             flat
                             bordered
                             class="cursor-pointer"
-                            @click="() => openAction(itemProps.row.uuid)"
+                            @click="
+                                (event) => handleRowClick(event, itemProps.row)
+                            "
                         >
                             <q-card-section
                                 class="row items-center no-wrap q-py-sm"
@@ -143,6 +145,7 @@ import { useQuasar } from 'quasar';
 import { useRunningActions } from 'src/composables/use-actions-queries';
 import ROUTES from 'src/router/routes';
 import { getActionColor } from 'src/services/generic';
+import { endsTextSelection } from 'src/utils/text-selection';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -220,7 +223,8 @@ const openAction = async (uuid: string): Promise<void> => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const handleRowClick = async (_: Event, row: any): Promise<void> => {
+const handleRowClick = async (event: Event, row: any): Promise<void> => {
+    if (endsTextSelection(event)) return;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
     await openAction(row.uuid);
 };

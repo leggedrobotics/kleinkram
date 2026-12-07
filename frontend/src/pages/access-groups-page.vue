@@ -150,7 +150,7 @@
                         bordered
                         class="ag-card"
                         :class="{ 'ag-card--selected': props.selected }"
-                        @click="() => rowClick(undefined, props.row)"
+                        @click="(event) => rowClick(event, props.row)"
                     >
                         <q-card-section class="q-px-md q-py-sm">
                             <div class="row items-center no-wrap">
