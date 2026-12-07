@@ -12,7 +12,10 @@ from kleinkram.cli._deprecation import CompatCommand
 from kleinkram.cli._deprecation import confirm_deletion
 from kleinkram.cli._deprecation import prefer_new
 from kleinkram.cli._deprecation import require
+from kleinkram.cli._list_limit import limit_option
+from kleinkram.cli._list_limit import resolve_limit
 from kleinkram.config import get_shared_state
+from kleinkram.printing import print_listing_footer
 from kleinkram.printing import print_templates_table
 
 HELP = """\
@@ -41,15 +44,23 @@ CREATE_VERSION_HELP = "Creates a new version of an existing template."
 @template_typer.command(help=LIST_HELP, name="list")
 def list_templates_cli(
     all_versions: bool = typer.Option(False, "--all", help="List all versions instead of just the latest"),
+    limit: Optional[int] = limit_option(),
 ) -> None:
     client = AuthenticatedClient()
+    # the latest version of each template is only known once all versions are
+    # fetched, so the limit applies to the fetched list
     templates = kleinkram.core.list_templates(client, latest_only=not all_versions)
 
     if not templates:
         typer.echo("No action templates found.")
         return
 
-    print_templates_table(templates, pprint=get_shared_state().verbose)
+    resolved_limit = resolve_limit(limit)
+    shown = templates if resolved_limit is None else templates[:resolved_limit]
+    verbose = get_shared_state().verbose
+    print_templates_table(shown, pprint=verbose)
+    if verbose:
+        print_listing_footer(shown=len(shown), total=len(templates), noun="templates")
 
 
 TEMPLATE_ARG_HELP = "template id or name (a name refers to the latest version)"

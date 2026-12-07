@@ -19,6 +19,8 @@ from kleinkram.cli._deprecation import CompatCommand
 from kleinkram.cli._deprecation import confirm_deletion
 from kleinkram.cli._deprecation import prefer_new
 from kleinkram.cli._deprecation import require
+from kleinkram.cli._list_limit import limit_option
+from kleinkram.cli._list_limit import resolve_limit
 from kleinkram.config import get_shared_state
 from kleinkram.models import FileConfig
 from kleinkram.models import FileTriggerEvent
@@ -26,6 +28,7 @@ from kleinkram.models import TimeConfig
 from kleinkram.models import TriggerConfig
 from kleinkram.models import TriggerType
 from kleinkram.models import WebhookConfig
+from kleinkram.printing import print_listing_footer
 from kleinkram.printing import print_trigger_info
 from kleinkram.printing import print_triggers_table
 from kleinkram.utils import is_valid_uuid4
@@ -108,6 +111,7 @@ def list_triggers_cli(
     project: Annotated[
         Optional[str], typer.Option("--project", "-p", help="Project ID or name (to scope the mission)")
     ] = None,
+    limit: Optional[int] = limit_option(),
 ) -> None:
     client = AuthenticatedClient()
 
@@ -115,13 +119,16 @@ def list_triggers_cli(
     if mission is not None:
         query.mission_uuid = _resolve_mission(client, mission, project)
 
-    triggers = kleinkram.api.routes.get_triggers(client=client, query=query)
+    listing = kleinkram.api.routes.get_trigger_listing(client, query, limit=resolve_limit(limit))
 
-    if not triggers:
+    if not listing.entries:
         typer.secho("No action triggers found.", fg=typer.colors.GREEN)
         return
 
-    print_triggers_table(triggers, pprint=get_shared_state().verbose)
+    verbose = get_shared_state().verbose
+    print_triggers_table(listing.entries, pprint=verbose)
+    if verbose:
+        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="triggers")
 
 
 @trigger_typer.command(help=INFO_HELP, name="info")

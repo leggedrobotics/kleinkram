@@ -2,6 +2,7 @@ import { TriggerService } from '@/services/trigger.service';
 import { ParameterUuid } from '@/validation/parameter-decorators';
 import {
     ActionTriggerDto,
+    ActionTriggerQueryDto,
     CreateActionTriggerDto,
     UpdateActionTriggerDto,
 } from '@kleinkram/api-dto';
@@ -13,8 +14,10 @@ import {
     Patch,
     Post,
     Query,
+    Res,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Response } from 'express';
 import { ApiCreatedResponse, ApiOkResponse, OutputDto } from '../../decorators';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
@@ -32,19 +35,33 @@ export class TriggerController {
 
     @Get()
     @LoggedIn()
-    @ApiOkResponse({ type: ActionTriggerDto, isArray: true })
+    @ApiOkResponse({
+        type: ActionTriggerDto,
+        isArray: true,
+        headers: {
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'X-Total-Count': {
+                description: 'Number of matching triggers.',
+                schema: { type: 'integer' },
+            },
+        },
+    })
     async findAll(
         @AddUser() auth: AuthHeader,
-        @Query('missionUuid') missionUuid?: string,
+        @Query() query: ActionTriggerQueryDto,
+        @Res({ passthrough: true }) response: Response,
     ): Promise<ActionTriggerDto[]> {
         const scopedMissionUuid = auth.apiKey
             ? auth.apiKey.mission.uuid
-            : missionUuid;
-        return this.triggerService.findAll(
+            : query.missionUuid;
+        const { triggers, count } = await this.triggerService.findAll(
             auth.user,
             scopedMissionUuid,
             auth.apiKey,
+            { skip: query.skip, take: query.take },
         );
+        response.setHeader('X-Total-Count', count);
+        return triggers;
     }
 
     @Get(':uuid')

@@ -18,6 +18,7 @@ export * from '@api-dto/actions/action-state-history.dto';
 export * from '@api-dto/actions/action-template-availability.dto';
 export * from '@api-dto/actions/action-template.dto';
 export * from '@api-dto/actions/action-templates.dto';
+export * from '@api-dto/actions/action-trigger-query.dto';
 export * from '@api-dto/actions/action-trigger.dto';
 export * from '@api-dto/actions/action.dto';
 export * from '@api-dto/actions/actions.dto';

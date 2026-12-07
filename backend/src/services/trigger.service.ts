@@ -60,7 +60,8 @@ export class TriggerService implements OnModuleInit {
         user: UserEntity,
         missionUuid?: string,
         apiKey?: ApiKeyEntity,
-    ): Promise<ActionTriggerDto[]> {
+        page: { skip?: number | undefined; take?: number | undefined } = {},
+    ): Promise<{ triggers: ActionTriggerDto[]; count: number }> {
         if (missionUuid && user.role !== UserRole.ADMIN) {
             const hasAccess = apiKey
                 ? this.missionGuardService.canKeyAccessMission(
@@ -98,8 +99,19 @@ export class TriggerService implements OnModuleInit {
             addAccessConstraintsToTriggerQuery(query, user.uuid);
         }
 
-        const entities = await query.getMany();
-        return entities.map((entity) => this.toDto(entity));
+        // the uuid keeps the order stable between pages for triggers created
+        // in the same instant
+        query
+            .orderBy('trigger.createdAt', 'DESC')
+            .addOrderBy('trigger.uuid', 'ASC');
+        if (page.skip !== undefined) query.skip(page.skip);
+        if (page.take !== undefined) query.take(page.take);
+
+        const [entities, count] = await query.getManyAndCount();
+        return {
+            triggers: entities.map((entity) => this.toDto(entity)),
+            count,
+        };
     }
 
     async findOne(uuid: string): Promise<ActionTriggerDto> {

@@ -259,7 +259,7 @@ def cli(
     max_lines: int = typer.Option(
         MAX_TABLE_SIZE,
         "--max-lines",
-        help="Maximum number of lines when pretty printing tables. -1 for unlimited.",
+        help="Maximum number of rows in the upload plan and topic tables; `list` commands take -n/--limit. -1 for unlimited.",
     ),
 ):
     if not check_config_compatibility():
