@@ -106,28 +106,6 @@ klein --no-verbose upload -p testProject -m testMission -r ./recordings || exit 
 klein --no-verbose verify -p testProject -m testMission -r ./recordings || exit 1
 ```
 
-## When Something Is Not Found
-
-If a project, mission, file, template, execution, trigger or saved server you name does not exist, or you have no
-access to it, `klein` names the part of the lookup that is missing, suggests close names and shows the command that
-lists what exists. It exits with `1`.
-
-```text
-$ klein file info -p "Autonomous Driving" -m "Highway Pilto" config.yaml
-╭──────────────────────── Mission Not Found ─────────────────────────╮
-│ No mission 'Highway Pilto' in project 'Autonomous Driving'.        │
-│                                                                    │
-│ Did you mean: Highway Pilot                                        │
-│ All missions: klein mission list -p 'Autonomous Driving'           │
-╰────────────────────────────────────────────────────────────────────╯
-```
-
-With `--no-verbose`, the same is one line on stderr:
-
-```text
-Error: No mission 'Highway Pilto' in project 'Autonomous Driving'. Did you mean: Highway Pilot?
-```
-
 ## Servers and Login
 
 | Command                    | What it does                                                                                                                    |
