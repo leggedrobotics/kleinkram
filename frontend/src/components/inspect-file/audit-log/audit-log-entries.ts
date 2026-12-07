@@ -174,7 +174,6 @@ const sourceNote = (source: string | undefined): string[] =>
     // the action itself is named next to the event
     source === undefined || source === 'Action' ? [] : [`via ${source}`];
 
-// eslint-disable-next-line complexity
 const describeType = (
     event: FileEventDto,
     count: number,
