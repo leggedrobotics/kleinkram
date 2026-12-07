@@ -58,21 +58,18 @@
                         <span class="worker-name">{{
                             singleWorker.hostname
                         }}</span>
-                        <q-icon
-                            name="sym_o_developer_board"
-                            size="20px"
-                            :class="
-                                singleWorker.gpuMemory > 0 ? '' : 'crossed-out'
-                            "
+                        <q-chip
+                            v-if="singleWorker.gpuMemory > 0"
+                            dense
+                            size="sm"
+                            icon="sym_o_developer_board"
+                            class="text-weight-medium q-px-sm gpu-chip"
                         >
-                            <q-tooltip>
-                                {{
-                                    singleWorker.gpuMemory > 0
-                                        ? 'Has GPU'
-                                        : 'No GPU'
-                                }}
+                            GPU
+                            <q-tooltip v-if="singleWorker.gpuModel">
+                                {{ singleWorker.gpuModel }}
                             </q-tooltip>
-                        </q-icon>
+                        </q-chip>
 
                         <span
                             class="worker-status"
@@ -208,12 +205,15 @@ const extendWorker = (uuid: string): void => {
     flex: 1;
 }
 
-.crossed-out {
-    position: relative;
+/* blue tag ($support-info on Carbon blue 10); workers without a GPU show none */
+.gpu-chip {
+    flex-shrink: 0;
+    background: #edf5ff;
+    color: #0043ce;
 }
 
 /*
- * On narrow screens the worker row has to fit a button, three icons, the
+ * On narrow screens the worker row has to fit a button, an icon, a GPU tag, the
  * hostname and the status side by side: let the hostname shrink and truncate
  * instead of pushing the status out of the panel, and give the expand button
  * a comfortable touch target.
@@ -234,16 +234,5 @@ const extendWorker = (uuid: string): void => {
     .worker-status {
         white-space: nowrap;
     }
-}
-
-.crossed-out::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    height: 2px;
-    background-color: red; /* You can adjust the color */
-    transform: rotate(-45deg);
 }
 </style>
