@@ -1,6 +1,13 @@
 from __future__ import annotations
 
+import base64
+import functools
+import hashlib
+import itertools
 import logging
+import os
+import queue
+import secrets
 import threading
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -45,6 +52,7 @@ from kleinkram.errors import TransferCancelledError
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
 from kleinkram.models import FileState
+from kleinkram.utils import HASH_CHUNK_SIZE
 from kleinkram.utils import b64_md5
 from kleinkram.utils import format_traceback
 
@@ -54,7 +62,16 @@ UPLOAD_CREDS = "/files/temporaryAccess"
 UPLOAD_CONFIRM = "/files/upload/confirm"
 UPLOAD_CANCEL = "/files/uploads"
 
-DOWNLOAD_CHUNK_SIZE = 1024 * 1024 * 16
+# Parallel connections to the storage server per download, shared by all its
+# files. A single TCP stream stays far below the link rate when the round trip
+# is long or packets get lost, and the server side may cap each connection.
+DOWNLOAD_CONNECTIONS = 8
+# Each part is one Range request. Large enough that the request round trip is
+# small next to the transfer, small enough to spread a 100 MB file over all
+# connections.
+DOWNLOAD_PART_SIZE = 1024 * 1024 * 8
+# Bytes per read from a connection, and so per write to disk.
+DOWNLOAD_READ_SIZE = 1024 * 1024
 DOWNLOAD_URL = "/files/{}/download"
 
 S3_MAX_RETRIES = 60  # same as frontend
@@ -381,6 +398,307 @@ def _download_error(e: Exception) -> Exception:
     return RuntimeError(message)
 
 
+def _storage_client(connections: int) -> httpx.Client:
+    return httpx.Client(
+        # No pool timeout: more threads than connections share this client (MCAP
+        # slices of several files), and each waits until a connection is free.
+        timeout=httpx.Timeout(S3_READ_TIMEOUT, pool=None),
+        limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections),
+        follow_redirects=True,
+    )
+
+
+class _PartScheduler:
+    """One thread per storage connection, shared by all files of a download.
+
+    Parts are queued by the file they belong to, so the file that started first
+    gets every connection it can use: files complete one after another, and an
+    interrupted download leaves finished files behind.
+    """
+
+    _STOP = (float("inf"), float("inf"))
+
+    def __init__(self, workers: int) -> None:
+        self._queue: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = itertools.count()
+        self._lock = threading.Lock()
+        self._closed = False
+        self._threads = [
+            threading.Thread(target=self._run, name=f"kleinkram-download-{i}", daemon=True) for i in range(workers)
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    def submit(self, priority: Tuple[int, int], fn: Callable[..., None], *args: Any) -> Future[None]:
+        """Queue `fn(*args)`; raise `TransferCancelledError` once the scheduler is shut down."""
+        future: Future[None] = Future()
+        with self._lock:
+            if self._closed:
+                # No thread is left to run it, and its caller would wait forever.
+                raise TransferCancelledError("Download connections are closed")
+            self._queue.put((priority, next(self._seq), future, fn, args))
+        return future
+
+    def _run(self) -> None:
+        while True:
+            priority, _, future, fn, args = self._queue.get()
+            if priority == self._STOP:
+                return
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                future.set_result(fn(*args))
+            except BaseException as e:
+                future.set_exception(e)
+
+    def shutdown(self, wait: bool = True) -> None:
+        """Stop the threads once the queued parts are done; cancelled parts are skipped."""
+        with self._lock:
+            if not self._closed:
+                self._closed = True
+                for _ in self._threads:
+                    self._queue.put((self._STOP, next(self._seq), None, None, None))
+        if wait:
+            self.join()
+
+    def join(self) -> None:
+        for thread in self._threads:
+            thread.join()
+
+
+class DownloadConnections:
+    """The connections to the storage server that downloads share.
+
+    `connections` bounds the open connections and the threads that use them,
+    however many files are downloaded at once.
+    """
+
+    def __init__(self, connections: int = DOWNLOAD_CONNECTIONS) -> None:
+        if connections < 1:
+            raise ValueError("connections must be at least 1")
+        self.connections = connections
+        self.client = _storage_client(connections)
+        self.scheduler = _PartScheduler(connections)
+        self._files = itertools.count()
+
+    def next_file(self) -> int:
+        return next(self._files)
+
+    def close(self) -> None:
+        """Release the connections once the queued parts are done."""
+        self.scheduler.shutdown(wait=True)
+        self.client.close()
+
+    def close_after(self, users: ThreadPoolExecutor) -> None:
+        """Release the connections in the background, once the threads of `users` have ended.
+
+        Those threads also use the client directly (MCAP slices), so it stays
+        open until they are done.
+        """
+
+        def close() -> None:
+            users.shutdown(wait=True)
+            self.close()
+
+        threading.Thread(target=close, name="kleinkram-download-close", daemon=True).start()
+
+    def __enter__(self) -> DownloadConnections:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class _PartFile:
+    """The temporary file a download is written to, next to its target.
+
+    Its name is fresh and created exclusively, and the parts write through its
+    descriptor, so a name another user can predict or swap is never opened.
+    """
+
+    def __init__(self, target: Path, size: int) -> None:
+        # O_EXCL also refuses an existing symlink; the mode is what `open` would
+        # give the file, so the finished download needs no chmod.
+        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        while True:
+            self.path = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
+            try:
+                fd = os.open(self.path, flags, 0o666)
+                break
+            except FileExistsError:
+                continue
+        self._fd: Optional[int] = fd
+        # Platforms without pwrite/pread share the file offset between threads.
+        self._lock = threading.Lock()
+        try:
+            os.ftruncate(fd, size)
+        except BaseException:
+            self.discard()
+            raise
+
+    def write_at(self, data: bytes, offset: int) -> None:
+        view = memoryview(data)
+        while view:
+            n = self._pwrite(view, offset)
+            view = view[n:]
+            offset += n
+
+    def read_at(self, n: int, offset: int) -> bytes:
+        assert self._fd is not None
+        if hasattr(os, "pread"):
+            return os.pread(self._fd, n, offset)
+        with self._lock:
+            os.lseek(self._fd, offset, os.SEEK_SET)
+            return os.read(self._fd, n)
+
+    def _pwrite(self, view: memoryview, offset: int) -> int:
+        assert self._fd is not None
+        if hasattr(os, "pwrite"):
+            return os.pwrite(self._fd, view, offset)
+        with self._lock:
+            os.lseek(self._fd, offset, os.SEEK_SET)
+            return os.write(self._fd, view)
+
+    def close(self) -> None:
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+
+    def move_to(self, target: Path) -> None:
+        # Closed first: Windows cannot rename an open file.
+        self.close()
+        os.replace(self.path, target)
+
+    def unlink_early(self) -> None:
+        """Remove the name while parts may still write, so even a forced exit leaves nothing behind.
+
+        POSIX keeps an open file alive without a name; Windows refuses, and
+        `discard` removes it there once the parts have ended.
+        """
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+    def discard(self) -> None:
+        self.close()
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError as e:
+            logger.error(f"Could not remove partial file {self.path}: {e}")
+
+
+def _content_length(response: httpx.Response) -> Optional[int]:
+    value = response.headers.get("Content-Length", "")
+    return int(value) if value.isdigit() else None
+
+
+def _check_range_response(response: httpx.Response, start: int, end: int, size: int) -> None:
+    if response.status_code == 206:
+        # Content-Range is "bytes <first>-<last>/<size>"; a different size means
+        # the object is not the one the file record describes.
+        content_range = response.headers.get("Content-Range", "")
+        total = content_range.rpartition("/")[2]
+        if not content_range.startswith(f"bytes {start}-") or total not in (str(size), "*"):
+            raise RuntimeError(f"Expected bytes {start}-{end - 1} of {size}, got Content-Range {content_range!r}")
+        return
+    if response.status_code == 200 and start == 0 and end == size and _content_length(response) in (None, size):
+        # A server that ignores Range sends the whole object, which is what was asked for.
+        return
+    response.raise_for_status()
+    raise RuntimeError(f"Expected 206 Partial Content, got {response.status_code}")
+
+
+class _DownloadUrl:
+    """A presigned download URL, requested again once the storage server refuses it.
+
+    A file queued behind large downloads may start after its URL has expired.
+    """
+
+    def __init__(self, url: str, renew: Optional[Callable[[], str]]) -> None:
+        self.value = url
+        self._renew = renew
+        self._lock = threading.Lock()
+
+    def renew(self, refused: str) -> bool:
+        """Replace `refused` unless another part did so already; False if it cannot be renewed."""
+        if self._renew is None:
+            return False
+        with self._lock:
+            if self.value == refused:
+                self.value = self._renew()
+        return True
+
+
+def _download_part(
+    client: httpx.Client,
+    url: _DownloadUrl,
+    *,
+    out: _PartFile,
+    start: int,
+    end: int,
+    size: int,
+    name: str,
+    on_progress: Callable[[int], None],
+    stop: Callable[[], bool],
+    wake: threading.Event,
+) -> None:
+    """Write bytes `start` to `end` of the object into `out` at the same offset.
+
+    A retry asks only for the bytes still missing from this part. `wake` ends
+    the wait before a retry; it is set when the download stops.
+    """
+    retrier = Retrier(DOWNLOAD_RETRY, cancel_event=wake, name=f"download of {name}")
+    renewed = False
+    offset = start
+    while offset < end:
+        # Checked before every request too: a retry that waited out its backoff
+        # must not start over once another part has failed.
+        if stop():
+            raise TransferCancelledError("Transfer cancelled by user")
+        current_url = url.value
+        try:
+            headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
+            with client.stream("GET", current_url, headers=headers) as response:
+                _check_range_response(response, offset, end, size)
+                for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
+                    if stop():
+                        raise TransferCancelledError("Transfer cancelled by user")
+                    if offset + len(chunk) > end:
+                        raise RuntimeError(f"Server sent more than the requested bytes {start}-{end - 1}")
+                    out.write_at(chunk, offset)
+                    offset += len(chunk)
+                    retrier.reset()  # progress was made, so start counting failures again
+                    on_progress(len(chunk))
+            if offset < end:
+                raise httpx.ReadError(f"Connection closed after {offset - start} of {end - start} bytes")
+        except TransferCancelledError:
+            raise
+        except Exception as e:
+            if not renewed and _is_status(e, 403) and url.renew(current_url):
+                renewed = True
+                continue
+            if not retrier.record_failure(e):
+                raise _download_error(e) from e
+            retrier.wait(e)
+
+
+def _is_status(e: Exception, status: int) -> bool:
+    return isinstance(e, httpx.HTTPStatusError) and e.response.status_code == status
+
+
+def _hash_range(f: _PartFile, start: int, end: int, md5: Any, stop: Callable[[], bool]) -> None:
+    offset = start
+    while offset < end:
+        if stop():
+            raise TransferCancelledError("Transfer cancelled by user")
+        data = f.read_at(min(HASH_CHUNK_SIZE, end - offset), offset)
+        if not data:
+            raise RuntimeError(f"Downloaded file ended {end - offset} bytes early")
+        md5.update(data)
+        offset += len(data)
+
+
 def _url_download(
     url: str,
     *,
@@ -390,50 +708,135 @@ def _url_download(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
-) -> None:
-    if path.exists():
-        if overwrite:
-            path.unlink()
-            downloaded = 0
-        else:
-            downloaded = path.stat().st_size
-            if downloaded >= size:
-                raise FileExistsError(f"file already exists and is complete: {path}")
-    else:
-        downloaded = 0
+    connections: Optional[DownloadConnections] = None,
+    renew_url: Optional[Callable[[], str]] = None,
+    accept: Optional[Callable[[str], bool]] = None,
+) -> str:
+    """Download `url` to `path` in parts over parallel connections; return its base64 MD5.
+
+    `renew_url` fetches a new URL when the storage server refuses the current
+    one. An existing `path` is replaced only if `accept(md5)` is true, so a
+    corrupt download never destroys the file it was meant to replace.
+
+    The parts go into a temporary `.<name>.<random>.part` next to `path`, each
+    at its own offset, which replaces `path` once complete, so `path` never
+    holds a partial download. The hash is computed while the download runs, over
+    each part in order as soon as it and all parts before it have arrived; they
+    are still in the page cache by then.
+    """
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"file already exists: {path}")
 
     if on_file_start_cb is not None:
         on_file_start_cb(path, size)
 
-    retrier = Retrier(DOWNLOAD_RETRY, cancel_event=cancel_event, name=f"download of {path.name}")
-    while downloaded < size:
-        try:
-            headers = {"Range": f"bytes={downloaded}-"}
-            with httpx.stream("GET", url, headers=headers, timeout=S3_READ_TIMEOUT) as response:
-                # Accept both 206 Partial Content and 200 OK if starting from 0
-                if not (response.status_code == 206 or (downloaded == 0 and response.status_code == 200)):
-                    response.raise_for_status()
-                    raise RuntimeError(f"Expected 206 Partial Content, got {response.status_code}")
+    def on_progress(n: int) -> None:
+        if on_file_progress_cb is not None:
+            on_file_progress_cb(path, n)
 
-                mode = "ab" if downloaded > 0 else "wb"
-                with open(path, mode) as f:
-                    for chunk in response.iter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
-                        if cancel_event is not None and cancel_event.is_set():
-                            raise TransferCancelledError("Transfer cancelled by user")
-                        retrier.reset()  # progress was made, so start counting failures again
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if on_file_progress_cb is not None:
-                            on_file_progress_cb(path, len(chunk))
-            break  # download complete
+    abort = threading.Event()
+
+    def stop() -> bool:
+        return abort.is_set() or (cancel_event is not None and cancel_event.is_set())
+
+    out = _PartFile(path, size)
+    own_connections = connections is None
+    futures: List[Future[None]] = []
+    # A part that failed for good dooms the file: stop the other parts now,
+    # not only once the hash below reaches the failed one.
+    failures: List[BaseException] = []
+
+    def on_part_done(future: Future[None]) -> None:
+        error = None if future.cancelled() else future.exception()
+        if error is not None and not isinstance(error, TransferCancelledError):
+            failures.append(error)
+            abort.set()
+
+    complete = False
+    try:
+        if connections is None:
+            connections = DownloadConnections()
+        download_url = _DownloadUrl(url, renew_url)
+        parts = [(start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)]
+        file_priority = connections.next_file()
+        for i, (start, end) in enumerate(parts):
+            future = connections.scheduler.submit(
+                (file_priority, i),
+                functools.partial(
+                    _download_part,
+                    connections.client,
+                    download_url,
+                    out=out,
+                    start=start,
+                    end=end,
+                    size=size,
+                    name=path.name,
+                    on_progress=on_progress,
+                    stop=stop,
+                    wake=abort,
+                ),
+            )
+            future.add_done_callback(on_part_done)
+            futures.append(future)
+        md5 = hashlib.md5()
+        try:
+            for (start, end), future in zip(parts, futures):
+                _wait_for_part(future, cancel_event)
+                _hash_range(out, start, end, md5, stop)
+            if stop():
+                raise TransferCancelledError("Transfer cancelled by user")
         except TransferCancelledError:
+            if failures:
+                # The part the hash waited for was stopped because another one failed.
+                raise failures[0] from None
             raise
-        except Exception as e:
-            if not retrier.record_failure(e):
-                raise _download_error(e) from e
-            retrier.wait(e)
+        digest = base64.b64encode(md5.digest()).decode("utf-8")
+        if accept is None or accept(digest) or not path.exists():
+            out.move_to(path)
+            complete = True
+        return digest
+    finally:
+        _end_parts(futures, abort, out, complete, connections if own_connections else None)
+
+
+def _wait_for_part(future: Future[None], cancel_event: Optional[threading.Event]) -> None:
+    """Wait for a part, or stop waiting on Ctrl+C."""
+    # `wait` keeps a slow part apart from a part that failed with TimeoutError.
+    while not wait([future], timeout=0.2).done:
+        if cancel_event is not None and cancel_event.is_set():
+            # The part may still be queued behind other files; do not wait for it.
+            raise TransferCancelledError("Transfer cancelled by user")
+    future.result()
+
+
+def _end_parts(
+    futures: List[Future[None]],
+    abort: threading.Event,
+    out: _PartFile,
+    complete: bool,
+    own_connections: Optional[DownloadConnections],
+) -> None:
+    """Stop the parts of a download, then remove its temporary file unless it is `complete`."""
+    if not complete:
+        abort.set()
+        out.unlink_early()
+    running = [future for future in futures if not future.cancel()]
+
+    def release() -> None:
+        wait(running)
+        if not complete:
+            out.discard()
+        if own_connections is not None:
+            own_connections.close()
+
+    try:
+        # The parts still write to the file; it is closed and removed after them.
+        wait(running)
+    except BaseException:
+        # A second Ctrl+C: leave the rest to a thread so the caller can exit.
+        threading.Thread(target=release, name="kleinkram-download-cleanup", daemon=True).start()
+        raise
+    release()
 
 
 @dataclass(frozen=True)
@@ -486,9 +889,12 @@ def download_file(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
+    connections: Optional[DownloadConnections] = None,
 ) -> Tuple[DownloadState, int]:
     """\
     Returns DownloadState and bytes downloaded (file.size if successful or skipped ok, 0 otherwise)
+
+    Pass `connections` to share connections with other downloads running at the same time.
     """
     if cancel_event is not None and cancel_event.is_set():
         return DownloadState.CANCELED, 0
@@ -521,6 +927,7 @@ def download_file(
             on_file_start_cb=on_file_start_cb,
             on_file_progress_cb=on_file_progress_cb,
             cancel_event=cancel_event,
+            connections=connections,
         )
 
     was_overwritten = False
@@ -552,8 +959,6 @@ def download_file(
     # request a download url
     download_url = _get_file_download(client, file.id)
 
-    # Nothing has been touched yet. Past this point a cancel removes the target,
-    # so with --overwrite a Ctrl+C during the URL request would delete the old copy.
     if cancel_event is not None and cancel_event.is_set():
         return DownloadState.CANCELED, 0
 
@@ -561,10 +966,8 @@ def download_file(
     if create_parents:
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    # download the file and check the hash
-    had_prior_bytes = not overwrite and path.exists() and path.stat().st_size > 0
     try:
-        _url_download(
+        observed_hash = _url_download(
             download_url,
             path=path,
             size=file.size,
@@ -572,39 +975,20 @@ def download_file(
             on_file_start_cb=on_file_start_cb,
             on_file_progress_cb=on_file_progress_cb,
             cancel_event=cancel_event,
+            connections=connections,
+            renew_url=lambda: _get_file_download(client, file.id),
+            accept=lambda observed: file.hash is None or observed == file.hash,
         )
     except Exception as e:
-        # If cancel was requested, treat as cancellation regardless of exception type
         if cancel_event is not None and cancel_event.is_set():
             logger.info(f"Download cancelled for {path}")
-            if (not had_prior_bytes or overwrite) and path.exists():
-                try:
-                    path.unlink()
-                    logger.info(f"Removed potentially incomplete file {path}")
-                except OSError as unlink_e:
-                    logger.error(f"Could not remove partial file {path}: {unlink_e}")
             return DownloadState.CANCELED, 0
-
         logger.error(f"Error during download of {path}: {e}")
-        # Only clean up files we created; preserve prior bytes for resume
-        if (not had_prior_bytes or overwrite) and path.exists():
-            try:
-                path.unlink()
-                logger.info(f"Removed potentially incomplete file {path}")
-            except OSError as unlink_e:
-                logger.error(f"Could not remove partial file {path}: {unlink_e}")
-        raise e  # Re-raise to be caught by handler
+        raise
 
-    try:
-        observed_hash = b64_md5(path, cancel_event=cancel_event)
-    except TransferCancelledError:
-        # The download itself finished, so keep the file: the next run checks
-        # its hash and skips it if it is fine.
-        logger.info(f"Download cancelled for {path} while verifying its hash")
-        return DownloadState.CANCELED, 0
     if file.hash is not None and observed_hash != file.hash:
         logger.warning(f"HASH MISMATCH: {path} expected={file.hash} observed={observed_hash}")
-        # Download completed but hash failed
+        # Download completed but hash failed; a file it would have overwritten is kept.
         return (
             DownloadState.DOWNLOADED_INVALID_HASH,
             0,
@@ -901,6 +1285,7 @@ def _download_mcap_slice(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
+    connections: Optional[DownloadConnections] = None,
 ) -> Tuple[DownloadState, int]:
     """Write a filtered copy of a remote MCAP, fetching only the bytes it needs.
 
@@ -928,6 +1313,10 @@ def _download_mcap_slice(
         if on_file_progress_cb is not None:
             on_file_progress_cb(path, n)
 
+    # The shared client holds the connection limit of the whole download.
+    slice_connections: Dict[str, Any] = (
+        {} if connections is None else {"client": connections.client, "concurrency": connections.connections}
+    )
     try:
         result = filter_mcap_from_url(
             download_url,
@@ -938,6 +1327,7 @@ def _download_mcap_slice(
             on_start=on_start,
             on_progress=on_progress,
             cancel_event=cancel_event,
+            **slice_connections,
         )
     except Exception as e:
         if cancel_event is not None and cancel_event.is_set():
@@ -1024,12 +1414,19 @@ def download_files(
     allow_corrupt_files: bool = False,
     create_parents: bool = False,
     mcap_slice: Optional[McapSlice] = None,
-    n_workers: int = 2,
+    concurrency: int = DOWNLOAD_CONNECTIONS,
+    n_workers: Optional[int] = None,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     on_message_cb: Optional[OnMessageCb] = None,
 ) -> DownloadResult:
+    """Download `files`, using at most `concurrency` connections to the storage server.
+
+    A large file is fetched in parts over all of them; small files are fetched
+    several at a time. `n_workers` is how many files are in progress at once,
+    by default `concurrency`.
+    """
     start = monotonic()
     futures: Dict[Future[Tuple[DownloadState, int]], Tuple[File, Path]] = {}
     result = DownloadResult()
@@ -1037,7 +1434,11 @@ def download_files(
     interrupted = False
     recorded: Set[Future] = set()
 
-    executor = ThreadPoolExecutor(max_workers=n_workers)
+    if n_workers is not None and n_workers < 1:
+        raise ValueError("n_workers must be at least 1")
+    finished = False
+    connections = DownloadConnections(concurrency)
+    executor = ThreadPoolExecutor(max_workers=n_workers if n_workers is not None else concurrency)
     try:
         for path, file in files.items():
             future = executor.submit(
@@ -1052,6 +1453,7 @@ def download_files(
                 on_file_start_cb=on_file_start_cb,
                 on_file_progress_cb=on_file_progress_cb,
                 cancel_event=cancel_event,
+                connections=connections,
             )
             futures[future] = (file, path)
 
@@ -1082,6 +1484,14 @@ def download_files(
         raise
     else:
         executor.shutdown(wait=True)
+        finished = True
+    finally:
+        if finished:
+            connections.close()
+        else:
+            # After a Ctrl+C or an error the cancelled downloads end on their own;
+            # one stuck on a silent connection must not hold up the exit.
+            connections.close_after(executor)
 
     if interrupted:
         for future, (file, path) in futures.items():
