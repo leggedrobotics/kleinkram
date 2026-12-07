@@ -139,14 +139,15 @@ Configuration for the PostgreSQL database.
 The web app is a static build: these variables are read when it is built, not when it runs. `BACKEND_URL`
 and `VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT` from above are read too.
 
-| Variable           | Description                                                                                | Default                     |
-| :----------------- | :----------------------------------------------------------------------------------------- | :-------------------------- |
-| `VITE_S3_ENDPOINT` | The S3 address the browser uploads to. Required unless `BACKEND_URL` contains `localhost`. | `http://localhost:9000`     |
-| `VITE_DOCS_URL`    | Optional. The documentation site linked from the web app.                                  | `https://kleinkram.io/docs` |
+| Variable               | Description                                                                                                                                        | Default                     |
+| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------- |
+| `VITE_S3_ENDPOINT`     | The S3 address the browser uploads to. Required unless `BACKEND_URL` contains `localhost`.                                                         | `http://localhost:9000`     |
+| `VITE_DOCS_URL`        | Optional. The documentation site linked from the web app.                                                                                          | `https://kleinkram.io/docs` |
+| `VITE_STATUS_PAGE_URL` | Optional. An uptime status page, linked in the footer and in the banner shown when the server is unreachable. Unset, the web app hides both links. | -                           |
 
 A Docker build (`docker/frontend.Dockerfile`) does not read `.env` and only takes these build arguments: `BACKEND_URL`,
-`VITE_S3_ENDPOINT`, `GIT_BRANCH` and `GIT_COMMIT`. `docker-compose.dev.yml` and `docker-compose.prod.yml` fill
-`VITE_S3_ENDPOINT` from `S3_ENDPOINT`. To set another variable in the image, add an `ARG` and `ENV` for it to the Dockerfile
+`VITE_S3_ENDPOINT`, `VITE_STATUS_PAGE_URL`, `GIT_BRANCH` and `GIT_COMMIT`. `docker-compose.dev.yml` and
+`docker-compose.prod.yml` fill `VITE_S3_ENDPOINT` from `S3_ENDPOINT` and `VITE_STATUS_PAGE_URL` from `STATUS_PAGE_URL`. To set another variable in the image, add an `ARG` and `ENV` for it to the Dockerfile
 and pass it under `args` in the compose file.
 
 ## Build and Compose
