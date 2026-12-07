@@ -25,11 +25,12 @@ export const scrollBehavior: RouterScrollBehavior = (
 };
 
 /**
- * A list renders its rows only after its data arrives, and re-renders when a
- * refetch replaces cached rows. Each render can leave the page too short for
- * the saved position for a moment, which drops the scroll to the top. So the
- * position is re-applied on every frame until the page settles, unless the
- * user scrolls or the page changes first.
+ * The position is restored only if the page is tall enough for it by the
+ * first frame after the navigation: a list whose data has to load again
+ * would otherwise appear at the top and jump down once its rows arrive, so
+ * it stays at the top. A restored position is then held until the page
+ * settles, since a refetch can re-render the list and briefly leave the page
+ * too short for it, unless the user scrolls or the page changes first.
  */
 function holdPosition(left: number, top: number): void {
     const page = currentPage();
@@ -49,7 +50,8 @@ function holdPosition(left: number, top: number): void {
         });
     }
 
-    const step = (): void => {
+    let restored = false;
+    const step = (beforeFirstFrame: boolean): void => {
         if (stopped) return;
         if (currentPage() !== page || performance.now() > deadline) {
             stop();
@@ -57,12 +59,20 @@ function holdPosition(left: number, top: number): void {
         }
         const maxTop =
             document.documentElement.scrollHeight - globalThis.innerHeight;
-        if (Math.abs(globalThis.scrollY - top) > 1 && maxTop >= top) {
-            globalThis.scrollTo({ left, top, behavior: 'instant' });
+        if (maxTop >= top) {
+            if (Math.abs(globalThis.scrollY - top) > 1) {
+                globalThis.scrollTo({ left, top, behavior: 'instant' });
+            }
+            restored = true;
+        } else if (!restored && !beforeFirstFrame) {
+            stop();
+            return;
         }
-        requestAnimationFrame(step);
+        requestAnimationFrame(() => {
+            step(false);
+        });
     };
-    step();
+    step(true);
 }
 
 /** Changes when the user leaves the page, but not when a list rewrites its query. */
