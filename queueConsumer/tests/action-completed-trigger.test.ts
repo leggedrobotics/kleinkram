@@ -1,0 +1,188 @@
+import {
+    ActionState,
+    ActionTriggerSource,
+    TriggerType,
+} from '@kleinkram/shared';
+import { Job } from 'bull';
+import {
+    MAX_PIPELINE_DEPTH,
+    TriggerQueueProcessorProvider,
+} from '../src/trigger-processor/trigger-queue-processor.provider';
+
+// NestJS ships as ES modules, which this jest setup cannot load. The provider
+// only uses it for dependency injection and queue decorators.
+jest.mock('@nestjs/common', () => ({
+    Injectable: () => jest.fn(),
+    Logger: class {
+        log = jest.fn();
+        warn = jest.fn();
+        error = jest.fn();
+        debug = jest.fn();
+    },
+}));
+jest.mock('@nestjs/typeorm', () => ({ InjectRepository: () => jest.fn() }));
+jest.mock('@nestjs/bull', () => ({
+    Process: () => jest.fn(),
+    Processor: () => jest.fn(),
+}));
+jest.mock('../src/tracing', () => ({ TraceJob: () => jest.fn() }));
+// Only the entity classes are needed, as tokens; the index pulls in NestJS.
+jest.mock('@kleinkram/backend-common', () => ({
+    ActionEntity: 'ActionEntity',
+    ActionTemplateEntity: 'ActionTemplateEntity',
+    ActionTriggerEntity: 'ActionTriggerEntity',
+    FileEntity: 'FileEntity',
+    FileEventEntity: 'FileEventEntity',
+    MissionEntity: 'MissionEntity',
+}));
+jest.mock(
+    '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service',
+    () => ({ ActionDispatcherService: 'ActionDispatcherService' }),
+);
+jest.mock(
+    '@kleinkram/backend-common/entities/file/file-version.transitions',
+    () => ({ setKeepForever: jest.fn() }),
+);
+
+const MISSION = { uuid: 'mission-uuid' };
+const CREATOR = { uuid: 'creator-uuid' };
+
+/** Template versions by uuid; two versions share the name `convert`. */
+const TEMPLATES: Record<string, { uuid: string; name: string }> =
+    Object.fromEntries(
+        [
+            { uuid: 'convert-v1', name: 'convert' },
+            { uuid: 'convert-v2', name: 'convert' },
+            { uuid: 'report', name: 'report' },
+        ].map((template) => [template.uuid, template]),
+    );
+
+interface Upstream {
+    state: ActionState;
+    templateUuid?: string;
+    pipelineDepth?: number;
+    fileUuid?: string;
+}
+
+const trigger = (
+    upstreamTemplateUuid: string,
+    states: ActionState[],
+): Record<string, unknown> => ({
+    uuid: `trigger-after-${upstreamTemplateUuid}`,
+    name: `after-${upstreamTemplateUuid}`,
+    type: TriggerType.ACTION_COMPLETED,
+    config: { upstreamTemplateUuid, states },
+    template: { uuid: 'report', name: 'report' },
+    mission: MISSION,
+    creator: CREATOR,
+});
+
+const setup = (upstream: Upstream, triggers: Record<string, unknown>[]) => {
+    const dispatch = jest.fn().mockResolvedValue('follow-up-uuid');
+    const findTriggers = jest.fn().mockResolvedValue(triggers);
+    const actionRepository = {
+        findOne: jest.fn().mockResolvedValue({
+            uuid: 'upstream-uuid',
+            state: upstream.state,
+            pipelineDepth: upstream.pipelineDepth ?? 0,
+            fileUuid: upstream.fileUuid,
+            mission: MISSION,
+            template: TEMPLATES[upstream.templateUuid ?? 'convert-v2'],
+        }),
+        manager: {
+            findOne: jest.fn(
+                (_entity: unknown, options: { where: { uuid: string } }) =>
+                    Promise.resolve(TEMPLATES[options.where.uuid] ?? null),
+            ),
+        },
+    };
+    const provider = new TriggerQueueProcessorProvider(
+        { find: findTriggers } as never,
+        {} as never,
+        {} as never,
+        actionRepository as never,
+        { dispatch } as never,
+    );
+    const run = () =>
+        provider.handleActionCompleted({
+            data: { actionUuid: 'upstream-uuid' },
+        } as Job<{ actionUuid: string }>);
+    return { dispatch, findTriggers, run };
+};
+
+describe('Action Completed Trigger', () => {
+    it('should start the follow-up with the upstream action and the next depth', async () => {
+        const { dispatch, run } = setup(
+            { state: ActionState.DONE, pipelineDepth: 2, fileUuid: 'file' },
+            [trigger('convert-v2', [ActionState.DONE])],
+        );
+
+        await run();
+
+        expect(dispatch).toHaveBeenCalledWith(
+            'report',
+            MISSION,
+            CREATOR,
+            ActionTriggerSource.ACTION_COMPLETED,
+            'trigger-after-convert-v2',
+            {
+                upstreamActionUuid: 'upstream-uuid',
+                pipelineDepth: 3,
+                fileUuid: 'file',
+            },
+        );
+    });
+
+    it('if the trigger names another version of the upstream template, should still start the follow-up', async () => {
+        const { dispatch, run } = setup(
+            { state: ActionState.DONE, templateUuid: 'convert-v2' },
+            [trigger('convert-v1', [ActionState.DONE])],
+        );
+
+        await run();
+
+        expect(dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('if the upstream action ran another template, should start nothing', async () => {
+        const { dispatch, run } = setup(
+            { state: ActionState.DONE, templateUuid: 'report' },
+            [trigger('convert-v1', [ActionState.DONE])],
+        );
+
+        await run();
+
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('if the upstream action ended in a state the trigger does not list, should start nothing', async () => {
+        const { dispatch, run } = setup({ state: ActionState.FAILED }, [
+            trigger('convert-v2', [ActionState.DONE]),
+        ]);
+
+        await run();
+
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('if the upstream action was cancelled, should not look for triggers', async () => {
+        const { findTriggers, run } = setup({ state: ActionState.CANCELLED }, [
+            trigger('convert-v2', [ActionState.DONE, ActionState.FAILED]),
+        ]);
+
+        await run();
+
+        expect(findTriggers).not.toHaveBeenCalled();
+    });
+
+    it('if the upstream action ends a chain of the maximum length, should start nothing', async () => {
+        const { dispatch, run } = setup(
+            { state: ActionState.DONE, pipelineDepth: MAX_PIPELINE_DEPTH },
+            [trigger('convert-v2', [ActionState.DONE])],
+        );
+
+        await run();
+
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+});

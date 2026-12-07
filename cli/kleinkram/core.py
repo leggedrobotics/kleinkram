@@ -58,6 +58,7 @@ from kleinkram.errors import InvalidFileQuery
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import TemplateNotFound
 from kleinkram.errors import transfer_interrupted
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ArtifactState
 from kleinkram.models import Diagnostic
 from kleinkram.models import File
@@ -1412,6 +1413,12 @@ def _validate_trigger_type_and_config(type_: TriggerType, config: TriggerConfig)
         raise kleinkram.errors.TriggerValidationError("Config not valid for trigger type TIME, expected TimeConfig")
     if type_ == TriggerType.WEBHOOK and not isinstance(config, WebhookConfig):
         raise kleinkram.errors.TriggerValidationError("Config not valid for trigger type WEBHOOK, expected WebhookConfig")
+    if type_ == TriggerType.ACTION_COMPLETED and not isinstance(config, ActionCompletedConfig):
+        raise kleinkram.errors.TriggerValidationError(
+            "Config not valid for trigger type ACTION_COMPLETED, expected ActionCompletedConfig"
+        )
+    if isinstance(config, ActionCompletedConfig) and not config.states:
+        raise kleinkram.errors.TriggerValidationError("ActionCompletedConfig needs at least one state")
 
 
 def _validate_trigger_name(

@@ -307,6 +307,9 @@ const getTypeIcon = (type: TriggerType) => {
         case TriggerType.FILE: {
             return 'sym_o_folder_open';
         }
+        case TriggerType.ACTION_COMPLETED: {
+            return 'sym_o_account_tree';
+        }
         default: {
             return 'sym_o_bolt';
         }

@@ -1,13 +1,19 @@
+import type { ActionCompletedConfig } from '@kleinkram/api-dto/types/actions/action-trigger.dto';
 import {
     ActionEntity,
+    ActionTemplateEntity,
     ActionTriggerEntity,
     FileEntity,
     FileEventEntity,
     MissionEntity,
 } from '@kleinkram/backend-common';
 import { setKeepForever } from '@kleinkram/backend-common/entities/file/file-version.transitions';
-import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
+    ActionDispatchOverrides,
+    ActionDispatcherService,
+} from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
+import {
+    ActionState,
     ActionTriggerSource,
     FileEventType,
     TriggerEvent,
@@ -23,6 +29,13 @@ import { minimatch } from 'minimatch';
 import { Repository } from 'typeorm';
 import { TraceJob } from '../tracing';
 
+/**
+ * Longest chain of actions that completion triggers start one after another.
+ * Triggers can form a cycle, e.g. an action that retries itself on failure;
+ * the cap ends it.
+ */
+export const MAX_PIPELINE_DEPTH = 10;
+
 @Processor('trigger-queue')
 @Injectable()
 export class TriggerQueueProcessorProvider {
@@ -35,6 +48,8 @@ export class TriggerQueueProcessorProvider {
         private fileRepository: Repository<FileEntity>,
         @InjectRepository(FileEventEntity)
         private fileEventRepository: Repository<FileEventEntity>,
+        @InjectRepository(ActionEntity)
+        private actionRepository: Repository<ActionEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
     ) {}
 
@@ -132,6 +147,79 @@ export class TriggerQueueProcessorProvider {
         }
     }
 
+    @Process('actionCompleted')
+    @TraceJob()
+    async handleActionCompleted(
+        job: Job<{ actionUuid: string }>,
+    ): Promise<void> {
+        const upstream = await this.actionRepository.findOne({
+            where: { uuid: job.data.actionUuid },
+            relations: { template: true, mission: true },
+        });
+        if (!upstream?.mission || !upstream.template) return;
+        if (
+            upstream.state !== ActionState.DONE &&
+            upstream.state !== ActionState.FAILED
+        ) {
+            return;
+        }
+
+        const triggers = await this.triggerRepository.find({
+            where: {
+                mission: { uuid: upstream.mission.uuid },
+                type: TriggerType.ACTION_COMPLETED,
+            },
+            relations: { template: true, mission: true, creator: true },
+        });
+        if (triggers.length === 0) return;
+
+        if (upstream.pipelineDepth >= MAX_PIPELINE_DEPTH) {
+            this.logger.warn(
+                `Action ${upstream.uuid} ends a chain of ${MAX_PIPELINE_DEPTH.toString()} actions; its completion starts no further actions`,
+            );
+            return;
+        }
+
+        const upstreamTemplateName = upstream.template.name;
+        for (const trigger of triggers) {
+            const config = trigger.config as Partial<ActionCompletedConfig>;
+            if (!config.states?.includes(upstream.state)) continue;
+            if (config.upstreamTemplateUuid === undefined) continue;
+
+            // Any version of the configured template counts, so a trigger
+            // keeps working when the upstream template gets a new version.
+            const configuredTemplate = await this.templateNameOf(
+                config.upstreamTemplateUuid,
+            );
+            if (configuredTemplate !== upstreamTemplateName) continue;
+
+            this.logger.log(
+                `Trigger ${trigger.name} matched completion of action ${upstream.uuid} (${upstream.state})`,
+            );
+            await this.dispatchAction(
+                trigger,
+                upstream.mission,
+                ActionTriggerSource.ACTION_COMPLETED,
+                undefined,
+                {
+                    upstreamActionUuid: upstream.uuid,
+                    pipelineDepth: upstream.pipelineDepth + 1,
+                    ...(upstream.fileUuid
+                        ? { fileUuid: upstream.fileUuid }
+                        : {}),
+                },
+            );
+        }
+    }
+
+    private async templateNameOf(uuid: string): Promise<string | undefined> {
+        const template = await this.actionRepository.manager.findOne(
+            ActionTemplateEntity,
+            { where: { uuid }, select: { uuid: true, name: true } },
+        );
+        return template?.name;
+    }
+
     @Process('cronCheck')
     @TraceJob()
     async handleCronCheck(job: Job<{ timestamp: string }>): Promise<void> {
@@ -197,6 +285,7 @@ export class TriggerQueueProcessorProvider {
         targetMission: MissionEntity,
         triggerSource: ActionTriggerSource,
         file?: FileEntity,
+        overrides: ActionDispatchOverrides = {},
     ): Promise<void> {
         try {
             // project triggers run in the mission of the file
@@ -222,7 +311,7 @@ export class TriggerQueueProcessorProvider {
                 trigger.creator,
                 triggerSource,
                 trigger.uuid,
-                file ? { fileUuid: file.uuid } : {},
+                file ? { ...overrides, fileUuid: file.uuid } : overrides,
             );
 
             if (isRecovery) {

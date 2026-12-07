@@ -22,6 +22,8 @@ from kleinkram.cli._deprecation import require
 from kleinkram.cli._list_limit import limit_option
 from kleinkram.cli._list_limit import resolve_limit
 from kleinkram.config import get_shared_state
+from kleinkram.models import ActionCompletedConfig
+from kleinkram.models import CompletionState
 from kleinkram.models import FileConfig
 from kleinkram.models import FileTriggerEvent
 from kleinkram.models import TimeConfig
@@ -57,12 +59,20 @@ UPDATE_HELP = "Updates an existing action trigger. Only the provided fields will
 DELETE_HELP = "Deletes an action trigger."
 
 TRIGGER_ARG_HELP = "Trigger UUID"
-TYPE_HELP = "Type of the trigger (e.g., FILE, TIME, WEBHOOK)"
+TYPE_HELP = "Type of the trigger (FILE, TIME, WEBHOOK or ACTION_COMPLETED)"
 FILE_PATTERNS_HELP = (
     "File patterns, provide multiples via '--file-patterns *.bag --file-patterns date.bag' (only for FILE triggers)"
 )
 FILE_EVENTS_HELP = "File events, provide multiples via '--file-events UPLOAD --file-events DELETE' (only for FILE triggers)"
 CRON_HELP = "Cron expression (only for TIME triggers)"
+AFTER_TEMPLATE_HELP = (
+    "Template ID or name whose actions start this trigger when they finish; any version counts "
+    "(only for ACTION_COMPLETED triggers)"
+)
+AFTER_STATES_HELP = (
+    "Final states of that action that start the trigger, provide multiples via "
+    "'--after-states DONE --after-states FAILED' (only for ACTION_COMPLETED triggers, default DONE)"
+)
 DEPRECATED_TYPE_FLAG = "-y for --type"
 
 
@@ -84,10 +94,13 @@ def _resolve_mission(client: AuthenticatedClient, mission: str, project: Optiona
 
 
 def _build_config(
+    client: AuthenticatedClient,
     type_: TriggerType,
     file_patterns: Optional[list[str]],
     file_events: Optional[list[FileTriggerEvent]],
     cron_expression: Optional[str],
+    after_template: Optional[str],
+    after_states: Optional[list[CompletionState]],
 ) -> TriggerConfig:
     match type_:
         case TriggerType.FILE:
@@ -101,6 +114,13 @@ def _build_config(
             return TimeConfig(cron=cron_expression)
         case TriggerType.WEBHOOK:
             return WebhookConfig()
+        case TriggerType.ACTION_COMPLETED:
+            if after_template is None:
+                raise typer.BadParameter("--after-template option is required for ACTION_COMPLETED triggers.")
+            return ActionCompletedConfig(
+                upstream_template_uuid=kleinkram.core.resolve_template(client, after_template),
+                states=tuple(dict.fromkeys(after_states)) if after_states else (CompletionState.DONE,),
+            )
         case _:
             raise typer.BadParameter(f"Unsupported trigger type '{type_}'.")
 
@@ -158,6 +178,8 @@ def create_trigger_cli(
     file_patterns: Annotated[Optional[list[str]], typer.Option("--file-patterns", help=FILE_PATTERNS_HELP)] = None,
     file_events: Annotated[Optional[list[FileTriggerEvent]], typer.Option("--file-events", help=FILE_EVENTS_HELP)] = None,
     cron_expression: Annotated[Optional[str], typer.Option("--cron", help=CRON_HELP)] = None,
+    after_template: Annotated[Optional[str], typer.Option("--after-template", help=AFTER_TEMPLATE_HELP)] = None,
+    after_states: Annotated[Optional[list[CompletionState]], typer.Option("--after-states", help=AFTER_STATES_HELP)] = None,
     name_flag: Annotated[Optional[str], typer.Option("--name", "-n", hidden=True)] = None,
     type_flag: Annotated[Optional[TriggerType], typer.Option("-y", hidden=True)] = None,
 ) -> None:
@@ -166,9 +188,9 @@ def create_trigger_cli(
     template = require(template, "--template")
     mission = require(mission, "--mission")
 
-    config = _build_config(type_, file_patterns, file_events, cron_expression)
-
     client = AuthenticatedClient()
+    config = _build_config(client, type_, file_patterns, file_events, cron_expression, after_template, after_states)
+
     trigger_uuid = kleinkram.core.create_trigger(
         client=client,
         trigger_name=trigger_name,
@@ -197,6 +219,8 @@ def update_trigger_cli(
     file_patterns: Annotated[Optional[list[str]], typer.Option("--file-patterns", help=FILE_PATTERNS_HELP)] = None,
     file_events: Annotated[Optional[list[FileTriggerEvent]], typer.Option("--file-events", help=FILE_EVENTS_HELP)] = None,
     cron_expression: Annotated[Optional[str], typer.Option("--cron", help=CRON_HELP)] = None,
+    after_template: Annotated[Optional[str], typer.Option("--after-template", help=AFTER_TEMPLATE_HELP)] = None,
+    after_states: Annotated[Optional[list[CompletionState]], typer.Option("--after-states", help=AFTER_STATES_HELP)] = None,
     type_flag: Annotated[Optional[TriggerType], typer.Option("-y", hidden=True)] = None,
 ) -> None:
     trigger_uuid = _parse_trigger_uuid(trigger)
@@ -215,8 +239,10 @@ def update_trigger_cli(
         updated_fields["mission_uuid"] = _resolve_mission(client, mission, project)
     if type_ is not None:
         updated_fields["type_"] = type_
-        updated_fields["config"] = _build_config(type_, file_patterns, file_events, cron_expression)
-    elif any(v is not None for v in [file_patterns, file_events, cron_expression]):
+        updated_fields["config"] = _build_config(
+            client, type_, file_patterns, file_events, cron_expression, after_template, after_states
+        )
+    elif any(v is not None for v in [file_patterns, file_events, cron_expression, after_template, after_states]):
         raise typer.BadParameter("Trigger type must be specified when updating config fields. Please provide --type option.")
 
     if not updated_fields:

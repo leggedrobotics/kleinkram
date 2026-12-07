@@ -7,6 +7,8 @@ import pytest
 
 import kleinkram.core
 import kleinkram.errors
+from kleinkram.models import ActionCompletedConfig
+from kleinkram.models import CompletionState
 from kleinkram.models import FileConfig
 from kleinkram.models import FileTriggerEvent
 from kleinkram.models import TimeConfig
@@ -122,6 +124,38 @@ def test_trigger_crud_time(empty_mission, action_template):
     assert updated.config.cron == "0 0 * * *"
 
     # 4. Delete
+    delete_trigger(trigger_uuid)
+    assert len(list_triggers(mission_uuid=empty_mission.id)) == 0
+
+
+@pytest.mark.slow
+def test_trigger_crud_action_completed(empty_mission, action_template):
+    trigger_name = f"trig-{token_hex(6)}"
+    config = ActionCompletedConfig(upstream_template_uuid=action_template.uuid)
+
+    trigger_uuid = create_trigger(
+        trigger_name=trigger_name,
+        template_uuid=action_template.uuid,
+        mission_uuid=empty_mission.id,
+        type_=TriggerType.ACTION_COMPLETED,
+        config=config,
+    )
+
+    trigger = get_trigger(trigger_uuid)
+    assert trigger.type == TriggerType.ACTION_COMPLETED
+    assert trigger.config == ActionCompletedConfig(upstream_template_uuid=action_template.uuid, states=(CompletionState.DONE,))
+
+    update_trigger(
+        trigger_uuid=trigger_uuid,
+        type_=TriggerType.ACTION_COMPLETED,
+        config=ActionCompletedConfig(
+            upstream_template_uuid=action_template.uuid,
+            states=(CompletionState.FAILED, CompletionState.DONE),
+        ),
+    )
+    # the server keeps the states in a fixed order
+    assert get_trigger(trigger_uuid).config.states == (CompletionState.DONE, CompletionState.FAILED)
+
     delete_trigger(trigger_uuid)
     assert len(list_triggers(mission_uuid=empty_mission.id)) == 0
 

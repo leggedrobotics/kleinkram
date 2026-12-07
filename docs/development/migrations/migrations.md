@@ -292,6 +292,20 @@ The `RESTRICT` check on a group delete looks up the group's grants, soft-deleted
 partial unique indexes from `1797000000000` and scans `project_access` and `mission_access`. Both hold one row per
 grant, and groups are deleted rarely.
 
+### Action Completed Trigger (`1797300000000`)
+
+`1797300000000-action-completed-trigger.ts` adds the trigger type and action trigger source `ACTION_COMPLETED`
+([#2074](https://github.com/leggedrobotics/kleinkram/issues/2074)), and two columns on `action`: `upstreamActionUuid`
+(foreign key to `action`, `ON DELETE SET NULL`) and `pipelineDepth` (`integer`, default `0`).
+
+- The enum values and both columns change only the catalog. Adding the foreign key scans `action` once under a
+  `SHARE ROW EXCLUSIVE` lock, so actions cannot be submitted or change state during that scan, which grows with the
+  number of actions.
+- Every step uses `IF NOT EXISTS` or a fixed constraint name.
+- The old backend keeps working against the migrated schema.
+- `down` deletes all `ACTION_COMPLETED` triggers and sets the trigger source of the actions they started to `MANUAL`,
+  since Postgres cannot drop an enum value.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

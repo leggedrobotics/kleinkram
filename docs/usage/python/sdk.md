@@ -360,7 +360,8 @@ trigger_id = kleinkram.create_trigger(
     type_=TriggerType.FILE,
     config=FileConfig(patterns=("*.bag",), event=(FileTriggerEvent.UPLOAD,)),
 )
-# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig()
+# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig(),
+# TriggerType.ACTION_COMPLETED with ActionCompletedConfig(upstream_template_uuid=..., states=(CompletionState.DONE,))
 
 # to change the configuration, pass both type_ and config
 kleinkram.update_trigger(
