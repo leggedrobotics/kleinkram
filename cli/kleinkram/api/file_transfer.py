@@ -7,7 +7,7 @@ import itertools
 import logging
 import os
 import queue
-import tempfile
+import secrets
 import threading
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -510,17 +510,6 @@ class DownloadConnections:
         self.close()
 
 
-def _current_umask() -> int:
-    mask = os.umask(0)
-    os.umask(mask)
-    return mask
-
-
-# mkstemp creates files readable by the owner only; a downloaded file gets the
-# mode `open` would give it.
-_DOWNLOADED_FILE_MODE = 0o666 & ~_current_umask()
-
-
 class _PartFile:
     """The temporary file a download is written to, next to its target.
 
@@ -529,8 +518,16 @@ class _PartFile:
     """
 
     def __init__(self, target: Path, size: int) -> None:
-        fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".part")
-        self.path = Path(name)
+        # O_EXCL also refuses an existing symlink; the mode is what `open` would
+        # give the file, so the finished download needs no chmod.
+        flags = os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        while True:
+            self.path = target.with_name(f".{target.name}.{secrets.token_hex(4)}.part")
+            try:
+                fd = os.open(self.path, flags, 0o666)
+                break
+            except FileExistsError:
+                continue
         self._fd: Optional[int] = fd
         # Platforms without pwrite/pread share the file offset between threads.
         self._lock = threading.Lock()
@@ -569,16 +566,20 @@ class _PartFile:
             self._fd = None
 
     def move_to(self, target: Path) -> None:
-        if hasattr(os, "fchmod"):
-            assert self._fd is not None
-            try:
-                os.fchmod(self._fd, _DOWNLOADED_FILE_MODE)
-            except OSError as e:
-                # Some file systems (FAT, SMB mounts) fix the mode themselves.
-                logger.debug(f"Could not set the mode of {self.path}: {e}")
         # Closed first: Windows cannot rename an open file.
         self.close()
         os.replace(self.path, target)
+
+    def unlink_early(self) -> None:
+        """Remove the name while parts may still write, so even a forced exit leaves nothing behind.
+
+        POSIX keeps an open file alive without a name; Windows refuses, and
+        `discard` removes it there once the parts have ended.
+        """
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def discard(self) -> None:
         self.close()
@@ -588,23 +589,51 @@ class _PartFile:
             logger.error(f"Could not remove partial file {self.path}: {e}")
 
 
+def _content_length(response: httpx.Response) -> Optional[int]:
+    value = response.headers.get("Content-Length", "")
+    return int(value) if value.isdigit() else None
+
+
 def _check_range_response(response: httpx.Response, start: int, end: int, size: int) -> None:
     if response.status_code == 206:
-        # Content-Range is "bytes <first>-<last>/<size>".
+        # Content-Range is "bytes <first>-<last>/<size>"; a different size means
+        # the object is not the one the file record describes.
         content_range = response.headers.get("Content-Range", "")
-        if not content_range.startswith(f"bytes {start}-"):
-            raise RuntimeError(f"Expected bytes {start}-{end - 1}, got Content-Range {content_range!r}")
+        total = content_range.rpartition("/")[2]
+        if not content_range.startswith(f"bytes {start}-") or total not in (str(size), "*"):
+            raise RuntimeError(f"Expected bytes {start}-{end - 1} of {size}, got Content-Range {content_range!r}")
         return
-    if response.status_code == 200 and start == 0 and end == size:
+    if response.status_code == 200 and start == 0 and end == size and _content_length(response) in (None, size):
         # A server that ignores Range sends the whole object, which is what was asked for.
         return
     response.raise_for_status()
     raise RuntimeError(f"Expected 206 Partial Content, got {response.status_code}")
 
 
+class _DownloadUrl:
+    """A presigned download URL, requested again once the storage server refuses it.
+
+    A file queued behind large downloads may start after its URL has expired.
+    """
+
+    def __init__(self, url: str, renew: Optional[Callable[[], str]]) -> None:
+        self.value = url
+        self._renew = renew
+        self._lock = threading.Lock()
+
+    def renew(self, refused: str) -> bool:
+        """Replace `refused` unless another part did so already; False if it cannot be renewed."""
+        if self._renew is None:
+            return False
+        with self._lock:
+            if self.value == refused:
+                self.value = self._renew()
+        return True
+
+
 def _download_part(
     client: httpx.Client,
-    url: str,
+    url: _DownloadUrl,
     *,
     out: _PartFile,
     start: int,
@@ -621,15 +650,17 @@ def _download_part(
     the wait before a retry; it is set when the download stops.
     """
     retrier = Retrier(DOWNLOAD_RETRY, cancel_event=wake, name=f"download of {name}")
+    renewed = False
     offset = start
     while offset < end:
         # Checked before every request too: a retry that waited out its backoff
         # must not start over once another part has failed.
         if stop():
             raise TransferCancelledError("Transfer cancelled by user")
+        current_url = url.value
         try:
             headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
-            with client.stream("GET", url, headers=headers) as response:
+            with client.stream("GET", current_url, headers=headers) as response:
                 _check_range_response(response, offset, end, size)
                 for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
                     if stop():
@@ -645,9 +676,16 @@ def _download_part(
         except TransferCancelledError:
             raise
         except Exception as e:
+            if not renewed and _is_status(e, 403) and url.renew(current_url):
+                renewed = True
+                continue
             if not retrier.record_failure(e):
                 raise _download_error(e) from e
             retrier.wait(e)
+
+
+def _is_status(e: Exception, status: int) -> bool:
+    return isinstance(e, httpx.HTTPStatusError) and e.response.status_code == status
 
 
 def _hash_range(f: _PartFile, start: int, end: int, md5: Any, stop: Callable[[], bool]) -> None:
@@ -672,8 +710,14 @@ def _url_download(
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
     connections: Optional[DownloadConnections] = None,
+    renew_url: Optional[Callable[[], str]] = None,
+    accept: Optional[Callable[[str], bool]] = None,
 ) -> str:
     """Download `url` to `path` in parts over parallel connections; return its base64 MD5.
+
+    `renew_url` fetches a new URL when the storage server refuses the current
+    one. An existing `path` is replaced only if `accept(md5)` is true, so a
+    corrupt download never destroys the file it was meant to replace.
 
     The parts go into a temporary `.<name>.<random>.part` next to `path`, each
     at its own offset, which replaces `path` once complete, so `path` never
@@ -713,6 +757,7 @@ def _url_download(
     try:
         if connections is None:
             connections = DownloadConnections()
+        download_url = _DownloadUrl(url, renew_url)
         parts = [(start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)]
         file_priority = connections.next_file()
         for i, (start, end) in enumerate(parts):
@@ -721,7 +766,7 @@ def _url_download(
                 functools.partial(
                     _download_part,
                     connections.client,
-                    url,
+                    download_url,
                     out=out,
                     start=start,
                     end=end,
@@ -737,7 +782,7 @@ def _url_download(
         md5 = hashlib.md5()
         try:
             for (start, end), future in zip(parts, futures):
-                _wait_for_part(future, abort, cancel_event)
+                _wait_for_part(future, cancel_event)
                 _hash_range(out, start, end, md5, stop)
             if stop():
                 raise TransferCancelledError("Transfer cancelled by user")
@@ -746,22 +791,25 @@ def _url_download(
                 # The part the hash waited for was stopped because another one failed.
                 raise failures[0] from None
             raise
-        out.move_to(path)
-        complete = True
-        return base64.b64encode(md5.digest()).decode("utf-8")
+        digest = base64.b64encode(md5.digest()).decode("utf-8")
+        if accept is None or accept(digest) or not path.exists():
+            out.move_to(path)
+            complete = True
+        return digest
     finally:
         _end_parts(futures, abort, out, complete, connections if own_connections else None)
 
 
-def _wait_for_part(future: Future[None], abort: threading.Event, cancel_event: Optional[threading.Event]) -> None:
-    """Wait for a part; on Ctrl+C, wake the parts waiting to retry so they stop."""
+def _wait_for_part(future: Future[None], cancel_event: Optional[threading.Event]) -> None:
+    """Wait for a part, or stop waiting on Ctrl+C."""
     while True:
         try:
             future.result(timeout=0.2)
             return
         except FuturesTimeoutError:
             if cancel_event is not None and cancel_event.is_set():
-                abort.set()
+                # The part may still be queued behind other files; do not wait for it.
+                raise TransferCancelledError("Transfer cancelled by user")
 
 
 def _end_parts(
@@ -774,6 +822,7 @@ def _end_parts(
     """Stop the parts of a download, then remove its temporary file unless it is `complete`."""
     if not complete:
         abort.set()
+        out.unlink_early()
     running = [future for future in futures if not future.cancel()]
 
     def release() -> None:
@@ -930,6 +979,8 @@ def download_file(
             on_file_progress_cb=on_file_progress_cb,
             cancel_event=cancel_event,
             connections=connections,
+            renew_url=lambda: _get_file_download(client, file.id),
+            accept=lambda observed: file.hash is None or observed == file.hash,
         )
     except Exception as e:
         if cancel_event is not None and cancel_event.is_set():
@@ -940,7 +991,7 @@ def download_file(
 
     if file.hash is not None and observed_hash != file.hash:
         logger.warning(f"HASH MISMATCH: {path} expected={file.hash} observed={observed_hash}")
-        # Download completed but hash failed
+        # Download completed but hash failed; a file it would have overwritten is kept.
         return (
             DownloadState.DOWNLOADED_INVALID_HASH,
             0,

@@ -256,7 +256,7 @@ def test_if_the_download_is_stopped_a_part_should_send_no_further_request(tmp_pa
         with pytest.raises(TransferCancelledError):
             file_transfer._download_part(
                 file_transfer._storage_client(1),
-                URL,
+                file_transfer._DownloadUrl(URL, None),
                 out=out,
                 start=10,
                 end=20,
@@ -398,3 +398,74 @@ def test_should_fetch_mcap_slices_over_the_shared_connections(tmp_path: Path, mo
 
     assert seen["client"] is connections.client
     assert seen["concurrency"] == 3
+
+
+def test_if_cancelled_while_its_parts_are_queued_should_stop_without_waiting(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    connections = file_transfer.DownloadConnections(1)
+    release = threading.Event()
+    connections.scheduler.submit((-1, 0), release.wait)  # another file holds the only connection
+    cancel_event = threading.Event()
+    errors: List[BaseException] = []
+
+    def download() -> None:
+        try:
+            _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB), cancel_event=cancel_event, connections=connections)
+        except BaseException as e:
+            errors.append(e)
+
+    thread = threading.Thread(target=download)
+    thread.start()
+    time.sleep(0.1)
+    cancel_event.set()
+    thread.join(timeout=5)
+    stuck = thread.is_alive()
+    release.set()
+    connections.close()
+
+    assert not stuck
+    assert [type(e) for e in errors] == [TransferCancelledError]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_if_the_object_has_another_size_should_fail(tmp_path: Path, monkeypatch) -> None:
+    larger = BLOB + b"more"
+    serve(monkeypatch, lambda request: partial_content(larger, request))
+
+    with pytest.raises(RuntimeError, match="Content-Range"):
+        _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB))
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_if_the_download_has_the_wrong_hash_should_keep_the_file_it_would_overwrite(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: URL)
+    path = tmp_path / "file.mcap"
+    path.write_bytes(b"previous version")
+    remote = _remote_file("file.mcap", size=len(BLOB), hash_=md5(b"something else"))
+
+    state = file_transfer.download_file(None, file=remote, path=path, overwrite=True)  # type: ignore[arg-type]
+
+    assert state == (DownloadState.DOWNLOADED_INVALID_HASH, 0)
+    assert path.read_bytes() == b"previous version"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_if_the_url_has_expired_should_request_a_new_one(tmp_path: Path, monkeypatch, sleeps) -> None:
+    fresh = URL.replace("secret", "fresh")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "fresh" not in str(request.url):
+            return httpx.Response(403)
+        return partial_content(BLOB, request)
+
+    requests = serve(monkeypatch, handler)
+    path = tmp_path / "file.mcap"
+
+    digest = _url_download(URL, path=path, size=len(BLOB), renew_url=lambda: fresh)
+
+    assert digest == md5(BLOB)
+    assert path.read_bytes() == BLOB
+    assert sleeps == []
+    assert sum("fresh" in str(r.url) for r in requests) == 10
