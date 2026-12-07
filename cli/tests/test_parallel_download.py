@@ -243,3 +243,25 @@ def test_should_run_the_parts_of_the_file_that_started_first_first() -> None:
     scheduler.shutdown()
 
     assert order == [(0, 0), (0, 1), (1, 0)]
+
+
+def test_if_the_download_is_stopped_a_part_should_send_no_further_request(tmp_path: Path, monkeypatch) -> None:
+    requests = serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    partial = tmp_path / "file.mcap.part"
+    partial.write_bytes(bytes(len(BLOB)))
+
+    with pytest.raises(TransferCancelledError):
+        file_transfer._download_part(
+            file_transfer._storage_client(1),
+            URL,
+            partial=partial,
+            start=10,
+            end=20,
+            size=len(BLOB),
+            name="file.mcap",
+            on_progress=lambda _n: None,
+            stop=lambda: True,
+            cancel_event=None,
+        )
+
+    assert requests == []

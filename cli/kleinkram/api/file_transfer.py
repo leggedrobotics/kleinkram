@@ -520,6 +520,10 @@ def _download_part(
     offset = start
     with open(partial, "r+b", buffering=0) as f:
         while offset < end:
+            # Checked before every request too: a retry that waited out its backoff
+            # must not start over once another part has failed.
+            if stop():
+                raise TransferCancelledError("Transfer cancelled by user")
             try:
                 headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
                 with client.stream("GET", url, headers=headers) as response:
