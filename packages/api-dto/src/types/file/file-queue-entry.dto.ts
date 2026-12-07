@@ -79,7 +79,10 @@ export class FileQueueEntryDto {
 
 @Expose()
 export class FileQueueEntriesDto implements Paginated<FileQueueEntryDto> {
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Number of queue entries that match the filter, on all pages',
+    })
     @IsNumber()
     @Expose()
     count!: number;

@@ -74,7 +74,6 @@
         binary-state-sort
         wrap-cells
         :grid="isPhone"
-        :virtual-scroll="!isPhone"
         separator="none"
         selection="multiple"
         :class="{ 'files-table--grid': isPhone }"

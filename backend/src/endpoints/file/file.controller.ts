@@ -686,20 +686,19 @@ export class FileController {
             );
         }
 
-        const data = (await this.queueService.active(
+        const [data, count] = await this.queueService.active(
             date,
             stateFilter,
             user.user.uuid,
             skip,
             take,
-        )) as unknown as FileQueueEntryDto[];
+        );
 
         return plainToInstance(
             FileQueueEntriesDto,
             {
-                data,
-                // TODO: implenment count in queue Service
-                count: data.length,
+                data: data as unknown as FileQueueEntryDto[],
+                count,
                 skip,
                 take,
             },

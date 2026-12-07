@@ -24,7 +24,6 @@
         :loading="isLoading"
         binary-state-sort
         wrap-cells
-        :virtual-scroll="!isPhone"
         separator="none"
         selection="multiple"
         @row-click="onRowClick"
