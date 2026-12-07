@@ -9,8 +9,8 @@ import { EmailLookupLimiter } from '@/services/email-lookup-limiter.service';
 import {
     KNOWN_USERS_SQL,
     looksLikeEmail,
+    MANAGED_USERS_SQL,
     pageAfterExactMatch,
-    SEARCHES_EVERYONE_SQL,
 } from '@/services/known-users';
 import { ACTIVE_MEMBERSHIP } from '@/services/membership-filters';
 import { escapeLike } from '@/services/utilities';
@@ -213,16 +213,14 @@ export class UserService implements OnModuleInit {
     /**
      * Searches users by name, or by their full email address.
      *
-     * Admins and members of an affiliation group search all users by name.
-     * Everyone else only finds the users they already work with (see
-     * {@link KNOWN_USERS_SQL}) by name, and anyone else by their exact email
-     * address, so a guest cannot list the instance's users.
+     * Admins search all users by name. Everyone else finds by name only the
+     * users they already work with, colleagues of their affiliation groups
+     * included (see {@link KNOWN_USERS_SQL}), and anyone else by their exact
+     * email address, so nobody can list the instance's users.
      *
-     * The email of a found user is only returned on an exact email match or
-     * if the requester and the user are both active members of the same
-     * affiliation group (the email-domain groups). Everyone else gets a
-     * masked hint such as "d•••••@ethz.ch" in `emailHint` to tell users with
-     * the same name apart.
+     * See {@link visibleEmails} for whose email is returned in full; everyone
+     * else gets a masked hint such as "d•••••@ethz.ch" in `emailHint` to tell
+     * users with the same name apart.
      */
     async search(
         requester: UserEntity,
@@ -243,7 +241,7 @@ export class UserService implements OnModuleInit {
             .addSelect('user.email')
             .orderBy('user.name', 'ASC')
             .addOrderBy('user.uuid', 'ASC');
-        if (!(await this.searchesEveryone(requester))) {
+        if (!this.searchesEveryone(requester)) {
             query.andWhere(
                 `(user.uuid = :requesterUuid OR user.uuid IN (${KNOWN_USERS_SQL}))`,
             );
@@ -260,7 +258,7 @@ export class UserService implements OnModuleInit {
             take,
         );
         const visibleEmails = await this.visibleEmails(
-            requester.uuid,
+            requester,
             users,
             exactMatch?.uuid,
         );
@@ -284,18 +282,9 @@ export class UserService implements OnModuleInit {
         };
     }
 
-    /**
-     * Whether the requester may search all users and groups by name: admins
-     * and active members of an affiliation group.
-     */
-    async searchesEveryone(requester: UserEntity): Promise<boolean> {
-        if (requester.role === UserRole.ADMIN) return true;
-        return this.userRepository
-            .createQueryBuilder('user')
-            .where('user.uuid = :requesterUuid')
-            .andWhere(SEARCHES_EVERYONE_SQL)
-            .setParameter('requesterUuid', requester.uuid)
-            .getExists();
+    /** Whether the requester may search all users and groups by name */
+    searchesEveryone(requester: UserEntity): boolean {
+        return requester.role === UserRole.ADMIN;
     }
 
     /**
@@ -320,19 +309,34 @@ export class UserService implements OnModuleInit {
     }
 
     /**
-     * The users among `users` whose full email the requester may see: the
-     * exact email match and users sharing an affiliation group with them.
+     * The users among `users` whose full email the requester may see: all of
+     * them for an admin; otherwise the exact email match, users sharing an
+     * affiliation group with the requester, and users whose access the
+     * requester manages (see {@link MANAGED_USERS_SQL}).
      */
     async visibleEmails(
-        requesterUuid: string,
+        requester: UserEntity,
         users: Pick<UserEntity, 'uuid'>[],
         exactMatchUuid?: string,
     ): Promise<Set<string>> {
+        const userUuids = users.map((user) => user.uuid);
+        if (requester.role === UserRole.ADMIN) return new Set(userUuids);
         const visible = await this.usersSharingAffiliation(
-            requesterUuid,
-            users.map((user) => user.uuid),
+            requester.uuid,
+            userUuids,
         );
         if (exactMatchUuid !== undefined) visible.add(exactMatchUuid);
+        const rest = userUuids.filter((uuid) => !visible.has(uuid));
+        if (rest.length > 0) {
+            const managed: { uuid: string }[] = await this.userRepository
+                .createQueryBuilder('user')
+                .select('user.uuid', 'uuid')
+                .where('user.uuid IN (:...rest)', { rest })
+                .andWhere(`user.uuid IN (${MANAGED_USERS_SQL})`)
+                .setParameter('requesterUuid', requester.uuid)
+                .getRawMany();
+            for (const row of managed) visible.add(row.uuid);
+        }
         return visible;
     }
 

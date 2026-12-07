@@ -1,4 +1,4 @@
-import { AccessGroupType } from '@kleinkram/shared';
+import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
 import type { ObjectLiteral, SelectQueryBuilder } from 'typeorm';
 
 const active = (alias: string): string =>
@@ -9,14 +9,15 @@ const active = (alias: string): string =>
  * with, bound to the `:requesterUuid` parameter:
  *
  * - the members of the custom and affiliation groups the requester is in;
- * - the users with their own grant, or a grant through a custom group, on a
- *   project the requester also has a grant on. Deleting a project keeps its
- *   grants, so deleted projects are skipped.
+ * - the users with their own grant on a project the requester also has a
+ *   grant on. Deleting a project keeps its grants, so deleted projects are
+ *   skipped.
  *
- * Grants of the public group connect nobody, and grants of affiliation groups
- * only connect their members to the project, not to each other's colleagues.
- * Searches of users without an affiliation group list names only from this
- * set, so a guest cannot browse the instance's user list.
+ * A group's grant connects nobody to its members: only members of a group see
+ * who is in it, so a search must not list them either.
+ * Name searches by anyone but an admin only list users from this set, so
+ * nobody can browse the instance's user list; colleagues of the same
+ * affiliation group are part of it.
  */
 export const KNOWN_USERS_SQL = `
     SELECT "other"."userUuid"
@@ -45,31 +46,80 @@ export const KNOWN_USERS_SQL = `
     INNER JOIN "access_group" "otherGroup"
         ON "otherGroup"."uuid" = "otherGrant"."accessGroupUuid"
         AND "otherGroup"."deletedAt" IS NULL
-        AND "otherGroup"."type" IN ('${AccessGroupType.PRIMARY}', '${AccessGroupType.CUSTOM}')
+        AND "otherGroup"."type" = '${AccessGroupType.PRIMARY}'
     INNER JOIN "group_membership" "other"
         ON "other"."accessGroupUuid" = "otherGroup"."uuid" AND ${active('other')}
     WHERE "own"."userUuid" = :requesterUuid AND ${active('own')}
 `;
 
 /**
- * SQL condition, bound to `:requesterUuid`, that holds when the requester may
- * search all users and groups by name: admins and active members of an
- * affiliation group, the same users who may create projects and groups.
+ * SQL condition, bound to `:requesterUuid`, on the projects where the
+ * requester has Delete rights: `"<grant>"."projectUuid" IN (…)`. The view
+ * still lists the grants of deleted projects.
  */
-export const SEARCHES_EVERYONE_SQL = `(
-    EXISTS (
-        SELECT 1 FROM "user" "requester"
-        WHERE "requester"."uuid" = :requesterUuid AND "requester"."role" = 'ADMIN'
+const MANAGED_PROJECTS_SQL = `
+    SELECT "managed"."projectuuid"
+    FROM "project_access_view_entity" "managed"
+    INNER JOIN "project" "managedProject"
+        ON "managedProject"."uuid" = "managed"."projectuuid"
+        AND "managedProject"."deletedAt" IS NULL
+    WHERE "managed"."useruuid" = :requesterUuid
+        AND "managed"."rights" >= '${AccessGroupRights.DELETE.toString()}'
+`;
+
+/**
+ * SQL condition on the access group `alias`, bound to `:requesterUuid`, for
+ * the groups a requester who is not an admin can see in lists and pickers:
+ * affiliation groups, the groups they are an active member of, and the groups
+ * with access to a project they have Delete rights on.
+ */
+export const visibleGroupsSql = (alias: string): string => `(
+    "${alias}"."type" = '${AccessGroupType.AFFILIATION}'
+    OR EXISTS (
+        SELECT 1 FROM "group_membership" "ownVisible"
+        WHERE "ownVisible"."accessGroupUuid" = "${alias}"."uuid"
+            AND "ownVisible"."userUuid" = :requesterUuid
+            AND ${active('ownVisible')}
     )
     OR EXISTS (
-        SELECT 1 FROM "group_membership" "own"
-        INNER JOIN "access_group" "affiliation"
-            ON "affiliation"."uuid" = "own"."accessGroupUuid"
-            AND "affiliation"."deletedAt" IS NULL
-            AND "affiliation"."type" = '${AccessGroupType.AFFILIATION}'
-        WHERE "own"."userUuid" = :requesterUuid AND ${active('own')}
+        SELECT 1 FROM "project_access" "managedGrant"
+        WHERE "managedGrant"."accessGroupUuid" = "${alias}"."uuid"
+            AND ${active('managedGrant')}
+            AND "managedGrant"."projectUuid" IN (${MANAGED_PROJECTS_SQL})
     )
 )`;
+
+/**
+ * SQL subquery (one `userUuid` column), bound to `:requesterUuid`, of the
+ * users whose access the requester manages: the members of custom groups the
+ * requester may edit, and the users with their own grant on a project the
+ * requester has Delete rights on. Whoever controls access needs to know who
+ * holds it, so these users' email addresses are shown in full.
+ */
+export const MANAGED_USERS_SQL = `
+    SELECT "member"."userUuid"
+    FROM "group_membership" "editor"
+    INNER JOIN "access_group" "editedGroup"
+        ON "editedGroup"."uuid" = "editor"."accessGroupUuid"
+        AND "editedGroup"."deletedAt" IS NULL
+        AND "editedGroup"."type" = '${AccessGroupType.CUSTOM}'
+    INNER JOIN "group_membership" "member"
+        ON "member"."accessGroupUuid" = "editedGroup"."uuid" AND ${active('member')}
+    WHERE "editor"."userUuid" = :requesterUuid
+        AND "editor"."canEditGroup" = true
+        AND ${active('editor')}
+    UNION
+    SELECT "member"."userUuid"
+    FROM "project_access" "directGrant"
+    INNER JOIN "access_group" "primaryGroup"
+        ON "primaryGroup"."uuid" = "directGrant"."accessGroupUuid"
+        AND "primaryGroup"."deletedAt" IS NULL
+        AND "primaryGroup"."type" = '${AccessGroupType.PRIMARY}'
+    INNER JOIN "group_membership" "member"
+        ON "member"."accessGroupUuid" = "primaryGroup"."uuid" AND "member"."deletedAt" IS NULL
+    WHERE ${active('directGrant')}
+        AND "directGrant"."projectUuid" IN (${MANAGED_PROJECTS_SQL})
+`;
 
 /** A complete email address, the only form looked up by exact match */
 export const looksLikeEmail = (search: string): boolean =>

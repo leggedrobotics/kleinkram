@@ -20,7 +20,12 @@
                 />
                 <div class="row-grid__name">
                     <div class="row-grid__label">{{ group.name }}</div>
-                    <div class="row-grid__type">{{ typeLine(group) }}</div>
+                    <div
+                        class="row-grid__type"
+                        :class="{ 'row-grid__type--email': !!group.email }"
+                    >
+                        {{ typeLine(group) }}
+                    </div>
                 </div>
             </div>
 
@@ -232,10 +237,10 @@ const pickEnd = (group: AccessRightRow): void => {
     });
 };
 
-/** "USER" for a user's own group, "GROUP · 12" for other groups */
+/** The email (or "User") for a user's own group, "Group · 12" for others */
 const typeLine = (group: AccessRightRow): string =>
     group.type === AccessGroupType.PRIMARY
-        ? 'User'
+        ? (group.email ?? 'User')
         : `Group · ${String(group.memberCount)}`;
 
 /**
@@ -330,6 +335,12 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
     font-size: 11px;
     line-height: 16px;
     text-transform: uppercase;
+}
+
+.row-grid__type--email {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-transform: none;
 }
 
 .row-grid__setting {

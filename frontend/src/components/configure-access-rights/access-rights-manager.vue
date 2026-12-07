@@ -207,6 +207,7 @@ const handleAddAccessGroup = (group: AccessCandidateDto): void => {
 
     const newEntry: AccessRightRow = {
         avatarUrl: group.avatarUrl,
+        email: group.emailHint,
         memberCount: group.memberCount,
         name: group.name,
         uuid: group.uuid,

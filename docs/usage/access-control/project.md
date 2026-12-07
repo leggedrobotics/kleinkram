@@ -38,15 +38,20 @@ every project keeps at least one access group with <Delete/> that does not end.
 
 ### Finding Users and Groups
 
-**Add user or group** searches by name. What it finds depends on whether you are a member of an affiliation group:
+**Add user or group** searches by name among the people you already work with:
 
-- Members of an affiliation group (and admins) find every user and every group.
-- Everyone else finds the users they already share a custom group, an affiliation group or a project with, and the
-  custom groups they belong to. Anyone else can be found by typing their full email address.
+- users of your own affiliation groups (your colleagues on the same email domain);
+- members of the custom groups you belong to;
+- users added directly to a project you have access to.
 
-A public project does not count as shared. A user's email address shows in full only if you typed it or you share an
-affiliation group with them; otherwise you see a masked hint such as `d•••••@ethz.ch`. Lookups by full email address
-are limited to 60 per user every ten minutes.
+It also finds affiliation groups, the groups you belong to, and the groups with access to projects you have <Delete/>
+rights on. Anyone else is found by typing their full email address; admins find every user and group by name. A public
+project, or a group's access to a project, does not connect you to anyone.
+
+A user's email address shows in full if you typed it, share an affiliation group with them, edit a group they are a
+member of, or have <Delete/> rights on a project they were added to directly. **Change Access Rights** shows these
+addresses under each user's name. Otherwise you see a masked hint such as `d•••••@ethz.ch`. Lookups by full email
+address are limited to 60 per user every ten minutes.
 
 ### Access Until
 
