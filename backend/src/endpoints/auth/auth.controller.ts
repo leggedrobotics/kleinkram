@@ -132,8 +132,10 @@ export class AuthController {
         }
 
         if (route.kind === 'cli-port') {
+            const nonce =
+                route.nonce === undefined ? '' : `&nonce=${route.nonce}`;
             response.redirect(
-                `http://localhost:${String(route.port)}/cli/callback?${CookieNames.AUTH_TOKEN}=${token[CookieNames.AUTH_TOKEN]}&${CookieNames.REFRESH_TOKEN}=${token[CookieNames.REFRESH_TOKEN]}`,
+                `http://localhost:${String(route.port)}/cli/callback?${CookieNames.AUTH_TOKEN}=${token[CookieNames.AUTH_TOKEN]}&${CookieNames.REFRESH_TOKEN}=${token[CookieNames.REFRESH_TOKEN]}${nonce}`,
             );
             return;
         }

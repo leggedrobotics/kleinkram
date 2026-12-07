@@ -52,6 +52,7 @@ from kleinkram.errors import TransferCancelledError
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
 from kleinkram.models import FileState
+from kleinkram.redact import redact_urls
 from kleinkram.utils import HASH_CHUNK_SIZE
 from kleinkram.utils import b64_md5
 from kleinkram.utils import format_traceback
@@ -983,7 +984,7 @@ def download_file(
         if cancel_event is not None and cancel_event.is_set():
             logger.info(f"Download cancelled for {path}")
             return DownloadState.CANCELED, 0
-        logger.error(f"Error during download of {path}: {e}")
+        logger.error(f"Error during download of {path}: {describe_error(e)}")
         raise
 
     if file.hash is not None and observed_hash != file.hash:
@@ -1131,7 +1132,7 @@ def _resolve_upload_future(
         recorded.add(future)
         logger.error(format_traceback(e))
         if on_message_cb is not None:
-            on_message_cb(f"Error uploading {path}: {e}", True)
+            on_message_cb(f"Error uploading {path}: {redact_urls(str(e))}", True)
         if on_overall_progress_cb is not None:
             on_overall_progress_cb()
         return
@@ -1333,7 +1334,7 @@ def _download_mcap_slice(
         if cancel_event is not None and cancel_event.is_set():
             logger.info(f"Partial download cancelled for {path}")
             return DownloadState.CANCELED, 0
-        logger.error(f"Error during partial download of {path}: {e}")
+        logger.error(f"Error during partial download of {path}: {describe_error(e)}")
         raise
 
     # A slice is a different file from the remote one, so the remote hash and
@@ -1369,7 +1370,7 @@ def _resolve_download_future(
         recorded.add(future)
         logger.error(format_traceback(e))
         if on_message_cb is not None:
-            on_message_cb(f"Error downloading {path}: {e}", True)
+            on_message_cb(f"Error downloading {path}: {redact_urls(str(e))}", True)
         if on_overall_progress_cb is not None:
             on_overall_progress_cb()
         return

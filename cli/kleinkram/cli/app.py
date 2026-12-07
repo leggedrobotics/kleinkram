@@ -47,6 +47,7 @@ from kleinkram.config import refuse_with_env_override
 from kleinkram.config import save_config
 from kleinkram.config import update_saved_credentials
 from kleinkram.errors import InvalidCLIVersion
+from kleinkram.redact import RedactingFormatter
 from kleinkram.utils import format_traceback
 from kleinkram.utils import get_supported_api_version
 
@@ -282,7 +283,9 @@ def cli(
         log_level = LogLevel.WARNING
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=LOG_LEVEL_MAP[log_level], filename=LOG_FILE, format=LOG_FORMAT)
+    log_handler = logging.FileHandler(LOG_FILE, delay=True)
+    log_handler.setFormatter(RedactingFormatter(LOG_FORMAT))
+    logging.basicConfig(level=LOG_LEVEL_MAP[log_level], handlers=[log_handler])
     logger.info(f"CLI version: {__version__}")
 
     try:

@@ -66,8 +66,14 @@ def _remote_file(name: str, *, size: int = 0, hash_: str = "not-a-real-hash") ->
 
 
 def _ctrl_c() -> None:
-    """What the terminal does on Ctrl+C: SIGINT, which Python raises in the main thread."""
-    os.kill(os.getpid(), signal.SIGINT)
+    """What the terminal does on Ctrl+C: SIGINT, which Python raises in the main thread.
+
+    Sent to the main thread itself: a signal for the process may land on the
+    calling worker, and the main thread would only notice it once a transfer ends.
+    """
+    main = threading.main_thread().ident
+    assert main is not None
+    signal.pthread_kill(main, signal.SIGINT)
 
 
 def _fake_transfer(first_done: threading.Event, done, canceled):

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import platform
+import secrets
 import socket
 import sys
 import time
@@ -11,12 +12,15 @@ from getpass import getpass
 from http.server import BaseHTTPRequestHandler
 from http.server import HTTPServer
 from typing import Callable
+from typing import Dict
+from typing import List
 from typing import Optional
 
 import httpx
 from rich.console import Console
 
 from kleinkram._version import __version__
+from kleinkram.api.retry import describe_error
 from kleinkram.config import CONFIG_PATH
 from kleinkram.config import Config
 from kleinkram.config import Credentials
@@ -26,7 +30,9 @@ from kleinkram.config import find_endpoint_by_api
 from kleinkram.config import get_config
 from kleinkram.config import refuse_with_env_override
 from kleinkram.config import save_config
+from kleinkram.discovery import CLI_CONFIG_PATH
 from kleinkram.discovery import CLI_VERSION_HEADER
+from kleinkram.discovery import DISCOVERY_TIMEOUT
 from kleinkram.discovery import ServerInfo
 from kleinkram.discovery import canonical_url
 from kleinkram.discovery import discover
@@ -42,6 +48,9 @@ OAUTH_SLUG = "/auth/"
 # binds a browser login to the client that started it (set by the API)
 OAUTH_LOGIN_COOKIE = "oauthlogin"
 AUTH_TOKEN_FETCH_ERROR = "Failed to fetch authentication tokens."
+CALLBACK_HOST = "127.0.0.1"
+CALLBACK_NONCE_PARAMETER = "nonce"
+CALLBACK_REFUSED = "This address does not belong to the running `klein login`."
 
 
 def _has_browser() -> bool:
@@ -61,50 +70,79 @@ def _has_browser() -> bool:
         return False
 
 
+class CallbackServer(HTTPServer):
+    """\
+    the local port a browser login sends its tokens to
+
+    It takes the tokens of the login it was started for: the callback carries
+    the value this login put into its start address. Servers that do not pass
+    that value on are known from their `/cli/config` (`expect_nonce`).
+    """
+
+    nonce: str
+    expect_nonce: bool
+    auth_completed: bool
+    auth_error: Optional[str]
+
+    def __init__(self, port: int) -> None:
+        # the browser runs on this machine: no other host needs to reach the port
+        super().__init__((CALLBACK_HOST, port), OAuthCallbackHandler)
+        self.nonce = secrets.token_urlsafe(32)
+        self.expect_nonce = False
+        self.auth_completed = False
+        self.auth_error = None
+
+    def accepts(self, params: Dict[str, List[str]]) -> bool:
+        nonce = params.get(CALLBACK_NONCE_PARAMETER)
+        if nonce is None:
+            return not self.expect_nonce
+        return secrets.compare_digest(nonce[0].encode(), self.nonce.encode())
+
+
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
+    server: CallbackServer
+
+    def _respond(self, status: int, content_type: str, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-type", content_type)
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        if not self.path.startswith(CLI_CALLBACK_ENDPOINT):
-            self.send_response(404)
-            self.send_header("Content-type", "text/plain")
-            self.end_headers()
-            self.wfile.write(b"Invalid path")
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path != CLI_CALLBACK_ENDPOINT:
+            self._respond(404, "text/plain", b"Invalid path")
             return
 
-        query = urllib.parse.urlparse(self.path).query
-        params = urllib.parse.parse_qs(query)
+        params = urllib.parse.parse_qs(parsed.query)
+        auth_token = params.get("authtoken")
+        refresh_token = params.get("refreshtoken")
+        # anything else keeps the login waiting for its own callback
+        if not auth_token or not refresh_token or not self.server.accepts(params):
+            self._respond(400, "text/plain", CALLBACK_REFUSED.encode("utf-8"))
+            return
 
         try:
-            auth_token = params.get("authtoken")
-            refresh_token = params.get("refreshtoken")
-            if not auth_token or not refresh_token:
-                raise ValueError("Missing callback tokens")
-
             creds = Credentials(auth_token=auth_token[0], refresh_token=refresh_token[0])
             config = get_config()
             config.credentials = creds
             save_config(config)
-            self.server.auth_completed = True  # type: ignore[attr-defined]
+            self.server.auth_completed = True
         except Exception:
-            self.send_response(500)
-            self.send_header("Content-type", "text/plain")
-            self.end_headers()
-            self.wfile.write(AUTH_TOKEN_FETCH_ERROR.encode("utf-8"))
-            self.server.auth_error = AUTH_TOKEN_FETCH_ERROR  # type: ignore[attr-defined]
+            self._respond(500, "text/plain", AUTH_TOKEN_FETCH_ERROR.encode("utf-8"))
+            self.server.auth_error = AUTH_TOKEN_FETCH_ERROR
             return
 
-        self.send_response(200)
-        self.send_header("Content-type", "text/html")
-        self.end_headers()
-        self.wfile.write(b"Authentication successful. You can close this window.")
+        self._respond(200, "text/html", b"Authentication successful. You can close this window.")
 
     def log_message(self, *args, **kwargs):
         _ = args, kwargs
         pass  # suppress logging
 
 
-def _browser_auth(*, url: str, server: HTTPServer) -> None:
-    server.auth_completed = False  # type: ignore[attr-defined]
-    server.auth_error = None  # type: ignore[attr-defined]
+def _browser_auth(*, url: str, server: CallbackServer) -> None:
+    server.auth_completed = False
+    server.auth_error = None
     webbrowser.open(url)
 
     try:
@@ -115,10 +153,9 @@ def _browser_auth(*, url: str, server: HTTPServer) -> None:
                 break
             server.timeout = max(0.1, remaining)
             server.handle_request()
-            auth_error = getattr(server, "auth_error", None)
-            if auth_error:
-                raise RuntimeError(auth_error)
-            if getattr(server, "auth_completed", False):
+            if server.auth_error:
+                raise RuntimeError(server.auth_error)
+            if server.auth_completed:
                 break
     finally:
         server.server_close()
@@ -128,13 +165,34 @@ def _browser_auth(*, url: str, server: HTTPServer) -> None:
     print(f"Authentication complete. Tokens saved to {CONFIG_PATH}.")
 
 
-def _create_callback_server(preferred_port: int = DEFAULT_CALLBACK_PORT) -> tuple[HTTPServer, int]:
+def _create_callback_server(preferred_port: int = DEFAULT_CALLBACK_PORT) -> tuple[CallbackServer, int]:
     try:
-        server = HTTPServer(("", preferred_port), OAuthCallbackHandler)
-        return server, preferred_port
+        server = CallbackServer(preferred_port)
     except OSError:
-        server = HTTPServer(("", 0), OAuthCallbackHandler)  # bind to any available port
-        return server, int(server.server_address[1])
+        server = CallbackServer(0)  # any free port
+    return server, int(server.server_address[1])
+
+
+def _server_passes_nonce(api: str) -> bool:
+    """\
+    whether the server passes `cli_nonce` on to the callback (it says so in `/cli/config`)
+
+    Only an answer from the server counts as "no": servers older than 0.67 have
+    no `/cli/config` (404), newer ones without the field answer without it.
+    Anything else stops the login, which can simply be started again.
+    """
+    try:
+        with httpx.Client(timeout=DISCOVERY_TIMEOUT, headers={CLI_VERSION_HEADER: __version__}) as client:
+            response = client.get(f"{api}{CLI_CONFIG_PATH}")
+        if response.status_code == 404:
+            return False
+        response.raise_for_status()
+        config = response.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise LoginFailed(f"Could not ask {api} how to log in ({describe_error(e)}). Please try again.") from None
+    if not isinstance(config, dict):
+        raise LoginFailed(f"{api} gave an unexpected answer to {CLI_CONFIG_PATH}. Please try again.")
+    return config.get("callbackNonce") is True
 
 
 def _direct_oauth_auth(*, endpoint: str, provider: str, user: str) -> None:
@@ -240,10 +298,14 @@ def _legacy_headless_auth(*, url: str) -> Credentials:
 
 def _callback_login(*, api: str, provider: str, user: Optional[str]) -> None:
     """log in through a local callback port, the browser flow every server version supports"""
+    expect_nonce = _server_passes_nonce(api)
     server, callback_port = _create_callback_server()
-    oauth_url = f"{api}{OAUTH_SLUG}{provider}?state=cli-port-{callback_port}"
+    server.expect_nonce = expect_nonce
+    # `state` stays as servers of every version understand it; older ones ignore `cli_nonce`
+    query = {"state": f"cli-port-{callback_port}", "cli_nonce": server.nonce}
     if user is not None:
-        oauth_url += f"&user={user}"
+        query["user"] = user
+    oauth_url = f"{api}{OAUTH_SLUG}{provider}?{urllib.parse.urlencode(query)}"
     _browser_auth(url=oauth_url, server=server)
 
 
