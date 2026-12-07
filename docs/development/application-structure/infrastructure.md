@@ -33,7 +33,7 @@ S3 API: `http://localhost:9000`
 Default Credentials: `seaweed` / `seaweed` (configured via environment)
 
 ::: warning Production Deployment
-The default provided `docker-compose.prod.yml` runs SeaweedFS with a single `server` command that includes all components (master, volume, filer, and S3 gateway) in one process. This setup is convenient for development but may have scalability and reliability implications for production.
+The [self-hosting](../self-hosting.md) setup runs SeaweedFS with a single `server` command that includes all components (master, volume, filer, and S3 gateway) in one process. This setup is convenient for development but may have scalability and reliability implications for production.
 
 In production deployments, you should typically run these components separately instead of using our default configuration. This provides better fault isolation and horizontal scaling. For more information, please see the [official SeaweedFS Components Documentation](https://github.com/seaweedfs/seaweedfs/wiki/Components).
 :::
@@ -56,7 +56,7 @@ Compaction happens in two places:
 
 - The SeaweedFS master compacts every volume above 30% deleted data, about every 15 minutes at any time of day
   (SeaweedFS's default).
-- The `seaweedfs-vacuum` service in `docker-compose.prod.yml` runs `volume.vacuum` once a night, the way the SeaweedFS
+- The `seaweedfs-vacuum` service of the [self-hosting](../self-hosting.md) setup runs `volume.vacuum` once a night, the way the SeaweedFS
   wiki schedules maintenance in Docker Swarm: a separate container with `crond` that calls `weed shell`. It compacts
   every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
   store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
@@ -100,13 +100,13 @@ echo "lock; volume.vacuum -garbageThreshold=0.15; unlock" | weed shell -master=1
 Kleinkram does not back up its own database. The production images are distroless and contain neither a shell nor
 `pg_dump`, so backups are the job of the deployment, not of the API server.
 
-The `docker-compose` files in this repository do not include a backup job. For a production deployment, add one that
+The compose files in this repository contain no backup job. On your own instance, add one that
 runs `pg_dump` with the same major version as the database server and uploads the result to the `dbdumps` bucket
 (`S3_DB_BUCKET_NAME`). SeaweedFS deletes objects in that bucket after 30 days, a TTL that
 `docker/seaweedfs-entrypoint.sh` sets when the container starts. Keep older copies by backing up the SeaweedFS data
 directory or by copying the dumps somewhere else.
 
-The backup job of the RSL deployment, for example, runs two services next to the stack:
+The backup job of the RSL instance, for example, runs two services next to the stack:
 
 - `db-backup` (image `postgres:17`): every 6 h it writes `pg_dump -Fc` to a shared directory as
   `<database>_<UTC timestamp>.dump`, then checks that `pg_restore --list` can read the file.
@@ -152,10 +152,9 @@ such a run would execute with no retrievable logs. The rejection is a `503` with
 nothing about the submitted action itself.
 
 Loki reports `/ready` as `503` for roughly 15 seconds after startup (ring join, WAL replay, `min_ready_duration`). The
-local, development and testing compose files (`docker-compose.yml`, `docker-compose.dev.yml`,
-`docker-compose.testing.yml`) therefore gate `api-server` and `queue-consumer` on a one-shot `loki-ready` container
-rather than on `loki` itself, so a freshly started stack never accepts submissions it is going to reject.
-`docker-compose.prod.yml` has no `loki-ready`: there, a dispatch during Loki's startup is rejected and can be retried.
+compose files (`docker-compose.yml`, `docker-compose.testing.yml` and `self-hosting/docker-compose.yml`) therefore
+gate `api-server` and `queue-consumer` on a one-shot `loki-ready` container rather than on `loki` itself, so a freshly
+started stack never accepts submissions it is going to reject.
 
 `LOKI_URL` points the services at Loki and defaults to `http://loki:3100`, the address inside the compose network. When
 running the API on the host (`pnpm dev`), set `LOKI_URL=http://localhost:3100` in your `.env`.

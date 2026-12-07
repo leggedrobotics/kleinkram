@@ -1,0 +1,16 @@
+{
+    "allow_external_users": true,
+    "emails": [
+        {
+            "email": "example.org",
+            "access_groups": ["00000000-0000-0000-0000-000000000000"]
+        }
+    ],
+    "access_groups": [
+        {
+            "name": "Example Organization",
+            "uuid": "00000000-0000-0000-0000-000000000000",
+            "rights": 10
+        }
+    ]
+}
