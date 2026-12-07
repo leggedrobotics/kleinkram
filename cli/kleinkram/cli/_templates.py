@@ -49,7 +49,11 @@ def list_templates_cli(
     client = AuthenticatedClient()
     # the latest version of each template is only known once all versions are
     # fetched, so the limit applies to the fetched list
-    templates = kleinkram.core.list_templates(client, latest_only=not all_versions)
+    templates = sorted(
+        kleinkram.core.list_templates(client, latest_only=not all_versions),
+        key=lambda t: t.created_at,
+        reverse=True,
+    )
 
     if not templates:
         typer.echo("No action templates found.")

@@ -6,11 +6,14 @@ see `backend/tests/triggers/trigger-list-paging.test.ts` for the trigger API
 from __future__ import annotations
 
 import dataclasses
+from datetime import datetime
+from datetime import timezone
 from typing import Any
 from typing import Dict
 from typing import List
 from typing import Optional
 from unittest.mock import MagicMock
+from uuid import UUID
 from uuid import uuid4
 
 import httpx
@@ -18,15 +21,19 @@ import pytest
 from typer.testing import CliRunner
 
 import kleinkram.cli._project
+import kleinkram.cli._templates
+import kleinkram.core
 from kleinkram.api.pagination import PAGE_SIZE
 from kleinkram.api.pagination import Listing
 from kleinkram.api.pagination import limited_request
 from kleinkram.api.query import ProjectQuery
+from kleinkram.api.routes import TRIGGER_MAX_TAKE
 from kleinkram.api.routes import get_project_listing
 from kleinkram.api.routes import get_trigger_listing
 from kleinkram.cli._list_limit import DEFAULT_LIST_LIMIT
 from kleinkram.cli.app import app
 from kleinkram.config import get_shared_state
+from kleinkram.models import ActionTemplate
 from tests.test_upload_plan import PROJECT
 
 runner = CliRunner()
@@ -94,9 +101,10 @@ def test_project_listing_should_ask_for_the_newest_first():
     assert params["sortOrder"] == "desc"
 
 
-def trigger_json() -> Dict[str, Any]:
+def trigger_json(created_at: str = "2026-01-01T00:00:00.000Z") -> Dict[str, Any]:
     return {
         "uuid": str(uuid4()),
+        "createdAt": created_at,
         "name": "nightly",
         "description": "",
         "missionUuid": str(uuid4()),
@@ -122,7 +130,30 @@ def test_trigger_listing_should_take_the_total_from_the_header():
 
     assert len(listing.entries) == 2
     assert listing.total == 57
-    assert client.get.call_args.kwargs["params"] == {"take": 2}
+    assert client.get.call_args.kwargs["params"] == {"skip": 0, "take": 2}
+
+
+def test_trigger_listing_should_page_if_the_limit_exceeds_the_largest_take():
+    triggers = [trigger_json() for _ in range(TRIGGER_MAX_TAKE + 5)]
+
+    def get(_endpoint: str, params: Dict[str, Any]) -> httpx.Response:
+        assert params["take"] <= TRIGGER_MAX_TAKE
+        page = triggers[params["skip"] :][: params["take"]]  # noqa: E203
+        return httpx.Response(
+            200,
+            json=page,
+            headers={"X-Total-Count": str(len(triggers))},
+            request=httpx.Request("GET", "http://test"),
+        )
+
+    client = MagicMock()
+    client.get.side_effect = get
+
+    listing = get_trigger_listing(client, limit=TRIGGER_MAX_TAKE + 100)
+
+    assert len(listing.entries) == TRIGGER_MAX_TAKE + 5
+    assert listing.total == TRIGGER_MAX_TAKE + 5
+    assert client.get.call_count == 2
 
 
 def test_trigger_listing_should_cut_the_list_itself_if_the_server_does_not_page():
@@ -135,6 +166,17 @@ def test_trigger_listing_should_cut_the_list_itself_if_the_server_does_not_page(
 
     assert len(listing.entries) == 2
     assert listing.total == 5
+
+
+def test_trigger_listing_should_keep_the_newest_if_the_server_does_not_page():
+    dates = ["2026-01-02T00:00:00.000Z", "2026-01-05T00:00:00.000Z", "2026-01-03T00:00:00.000Z"]
+    triggers = [trigger_json(created_at=d) for d in dates]
+    client = MagicMock()
+    client.get.return_value = httpx.Response(200, json=triggers, request=httpx.Request("GET", "http://test"))
+
+    listing = get_trigger_listing(client, limit=2)
+
+    assert [t.uuid for t in listing.entries] == [UUID(triggers[1]["uuid"]), UUID(triggers[2]["uuid"])]
 
 
 @pytest.fixture
@@ -183,3 +225,32 @@ def test_list_should_reject_a_negative_limit(project_listing):
 
     assert result.exit_code == 2
     project_listing.assert_not_called()
+
+
+def test_template_list_should_show_the_newest_templates(monkeypatch):
+    def template(name: str, day: int) -> ActionTemplate:
+        return ActionTemplate(
+            uuid=uuid4(),
+            access_rights=0,
+            command="",
+            cpu_cores=1,
+            cpu_memory_gb=1,
+            description="",
+            entrypoint="",
+            gpu_memory_gb=0,
+            image_name="img",
+            max_runtime_minutes=1,
+            created_at=datetime(2026, 1, day, tzinfo=timezone.utc),
+            name=name,
+            version="1",
+        )
+
+    # the server orders templates by name
+    templates = [template("aaa-old", 1), template("bbb-new", 9), template("ccc-mid", 5)]
+    monkeypatch.setattr(kleinkram.cli._templates, "AuthenticatedClient", MagicMock)
+    monkeypatch.setattr(kleinkram.core, "list_templates", lambda _client, latest_only: templates)
+
+    result = runner.invoke(app, ["--no-verbose", "template", "list", "-n", "1"])
+
+    assert result.exit_code == 0
+    assert result.stdout.split() == [str(templates[1].uuid)]

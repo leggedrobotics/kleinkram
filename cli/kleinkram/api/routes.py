@@ -318,6 +318,8 @@ def get_templates(
 
 
 LIST_ACTIONTRIGGERS_ENDPOINT = "/triggers"
+# MAX_TAKE of the API
+TRIGGER_MAX_TAKE = 10_000
 
 # every single-trigger operation (get / update / delete) addresses the same route
 TRIGGER_ENDPOINT = "/triggers/{}"
@@ -330,18 +332,28 @@ def get_triggers(client: AuthenticatedClient, query: Optional[TriggerQuery] = No
 def get_trigger_listing(
     client: AuthenticatedClient, query: Optional[TriggerQuery] = None, *, limit: Optional[int]
 ) -> Listing[ActionTrigger]:
-    params: Dict[str, Any] = {"missionUuid": str(query.mission_uuid)} if query and query.mission_uuid else {}
-    if limit is not None:
-        params["take"] = limit
-    # the trigger list is one array, with the number of all matching triggers in a header
-    resp = client.get(LIST_ACTIONTRIGGERS_ENDPOINT, params=params)
-    resp.raise_for_status()
-    triggers = [_parse_action_trigger(TriggerObject(p)) for p in resp.json()]
-    total_header = resp.headers.get("X-Total-Count")
-    if total_header is None:
-        # servers without trigger paging ignore `take` and return every trigger
-        return Listing(entries=triggers[:limit] if limit is not None else triggers, total=len(triggers))
-    return Listing(entries=triggers, total=int(total_header))
+    base: Dict[str, Any] = {"missionUuid": str(query.mission_uuid)} if query and query.mission_uuid else {}
+    raw: List[Dict[str, Any]] = []
+    while True:
+        params = dict(base)
+        if limit is not None:
+            params["skip"] = len(raw)
+            params["take"] = min(limit - len(raw), TRIGGER_MAX_TAKE)
+        # each page is one array, with the number of all matching triggers in a header
+        resp = client.get(LIST_ACTIONTRIGGERS_ENDPOINT, params=params)
+        resp.raise_for_status()
+        page = resp.json()
+        total_header = resp.headers.get("X-Total-Count")
+        if total_header is None:
+            # servers without trigger paging ignore `skip` and `take`, return every
+            # trigger in no fixed order and need sorting here
+            page.sort(key=lambda t: t.get("createdAt") or "", reverse=True)
+            entries = page if limit is None else page[:limit]
+            return Listing(entries=[_parse_action_trigger(TriggerObject(p)) for p in entries], total=len(page))
+        raw.extend(page)
+        total = int(total_header)
+        if limit is None or not page or len(raw) >= min(limit, total):
+            return Listing(entries=[_parse_action_trigger(TriggerObject(p)) for p in raw], total=total)
 
 
 def get_trigger(
