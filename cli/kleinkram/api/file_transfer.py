@@ -69,7 +69,7 @@ DOWNLOAD_CONNECTIONS = 8
 # Each part is one Range request. Large enough that the request round trip is
 # small next to the transfer, small enough to spread a 100 MB file over all
 # connections.
-DOWNLOAD_PART_SIZE = 1024 * 1024 * 16
+DOWNLOAD_PART_SIZE = 1024 * 1024 * 8
 # Bytes per read from a connection, and so per write to disk.
 DOWNLOAD_READ_SIZE = 1024 * 1024
 DOWNLOAD_URL = "/files/{}/download"
