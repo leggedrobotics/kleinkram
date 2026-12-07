@@ -539,8 +539,13 @@ const PREFILTERS: Prefilter[] = [
     AccessGroupType.CUSTOM,
     AccessGroupType.AFFILIATION,
 ];
+// Without create rights only "My Groups" can be listed, whatever the URL says.
 const prefilter = computed<Prefilter>({
-    get: () => PREFILTERS.find((value) => value === route.query.filter) ?? MINE,
+    get: () =>
+        permissions.value !== undefined && !canCreate.value
+            ? MINE
+            : (PREFILTERS.find((value) => value === route.query.filter) ??
+              MINE),
     set: (value) => {
         resetPage({ filter: value === MINE ? undefined : value });
     },

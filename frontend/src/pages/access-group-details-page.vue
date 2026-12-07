@@ -1334,6 +1334,17 @@ const currentUserCanEdit = computed(() => {
     );
 });
 
+// The audit log tab is not shown to users who cannot edit the group.
+watch(
+    () => [accessGroup.value, currentUserCanEdit.value] as const,
+    ([group, canEdit]) => {
+        if (group !== undefined && !canEdit && tab.value === 'auditLogs') {
+            tab.value = 'members';
+        }
+    },
+    { immediate: true },
+);
+
 /**
  * Opened by someone who is neither a member nor allowed to edit it, e.g. from
  * the list of all groups. The page then only shows what the list shows.

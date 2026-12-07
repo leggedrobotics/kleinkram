@@ -69,24 +69,26 @@ export function useUrlPagination(options: UrlPaginationOptions): {
             };
         },
         set: (next) => {
+            // QTable clears the sort on a third click on a column header,
+            // which returns the table to its default order.
+            const cleared = (next.sortBy as string | null) === null;
+            const sortBy = cleared ? options.sortBy : next.sortBy;
+            const descending = cleared ? defaultDescending : next.descending;
             const current = pagination.value;
             const orderChanged =
-                next.sortBy !== current.sortBy ||
-                next.descending !== current.descending ||
+                sortBy !== current.sortBy ||
+                descending !== current.descending ||
                 next.rowsPerPage !== current.rowsPerPage;
             rowsPerPage.value = next.rowsPerPage;
             void writeQuery(
                 {
                     [pageKey]:
                         orderChanged || next.page <= 1 ? undefined : next.page,
-                    [sortByKey]:
-                        next.sortBy === options.sortBy
-                            ? undefined
-                            : next.sortBy,
+                    [sortByKey]: sortBy === options.sortBy ? undefined : sortBy,
                     [descendingKey]:
-                        next.descending === defaultDescending
+                        descending === defaultDescending
                             ? undefined
-                            : next.descending,
+                            : descending,
                 },
                 'push',
             );

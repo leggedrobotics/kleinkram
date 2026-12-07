@@ -64,9 +64,13 @@ function holdPosition(left: number, top: number): void {
                 globalThis.scrollTo({ left, top, behavior: 'instant' });
             }
             restored = true;
-        } else if (!restored && !beforeFirstFrame) {
-            stop();
-            return;
+        } else if (!restored) {
+            // The window still has the previous page's offset.
+            globalThis.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+            if (!beforeFirstFrame) {
+                stop();
+                return;
+            }
         }
         requestAnimationFrame(() => {
             step(false);

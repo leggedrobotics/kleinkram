@@ -409,7 +409,9 @@ const fileStateFilter = computed<string[]>({
     get: () => {
         const states = route.query.states;
         if (typeof states !== 'string') return [];
-        return states.split(',').filter((state) => state in STATE_LABELS);
+        return states
+            .split(',')
+            .filter((state) => Object.hasOwn(STATE_LABELS, state));
     },
     set: (states) => {
         const sorted = states.toSorted((a, b) =>
@@ -525,9 +527,17 @@ const startDate = computed({
             : defaultStartDate;
     },
     set: (since: string) => {
-        resetPage({ since: since === defaultStartDate ? undefined : since });
+        resetPage({ since });
     },
 });
+
+// The default moves with the clock, so it is pinned in the URL: Back then
+// shows the same entries on the same page.
+if (typeof route.query.since !== 'string') {
+    void $router.replace({
+        query: { ...route.query, since: defaultStartDate },
+    });
+}
 
 /** the whole value as typed; applied to `startDate` once it is complete */
 const typedSince = ref<string | undefined>(undefined);
