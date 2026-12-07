@@ -42,6 +42,14 @@ docker compose --profile migrate run --rm migrate    # create the database schem
 docker compose up -d --build
 ```
 
+Then sign in to the web app with the account that should administer the instance, and claim the administrator role
+with the CLI (see [CLI Setup](../usage/python/setup.md)). Only the first user can claim it:
+
+```bash
+klein login kleinkram.example.org
+klein claim
+```
+
 `.env.example` lists every setting the stack needs; replace each `example.org` address and each `CHANGE-ME` value.
 All variables are described in [Environment Variables](./environment-variables.md).
 
@@ -103,13 +111,17 @@ The stack keeps its state in the Docker volumes `postgres_data`, `seaweedfs_data
 ## Customizing
 
 Put changes to the services into a `docker-compose.override.yml` next to `docker-compose.yml`; Docker Compose merges it
-automatically. For example, to give the queue consumer a Google service account for Google Drive imports:
+automatically. For example, to import Google Drive folders with a Google service account, mount its key at
+`GOOGLE_KEY_FILE` in the API, which checks for it, and in the queue consumer, which downloads the files:
 
 ```yaml
 services:
+    api-server:
+        volumes:
+            - ./google-service-account.json:/config/google-service-account.json:ro
     queue-consumer:
         volumes:
-            - ./google-service-account.json:/app/queueConsumer/google-service-account.json:ro
+            - ./google-service-account.json:/config/google-service-account.json:ro
 ```
 
 ## Building Your Own Images

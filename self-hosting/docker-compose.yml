@@ -34,7 +34,7 @@ services:
             - private
         depends_on:
             database:
-                condition: service_started
+                condition: service_healthy
             redis:
                 condition: service_started
             seaweedfs:
@@ -64,7 +64,7 @@ services:
             - private
         depends_on:
             database:
-                condition: service_started
+                condition: service_healthy
             redis:
                 condition: service_started
             seaweedfs:
@@ -107,6 +107,15 @@ services:
             POSTGRES_PASSWORD: ${DB_PASSWORD}
         volumes:
             - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+            test:
+                [
+                    'CMD-SHELL',
+                    'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"',
+                ]
+            interval: 5s
+            timeout: 5s
+            retries: 30
         networks:
             - private
 
@@ -225,7 +234,8 @@ services:
         networks:
             - private
         depends_on:
-            - database
+            database:
+                condition: service_healthy
 
     prometheus:
         profiles: [observability]
@@ -248,7 +258,9 @@ services:
         image: prometheuscommunity/postgres-exporter:v0.21.1
         restart: unless-stopped
         environment:
-            DATA_SOURCE_NAME: postgresql://${DB_USER}:${DB_PASSWORD}@database:5432/${DB_DATABASE}?sslmode=disable
+            DATA_SOURCE_URI: database:5432/${DB_DATABASE}?sslmode=disable
+            DATA_SOURCE_USER: ${DB_USER}
+            DATA_SOURCE_PASS: ${DB_PASSWORD}
         networks:
             - private
 
