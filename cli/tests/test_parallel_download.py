@@ -7,6 +7,7 @@ import hashlib
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Callable
 from typing import Iterator
@@ -263,7 +264,7 @@ def test_if_the_download_is_stopped_a_part_should_send_no_further_request(tmp_pa
                 name="file.mcap",
                 on_progress=lambda _n: None,
                 stop=lambda: True,
-                cancel_event=None,
+                wake=threading.Event(),
             )
     finally:
         out.discard()
@@ -317,12 +318,14 @@ def test_if_a_part_fails_should_stop_the_queued_parts_at_once(tmp_path: Path, mo
     assert list(tmp_path.iterdir()) == []
 
 
-def test_if_closed_without_waiting_should_close_the_client_once_the_parts_end() -> None:
+def test_if_closed_after_running_downloads_should_close_the_client_once_they_end() -> None:
     connections = file_transfer.DownloadConnections(1)
+    users = ThreadPoolExecutor(1)
     release = threading.Event()
-    connections.scheduler.submit((0, 0), release.wait)
+    users.submit(release.wait)
 
-    connections.close(wait=False)
+    connections.close_after(users)
+    time.sleep(0.05)
     assert not connections.client.is_closed
     release.set()
 
@@ -330,6 +333,48 @@ def test_if_closed_without_waiting_should_close_the_client_once_the_parts_end() 
     while not connections.client.is_closed and time.monotonic() < deadline:
         time.sleep(0.01)
     assert connections.client.is_closed
+
+
+def test_if_the_scheduler_is_shut_down_should_refuse_new_parts() -> None:
+    scheduler = _PartScheduler(1)
+    scheduler.shutdown()
+
+    with pytest.raises(TransferCancelledError):
+        scheduler.submit((0, 0), lambda: None)
+
+
+def test_if_a_part_fails_should_wake_the_parts_waiting_to_retry(tmp_path: Path, monkeypatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if requested_range(request)[0] == 0:
+            return httpx.Response(429, headers={"Retry-After": "30"})
+        return httpx.Response(404)
+
+    serve(monkeypatch, handler)
+    started = time.monotonic()
+
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB), connections=file_transfer.DownloadConnections(2))
+
+    assert time.monotonic() - started < 5
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_if_cancelled_before_an_empty_download_should_keep_the_existing_file(tmp_path: Path) -> None:
+    path = tmp_path / "empty.mcap"
+    path.write_bytes(b"previous version")
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    with pytest.raises(TransferCancelledError):
+        _url_download(URL, path=path, size=0, overwrite=True, cancel_event=cancel_event)
+
+    assert path.read_bytes() == b"previous version"
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_if_n_workers_is_below_one_should_fail() -> None:
+    with pytest.raises(ValueError, match="n_workers"):
+        download_files(None, {}, n_workers=0)  # type: ignore[arg-type]
 
 
 def test_should_fetch_mcap_slices_over_the_shared_connections(tmp_path: Path, monkeypatch) -> None:
