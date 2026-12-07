@@ -155,7 +155,6 @@
                 :grid="$q.screen.xs"
                 selection="multiple"
                 row-key="uuid"
-                :filter="search"
                 binary-state-sort
             >
                 <!-- phones: one tappable card per project -->
@@ -441,12 +440,11 @@
                 v-model:pagination="pagination2"
                 v-model:selected="selectedUsers"
                 table-id="access-group-members"
-                :rows="accessGroup?.memberships || []"
+                :rows="memberRows"
                 :columns="activeUserCols as any"
                 :grid="$q.screen.xs"
                 selection="multiple"
                 row-key="uuid"
-                :filter="search"
                 binary-state-sort
                 flat
                 bordered
@@ -1037,6 +1035,7 @@ import {
     setAccessGroupExpiry,
     setAccessGroupUserPermissions,
 } from 'src/services/mutations/access';
+import { searchRows } from 'src/services/table-search';
 import { computed, ComputedRef, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -1044,10 +1043,13 @@ const $q = useQuasar();
 const router = useRouter();
 const route = useRoute();
 const TABS = ['members', 'projects', 'auditLogs'];
-const tabFromUrl = TABS.find((name) => name === route.query.tab);
-const tab = ref(tabFromUrl ?? 'members');
-watch(tab, (name) => {
-    void router.replace({ query: { ...route.query, tab: name } });
+// The tab and search live in the URL, so Back restores the list the page
+// number belongs to.
+const tab = computed({
+    get: () => TABS.find((name) => name === route.query.tab) ?? 'members',
+    set: (name: string) => {
+        void router.replace({ query: { ...route.query, tab: name } });
+    },
 });
 const uuid: ComputedRef<string> = computed(
     () => router.currentRoute.value.params.uuid,
@@ -1059,7 +1061,21 @@ function deselectProjects(): void {
 }
 const selectedUsers = ref<GroupMembershipDto[]>([]);
 
-const search = ref('');
+const search = computed({
+    get: () =>
+        typeof route.query.search === 'string' ? route.query.search : '',
+    set: (value: string | null | undefined) => {
+        const query = Object.fromEntries(
+            Object.entries(route.query).filter(
+                ([key]) =>
+                    !['search', 'projectsPage', 'membersPage'].includes(key),
+            ),
+        );
+        void router.replace({
+            query: value ? { ...query, search: value } : query,
+        });
+    },
+});
 
 const { pagination } = useUrlPagination({
     tableId: 'access-group-projects',
@@ -1184,9 +1200,21 @@ watch(
     { immediate: true },
 );
 
-const projectRows = computed(() => {
-    return accessGroup.value?.projectAccesses ?? [];
-});
+const projectRows = computed(() =>
+    searchRows(
+        accessGroup.value?.projectAccesses ?? [],
+        search.value,
+        projectCols.value,
+    ),
+);
+
+const memberRows = computed(() =>
+    searchRows(
+        accessGroup.value?.memberships ?? [],
+        search.value,
+        activeUserCols.value,
+    ),
+);
 
 const openAddProject = (): void => {
     $q.dialog({

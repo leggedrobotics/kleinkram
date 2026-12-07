@@ -40,14 +40,13 @@
                         color="white"
                         text-color="grey-7"
                         style="border: 1px solid #e0e0e0; border-radius: 4px"
-                        @update:model-value="updatePrefilter"
                     />
                 </div>
             </button-group>
 
             <button-group class="ag-toolbar__actions">
                 <app-search-bar
-                    v-model="filterOptions.search"
+                    v-model="search"
                     class="ag-toolbar__search"
                     :placeholder="
                         tab === 'groups' ? 'Search Groups' : 'Search Users'
@@ -489,7 +488,26 @@ interface AccessGroupColumn {
 const $q = useQuasar();
 const $router = useRouter();
 const route = useRoute();
-const tab = ref((route.query.tab as string) || 'groups');
+
+const { pagination, resetPage } = useUrlPagination({
+    tableId: 'access-groups',
+    sortBy: 'name',
+});
+
+// The tab, filter and search live in the URL, so Back restores the list the
+// page number belongs to.
+const tab = computed({
+    get: () => (route.query.tab === 'users' ? 'users' : 'groups'),
+    set: (name: string) => {
+        // the page and sorting belong to the other tab's list
+        const query = Object.fromEntries(
+            Object.entries(route.query).filter(
+                ([key]) => !['page', 'sortBy', 'descending'].includes(key),
+            ),
+        );
+        void $router.replace({ query: { ...query, tab: name } });
+    },
+});
 
 // Listing all groups needs create rights (CanCreate in the backend). Everyone
 // else, e.g. external users, only gets the groups they are a member of.
@@ -521,10 +539,20 @@ const PREFILTERS: Prefilter[] = [
     AccessGroupType.CUSTOM,
     AccessGroupType.AFFILIATION,
 ];
-const prefilterFromUrl = PREFILTERS.find(
-    (value) => value === route.query.filter,
-);
-const prefilter = ref<Prefilter>(prefilterFromUrl ?? MINE);
+const prefilter = computed<Prefilter>({
+    get: () => PREFILTERS.find((value) => value === route.query.filter) ?? MINE,
+    set: (value) => {
+        resetPage({ filter: value === MINE ? undefined : value });
+    },
+});
+
+const search = computed({
+    get: () =>
+        typeof route.query.search === 'string' ? route.query.search : '',
+    set: (value: string | null | undefined) => {
+        resetPage({ search: value === '' ? undefined : (value ?? undefined) });
+    },
+});
 
 const selectedAccessGroups: Ref<ProjectWithMissionsDto[]> = ref([]);
 
@@ -534,12 +562,10 @@ function deselectAccessGroups() {
 
 const filterOptions: Ref<{
     type: AccessGroupType | undefined;
-    search: string;
     creator: boolean;
     member: boolean;
 }> = ref({
     type: undefined,
-    search: typeof route.query.search === 'string' ? route.query.search : '',
     creator: false,
     member: true,
 });
@@ -562,16 +588,8 @@ watch(
 
 watch(
     () => tab.value,
-    (newTab, oldTab) => {
+    (newTab) => {
         selectedAccessGroups.value = [];
-        const query = { ...route.query, tab: newTab };
-        // the page and sorting belong to the other tab's list
-        if (oldTab !== undefined) {
-            delete query.page;
-            delete query.sortBy;
-            delete query.descending;
-        }
-        void $router.replace({ query });
         if (newTab === 'users') {
             filterOptions.value.type = AccessGroupType.PRIMARY;
             filterOptions.value.creator = false;
@@ -620,27 +638,10 @@ function applyPrefilter(value: Prefilter | undefined) {
     }
 }
 
-function updatePrefilter(value: string | string[]) {
-    if (typeof value === 'string') {
-        prefilter.value = value as Prefilter;
-    }
-}
-
-const { pagination, resetPage } = useUrlPagination({
-    tableId: 'access-groups',
-    sortBy: 'name',
-});
-
-watch(
-    () => [prefilter.value, filterOptions.value.search] as const,
-    ([filter, search]) => {
-        resetPage({
-            filter: filter === MINE ? undefined : filter,
-            search: search || undefined,
-        });
-    },
-);
-const accessGroupKey = computed(() => ['accessGroups', filterOptions.value]);
+const accessGroupKey = computed(() => [
+    'accessGroups',
+    { ...filterOptions.value, search: search.value },
+]);
 
 // The endpoints cannot sort, so the table sorts and pages on the client and
 // needs every matching group, not just the rows of the current page.
@@ -651,9 +652,9 @@ const { data: foundAccessGroups, refetch } = useQuery<AccessGroupsDto>({
     queryFn: () => {
         const { skip, take } = ALL_ACCESS_GROUPS;
         return isMine.value
-            ? listMyAccessGroups(filterOptions.value.search, skip, take)
+            ? listMyAccessGroups(search.value, skip, take)
             : searchAccessGroups(
-                  filterOptions.value.search,
+                  search.value,
                   filterOptions.value.type,
                   skip,
                   take,
