@@ -24,6 +24,7 @@ jobs:
                   GIT_BRANCH: ${{ github.ref_name }}
                   GIT_COMMIT: ${{ github.sha }}
                   S3_ENDPOINT: ${{ vars.S3_ENDPOINT_DEV }}
+                  STATUS_PAGE_URL: ${{ vars.STATUS_PAGE_URL_DEV }}
             - working-directory: .
               name: push the docker image
               run: docker compose -f docker-compose.dev.yml push api-server frontend queue-consumer documentation artifact-uploader

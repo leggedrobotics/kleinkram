@@ -1,5 +1,5 @@
 <template>
-    <span>
+    <span v-if="STATUS_PAGE_URL">
         <a
             class="text-placeholder"
             style="text-decoration: none"
