@@ -17,6 +17,7 @@ import pytest
 
 import kleinkram.auth
 from kleinkram.auth import CallbackServer
+from kleinkram.auth import LoginFailed
 from kleinkram.auth import _callback_login
 from kleinkram.auth import _create_callback_server
 from kleinkram.auth import _server_passes_nonce
@@ -131,3 +132,38 @@ def test_should_expect_the_nonce_only_from_servers_that_pass_it_on(monkeypatch, 
     )
 
     assert _server_passes_nonce("http://localhost:3000") is expected
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx.Response(503),
+        httpx.Response(200, text="<html>maintenance</html>"),
+        httpx.Response(200, json=["not", "a", "config"]),
+    ],
+)
+def test_if_the_server_answer_is_unclear_the_login_stops(monkeypatch, answer: httpx.Response):
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        kleinkram.auth.httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(lambda request: answer), **kwargs),
+    )
+
+    with pytest.raises(LoginFailed):
+        _server_passes_nonce("http://localhost:3000")
+
+
+def test_if_the_server_cannot_be_reached_the_login_stops(monkeypatch):
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("timed out", request=request)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        kleinkram.auth.httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(unreachable), **kwargs),
+    )
+
+    with pytest.raises(LoginFailed):
+        _server_passes_nonce("http://localhost:3000")

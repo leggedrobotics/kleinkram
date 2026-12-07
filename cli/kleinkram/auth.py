@@ -20,6 +20,7 @@ import httpx
 from rich.console import Console
 
 from kleinkram._version import __version__
+from kleinkram.api.retry import describe_error
 from kleinkram.config import CONFIG_PATH
 from kleinkram.config import Config
 from kleinkram.config import Credentials
@@ -173,13 +174,25 @@ def _create_callback_server(preferred_port: int = DEFAULT_CALLBACK_PORT) -> tupl
 
 
 def _server_passes_nonce(api: str) -> bool:
-    """whether the server passes `cli_nonce` on to the callback (it says so in `/cli/config`)"""
+    """\
+    whether the server passes `cli_nonce` on to the callback (it says so in `/cli/config`)
+
+    Only an answer from the server counts as "no": servers older than 0.67 have
+    no `/cli/config` (404), newer ones without the field answer without it.
+    Anything else stops the login, which can simply be started again.
+    """
     try:
         with httpx.Client(timeout=DISCOVERY_TIMEOUT, headers={CLI_VERSION_HEADER: __version__}) as client:
             response = client.get(f"{api}{CLI_CONFIG_PATH}")
-            return response.status_code == 200 and response.json().get("callbackNonce") is True
-    except (httpx.HTTPError, ValueError, AttributeError):
-        return False
+        if response.status_code == 404:
+            return False
+        response.raise_for_status()
+        config = response.json()
+    except (httpx.HTTPError, ValueError) as e:
+        raise LoginFailed(f"Could not ask {api} how to log in ({describe_error(e)}). Please try again.") from None
+    if not isinstance(config, dict):
+        raise LoginFailed(f"{api} gave an unexpected answer to {CLI_CONFIG_PATH}. Please try again.")
+    return config.get("callbackNonce") is True
 
 
 def _direct_oauth_auth(*, endpoint: str, provider: str, user: str) -> None:
@@ -285,8 +298,9 @@ def _legacy_headless_auth(*, url: str) -> Credentials:
 
 def _callback_login(*, api: str, provider: str, user: Optional[str]) -> None:
     """log in through a local callback port, the browser flow every server version supports"""
+    expect_nonce = _server_passes_nonce(api)
     server, callback_port = _create_callback_server()
-    server.expect_nonce = _server_passes_nonce(api)
+    server.expect_nonce = expect_nonce
     # `state` stays as servers of every version understand it; older ones ignore `cli_nonce`
     query = {"state": f"cli-port-{callback_port}", "cli_nonce": server.nonce}
     if user is not None:

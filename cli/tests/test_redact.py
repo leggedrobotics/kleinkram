@@ -122,3 +122,24 @@ def test_should_drop_the_signature_from_a_failed_transfer_message():
 
     assert messages and "recording.mcap" in messages[0]
     assert not any(secret in messages[0] for secret in SECRETS)
+
+
+def test_if_debug_shows_the_traceback_it_shows_no_signature(monkeypatch, capsys, log_file):
+    def fail(**_: Any) -> None:
+        raise _status_error()
+
+    monkeypatch.setattr("kleinkram.cli._download.AuthenticatedClient", MagicMock)
+    monkeypatch.setattr("kleinkram.core.download", fail)
+    config = MagicMock()
+    config.endpoint.api = "http://localhost:3000"
+    monkeypatch.setattr("kleinkram.cli.error_handling.get_config", lambda: config)
+
+    with pytest.raises(SystemExit) as exit_info:
+        app(["--debug", "download", "-p", "p", "-m", "m", "--dest", str(log_file.parent), "*"])
+    assert exit_info.value.code == 1
+
+    printed = capsys.readouterr().err
+    assert "Traceback (most recent call last)" in printed
+    assert "HTTPStatusError" in printed
+    assert "s3.example.org/bucket/7f0c/recording.mcap" in printed
+    assert not any(secret in printed for secret in SECRETS)

@@ -58,7 +58,13 @@ class ErrorHandledTyper(typer.Typer):
                 raise
             for tp, handler in reversed(self._error_handlers.items()):
                 if isinstance(e, tp):
-                    exit_code = handler(e)
+                    try:
+                        exit_code = handler(e)
+                    except Exception as raised:
+                        # `--debug` hands the exception back for its traceback,
+                        # which gets the same redaction as every other message
+                        print(redact_urls(format_traceback(raised)), file=sys.stderr, end="")
+                        raise SystemExit(1) from None
                     raise SystemExit(exit_code)
             raise
 
