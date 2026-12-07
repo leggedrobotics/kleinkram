@@ -44,8 +44,8 @@ const FILENAME_SUGGESTION_LIMIT = 8;
  * does not end in one.
  */
 const typedFilename = (input: string): string | undefined => {
-    const match = /(?:^|\s)filename:"?([^"\s]*)$/i.exec(input);
-    return match ? (match[1] ?? '') : undefined;
+    const match = /(?:^|\s)filename:(?:"([^"]*)"?|([^\s"]*))$/i.exec(input);
+    return match ? (match[1] ?? match[2] ?? '') : undefined;
 };
 
 export function useMissionFileSearch(
@@ -107,7 +107,7 @@ export function useMissionFileSearch(
     });
 
     const { data: filenameMatches } = useQuery({
-        queryKey: ['missionFilenames', missionUuid, filenameQuery],
+        queryKey: ['files', missionUuid, 'filenames', filenameQuery],
         queryFn: async () => {
             const matches = await filesOfMission(
                 missionUuid.value ?? '',

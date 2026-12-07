@@ -29,11 +29,7 @@ const hasFiles = computed(() => mission.filesCount > 0);
 
 // Deleting a mission needs DELETE rights (CanDeleteMission in the backend).
 const hasPermission = computed(() =>
-    canDeleteMission(
-        mission.uuid,
-        mission.project.uuid,
-        permissions.value,
-    ),
+    canDeleteMission(mission.uuid, mission.project.uuid, permissions.value),
 );
 
 const deleteMission = (): void => {

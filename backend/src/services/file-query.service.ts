@@ -49,6 +49,7 @@ import {
     addProjectFilters,
     addSort,
     convertGlobToLikePattern,
+    escapeLike,
 } from './utilities';
 
 /** Whether a file query filters by topic name, message type or pattern. */
@@ -289,7 +290,7 @@ export class FileQueryService {
                             qb.andWhere(
                                 `file.filename ILIKE :fileName_${String(index)}`,
                                 {
-                                    [`fileName_${String(index)}`]: `%${token}%`,
+                                    [`fileName_${String(index)}`]: `%${escapeLike(token)}%`,
                                 },
                             );
                         }

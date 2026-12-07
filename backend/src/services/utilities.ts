@@ -51,6 +51,10 @@ export const stringToLocation = (value: string): string | undefined => {
     return value;
 };
 
+/** `%` and `_` in a user's search term match themselves */
+export const escapeLike = (value: string): string =>
+    value.replaceAll(/[\\%_]/g, (char) => `\\${char}`);
+
 export const convertGlobToLikePattern = (glob: string): string => {
     return glob
         .replaceAll('%', String.raw`\%`)
