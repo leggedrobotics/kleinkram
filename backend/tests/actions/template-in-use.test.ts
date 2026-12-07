@@ -131,6 +131,21 @@ describe('Action Template In Use', () => {
         expect(response.status).toBe(409);
         const template = await findTemplate(user, 'upstream-of-trigger');
         expect(template?.archived).toBe(false);
+        expect(template?.triggerCount).toBe(1);
+    });
+
+    test('should count a trigger that runs after its own template once', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const templateUuid = await createTemplate(user, 'self-cycle');
+        await createCompletionTrigger(
+            user,
+            templateUuid,
+            templateUuid,
+            missionUuid,
+        );
+
+        const template = await findTemplate(user, 'self-cycle');
+        expect(template?.triggerCount).toBe(1);
     });
 
     test('should delete the template once its trigger is deleted', async () => {

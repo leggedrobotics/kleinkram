@@ -354,7 +354,15 @@ Triggers take a configuration object that matches their type:
 
 ```python
 import kleinkram
-from kleinkram.models import FileConfig, FileTriggerEvent, TimeConfig, TriggerType, WebhookConfig
+from kleinkram.models import (
+    ActionCompletedConfig,
+    CompletionState,
+    FileConfig,
+    FileTriggerEvent,
+    TimeConfig,
+    TriggerType,
+    WebhookConfig,
+)
 
 trigger_id = kleinkram.create_trigger(
     "on-upload",

@@ -110,11 +110,12 @@ Defined in: `action/action.entity.ts`
 
 ### Indices
 
-| Index Definition                   |
-| :--------------------------------- |
-| Column `state`: `@Index()`         |
-| Column `severity`: `@Index()`      |
-| Column `failureOrigin`: `@Index()` |
+| Index Definition                                                                                                                        |
+| :-------------------------------------------------------------------------------------------------------------------------------------- |
+| Column `state`: `@Index()`                                                                                                              |
+| Column `severity`: `@Index()`                                                                                                           |
+| Column `failureOrigin`: `@Index()`                                                                                                      |
+| Column `upstreamAction`: `@Index('IDX_action_upstream_action', ['upstreamActionUuid'], { where: '"upstreamActionUuid" IS NOT NULL', })` |
 
 ### Columns
 

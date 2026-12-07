@@ -35,9 +35,10 @@ import {
 } from 'typeorm';
 
 /**
- * Correlated sub-query counting the triggers that run any version of the
- * template named like the outer `template` row. Triggers of deleted missions
- * are left out: they can never fire and nobody can see or delete them.
+ * Correlated sub-query counting the triggers that run or wait for any version
+ * of the template named like the outer `template` row. Triggers of deleted
+ * missions are left out: they can never fire and nobody can see or delete
+ * them.
  */
 const countActiveTriggers = (
     subQuery: SelectQueryBuilder<ObjectLiteral>,
@@ -45,13 +46,15 @@ const countActiveTriggers = (
     subQuery
         .select('COUNT(trigger.uuid)', 'count')
         .from(ActionTriggerEntity, 'trigger')
-        .innerJoin(ActionTemplateEntity, 't', 't.uuid = trigger.templateUuid')
         .innerJoin(
             MissionEntity,
             'mission',
             'mission.uuid = trigger.missionUuid AND mission.deletedAt IS NULL',
         )
-        .where('t.name = template.name');
+        // EXISTS counts a trigger that waits for its own template once.
+        .where(
+            `EXISTS (SELECT 1 FROM "action_template" "t" WHERE "t"."name" = "template"."name" AND ("t"."uuid" = "trigger"."templateUuid" OR ("trigger"."type" = '${TriggerType.ACTION_COMPLETED}' AND "t"."uuid"::text = "trigger"."config"->>'upstreamTemplateUuid')))`,
+        );
 
 const parseCount = (value: unknown): number =>
     typeof value === 'string' || typeof value === 'number'

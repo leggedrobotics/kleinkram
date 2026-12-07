@@ -296,11 +296,12 @@ grant, and groups are deleted rarely.
 
 `1797300000000-action-completed-trigger.ts` adds the trigger type and action trigger source `ACTION_COMPLETED`
 ([#2074](https://github.com/leggedrobotics/kleinkram/issues/2074)), and two columns on `action`: `upstreamActionUuid`
-(foreign key to `action`, `ON DELETE SET NULL`) and `pipelineDepth` (`integer`, default `0`).
+(foreign key to `action`, `ON DELETE SET NULL`, with the partial index `IDX_action_upstream_action`) and
+`pipelineDepth` (`integer`, default `0`).
 
-- The enum values and both columns change only the catalog. Adding the foreign key scans `action` once under a
-  `SHARE ROW EXCLUSIVE` lock, so actions cannot be submitted or change state during that scan, which grows with the
-  number of actions.
+- Adding the columns takes an `ACCESS EXCLUSIVE` lock on `action` until the migration commits. The foreign key and the
+  index each scan `action` once under that lock, so no action can be read, submitted or change state during those two
+  scans, which grow with the number of actions.
 - Every step uses `IF NOT EXISTS` or a fixed constraint name.
 - The old backend keeps working against the migrated schema.
 - `down` deletes all `ACTION_COMPLETED` triggers and sets the trigger source of the actions they started to `MANUAL`,

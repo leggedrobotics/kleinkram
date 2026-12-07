@@ -250,6 +250,9 @@ export class ActionEntity extends BaseEntity {
     triggerUuid?: string;
 
     /** The action whose completion started this one through a trigger. */
+    @Index('IDX_action_upstream_action', ['upstreamActionUuid'], {
+        where: '"upstreamActionUuid" IS NOT NULL',
+    })
     @ManyToOne(() => ActionEntity, {
         nullable: true,
         onDelete: 'SET NULL',

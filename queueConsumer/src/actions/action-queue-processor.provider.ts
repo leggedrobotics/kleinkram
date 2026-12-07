@@ -263,7 +263,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
      * Hands the finished action to the completion triggers of its mission.
      *
      * Announced when the queue job ends, because only then are the artifacts
-     * uploaded and the state settled: a failed upload turns DONE into FAILED.
+     * uploaded and the follow-up can download them.
      */
     private async announceCompletion(job: Job<SubmittedAction>): Promise<void> {
         const actionUuid = job.id.toString();

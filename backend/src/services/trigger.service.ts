@@ -436,7 +436,10 @@ export class TriggerService implements OnModuleInit {
         // The share lock makes a deletion of the template wait for this
         // trigger, so the deletion sees it and refuses.
         const upstreamTemplate = await manager.findOne(ActionTemplateEntity, {
-            where: { uuid: upstreamTemplateUuid.toLowerCase() },
+            where: {
+                uuid: upstreamTemplateUuid.toLowerCase(),
+                isArchived: false,
+            },
             select: { uuid: true },
             lock: { mode: 'pessimistic_read' },
         });

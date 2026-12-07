@@ -173,6 +173,22 @@ export class TriggerQueueProcessorProvider {
         });
         if (triggers.length === 0) return;
 
+        // Any version of the configured template counts, so a trigger keeps
+        // working when the upstream template gets a new version.
+        const matching: ActionTriggerEntity[] = [];
+        for (const trigger of triggers) {
+            const config = trigger.config as Partial<ActionCompletedConfig>;
+            if (!config.states?.includes(upstream.state)) continue;
+            if (config.upstreamTemplateUuid === undefined) continue;
+            const configuredTemplate = await this.templateNameOf(
+                config.upstreamTemplateUuid,
+            );
+            if (configuredTemplate === upstream.template.name) {
+                matching.push(trigger);
+            }
+        }
+        if (matching.length === 0) return;
+
         if (upstream.pipelineDepth >= MAX_PIPELINE_DEPTH) {
             this.logger.warn(
                 `Action ${upstream.uuid} ends a chain of ${MAX_PIPELINE_DEPTH.toString()} actions; its completion starts no further actions`,
@@ -180,20 +196,8 @@ export class TriggerQueueProcessorProvider {
             return;
         }
 
-        const upstreamTemplateName = upstream.template.name;
         const retryable: unknown[] = [];
-        for (const trigger of triggers) {
-            const config = trigger.config as Partial<ActionCompletedConfig>;
-            if (!config.states?.includes(upstream.state)) continue;
-            if (config.upstreamTemplateUuid === undefined) continue;
-
-            // Any version of the configured template counts, so a trigger
-            // keeps working when the upstream template gets a new version.
-            const configuredTemplate = await this.templateNameOf(
-                config.upstreamTemplateUuid,
-            );
-            if (configuredTemplate !== upstreamTemplateName) continue;
-
+        for (const trigger of matching) {
             // A retried job starts only the follow-ups that failed before.
             const alreadyStarted = await this.actionRepository.exists({
                 where: {
