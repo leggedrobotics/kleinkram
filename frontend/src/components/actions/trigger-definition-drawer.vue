@@ -560,9 +560,23 @@ watch(
 const loadTemplates = async () => {
     isLoadingTemplates.value = true;
     try {
-        const result = await ActionService.listTemplates('', false, 0, 100);
-        allTemplates.value = result.data;
-        templateOptions.value = result.data;
+        // Every version is a row, so one page can leave out whole templates.
+        const pageSize = 100;
+        const templates: ActionTemplateDto[] = [];
+        let count = Infinity;
+        while (templates.length < count) {
+            const page = await ActionService.listTemplates(
+                '',
+                false,
+                templates.length,
+                pageSize,
+            );
+            templates.push(...page.data);
+            count = page.count;
+            if (page.data.length < pageSize) break;
+        }
+        allTemplates.value = templates;
+        templateOptions.value = templates;
     } catch (error) {
         console.error('Failed to load templates', error);
     } finally {
