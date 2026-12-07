@@ -310,7 +310,7 @@ are shared by all files, including `--topics`, `--start-time` and `--end-time` d
 small files are downloaded several at a time. Change the number with `--concurrency`; more connections help on links
 with a long round trip or packet loss. A file is written to a hidden `.<name>.<random>.part` next to it and renamed once
 complete, and its MD5 hash is checked while it downloads. On Ctrl+C or an error the `.part` file is removed, and a file
-that `--overwrite` would have replaced stays as it was.
+that `--overwrite` would have replaced stays as it was; it also stays when the downloaded file's hash does not match.
 
 `download` asks before it creates a missing destination directory and before it downloads files marked as `CORRUPTED`
 (`--include-corrupt-files`). `--create-dirs` and `--allow-corrupt` answer the respective prompt with yes, and `--yes`
