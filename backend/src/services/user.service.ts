@@ -9,6 +9,7 @@ import { EmailLookupLimiter } from '@/services/email-lookup-limiter.service';
 import {
     KNOWN_USERS_SQL,
     looksLikeEmail,
+    pageAfterExactMatch,
     SEARCHES_EVERYONE_SQL,
 } from '@/services/known-users';
 import { ACTIVE_MEMBERSHIP } from '@/services/membership-filters';
@@ -252,14 +253,12 @@ export class UserService implements OnModuleInit {
                 exactUuid: exactMatch.uuid,
             });
         }
-        // the exact match comes first, on the first page
-        const [byName, byNameCount] = await query
-            .skip(exactMatch ? Math.max(skip - 1, 0) : skip)
-            .take(exactMatch && skip === 0 ? Math.max(take - 1, 1) : take)
-            .getManyAndCount();
-
-        const users =
-            exactMatch && skip === 0 ? [exactMatch, ...byName] : byName;
+        const [users, count] = await pageAfterExactMatch(
+            query,
+            exactMatch,
+            skip,
+            take,
+        );
         const visibleEmails = await this.visibleEmails(
             requester.uuid,
             users,
@@ -281,7 +280,7 @@ export class UserService implements OnModuleInit {
                     emailHint: visible ? email : maskEmail(email),
                 };
             }),
-            count: byNameCount + (exactMatch ? 1 : 0),
+            count,
         };
     }
 

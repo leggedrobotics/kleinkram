@@ -40,7 +40,7 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
-import { KNOWN_USERS_SQL } from './known-users';
+import { KNOWN_USERS_SQL, pageAfterExactMatch } from './known-users';
 import { ACTIVE_GRANT, ACTIVE_MEMBERSHIP } from './membership-filters';
 import { ProjectGuardService } from './project-guard.service';
 import { maskEmail, UserService } from './user.service';
@@ -403,17 +403,16 @@ export class AccessQueryService {
             });
         }
 
-        // the exact match comes first, on the first page
-        const [byName, byNameCount] = await query
-            .skip(exactGroup ? Math.max(skip - 1, 0) : skip)
-            .take(exactGroup && skip === 0 ? Math.max(take - 1, 1) : take)
-            .getManyAndCount();
-        const groups =
-            exactGroup && skip === 0 ? [exactGroup, ...byName] : byName;
+        const [groups, count] = await pageAfterExactMatch(
+            query,
+            exactGroup,
+            skip,
+            take,
+        );
 
         return {
             data: await this.toCandidateDtos(requester, groups, exactUser),
-            count: byNameCount + (exactGroup ? 1 : 0),
+            count,
         };
     }
 

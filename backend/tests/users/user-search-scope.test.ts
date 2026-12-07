@@ -25,10 +25,11 @@ const createUser = async (
 const search = async (
     requester: UserEntity,
     term: string,
+    page = '',
 ): Promise<{ status: number; body: UserSearchResultsDto }> => {
     const headers = new HeaderCreator(requester);
     const response = await fetch(
-        `${DEFAULT_URL}/users/search?search=${encodeURIComponent(term)}`,
+        `${DEFAULT_URL}/users/search?search=${encodeURIComponent(term)}${page}`,
         { headers: headers.getHeaders() },
     );
     return {
@@ -76,6 +77,23 @@ describe('User Search Scope', () => {
         const { body } = await search(internal, localPart.slice(0, 9));
 
         expect(foundUuids(body)).not.toContain(other.uuid);
+    });
+
+    test('if an exact email match fills a page of one, should show the name matches on the next page only', async () => {
+        const internal = await createUser('leggedrobotics.com');
+        const target = await createUser('leggedrobotics.com');
+        const email = target.email ?? '';
+        const namesake = await mockDatabaseUser(
+            `namesake${crypto.randomUUID().slice(0, 8)}@leggedrobotics.com`,
+            `Alias ${email}`,
+        );
+
+        const first = await search(internal, email, '&skip=0&take=1');
+        const second = await search(internal, email, '&skip=1&take=1');
+
+        expect(foundUuids(first.body)).toEqual([target.uuid]);
+        expect(foundUuids(second.body)).toEqual([namesake]);
+        expect(first.body.count).toBe(2);
     });
 
     test('if a user looks up too many email addresses, should answer 429', async () => {

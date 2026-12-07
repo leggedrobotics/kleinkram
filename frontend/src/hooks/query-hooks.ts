@@ -29,6 +29,7 @@ import {
     useQuery,
     UseQueryReturnType,
 } from '@tanstack/vue-query';
+import { isAxiosError } from 'axios';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
@@ -679,6 +680,10 @@ export const useAccessCandidates = (
     return useQuery({
         queryKey: ['accessCandidates', search],
         queryFn: () => searchAccessCandidates(search.value, 10),
+        // a retry would only use up more of the email lookups
+        retry: (failureCount, error) =>
+            !(isAxiosError(error) && error.response?.status === 429) &&
+            failureCount < 3,
     });
 };
 

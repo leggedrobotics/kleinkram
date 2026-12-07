@@ -2,6 +2,7 @@ import type { AccessCandidatesDto } from '@kleinkram/api-dto';
 import {
     AccessGroupEntity,
     GroupMembershipEntity,
+    ProjectEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import {
@@ -158,6 +159,34 @@ describe('Access Candidate Search', () => {
         expect(foundUuids(creatorResult.body)).toContain(
             await primaryGroupOf(creator),
         );
+    });
+
+    test('if the only shared project is deleted, should not find the collaborator by name', async () => {
+        const creator = await createInternal();
+        const external = await createExternal();
+        const coworker = await createExternal();
+        const projectUuid = await createProjectUsingPost(
+            {
+                name: `cand_deleted_${crypto.randomUUID().slice(0, 8)}`,
+                description: 'deleted project',
+                accessGroups: [
+                    {
+                        rights: AccessGroupRights.WRITE,
+                        accessGroupUUID: await primaryGroupOf(external),
+                    },
+                    {
+                        rights: AccessGroupRights.READ,
+                        accessGroupUUID: await primaryGroupOf(coworker),
+                    },
+                ],
+            },
+            creator,
+        );
+        await database.getRepository(ProjectEntity).softDelete(projectUuid);
+
+        const { body } = await searchCandidates(external, coworker.name);
+
+        expect(foundUuids(body)).not.toContain(await primaryGroupOf(coworker));
     });
 
     test('if two users only share a public project, should not find each other by name', async () => {

@@ -39,7 +39,12 @@
                 </q-input>
             </div>
             <q-list class="add-menu__list">
-                <q-item v-if="searchResults.length === 0">
+                <q-item v-if="searchError">
+                    <q-item-section class="text-negative">
+                        {{ searchError }}
+                    </q-item-section>
+                </q-item>
+                <q-item v-else-if="searchResults.length === 0">
                     <q-item-section class="text-secondary">
                         No results
                     </q-item-section>
@@ -103,6 +108,7 @@ import {
     PUBLIC_ACCESS_GROUP,
     PUBLIC_ACCESS_RIGHTS,
 } from '@kleinkram/shared';
+import { isAxiosError } from 'axios';
 import AccessGroupAvatar from 'components/configure-access-rights/access-group-avatar.vue';
 import type { AccessRightRow } from 'components/configure-access-rights/access-right-row';
 import AccessRightsTable from 'components/configure-access-rights/access-rights-table.vue';
@@ -159,7 +165,18 @@ const isPublic = computed({
 const menuOpen = ref(false);
 const searchQuery = ref('');
 
-const { data: candidates } = useAccessCandidates(searchQuery);
+const { data: candidates, error: candidatesError } =
+    useAccessCandidates(searchQuery);
+
+/** The server's reason, e.g. the limit of email lookups, instead of "No results" */
+const searchError = computed<string | null>(() => {
+    const error = candidatesError.value;
+    if (!error) return null;
+    const message = isAxiosError<{ message?: unknown }>(error)
+        ? error.response?.data.message
+        : null;
+    return typeof message === 'string' ? message : 'The search failed.';
+});
 
 const searchResults = computed<AccessCandidateDto[]>(
     () => candidates.value?.data ?? [],
