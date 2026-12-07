@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import base64
+import functools
+import hashlib
+import itertools
 import logging
+import os
+import queue
 import threading
 from concurrent.futures import Future
 from concurrent.futures import ThreadPoolExecutor
@@ -12,6 +18,7 @@ from enum import Enum
 from pathlib import Path
 from time import monotonic
 from typing import Any
+from typing import BinaryIO
 from typing import Callable
 from typing import Collection
 from typing import Dict
@@ -45,6 +52,7 @@ from kleinkram.errors import TransferCancelledError
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
 from kleinkram.models import FileState
+from kleinkram.utils import HASH_CHUNK_SIZE
 from kleinkram.utils import b64_md5
 from kleinkram.utils import format_traceback
 
@@ -54,7 +62,16 @@ UPLOAD_CREDS = "/files/temporaryAccess"
 UPLOAD_CONFIRM = "/files/upload/confirm"
 UPLOAD_CANCEL = "/files/uploads"
 
-DOWNLOAD_CHUNK_SIZE = 1024 * 1024 * 16
+# Parallel connections to the storage server per download, shared by all its
+# files. A single TCP stream stays far below the link rate when the round trip
+# is long or packets get lost, and the server side may cap each connection.
+DOWNLOAD_CONNECTIONS = 8
+# Each part is one Range request. Large enough that the request round trip is
+# small next to the transfer, small enough to spread a 100 MB file over all
+# connections.
+DOWNLOAD_PART_SIZE = 1024 * 1024 * 16
+# Bytes per read from a connection, and so per write to disk.
+DOWNLOAD_READ_SIZE = 1024 * 1024
 DOWNLOAD_URL = "/files/{}/download"
 
 S3_MAX_RETRIES = 60  # same as frontend
@@ -381,6 +398,164 @@ def _download_error(e: Exception) -> Exception:
     return RuntimeError(message)
 
 
+def _storage_client(connections: int) -> httpx.Client:
+    return httpx.Client(
+        timeout=S3_READ_TIMEOUT,
+        limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections),
+    )
+
+
+class _PartScheduler:
+    """One thread per storage connection, shared by all files of a download.
+
+    Parts are queued by the file they belong to, so the file that started first
+    gets every connection it can use: files complete one after another, and an
+    interrupted download leaves finished files behind.
+    """
+
+    _STOP = (float("inf"), float("inf"))
+
+    def __init__(self, workers: int) -> None:
+        self._queue: queue.PriorityQueue = queue.PriorityQueue()
+        self._seq = itertools.count()
+        self._threads = [
+            threading.Thread(target=self._run, name=f"kleinkram-download-{i}", daemon=True) for i in range(workers)
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    def submit(self, priority: Tuple[int, int], fn: Callable[..., None], *args: Any) -> Future[None]:
+        future: Future[None] = Future()
+        self._queue.put((priority, next(self._seq), future, fn, args))
+        return future
+
+    def _run(self) -> None:
+        while True:
+            priority, _, future, fn, args = self._queue.get()
+            if priority == self._STOP:
+                return
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                future.set_result(fn(*args))
+            except BaseException as e:
+                future.set_exception(e)
+
+    def shutdown(self, wait: bool = True) -> None:
+        """Stop the threads once the queued parts are done; cancelled parts are skipped."""
+        for _ in self._threads:
+            self._queue.put((self._STOP, next(self._seq), None, None, None))
+        if wait:
+            for thread in self._threads:
+                thread.join()
+
+
+class DownloadConnections:
+    """The connections to the storage server that downloads share.
+
+    `connections` bounds the open connections and the threads that use them,
+    however many files are downloaded at once.
+    """
+
+    def __init__(self, connections: int = DOWNLOAD_CONNECTIONS) -> None:
+        if connections < 1:
+            raise ValueError("connections must be at least 1")
+        self.connections = connections
+        self.client = _storage_client(connections)
+        self.scheduler = _PartScheduler(connections)
+        self._files = itertools.count()
+
+    def next_file(self) -> int:
+        return next(self._files)
+
+    def close(self, wait: bool = True) -> None:
+        """Release the connections; with `wait=False`, do not wait for parts still running."""
+        self.scheduler.shutdown(wait=wait)
+        if wait:
+            self.client.close()
+
+    def __enter__(self) -> DownloadConnections:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+def _partial_path(path: Path) -> Path:
+    return path.with_name(path.name + ".part")
+
+
+def _check_range_response(response: httpx.Response, start: int, end: int, size: int) -> None:
+    if response.status_code == 206:
+        # Content-Range is "bytes <first>-<last>/<size>".
+        content_range = response.headers.get("Content-Range", "")
+        if not content_range.startswith(f"bytes {start}-"):
+            raise RuntimeError(f"Expected bytes {start}-{end - 1}, got Content-Range {content_range!r}")
+        return
+    if response.status_code == 200 and start == 0 and end == size:
+        # A server that ignores Range sends the whole object, which is what was asked for.
+        return
+    response.raise_for_status()
+    raise RuntimeError(f"Expected 206 Partial Content, got {response.status_code}")
+
+
+def _download_part(
+    client: httpx.Client,
+    url: str,
+    *,
+    partial: Path,
+    start: int,
+    end: int,
+    size: int,
+    name: str,
+    on_progress: Callable[[int], None],
+    stop: Callable[[], bool],
+    cancel_event: Optional[threading.Event],
+) -> None:
+    """Write bytes `start` to `end` of the object into `partial` at the same offset.
+
+    A retry asks only for the bytes still missing from this part.
+    """
+    retrier = Retrier(DOWNLOAD_RETRY, cancel_event=cancel_event, name=f"download of {name}")
+    offset = start
+    with open(partial, "r+b", buffering=0) as f:
+        while offset < end:
+            try:
+                headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
+                with client.stream("GET", url, headers=headers) as response:
+                    _check_range_response(response, offset, end, size)
+                    f.seek(offset)
+                    for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
+                        if stop():
+                            raise TransferCancelledError("Transfer cancelled by user")
+                        if offset + len(chunk) > end:
+                            raise RuntimeError(f"Server sent more than the requested bytes {start}-{end - 1}")
+                        f.write(chunk)
+                        offset += len(chunk)
+                        retrier.reset()  # progress was made, so start counting failures again
+                        on_progress(len(chunk))
+                if offset < end:
+                    raise httpx.ReadError(f"Connection closed after {offset - start} of {end - start} bytes")
+            except TransferCancelledError:
+                raise
+            except Exception as e:
+                if not retrier.record_failure(e):
+                    raise _download_error(e) from e
+                retrier.wait(e)
+
+
+def _hash_range(f: BinaryIO, start: int, end: int, md5: Any, buffer: bytearray) -> None:
+    view = memoryview(buffer)
+    f.seek(start)
+    remaining = end - start
+    while remaining > 0:
+        n = f.readinto(view[: min(len(view), remaining)])
+        if not n:
+            raise RuntimeError(f"Downloaded file ended {remaining} bytes early")
+        md5.update(view[:n])
+        remaining -= n
+
+
 def _url_download(
     url: str,
     *,
@@ -390,50 +565,84 @@ def _url_download(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
-) -> None:
-    if path.exists():
-        if overwrite:
-            path.unlink()
-            downloaded = 0
-        else:
-            downloaded = path.stat().st_size
-            if downloaded >= size:
-                raise FileExistsError(f"file already exists and is complete: {path}")
-    else:
-        downloaded = 0
+    connections: Optional[DownloadConnections] = None,
+) -> str:
+    """Download `url` to `path` in parts over parallel connections; return its base64 MD5.
+
+    The parts go into `<path>.part`, each at its own offset, which replaces
+    `path` once complete, so `path` never holds a partial download. The hash is
+    computed while the download runs, over each part in order as soon as it and
+    all parts before it have arrived; they are still in the page cache by then.
+    """
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"file already exists: {path}")
 
     if on_file_start_cb is not None:
         on_file_start_cb(path, size)
 
-    retrier = Retrier(DOWNLOAD_RETRY, cancel_event=cancel_event, name=f"download of {path.name}")
-    while downloaded < size:
-        try:
-            headers = {"Range": f"bytes={downloaded}-"}
-            with httpx.stream("GET", url, headers=headers, timeout=S3_READ_TIMEOUT) as response:
-                # Accept both 206 Partial Content and 200 OK if starting from 0
-                if not (response.status_code == 206 or (downloaded == 0 and response.status_code == 200)):
-                    response.raise_for_status()
-                    raise RuntimeError(f"Expected 206 Partial Content, got {response.status_code}")
+    def on_progress(n: int) -> None:
+        if on_file_progress_cb is not None:
+            on_file_progress_cb(path, n)
 
-                mode = "ab" if downloaded > 0 else "wb"
-                with open(path, mode) as f:
-                    for chunk in response.iter_bytes(chunk_size=DOWNLOAD_CHUNK_SIZE):
-                        if cancel_event is not None and cancel_event.is_set():
-                            raise TransferCancelledError("Transfer cancelled by user")
-                        retrier.reset()  # progress was made, so start counting failures again
-                        if not chunk:
-                            break
-                        f.write(chunk)
-                        downloaded += len(chunk)
-                        if on_file_progress_cb is not None:
-                            on_file_progress_cb(path, len(chunk))
-            break  # download complete
-        except TransferCancelledError:
+    abort = threading.Event()
+
+    def stop() -> bool:
+        return abort.is_set() or (cancel_event is not None and cancel_event.is_set())
+
+    own_connections = connections is None
+    if connections is None:
+        connections = DownloadConnections()
+    partial = _partial_path(path)
+    complete = False
+    try:
+        with open(partial, "wb") as f:
+            f.truncate(size)
+        parts = [(start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)]
+        file_priority = connections.next_file()
+        futures = [
+            connections.scheduler.submit(
+                (file_priority, i),
+                functools.partial(
+                    _download_part,
+                    connections.client,
+                    url,
+                    partial=partial,
+                    start=start,
+                    end=end,
+                    size=size,
+                    name=path.name,
+                    on_progress=on_progress,
+                    stop=stop,
+                    cancel_event=cancel_event,
+                ),
+            )
+            for i, (start, end) in enumerate(parts)
+        ]
+        md5 = hashlib.md5()
+        try:
+            buffer = bytearray(HASH_CHUNK_SIZE)
+            # Unbuffered, so every read sees the bytes the part threads have written by then.
+            with open(partial, "rb", buffering=0) as f:
+                for (start, end), future in zip(parts, futures):
+                    future.result()
+                    _hash_range(f, start, end, md5, buffer)
+        except BaseException:
+            abort.set()
+            running = [future for future in futures if not future.cancel()]
+            # These still hold the file open; let them stop before it is removed.
+            wait(running)
             raise
-        except Exception as e:
-            if not retrier.record_failure(e):
-                raise _download_error(e) from e
-            retrier.wait(e)
+        os.replace(partial, path)
+        complete = True
+        return base64.b64encode(md5.digest()).decode("utf-8")
+    finally:
+        if not complete:
+            try:
+                partial.unlink(missing_ok=True)
+            except OSError as e:
+                logger.error(f"Could not remove partial file {partial}: {e}")
+        if own_connections:
+            connections.close()
 
 
 @dataclass(frozen=True)
@@ -486,9 +695,12 @@ def download_file(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
+    connections: Optional[DownloadConnections] = None,
 ) -> Tuple[DownloadState, int]:
     """\
     Returns DownloadState and bytes downloaded (file.size if successful or skipped ok, 0 otherwise)
+
+    Pass `connections` to share connections with other downloads running at the same time.
     """
     if cancel_event is not None and cancel_event.is_set():
         return DownloadState.CANCELED, 0
@@ -552,8 +764,6 @@ def download_file(
     # request a download url
     download_url = _get_file_download(client, file.id)
 
-    # Nothing has been touched yet. Past this point a cancel removes the target,
-    # so with --overwrite a Ctrl+C during the URL request would delete the old copy.
     if cancel_event is not None and cancel_event.is_set():
         return DownloadState.CANCELED, 0
 
@@ -561,10 +771,8 @@ def download_file(
     if create_parents:
         path.parent.mkdir(parents=True, exist_ok=True)
 
-    # download the file and check the hash
-    had_prior_bytes = not overwrite and path.exists() and path.stat().st_size > 0
     try:
-        _url_download(
+        observed_hash = _url_download(
             download_url,
             path=path,
             size=file.size,
@@ -572,36 +780,15 @@ def download_file(
             on_file_start_cb=on_file_start_cb,
             on_file_progress_cb=on_file_progress_cb,
             cancel_event=cancel_event,
+            connections=connections,
         )
     except Exception as e:
-        # If cancel was requested, treat as cancellation regardless of exception type
         if cancel_event is not None and cancel_event.is_set():
             logger.info(f"Download cancelled for {path}")
-            if (not had_prior_bytes or overwrite) and path.exists():
-                try:
-                    path.unlink()
-                    logger.info(f"Removed potentially incomplete file {path}")
-                except OSError as unlink_e:
-                    logger.error(f"Could not remove partial file {path}: {unlink_e}")
             return DownloadState.CANCELED, 0
-
         logger.error(f"Error during download of {path}: {e}")
-        # Only clean up files we created; preserve prior bytes for resume
-        if (not had_prior_bytes or overwrite) and path.exists():
-            try:
-                path.unlink()
-                logger.info(f"Removed potentially incomplete file {path}")
-            except OSError as unlink_e:
-                logger.error(f"Could not remove partial file {path}: {unlink_e}")
-        raise e  # Re-raise to be caught by handler
+        raise
 
-    try:
-        observed_hash = b64_md5(path, cancel_event=cancel_event)
-    except TransferCancelledError:
-        # The download itself finished, so keep the file: the next run checks
-        # its hash and skips it if it is fine.
-        logger.info(f"Download cancelled for {path} while verifying its hash")
-        return DownloadState.CANCELED, 0
     if file.hash is not None and observed_hash != file.hash:
         logger.warning(f"HASH MISMATCH: {path} expected={file.hash} observed={observed_hash}")
         # Download completed but hash failed
@@ -1024,12 +1211,19 @@ def download_files(
     allow_corrupt_files: bool = False,
     create_parents: bool = False,
     mcap_slice: Optional[McapSlice] = None,
-    n_workers: int = 2,
+    concurrency: int = DOWNLOAD_CONNECTIONS,
+    n_workers: Optional[int] = None,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     on_message_cb: Optional[OnMessageCb] = None,
 ) -> DownloadResult:
+    """Download `files`, using at most `concurrency` connections to the storage server.
+
+    A large file is fetched in parts over all of them; small files are fetched
+    several at a time. `n_workers` is how many files are in progress at once,
+    by default `concurrency`.
+    """
     start = monotonic()
     futures: Dict[Future[Tuple[DownloadState, int]], Tuple[File, Path]] = {}
     result = DownloadResult()
@@ -1037,7 +1231,9 @@ def download_files(
     interrupted = False
     recorded: Set[Future] = set()
 
-    executor = ThreadPoolExecutor(max_workers=n_workers)
+    finished = False
+    connections = DownloadConnections(concurrency)
+    executor = ThreadPoolExecutor(max_workers=n_workers or concurrency)
     try:
         for path, file in files.items():
             future = executor.submit(
@@ -1052,6 +1248,7 @@ def download_files(
                 on_file_start_cb=on_file_start_cb,
                 on_file_progress_cb=on_file_progress_cb,
                 cancel_event=cancel_event,
+                connections=connections,
             )
             futures[future] = (file, path)
 
@@ -1082,6 +1279,11 @@ def download_files(
         raise
     else:
         executor.shutdown(wait=True)
+        finished = True
+    finally:
+        # After a Ctrl+C or an error the cancelled parts end on their own; a part
+        # stuck on a silent connection must not hold up the exit.
+        connections.close(wait=finished)
 
     if interrupted:
         for future, (file, path) in futures.items():

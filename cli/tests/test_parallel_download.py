@@ -1,0 +1,245 @@
+"""Downloads in parts over parallel connections: `_url_download` and `download_files`."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import re
+import threading
+import time
+from pathlib import Path
+from typing import Callable
+from typing import Iterator
+from typing import List
+from typing import Optional
+from typing import Tuple
+
+import httpx
+import pytest
+
+from kleinkram.api import file_transfer
+from kleinkram.api import retry
+from kleinkram.api.file_transfer import DownloadState
+from kleinkram.api.file_transfer import _PartScheduler
+from kleinkram.api.file_transfer import _url_download
+from kleinkram.api.file_transfer import download_files
+from kleinkram.errors import TransferCancelledError
+from tests.test_transfer_cancel import _remote_file
+
+URL = "https://s3.example.com/bucket/file.mcap?X-Amz-Signature=secret"
+PART = 10
+BLOB = bytes(range(95))  # ten parts, the last one short
+
+
+def md5(data: bytes) -> str:
+    return base64.b64encode(hashlib.md5(data).digest()).decode()
+
+
+def requested_range(request: httpx.Request) -> Tuple[int, int]:
+    match = re.fullmatch(r"bytes=(\d+)-(\d+)", request.headers["Range"])
+    assert match is not None
+    return int(match.group(1)), int(match.group(2)) + 1
+
+
+def partial_content(blob: bytes, request: httpx.Request, body: Optional[Iterator[bytes]] = None) -> httpx.Response:
+    start, end = requested_range(request)
+    headers = {"Content-Range": f"bytes {start}-{end - 1}/{len(blob)}"}
+    return httpx.Response(206, headers=headers, content=body if body is not None else iter([blob[start:end]]))
+
+
+@pytest.fixture(autouse=True)
+def small_parts(monkeypatch) -> None:
+    monkeypatch.setattr(file_transfer, "DOWNLOAD_PART_SIZE", PART)
+    monkeypatch.setattr(file_transfer, "DOWNLOAD_READ_SIZE", 4)
+
+
+@pytest.fixture
+def sleeps(monkeypatch) -> List[float]:
+    recorded: List[float] = []
+
+    def fake_sleep(seconds: float, cancel_event) -> bool:
+        recorded.append(seconds)
+        return False
+
+    monkeypatch.setattr(retry, "_sleep", fake_sleep)
+    return recorded
+
+
+def serve(monkeypatch, handler: Callable[[httpx.Request], httpx.Response]) -> List[httpx.Request]:
+    requests: List[httpx.Request] = []
+    lock = threading.Lock()
+
+    def record(request: httpx.Request) -> httpx.Response:
+        with lock:
+            requests.append(request)
+        return handler(request)
+
+    monkeypatch.setattr(
+        file_transfer, "_storage_client", lambda connections: httpx.Client(transport=httpx.MockTransport(record))
+    )
+    return requests
+
+
+def test_should_write_every_part_at_its_offset_and_return_the_md5(tmp_path: Path, monkeypatch) -> None:
+    requests = serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    path = tmp_path / "file.mcap"
+
+    digest = _url_download(URL, path=path, size=len(BLOB))
+
+    assert path.read_bytes() == BLOB
+    assert digest == md5(BLOB)
+    assert sorted(requested_range(r) for r in requests) == [(s, min(s + PART, len(BLOB))) for s in range(0, 95, PART)]
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_should_report_progress_for_every_byte(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    progress: List[int] = []
+    lock = threading.Lock()
+
+    def on_progress(_path: Path, n: int) -> None:
+        with lock:
+            progress.append(n)
+
+    _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB), on_file_progress_cb=on_progress)
+
+    assert sum(progress) == len(BLOB)
+
+
+def test_if_a_part_breaks_off_should_resume_it_from_the_last_received_byte(tmp_path: Path, monkeypatch, sleeps) -> None:
+    broken = threading.Event()
+
+    def breaks_off() -> Iterator[bytes]:
+        yield BLOB[10:14]
+        raise httpx.ReadError("connection reset")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if requested_range(request) == (10, 20) and not broken.is_set():
+            broken.set()
+            return partial_content(BLOB, request, body=breaks_off())
+        return partial_content(BLOB, request)
+
+    requests = serve(monkeypatch, handler)
+    path = tmp_path / "file.mcap"
+
+    digest = _url_download(URL, path=path, size=len(BLOB))
+
+    assert (14, 20) in [requested_range(r) for r in requests]
+    assert len(sleeps) == 1
+    assert path.read_bytes() == BLOB
+    assert digest == md5(BLOB)
+
+
+def test_if_a_part_fails_should_remove_the_partial_file_and_keep_the_existing_one(tmp_path: Path, monkeypatch, sleeps) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if requested_range(request)[0] == 30:
+            return httpx.Response(404)
+        return partial_content(BLOB, request)
+
+    serve(monkeypatch, handler)
+    path = tmp_path / "file.mcap"
+    path.write_bytes(b"previous version")
+
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        _url_download(URL, path=path, size=len(BLOB), overwrite=True)
+
+    assert path.read_bytes() == b"previous version"
+    assert list(tmp_path.iterdir()) == [path]
+    assert sleeps == []
+
+
+def test_if_the_server_ignores_range_should_fail_instead_of_writing_wrong_bytes(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: httpx.Response(200, content=iter([BLOB])))
+    path = tmp_path / "file.mcap"
+
+    with pytest.raises(RuntimeError, match="Expected 206"):
+        _url_download(URL, path=path, size=len(BLOB))
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_if_the_server_sends_too_much_should_fail(tmp_path: Path, monkeypatch) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        start, end = requested_range(request)
+        return partial_content(BLOB, request, body=iter([BLOB[start:end] + b"extra"]))
+
+    serve(monkeypatch, handler)
+
+    with pytest.raises(RuntimeError, match="more than the requested"):
+        _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB))
+
+
+def test_should_download_an_empty_file_without_a_request(tmp_path: Path, monkeypatch) -> None:
+    requests = serve(monkeypatch, lambda request: httpx.Response(500))
+    path = tmp_path / "empty.mcap"
+
+    digest = _url_download(URL, path=path, size=0)
+
+    assert path.read_bytes() == b""
+    assert digest == md5(b"")
+    assert requests == []
+
+
+def test_if_cancelled_should_stop_and_remove_the_partial_file(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    cancel_event = threading.Event()
+    path = tmp_path / "file.mcap"
+
+    with pytest.raises(TransferCancelledError):
+        _url_download(
+            URL,
+            path=path,
+            size=len(BLOB),
+            cancel_event=cancel_event,
+            on_file_progress_cb=lambda _path, _n: cancel_event.set(),
+        )
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_should_never_use_more_connections_than_the_concurrency(tmp_path: Path, monkeypatch) -> None:
+    active = 0
+    peak = 0
+    lock = threading.Lock()
+
+    def slow_body(data: bytes) -> Iterator[bytes]:
+        nonlocal active
+        try:
+            time.sleep(0.01)
+            yield data
+        finally:
+            with lock:
+                active -= 1
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        start, end = requested_range(request)
+        return partial_content(BLOB, request, body=slow_body(BLOB[start:end]))
+
+    serve(monkeypatch, handler)
+    monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: URL)
+    files = {tmp_path / f"{i}.mcap": _remote_file(f"{i}.mcap", size=len(BLOB), hash_=md5(BLOB)) for i in range(5)}
+
+    result = download_files(None, files, concurrency=3)  # type: ignore[arg-type]
+
+    assert result.state_counts == {DownloadState.DOWNLOADED_OK: 5}
+    assert 1 < peak <= 3
+    assert all(path.read_bytes() == BLOB for path in files)
+
+
+def test_should_run_the_parts_of_the_file_that_started_first_first() -> None:
+    scheduler = _PartScheduler(1)
+    release = threading.Event()
+    order: List[Tuple[int, int]] = []
+    scheduler.submit((-1, 0), release.wait)  # holds the only thread while the others queue up
+    futures = [scheduler.submit(p, order.append, p) for p in [(1, 0), (0, 1), (0, 0)]]
+
+    release.set()
+    for future in futures:
+        future.result(timeout=5)
+    scheduler.shutdown()
+
+    assert order == [(0, 0), (0, 1), (1, 0)]

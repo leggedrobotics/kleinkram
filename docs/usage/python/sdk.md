@@ -196,6 +196,9 @@ kleinkram.download(
 )
 ```
 
+`download` fetches each file in parts over `concurrency` parallel connections (8 by default), shared by all files; see
+[Downloading Resources](./cli.md#downloading-resources).
+
 A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
 [new version](../files/files.md#file-versions) if its content changed:
 
