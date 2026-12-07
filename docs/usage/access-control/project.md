@@ -11,6 +11,17 @@ The valid operations that can be performed on a project are:
 | rename        | Rename the project                                                  | <Write/>                                                                |
 | delete        | Delete the project                                                  | <Delete/>                                                               |
 
+## Your Own Access
+
+Project and mission pages show your rights next to the title, for example `Write`. On a mission page this is the
+higher of your rights on the project and on the mission itself. Click it to see where your rights come from: each
+access group with its rights, `public project` for public access, and an end date where your membership or the group's
+access ends.
+
+**Show all access** lists every user and group with access to the project, with your own rights pinned on top. With
+<Delete/> you can change the list there; everyone else sees it read-only. The same information is available from the
+API at `GET /projects/{uuid}/my-access` and `GET /missions/{uuid}/my-access`.
+
 ## Managing Project Access
 
 Granting, changing and removing project access (for a user or an access group) needs <Write/> on the project, and you

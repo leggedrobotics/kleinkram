@@ -3,19 +3,24 @@
         ref="dialogRef"
         v-model:error="errorMessage"
         :busy="isPending"
+        :cancel-label="readonly ? 'Close' : 'Cancel'"
         size="lg"
     >
-        <template #title>Change Access Rights</template>
+        <template #title>
+            {{ readonly ? 'Access' : 'Change Access Rights' }}
+        </template>
 
         <template #content>
+            <my-access-row :project-uuid="projectUuid" />
             <access-rights-manager
                 v-model="modifiableAccessRights"
                 :general-access-disabled="!canChangeGeneralAccess"
+                :readonly="readonly"
                 allow-expiration
             />
         </template>
 
-        <template #actions>
+        <template v-if="!readonly" #actions>
             <q-btn
                 flat
                 no-caps
@@ -36,6 +41,7 @@ import {
     UserRole,
 } from '@kleinkram/shared';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
+import MyAccessRow from 'components/my-access/my-access-row.vue';
 import { useDialogPluginComponent, useQuasar } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
@@ -66,6 +72,8 @@ const { data: permissions } = usePermissionsQuery();
 const canChangeGeneralAccess = computed(() =>
     canDeleteProject(projectUuid, permissions.value),
 );
+/** Managing access takes delete rights; everyone else can only look */
+const readonly = computed(() => !canChangeGeneralAccess.value);
 
 const { mutateAsync: changeAccessRights, isPending } =
     useUpdateAccessRightsMutation(projectUuid, modifiableAccessRights);

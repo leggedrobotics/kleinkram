@@ -3,6 +3,7 @@ import type { AccessGroupAuditLogsDto } from '@kleinkram/api-dto/types/access-co
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
 import type { AccessGroupsDto } from '@kleinkram/api-dto/types/access-control/access-groups.dto';
 import type { DefaultRights } from '@kleinkram/api-dto/types/access-control/default-rights';
+import type { MyAccessDto } from '@kleinkram/api-dto/types/access-control/my-access.dto';
 import type { ProjectAccessListDto } from '@kleinkram/api-dto/types/access-control/project-access.dto';
 import type { ActionWorkersDto } from '@kleinkram/api-dto/types/action-workers.dto';
 import type { CategoriesDto } from '@kleinkram/api-dto/types/category.dto';
@@ -36,6 +37,7 @@ import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
     getAccessGroupAuditLogs,
+    getMyAccess,
     getProjectAccess,
     searchAccessGroups,
 } from 'src/services/queries/access';
@@ -487,6 +489,29 @@ export const useProjectAccessRights: (
     return useQuery<ProjectAccessListDto>({
         queryKey: ['projectAccess', projectAccessUuid],
         queryFn: () => getProjectAccess(projectAccessUuid),
+    });
+};
+
+/**
+ * The current user's own rights on a mission, or on a project when no mission
+ * is given. Keyed under `projectAccess`, so saving access rights refreshes it.
+ */
+export const useMyAccess = (
+    projectUuid: Ref<string | undefined>,
+    missionUuid?: Ref<string | undefined>,
+): UseQueryReturnType<MyAccessDto, Error> => {
+    return useQuery<MyAccessDto>({
+        queryKey: computed(() => [
+            'projectAccess',
+            'mine',
+            projectUuid.value,
+            missionUuid?.value,
+        ]),
+        queryFn: () =>
+            missionUuid?.value
+                ? getMyAccess('missions', missionUuid.value)
+                : getMyAccess('projects', projectUuid.value ?? ''),
+        enabled: computed(() => !!projectUuid.value || !!missionUuid?.value),
     });
 };
 

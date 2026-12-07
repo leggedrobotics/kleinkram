@@ -10,8 +10,11 @@
             :retry="refetch"
         />
         <title-section v-else :title="project?.name">
-            <template v-if="project?.isPublic" #titleAppend>
-                <public-project-chip />
+            <template #titleAppend>
+                <div class="row no-wrap items-center" style="gap: 8px">
+                    <public-project-chip v-if="project?.isPublic" />
+                    <my-access-chip :project-uuid="projectUuid" />
+                </div>
             </template>
 
             <template
@@ -257,6 +260,7 @@ import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import ProjectInfo from 'components/explorer-page/project-info.vue';
 import ProjectMissions from 'components/explorer-page/project-missions.vue';
+import MyAccessChip from 'components/my-access/my-access-chip.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useProjectReadme } from 'src/composables/use-project-readme';
