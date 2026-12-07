@@ -5,7 +5,7 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import { DialogChainObject, useQuasar } from 'quasar';
@@ -19,7 +19,7 @@ import { computed, inject, Ref } from 'vue';
 
 const $q = useQuasar();
 const properties = defineProps<{
-    mission?: MissionWithFilesDto;
+    mission?: FlatMissionDto;
 }>();
 
 const { data: permissions } = usePermissionsQuery();

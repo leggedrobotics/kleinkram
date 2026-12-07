@@ -9,7 +9,7 @@ import type { CategoriesDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type {
     PermissionsDto,
     ProjectPermissions,
@@ -394,19 +394,19 @@ export const useProjectQuery = (
 export const useMission = (
     missionUuid: Ref<string | undefined> | string,
     throwOnError?: ThrowOnError<
-        MissionWithFilesDto,
+        FlatMissionDto,
         Error,
-        MissionWithFilesDto,
+        FlatMissionDto,
         readonly unknown[]
     >,
     retryDelay = 1000,
-): UseQueryReturnType<MissionWithFilesDto | undefined, Error> => {
+): UseQueryReturnType<FlatMissionDto | undefined, Error> => {
     if (typeof missionUuid === 'string') {
         missionUuid = ref(missionUuid);
     }
 
     // @ts-ignore
-    return useQuery<MissionWithFilesDto>({
+    return useQuery<FlatMissionDto>({
         queryKey: ['mission', missionUuid],
         queryFn: () => getMission(missionUuid.value ?? ''),
         enabled: computed(

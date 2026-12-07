@@ -33,7 +33,7 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { DataType } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
@@ -50,7 +50,7 @@ import { computed, ref, Ref, watch } from 'vue';
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
 const properties = defineProps<{
-    mission?: MissionWithFilesDto;
+    mission?: FlatMissionDto;
 }>();
 
 const queryClient = useQueryClient();

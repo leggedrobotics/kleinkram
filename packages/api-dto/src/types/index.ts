@@ -70,7 +70,6 @@ export * from '@api-dto/is-date-or-never.constraint';
 export * from '@api-dto/mission/mission-download.dto';
 export * from '@api-dto/mission/mission-query.dto';
 export * from '@api-dto/mission/mission-readme.dto';
-export * from '@api-dto/mission/mission-with-files.dto';
 export * from '@api-dto/mission/mission.dto';
 export * from '@api-dto/no-query-parameters.dto';
 export * from '@api-dto/pagination';

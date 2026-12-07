@@ -457,7 +457,7 @@ const missionUuid = useMissionUUID();
 const { data: missionData } = useMission(missionUuid);
 
 const isMissionEmpty = computed(() => {
-    return missionData.value?.files.length === 0;
+    return missionData.value?.filesCount === 0;
 });
 
 const hasActiveFilters = computed(() => {

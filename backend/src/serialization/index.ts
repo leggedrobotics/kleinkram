@@ -24,7 +24,6 @@ import {
     MetadataTypeDto,
     MinimumMissionDto,
     MissionDto,
-    MissionWithFilesDto,
     ProjectAccessDto,
     ProjectDto,
     ProjectWithAccessRightsDto,
@@ -88,26 +87,6 @@ export const missionEntityToFlatDto = (
     }
 
     return plainToInstance(FlatMissionDto, mission, {
-        excludeExtraneousValues: true,
-    });
-};
-
-export const missionEntityToDtoWithFiles = (
-    mission: MissionEntity,
-): MissionWithFilesDto => {
-    if (!mission.files) {
-        throw new Error('Mission files are not set');
-    }
-
-    if (!mission.metadata) {
-        throw new Error('Mission metadata is not set');
-    }
-
-    if (!mission.creator) {
-        throw new Error('Mission creator is not set');
-    }
-
-    return plainToInstance(MissionWithFilesDto, mission, {
         excludeExtraneousValues: true,
     });
 };

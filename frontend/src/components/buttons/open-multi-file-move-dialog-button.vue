@@ -13,7 +13,7 @@
     </q-btn>
 </template>
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import { useQuasar } from 'quasar';
 import MoveFiles from 'src/dialogs/modify-file-location-dialog.vue';
@@ -29,7 +29,7 @@ import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 const $q = useQuasar();
 
 const { mission, files } = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
     files: FileWithTopicDto[];
 }>();
 
