@@ -31,6 +31,8 @@ def upload_to_storage(file_path, bucket_name, object_name):
         endpoint_url=endpoint_url,
         aws_access_key_id=os.getenv("S3_ACCESS_KEY"),
         aws_secret_access_key=os.getenv("S3_SECRET_KEY"),
+        # Unset or empty means the key needs no session token.
+        aws_session_token=os.getenv("S3_SESSION_TOKEN") or None,
         region_name=os.getenv("S3_REGION", "us-east-1"),
         config=config,
     )

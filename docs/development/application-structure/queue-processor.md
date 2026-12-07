@@ -9,15 +9,15 @@ environment variables are shared with the API in the `packages/backend-common` w
 
 ## Structure
 
-| Directory               | Queue                     | Description                                                                                                                                                                 |
-| ----------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/file-processor`    | `file-queue`              | Ingests uploaded files (S3 or Google Drive), extracts their metadata and converts ROS 1 bags to MCAP. Fills in missing recording times and topic statistics of older files. |
-| `src/file-copy`         | `file-copy`               | Copies the data of files inside the storage (`POST /files/copy`), 4 at a time per queue consumer.                                                                           |
-| `src/actions`           | `action-queue-<hostname>` | Runs actions in Docker containers: pulling images, starting and watching containers, logs and artifacts.                                                                    |
-| `src/trigger-processor` | `trigger-queue`           | Starts actions for file and time schedule triggers.                                                                                                                         |
-| `src/fileCleanup`       | `file-cleanup`            | Marks stalled uploads as failed, repairs missing file hashes and compares the storage with the database every night.                                                        |
-| `src/accessGroupExpiry` | -                         | Removes expired access group memberships.                                                                                                                                   |
-| `src/artifactUpload`    | -                         | The Python uploader. It runs in its own container after an action and uploads the `/out` folder as an artifact.                                                             |
+| Directory               | Queue                     | Description                                                                                                                                                                                                            |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/file-processor`    | `file-queue`              | Ingests uploaded files (S3 or Google Drive), extracts their metadata and converts ROS 1 bags to MCAP. Fills in missing recording times and topic statistics of older files.                                            |
+| `src/file-copy`         | `file-copy`               | Copies the data of files inside the storage (`POST /files/copy`), 4 at a time per queue consumer.                                                                                                                      |
+| `src/actions`           | `action-queue-<hostname>` | Runs actions in Docker containers: pulling images, starting and watching containers, logs and artifacts.                                                                                                               |
+| `src/trigger-processor` | `trigger-queue`           | Starts actions for file and time schedule triggers.                                                                                                                                                                    |
+| `src/fileCleanup`       | `file-cleanup`            | Marks stalled uploads as failed, repairs missing file hashes and compares the storage with the database every night.                                                                                                   |
+| `src/accessGroupExpiry` | -                         | Removes expired access group memberships.                                                                                                                                                                              |
+| `src/artifactUpload`    | -                         | The Python uploader. It runs in its own container after an action and uploads the `/out` folder as an artifact, with temporary storage credentials that can only write that action's archive (`<action uuid>.tar.gz`). |
 
 ### File Copies
 
