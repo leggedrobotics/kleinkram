@@ -45,14 +45,16 @@
                     </div>
                 </div>
 
-                <div class="my-access__footer">
-                    <a
+                <div v-if="canReadProjectAccess" class="my-access__footer">
+                    <q-btn
                         v-close-popup
-                        class="text-link-primary cursor-pointer"
+                        flat
+                        dense
+                        no-caps
+                        label="Show all access"
+                        class="text-link-primary q-px-xs my-access__link"
                         @click="showAllAccess"
-                    >
-                        Show all access
-                    </a>
+                    />
                 </div>
             </div>
         </q-menu>
@@ -94,6 +96,17 @@ const scale = [
 
 const level = computed(() =>
     access.value ? rightsLabel(access.value.rights) : '',
+);
+
+/**
+ * The access list belongs to the project, so it takes rights on the project:
+ * a grant on the mission alone does not show it.
+ */
+const canReadProjectAccess = computed(
+    () =>
+        access.value?.isAdmin === true ||
+        access.value?.sources.some((source) => source.scope === 'project') ===
+            true,
 );
 
 const showAllAccess = (): void => {
@@ -160,8 +173,15 @@ const showAllAccess = (): void => {
 
 .my-access__footer {
     margin-top: 10px;
-    padding-top: 8px;
+    padding-top: 4px;
     border-top: 1px solid #e0e0e0; /* $border-subtle */
+    font-weight: 500;
+}
+
+/* a link in looks, a button for the keyboard */
+.my-access__link {
+    font-size: 13px;
+    margin-left: -4px;
     font-weight: 500;
 }
 </style>
