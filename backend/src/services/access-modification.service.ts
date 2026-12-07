@@ -423,15 +423,22 @@ export class AccessModificationService {
      */
     async addAccessGroupToProjects(
         accessGroupUUID: string,
-        projects: { projectUuid: string; rights: AccessGroupRights }[],
+        projects: {
+            projectUuid: string;
+            rights: AccessGroupRights;
+            expirationDate?: Date | null;
+        }[],
         auth: AuthHeader,
     ): Promise<ProjectDto[]> {
         // PostgreSQL compares uuids case-insensitively, the checks below
         // compare strings
-        const entries = projects.map(({ projectUuid, rights }) => ({
-            projectUuid: projectUuid.toLowerCase(),
-            rights,
-        }));
+        const entries = projects.map(
+            ({ projectUuid, rights, expirationDate }) => ({
+                projectUuid: projectUuid.toLowerCase(),
+                rights,
+                expirationDate: expirationDate ?? null,
+            }),
+        );
         const projectUuids = entries.map((entry) => entry.projectUuid);
         if (entries.length === 0) {
             throw new BadRequestException('No projects to add');
@@ -450,9 +457,21 @@ export class AccessModificationService {
             if (!canWrite) throw new ForbiddenException('Forbidden resource');
         }
 
-        for (const { rights } of entries) {
+        const now = Date.now();
+        for (const { rights, expirationDate } of entries) {
             assertGrantableAccessRights(rights);
             assertValidPublicAccessRights(accessGroupUUID, rights);
+            if (expirationDate === null) continue;
+            if (isPublicAccessGroup(accessGroupUUID)) {
+                throw new BadRequestException(
+                    'Public access cannot have an end date',
+                );
+            }
+            if (expirationDate.getTime() <= now) {
+                throw new BadRequestException(
+                    'The end of access must be in the future',
+                );
+            }
         }
 
         const accessGroup = await this.accessGroupRepository.findOneOrFail({
@@ -465,6 +484,7 @@ export class AccessModificationService {
                     event: AccessGroupEventType;
                     projectUuid: string;
                     rights: AccessGroupRights;
+                    expirationDate: Date | null;
                 }[] = [];
 
                 // lock all projects in one fixed order first, so two requests
@@ -478,27 +498,27 @@ export class AccessModificationService {
                     .setLock('pessimistic_write')
                     .getMany();
 
-                for (const { projectUuid, rights } of entries) {
+                for (const entry of entries) {
                     const event = await this.grantProjectAccess(
                         transaction,
-                        projectUuid,
+                        entry.projectUuid,
                         accessGroup,
-                        rights,
+                        entry.rights,
+                        entry.expirationDate,
                         auth,
                     );
-                    if (event !== undefined)
-                        changes.push({ event, projectUuid, rights });
+                    if (event !== undefined) changes.push({ event, ...entry });
                 }
                 return changes;
             },
         );
 
-        for (const { event, projectUuid, rights } of events) {
+        for (const { event, projectUuid, rights, expirationDate } of events) {
             this.accessGroupAuditService
                 .log(
                     accessGroup.uuid,
                     event,
-                    { projectUuid, rights },
+                    { projectUuid, rights, expirationDate },
                     auth.user,
                 )
                 .catch((error: unknown) =>
@@ -524,8 +544,10 @@ export class AccessModificationService {
     }
 
     /**
-     * Gives `accessGroup` the given rights on a project, inside the caller's
-     * transaction. An entry with the same or higher rights stays as it is.
+     * Gives `accessGroup` the given rights on a project until
+     * `expirationDate` (null: no end), inside the caller's transaction. An
+     * entry with the same or higher rights stays as it is, end included; an
+     * entry that is raised takes the new end, as the grant asked for it.
      *
      * @returns what changed, `undefined` if nothing did
      */
@@ -534,6 +556,7 @@ export class AccessModificationService {
         projectUUID: string,
         accessGroup: AccessGroupEntity,
         rights: AccessGroupRights,
+        expirationDate: Date | null,
         auth: AuthHeader,
     ): Promise<AccessGroupEventType | undefined> {
         const project = await this.lockProjectForAccessChange(
@@ -561,7 +584,7 @@ export class AccessModificationService {
         if (existingAccess && hasEnded(existingAccess)) {
             // a grant that already ended gives nothing: replace it
             existingAccess.rights = rights;
-            existingAccess.expirationDate = null;
+            existingAccess.expirationDate = expirationDate;
             await transaction.save(existingAccess);
             return AccessGroupEventType.ADD_PROJECT;
         }
@@ -569,6 +592,7 @@ export class AccessModificationService {
         if (existingAccess) {
             if (existingAccess.rights >= rights) return undefined;
             existingAccess.rights = rights;
+            existingAccess.expirationDate = expirationDate;
             await transaction.save(existingAccess);
             return AccessGroupEventType.UPDATE_PROJECT_ACCESS;
         }
@@ -578,6 +602,7 @@ export class AccessModificationService {
                 rights,
                 accessGroup,
                 project,
+                expirationDate,
             }),
         );
         return AccessGroupEventType.ADD_PROJECT;
