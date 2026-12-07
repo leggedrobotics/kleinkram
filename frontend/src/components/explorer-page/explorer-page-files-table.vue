@@ -211,6 +211,10 @@
                             >
                                 <q-item-section>View</q-item-section>
                             </q-item>
+                            <copy-menu-items
+                                :name="props.row.filename"
+                                :uuid="props.row.uuid"
+                            />
                             <edit-file-dialog-opener :file="props.row">
                                 <q-item v-ripple clickable>
                                     <q-item-section>Edit</q-item-section>
@@ -258,7 +262,7 @@
                     bordered
                     class="file-card"
                     :class="{ 'file-card--selected': props.selected }"
-                    @click="() => onRowClick(undefined, props.row)"
+                    @click="(event) => onRowClick(event, props.row)"
                 >
                     <div class="q-pa-sm">
                         <div class="row items-center no-wrap">
@@ -305,6 +309,10 @@
                                                 View
                                             </q-item-section>
                                         </q-item>
+                                        <copy-menu-items
+                                            :name="props.row.filename"
+                                            :uuid="props.row.uuid"
+                                        />
                                         <edit-file-dialog-opener
                                             :file="props.row"
                                         >
@@ -404,6 +412,7 @@ import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-crea
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
 import MoveFileDialogOpener from 'components/button-wrapper/move-file-dialog-opener.vue';
 import AppTable from 'components/common/app-table.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';

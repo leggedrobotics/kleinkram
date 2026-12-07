@@ -246,6 +246,10 @@
                                             View Files
                                         </q-item-section>
                                     </q-item>
+                                    <copy-menu-items
+                                        :name="props.row.name"
+                                        :uuid="props.row.uuid"
+                                    />
                                     <EditMissionDialogOpener
                                         v-if="!isReadOnlyPublicView"
                                         :mission="props.row"
@@ -316,6 +320,10 @@
                             >
                                 <q-item-section>View Files</q-item-section>
                             </q-item>
+                            <copy-menu-items
+                                :name="props.row.name"
+                                :uuid="props.row.uuid"
+                            />
                             <EditMissionDialogOpener
                                 v-if="!isReadOnlyPublicView"
                                 :mission="props.row"
@@ -368,6 +376,7 @@ import type {
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { keepPreviousData, useQuery } from '@tanstack/vue-query';
 import AppTable from 'components/common/app-table.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';

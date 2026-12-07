@@ -150,6 +150,10 @@
                             >
                                 <q-item-section>View File</q-item-section>
                             </q-item>
+                            <copy-menu-items
+                                :name="props.row.filename"
+                                :uuid="props.row.uuid"
+                            />
                             <DeleteFileDialogOpener
                                 v-if="props.row"
                                 :file="props.row"
@@ -170,7 +174,7 @@
                     bordered
                     class="file-card"
                     :class="{ 'file-card--selected': props.selected }"
-                    @click="() => onRowClick(undefined, props.row)"
+                    @click="(event) => onRowClick(event, props.row)"
                 >
                     <div class="q-pa-sm">
                         <div class="row items-center no-wrap">
@@ -227,6 +231,10 @@
                                                 View File
                                             </q-item-section>
                                         </q-item>
+                                        <copy-menu-items
+                                            :name="props.row.filename"
+                                            :uuid="props.row.uuid"
+                                        />
                                         <DeleteFileDialogOpener
                                             :file="props.row"
                                         >
@@ -288,6 +296,7 @@ import {
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
 import AppTable from 'components/common/app-table.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import TableEmptyState from 'components/common/table-empty-state.vue';

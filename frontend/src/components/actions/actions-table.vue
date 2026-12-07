@@ -60,7 +60,7 @@
                     flat
                     bordered
                     class="cursor-pointer"
-                    @click="() => openAction(itemProps.row.uuid)"
+                    @click="(event) => handleRowClick(event, itemProps.row)"
                 >
                     <q-card-section class="row items-start no-wrap q-pb-xs">
                         <div class="col" style="min-width: 0">
@@ -299,6 +299,7 @@ import ROUTES from 'src/router/routes';
 import { formatDate, formatDuration } from 'src/services/date-formating';
 import { getActionColor } from 'src/services/generic';
 import { QueryHandler, TableRequest } from 'src/services/query-handler';
+import { endsTextSelection } from 'src/utils/text-selection';
 import { computed, ref, Ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import DeleteActionDialogOpener from '../button-wrapper/delete-action-dialog-opener.vue';
@@ -538,7 +539,8 @@ const openAction = async (uuid: string): Promise<void> => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const handleRowClick = async (_: Event, row: any): Promise<void> => {
+const handleRowClick = async (event: Event, row: any): Promise<void> => {
+    if (endsTextSelection(event)) return;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
     await openAction(row.uuid);
 };
