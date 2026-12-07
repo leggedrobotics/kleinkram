@@ -16,15 +16,13 @@ jobs:
               with:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
-            - working-directory: .
-              name: Build the Docker compose
-              run: docker compose -f docker-compose.dev.yml build
+            - name: Build and push the images
+              run: docker buildx bake -f docker-bake.hcl --push
               env:
+                  DOCKER_NAMESPACE: ${{ vars.DOCKER_NAMESPACE || 'rslethz' }}
+                  CHANNEL: dev
                   BACKEND_URL: ${{ vars.BACKEND_URL_DEV }}
                   GIT_BRANCH: ${{ github.ref_name }}
                   GIT_COMMIT: ${{ github.sha }}
                   S3_ENDPOINT: ${{ vars.S3_ENDPOINT_DEV }}
                   STATUS_PAGE_URL: ${{ vars.STATUS_PAGE_URL_DEV }}
-            - working-directory: .
-              name: push the docker image
-              run: docker compose -f docker-compose.dev.yml push api-server frontend queue-consumer documentation artifact-uploader
