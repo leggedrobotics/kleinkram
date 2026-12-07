@@ -58,7 +58,12 @@ export const addUsersToAccessGroup = async (
  */
 export const addAccessGroupToProjects = async (
     accessGroupUUID: string,
-    projects: { projectUuid: string; rights: AccessGroupRights }[],
+    projects: {
+        projectUuid: string;
+        rights: AccessGroupRights;
+        /** null: the access does not end */
+        expirationDate: Date | null;
+    }[],
 ) => {
     const { data } = await axios.post<ProjectDto[]>(
         `/access-groups/${accessGroupUUID}/projects`,

@@ -47,7 +47,10 @@ changing the date counts as changing the entry, so the rules above apply.
 - The projects list of a group shows the same date next to the rights, for example `Read · until 13.05.2027` or
   `Read · ended`.
 - The date has to be in the future. Public access cannot have one.
-- Adding a user or group again after their access ended gives them access without an end date.
+- Adding a user or group again under **Manage Access** after their access ended gives them access without an end date.
+- When you add a group to projects from the group's page, the rights menu of each project has the same _Access until_
+  choice. Where the group already has the same or higher rights on a project, that entry and its date stay as they are;
+  where its rights are raised or its access had ended, the entry takes the date you chose.
 
 "Access until" ends one grant on one project. It is not the same as an [expiring membership](./access-group.md#membership-expiry),
 which ends a user's membership in a group and with it their access to every project of that group. When both are set,
