@@ -92,7 +92,6 @@
             flat
             bordered
             wrap-cells
-            :virtual-scroll="!$q.screen.xs"
             :grid="$q.screen.xs"
             separator="none"
             :rows="accessGroupsTable"

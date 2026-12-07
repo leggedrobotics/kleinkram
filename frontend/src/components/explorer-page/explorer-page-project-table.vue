@@ -18,7 +18,6 @@
         row-key="uuid"
         :loading="isLoading"
         wrap-cells
-        :virtual-scroll="!isPhone"
         separator="none"
         selection="multiple"
         binary-state-sort
