@@ -274,6 +274,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
                 {
                     jobId: `actionCompleted-${actionUuid}`,
                     attempts: 3,
+                    backoff: { type: 'exponential', delay: 30_000 },
                     removeOnComplete: 100,
                     removeOnFail: 100,
                 },

@@ -136,12 +136,6 @@ export class TriggerService implements OnModuleInit {
         dto: CreateActionTriggerDto,
         creator: UserEntity,
     ): Promise<ActionTriggerDto> {
-        const config = await this.validateConfig(
-            this.triggerRepository.manager,
-            dto.type,
-            dto.config as Record<string, unknown>,
-        );
-
         const template = await this.templateRepository.findOneBy({
             uuid: dto.templateUuid,
         });
@@ -152,6 +146,11 @@ export class TriggerService implements OnModuleInit {
         return this.triggerRepository.manager.transaction(async (manager) => {
             const mission = await this.lockMission(manager, dto.missionUuid);
             await this.assertNameIsFree(manager, dto.name, mission.uuid);
+            const config = await this.validateConfig(
+                manager,
+                dto.type,
+                dto.config as Record<string, unknown>,
+            );
 
             const saved = await manager.save(
                 manager.create(ActionTriggerEntity, {
@@ -434,8 +433,12 @@ export class TriggerService implements OnModuleInit {
                 `Invalid action completed trigger configuration: "states" must be a non-empty array of ${ACTION_COMPLETED_STATES.join(', ')}`,
             );
         }
-        const upstreamTemplate = await manager.existsBy(ActionTemplateEntity, {
-            uuid: upstreamTemplateUuid.toLowerCase(),
+        // The share lock makes a deletion of the template wait for this
+        // trigger, so the deletion sees it and refuses.
+        const upstreamTemplate = await manager.findOne(ActionTemplateEntity, {
+            where: { uuid: upstreamTemplateUuid.toLowerCase() },
+            select: { uuid: true },
+            lock: { mode: 'pessimistic_read' },
         });
         if (!upstreamTemplate) {
             throw new NotFoundException('Upstream template not found');

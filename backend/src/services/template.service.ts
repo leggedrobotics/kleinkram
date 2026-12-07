@@ -12,7 +12,7 @@ import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/a
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import environment from '@kleinkram/backend-common/environment';
-import { UserRole } from '@kleinkram/shared';
+import { TriggerType, UserRole } from '@kleinkram/shared';
 import {
     isImageInDockerNamespace,
     validateDockerImageName,
@@ -328,13 +328,26 @@ export class TemplateService {
                 const versionUuids = versions.map((version) => version.uuid);
 
                 // A trigger is automation someone set up on a mission.
-                // Deleting or archiving its template would silently break
-                // it, so the trigger has to be deleted or changed first.
+                // Deleting or archiving the template it runs or waits for
+                // would silently break it, so the trigger has to be deleted
+                // or changed first.
                 const activeTriggerCount = await manager
                     .createQueryBuilder(ActionTriggerEntity, 'trigger')
                     .innerJoin('trigger.mission', 'mission')
-                    .where('trigger.templateUuid IN (:...versionUuids)', {
+                    .where(
+                        new Brackets((runsOrFollows) => {
+                            runsOrFollows
+                                .where(
+                                    'trigger.templateUuid IN (:...versionUuids)',
+                                )
+                                .orWhere(
+                                    "trigger.type = :actionCompleted AND trigger.config->>'upstreamTemplateUuid' IN (:...versionUuids)",
+                                );
+                        }),
+                    )
+                    .setParameters({
                         versionUuids,
+                        actionCompleted: TriggerType.ACTION_COMPLETED,
                     })
                     .getCount();
                 if (activeTriggerCount > 0) {

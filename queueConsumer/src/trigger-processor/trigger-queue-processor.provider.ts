@@ -21,7 +21,7 @@ import {
     isValidCron,
 } from '@kleinkram/shared';
 import { Process, Processor } from '@nestjs/bull';
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bull';
 import { CronExpressionParser } from 'cron-parser';
@@ -181,6 +181,7 @@ export class TriggerQueueProcessorProvider {
         }
 
         const upstreamTemplateName = upstream.template.name;
+        const retryable: unknown[] = [];
         for (const trigger of triggers) {
             const config = trigger.config as Partial<ActionCompletedConfig>;
             if (!config.states?.includes(upstream.state)) continue;
@@ -193,21 +194,46 @@ export class TriggerQueueProcessorProvider {
             );
             if (configuredTemplate !== upstreamTemplateName) continue;
 
+            // A retried job starts only the follow-ups that failed before.
+            const alreadyStarted = await this.actionRepository.exists({
+                where: {
+                    triggerUuid: trigger.uuid,
+                    upstreamActionUuid: upstream.uuid,
+                },
+            });
+            if (alreadyStarted) continue;
+
             this.logger.log(
                 `Trigger ${trigger.name} matched completion of action ${upstream.uuid} (${upstream.state})`,
             );
-            await this.dispatchAction(
-                trigger,
-                upstream.mission,
-                ActionTriggerSource.ACTION_COMPLETED,
-                undefined,
-                {
-                    upstreamActionUuid: upstream.uuid,
-                    pipelineDepth: upstream.pipelineDepth + 1,
-                    ...(upstream.fileUuid
-                        ? { fileUuid: upstream.fileUuid }
-                        : {}),
-                },
+            try {
+                await this.startAction(
+                    trigger,
+                    upstream.mission,
+                    ActionTriggerSource.ACTION_COMPLETED,
+                    undefined,
+                    {
+                        upstreamActionUuid: upstream.uuid,
+                        pipelineDepth: upstream.pipelineDepth + 1,
+                        ...(upstream.fileUuid
+                            ? { fileUuid: upstream.fileUuid }
+                            : {}),
+                    },
+                );
+            } catch (error) {
+                this.logger.error(
+                    `Failed to dispatch action for trigger ${trigger.uuid}: ${String(error)}`,
+                );
+                if (isRetryable(error)) retryable.push(error);
+            }
+        }
+
+        // Failing the job hands it to the queue's retries; a rejection such as
+        // lost access to the mission stays the same on every attempt.
+        if (retryable.length > 0) {
+            throw new AggregateError(
+                retryable,
+                `${retryable.length.toString()} follow-up action(s) of ${upstream.uuid} could not be started`,
             );
         }
     }
@@ -288,53 +314,72 @@ export class TriggerQueueProcessorProvider {
         overrides: ActionDispatchOverrides = {},
     ): Promise<void> {
         try {
-            // project triggers run in the mission of the file
-            const mission = trigger.mission ?? targetMission;
-            const isRecovery =
-                file !== undefined &&
-                trigger.type === TriggerType.CORRUPTED_FILE;
-
-            // The recovery uploads its result as a new version. Raw recordings
-            // are never deleted automatically, so the corrupted version is
-            // kept forever, and the recovery does not start if that fails.
-            if (isRecovery && file.activeVersion) {
-                await setKeepForever(
-                    this.fileRepository.manager,
-                    file.activeVersion,
-                    true,
-                );
-            }
-
-            const actionUuid = await this.actionDispatcher.dispatch(
-                trigger.template.uuid,
-                mission,
-                trigger.creator,
+            await this.startAction(
+                trigger,
+                targetMission,
                 triggerSource,
-                trigger.uuid,
-                file ? { ...overrides, fileUuid: file.uuid } : overrides,
+                file,
+                overrides,
             );
-
-            if (isRecovery) {
-                await this.fileEventRepository.save(
-                    this.fileEventRepository.create({
-                        type: FileEventType.RECOVERY_TRIGGERED,
-                        file,
-                        mission,
-                        filenameSnapshot: file.filename,
-                        details: {
-                            triggeredBy: 'AUTOMATIC',
-                            triggerUuid: trigger.uuid,
-                            triggerName: trigger.name,
-                            actionUuid,
-                        },
-                        action: { uuid: actionUuid } as ActionEntity,
-                    }),
-                );
-            }
         } catch (error) {
             this.logger.error(
                 `Failed to dispatch action for trigger ${trigger.uuid}: ${String(error)}`,
             );
         }
     }
+
+    private async startAction(
+        trigger: ActionTriggerEntity,
+        targetMission: MissionEntity,
+        triggerSource: ActionTriggerSource,
+        file?: FileEntity,
+        overrides: ActionDispatchOverrides = {},
+    ): Promise<void> {
+        // project triggers run in the mission of the file
+        const mission = trigger.mission ?? targetMission;
+        const isRecovery =
+            file !== undefined && trigger.type === TriggerType.CORRUPTED_FILE;
+
+        // The recovery uploads its result as a new version. Raw recordings
+        // are never deleted automatically, so the corrupted version is
+        // kept forever, and the recovery does not start if that fails.
+        if (isRecovery && file.activeVersion) {
+            await setKeepForever(
+                this.fileRepository.manager,
+                file.activeVersion,
+                true,
+            );
+        }
+
+        const actionUuid = await this.actionDispatcher.dispatch(
+            trigger.template.uuid,
+            mission,
+            trigger.creator,
+            triggerSource,
+            trigger.uuid,
+            file ? { ...overrides, fileUuid: file.uuid } : overrides,
+        );
+
+        if (isRecovery) {
+            await this.fileEventRepository.save(
+                this.fileEventRepository.create({
+                    type: FileEventType.RECOVERY_TRIGGERED,
+                    file,
+                    mission,
+                    filenameSnapshot: file.filename,
+                    details: {
+                        triggeredBy: 'AUTOMATIC',
+                        triggerUuid: trigger.uuid,
+                        triggerName: trigger.name,
+                        actionUuid,
+                    },
+                    action: { uuid: actionUuid } as ActionEntity,
+                }),
+            );
+        }
+    }
+}
+
+function isRetryable(error: unknown): boolean {
+    return !(error instanceof HttpException) || error.getStatus() >= 500;
 }

@@ -3,6 +3,7 @@ import {
     ActionTriggerSource,
     TriggerType,
 } from '@kleinkram/shared';
+import { HttpException } from '@nestjs/common';
 import { Job } from 'bull';
 import {
     MAX_PIPELINE_DEPTH,
@@ -12,6 +13,17 @@ import {
 // NestJS ships as ES modules, which this jest setup cannot load. The provider
 // only uses it for dependency injection and queue decorators.
 jest.mock('@nestjs/common', () => ({
+    HttpException: class extends Error {
+        constructor(
+            response: string,
+            private readonly status: number,
+        ) {
+            super(response);
+        }
+        getStatus(): number {
+            return this.status;
+        }
+    },
     Injectable: () => jest.fn(),
     Logger: class {
         log = jest.fn();
@@ -59,6 +71,8 @@ const TEMPLATES: Record<string, { uuid: string; name: string }> =
 
 interface Upstream {
     state: ActionState;
+    /** Triggers whose follow-up of this upstream action already exists. */
+    startedBy?: string[];
     templateUuid?: string;
     pipelineDepth?: number;
     fileUuid?: string;
@@ -89,6 +103,12 @@ const setup = (upstream: Upstream, triggers: Record<string, unknown>[]) => {
             mission: MISSION,
             template: TEMPLATES[upstream.templateUuid ?? 'convert-v2'],
         }),
+        exists: jest.fn((options: { where: { triggerUuid: string } }) =>
+            Promise.resolve(
+                upstream.startedBy?.includes(options.where.triggerUuid) ??
+                    false,
+            ),
+        ),
         manager: {
             findOne: jest.fn(
                 (_entity: unknown, options: { where: { uuid: string } }) =>
@@ -184,5 +204,37 @@ describe('Action Completed Trigger', () => {
         await run();
 
         expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('if the trigger already started a follow-up of this action, should not start another one', async () => {
+        const { dispatch, run } = setup(
+            {
+                state: ActionState.DONE,
+                startedBy: ['trigger-after-convert-v2'],
+            },
+            [trigger('convert-v2', [ActionState.DONE])],
+        );
+
+        await run();
+
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('if a follow-up fails to start on a server-side error, should fail the job so the queue retries it', async () => {
+        const { dispatch, run } = setup({ state: ActionState.DONE }, [
+            trigger('convert-v2', [ActionState.DONE]),
+        ]);
+        dispatch.mockRejectedValue(new HttpException('Loki', 503));
+
+        await expect(run()).rejects.toThrow(AggregateError);
+    });
+
+    it('if a follow-up is refused, e.g. for lost access, should end the job without a retry', async () => {
+        const { dispatch, run } = setup({ state: ActionState.DONE }, [
+            trigger('convert-v2', [ActionState.DONE]),
+        ]);
+        dispatch.mockRejectedValue(new HttpException('Conflict', 409));
+
+        await expect(run()).resolves.toBeUndefined();
     });
 });
