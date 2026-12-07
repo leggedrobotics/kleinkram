@@ -54,18 +54,14 @@
                     <q-item-section avatar>
                         <AccessGroupAvatar
                             :type="opt.type"
-                            :avatar-url="pictureOf(opt)"
+                            :avatar-url="opt.avatarUrl"
                         />
                     </q-item-section>
 
                     <q-item-section>
                         <q-item-label>{{ opt.name }}</q-item-label>
-                        <q-item-label
-                            v-if="opt.type !== AccessGroupType.PRIMARY"
-                            caption
-                        >
-                            {{ opt.memberCount }}
-                            {{ opt.memberCount === 1 ? 'member' : 'members' }}
+                        <q-item-label caption>
+                            {{ captionOf(opt) }}
                         </q-item-label>
                     </q-item-section>
 
@@ -85,6 +81,9 @@
                     </q-item-section>
                 </q-item>
             </q-list>
+            <div v-if="showEmailHint" class="add-menu__hint text-secondary">
+                Not listed? Enter the full email address.
+            </div>
         </q-menu>
     </q-btn>
 
@@ -96,7 +95,7 @@
 </template>
 
 <script setup lang="ts">
-import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
+import type { AccessCandidateDto } from '@kleinkram/api-dto/types/access-control/access-candidate.dto';
 import type { DefaultRightDto } from '@kleinkram/api-dto/types/access-control/default-right.dto';
 import {
     AccessGroupRights,
@@ -108,7 +107,7 @@ import AccessGroupAvatar from 'components/configure-access-rights/access-group-a
 import type { AccessRightRow } from 'components/configure-access-rights/access-right-row';
 import AccessRightsTable from 'components/configure-access-rights/access-rights-table.vue';
 import GeneralAccessSelector from 'components/configure-access-rights/general-access-selector.vue';
-import { useSearchAccessGroup } from 'src/hooks/query-hooks';
+import { useAccessCandidates } from 'src/hooks/query-hooks';
 import { getAccessRightDescription } from 'src/services/generic';
 import { computed, ref } from 'vue';
 
@@ -160,36 +159,38 @@ const isPublic = computed({
 const menuOpen = ref(false);
 const searchQuery = ref('');
 
-// Query Hook (searches on the server)
-const { data: foundAccessGroups } = useSearchAccessGroup(searchQuery);
+const { data: candidates } = useAccessCandidates(searchQuery);
 
-const searchResults = computed<(AccessGroupDto & { memberCount: number })[]>(
-    () => {
-        return (
-            foundAccessGroups.value?.data.map((r) => ({
-                // eslint-disable-next-line @typescript-eslint/no-misused-spread
-                ...r,
-
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                memberCount: r.memberships?.length ?? 0,
-            })) ?? []
-        );
-    },
+const searchResults = computed<AccessCandidateDto[]>(
+    () => candidates.value?.data ?? [],
 );
+
+/** People outside the user's groups and projects are found by email only */
+const showEmailHint = computed(
+    () => searchQuery.value.trim() !== '' && !searchQuery.value.includes('@'),
+);
+
+const captionOf = (candidate: AccessCandidateDto): string => {
+    if (candidate.type === AccessGroupType.PRIMARY) {
+        return candidate.emailHint ?? '';
+    }
+    return `${candidate.memberCount.toString()} ${
+        candidate.memberCount === 1 ? 'member' : 'members'
+    }`;
+};
 
 const getExistingRight = (uuid: string): AccessGroupRights | undefined => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     return accessRights.value?.find((g) => g.uuid === uuid)?.rights;
 };
 
-const handleAddAccessGroup = (group: AccessGroupDto): void => {
+const handleAddAccessGroup = (group: AccessCandidateDto): void => {
     if (getExistingRight(group.uuid) !== undefined) return;
     menuOpen.value = false;
 
-    // Add the data
     const newEntry: AccessRightRow = {
-        avatarUrl: pictureOf(group),
-        memberCount: group.memberships.length,
+        avatarUrl: group.avatarUrl,
+        memberCount: group.memberCount,
         name: group.name,
         uuid: group.uuid,
         type: group.type,
@@ -198,13 +199,6 @@ const handleAddAccessGroup = (group: AccessGroupDto): void => {
 
     accessRights.value = [...accessRights.value, newEntry];
 };
-
-/** The user's picture for a user's own group, none for other groups */
-const pictureOf = (group: AccessGroupDto): string | null =>
-    group.type === AccessGroupType.PRIMARY
-        ? // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-          (group.memberships?.[0]?.user.avatarUrl ?? null)
-        : null;
 
 const clearSearch = (): void => {
     searchQuery.value = '';
@@ -261,5 +255,10 @@ const onRemoveGroup = (group: AccessRightRow): void => {
 .add-menu__list {
     max-height: 320px;
     overflow-y: auto;
+}
+
+.add-menu__hint {
+    padding: 4px 16px 10px;
+    font-size: 12px;
 }
 </style>

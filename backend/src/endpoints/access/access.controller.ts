@@ -7,6 +7,7 @@ import {
 import { AccessModificationService } from '@/services/access-modification.service';
 import { AccessQueryService } from '@/services/access-query.service';
 import {
+    AccessCandidatesDto,
     AccessGroupAuditLogsDto,
     AccessGroupDto,
     AccessGroupsDto,
@@ -16,6 +17,7 @@ import {
     DeleteAccessGroupResponseDto,
     GetFilteredAccessGroupsDto,
     GroupMembershipDto,
+    PaginatedQueryDto,
     ProjectDto,
     RemoveAccessGroupFromProjectResponseDto,
     RemoveUsersFromAccessGroupDto,
@@ -71,6 +73,30 @@ export class AccessController {
         return this.accessQueryService.searchAccessGroup(
             query.search,
             query.type,
+            query.skip,
+            query.take,
+        );
+    }
+
+    // declared before `:uuid`, which would otherwise match "candidates"
+    @Get('candidates')
+    @UserOnly()
+    @ApiOperation({
+        summary: 'Search users and groups to give access to a project',
+        description:
+            'Available to all users, including external users. Admins and members of an affiliation group find all groups and users by name. Everyone else finds by name their own custom and affiliation groups and the users they share a custom or affiliation group or a project with, and other users only by their full email address. Lookups by full email address are limited per user; past the limit the endpoint answers 429.',
+    })
+    @ApiOkResponse({
+        description: 'The matching users (as primary groups) and groups',
+        type: AccessCandidatesDto,
+    })
+    async searchCandidates(
+        @Query() query: PaginatedQueryDto,
+        @AddUser() user: AuthHeader,
+    ): Promise<AccessCandidatesDto> {
+        return this.accessQueryService.searchAccessCandidates(
+            user.user,
+            query.search ?? '',
             query.skip,
             query.take,
         );

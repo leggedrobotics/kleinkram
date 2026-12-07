@@ -6,6 +6,8 @@ import {
     userEntityToDto,
 } from '@/serialization';
 import {
+    AccessCandidateDto,
+    AccessCandidatesDto,
     AccessGroupAuditLogsDto,
     AccessGroupDto,
     AccessGroupsDto,
@@ -38,9 +40,11 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { KNOWN_USERS_SQL } from './known-users';
 import { ACTIVE_GRANT, ACTIVE_MEMBERSHIP } from './membership-filters';
 import { ProjectGuardService } from './project-guard.service';
-import { UserService } from './user.service';
+import { maskEmail, UserService } from './user.service';
+import { escapeLike } from './utilities';
 
 /**
  * Prefer the live name, then a name snapshot stored by older versions
@@ -303,6 +307,181 @@ export class AccessQueryService {
         );
 
         return { data, count, skip, take };
+    }
+
+    /**
+     * The users and groups the requester can give access to a project.
+     *
+     * Admins and members of an affiliation group find every group by name, as
+     * in {@link searchAccessGroup}. Everyone else finds their own custom and
+     * affiliation groups, and the users they already work with (see
+     * {@link KNOWN_USERS_SQL}); any other user only by their exact email
+     * address, which comes first in the list.
+     *
+     * Only what a picker shows is returned: no member lists and no projects.
+     */
+    async searchAccessCandidates(
+        requester: UserEntity,
+        search: string,
+        skip: number,
+        take: number,
+    ): Promise<AccessCandidatesDto> {
+        search = search.trim();
+        const exactUser = await this.userService.findByExactEmail(
+            requester,
+            search,
+        );
+        const exactGroup = exactUser
+            ? await this.accessGroupRepository
+                  .createQueryBuilder('accessGroup')
+                  .innerJoin('accessGroup.memberships', 'membership')
+                  .where('accessGroup.type = :primary', {
+                      primary: AccessGroupType.PRIMARY,
+                  })
+                  .andWhere('membership.user = :userUuid', {
+                      userUuid: exactUser.uuid,
+                  })
+                  .getOne()
+            : null;
+
+        const query = this.accessGroupRepository
+            .createQueryBuilder('accessGroup')
+            .where('accessGroup.hidden = :hidden', { hidden: false })
+            .andWhere('accessGroup.type <> :public', {
+                public: AccessGroupType.PUBLIC,
+            })
+            // a hidden user's primary group is as hidden as the user
+            .andWhere(
+                `("accessGroup"."type" <> :primary OR NOT EXISTS (
+                    SELECT 1 FROM "group_membership" "primaryMembership"
+                    INNER JOIN "user" "primaryUser" ON "primaryUser"."uuid" = "primaryMembership"."userUuid"
+                    WHERE "primaryMembership"."accessGroupUuid" = "accessGroup"."uuid"
+                        AND "primaryMembership"."deletedAt" IS NULL
+                        AND "primaryUser"."hidden" = true
+                ))`,
+                { primary: AccessGroupType.PRIMARY },
+            )
+            .setParameter('requesterUuid', requester.uuid)
+            .orderBy('accessGroup.name', 'ASC')
+            .addOrderBy('accessGroup.uuid', 'ASC');
+        if (search !== '') {
+            query.andWhere('accessGroup.name ILIKE :name', {
+                name: `%${escapeLike(search)}%`,
+            });
+        }
+        if (!(await this.userService.searchesEveryone(requester))) {
+            query.andWhere(
+                `(
+                    ("accessGroup"."type" IN (:...ownGroupTypes) AND EXISTS (
+                        SELECT 1 FROM "group_membership" "ownMembership"
+                        WHERE "ownMembership"."accessGroupUuid" = "accessGroup"."uuid"
+                            AND "ownMembership"."userUuid" = :requesterUuid
+                            AND "ownMembership"."deletedAt" IS NULL
+                            AND ("ownMembership"."expirationDate" IS NULL
+                                OR "ownMembership"."expirationDate" > NOW())
+                    ))
+                    OR ("accessGroup"."type" = :primary AND EXISTS (
+                        SELECT 1 FROM "group_membership" "primaryMembership"
+                        WHERE "primaryMembership"."accessGroupUuid" = "accessGroup"."uuid"
+                            AND "primaryMembership"."deletedAt" IS NULL
+                            AND ("primaryMembership"."userUuid" = :requesterUuid
+                                OR "primaryMembership"."userUuid" IN (${KNOWN_USERS_SQL}))
+                    ))
+                )`,
+                {
+                    ownGroupTypes: [
+                        AccessGroupType.CUSTOM,
+                        AccessGroupType.AFFILIATION,
+                    ],
+                    primary: AccessGroupType.PRIMARY,
+                },
+            );
+        }
+        if (exactGroup) {
+            query.andWhere('accessGroup.uuid <> :exactGroupUuid', {
+                exactGroupUuid: exactGroup.uuid,
+            });
+        }
+
+        // the exact match comes first, on the first page
+        const [byName, byNameCount] = await query
+            .skip(exactGroup ? Math.max(skip - 1, 0) : skip)
+            .take(exactGroup && skip === 0 ? Math.max(take - 1, 1) : take)
+            .getManyAndCount();
+        const groups =
+            exactGroup && skip === 0 ? [exactGroup, ...byName] : byName;
+
+        return {
+            data: await this.toCandidateDtos(requester, groups, exactUser),
+            count: byNameCount + (exactGroup ? 1 : 0),
+        };
+    }
+
+    private async toCandidateDtos(
+        requester: UserEntity,
+        groups: AccessGroupEntity[],
+        exactUser: UserEntity | null,
+    ): Promise<AccessCandidateDto[]> {
+        if (groups.length === 0) return [];
+        const groupUuids = groups.map((group) => group.uuid);
+
+        const counts: { uuid: string; count: string }[] =
+            await this.groupMembershipRepository
+                .createQueryBuilder('membership')
+                .innerJoin('membership.accessGroup', 'group')
+                .select('group.uuid', 'uuid')
+                .addSelect('COUNT(*)', 'count')
+                .where('group.uuid IN (:...groupUuids)', { groupUuids })
+                .andWhere(ACTIVE_MEMBERSHIP('membership'))
+                .groupBy('group.uuid')
+                .getRawMany();
+        const memberCounts = new Map(
+            counts.map((row) => [row.uuid, Number.parseInt(row.count, 10)]),
+        );
+
+        const primaryUuids = groups
+            .filter((group) => group.type === AccessGroupType.PRIMARY)
+            .map((group) => group.uuid);
+        const primaryMemberships =
+            primaryUuids.length === 0
+                ? []
+                : await this.groupMembershipRepository
+                      .createQueryBuilder('membership')
+                      .innerJoinAndSelect('membership.user', 'user')
+                      .innerJoinAndSelect('membership.accessGroup', 'group')
+                      .addSelect('user.email')
+                      .where('group.uuid IN (:...primaryUuids)', {
+                          primaryUuids,
+                      })
+                      .getMany();
+        const userOfGroup = new Map(
+            primaryMemberships.flatMap((membership) =>
+                membership.user && membership.accessGroup
+                    ? [[membership.accessGroup.uuid, membership.user]]
+                    : [],
+            ),
+        );
+        const visibleEmails = await this.userService.visibleEmails(
+            requester.uuid,
+            [...userOfGroup.values()],
+            exactUser?.uuid,
+        );
+
+        return groups.map((group) => {
+            const user = userOfGroup.get(group.uuid);
+            const email = user?.email ?? null;
+            return {
+                uuid: group.uuid,
+                name: group.name,
+                type: group.type,
+                memberCount: memberCounts.get(group.uuid) ?? 0,
+                avatarUrl: user?.avatarUrl ?? null,
+                emailHint:
+                    user && visibleEmails.has(user.uuid)
+                        ? email
+                        : maskEmail(email),
+            };
+        });
     }
 
     /**
