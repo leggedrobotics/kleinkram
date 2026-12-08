@@ -53,7 +53,11 @@ echo "Starting SeaweedFS server..."
 mkdir -p /data
 # Unthrottled compaction can keep the disk so busy that the volume server misses its heartbeats; the master then drops
 # it and every volume is unavailable until it re-registers.
-/usr/bin/weed server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -ip.bind=0.0.0.0 -s3.ip.bind=0.0.0.0 -metricsPort=9324 -volume.max=0 -volume.compactionMBps="${SEAWEEDFS_COMPACTION_MBPS:-50}" ${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB:+-master.volumeSizeLimitMB="$SEAWEEDFS_VOLUME_SIZE_LIMIT_MB"} &
+set -- -volume.compactionMBps="${SEAWEEDFS_COMPACTION_MBPS:-50}"
+if [ -n "$SEAWEEDFS_VOLUME_SIZE_LIMIT_MB" ]; then
+  set -- "$@" -master.volumeSizeLimitMB="$SEAWEEDFS_VOLUME_SIZE_LIMIT_MB"
+fi
+/usr/bin/weed server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -ip.bind=0.0.0.0 -s3.ip.bind=0.0.0.0 -metricsPort=9324 -volume.max=0 "$@" &
 
 # 3. Wait for the server to be actually ready (Healthcheck Loop)
 echo "Waiting for SeaweedFS Master to startup..."
