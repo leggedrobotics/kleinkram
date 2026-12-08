@@ -34,8 +34,8 @@ All commands follow the same conventions:
 - **Projects, missions and templates can be given by name or by ID.** Wherever a command expects one, both work.
 - **Deleting asks for confirmation.** Pass `--yes` (`-y`) to skip the prompt, e.g. in scripts. In a
   non-interactive session (no terminal attached), `--yes` is required.
-- **Short flags mean the same thing across commands:** `-p` is the project, `-m` the mission, `-y` confirms, `-f`
-  follows logs and `-h` shows the help of any command. See below for the exceptions.
+- **Short flags mean the same thing across commands:** `-p` is the project, `-m` the mission, `-M` sets a metadata
+  field, `-y` confirms, `-f` follows logs and `-h` shows the help of any command. See below for the exceptions.
 
 ```bash
 klein mission info testMission -p testProject
@@ -152,6 +152,39 @@ klein file list -p testProject -m testMission --include-states ERROR --include-s
 klein file list -p testProject -m testMission --exclude-states OK
 ```
 
+#### Recording Times and Sorting
+
+The tables of `klein mission list` and `klein file list` have a `recorded` column: the time of the first message in
+UTC (`2024-03-14 08:12Z`), the days alone for a recording longer than one day (`2023-07-02..07-04`), and `–` for a
+file without a recording time, such as a `.yaml` or a recording in simulation time. A mission's recording time spans
+the recording times of its files.
+
+| Option                     | Effect                                                                                                                                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--recorded-after <time>`  | Only missions or files whose recording ends at or after this.                                                                                                                                 |
+| `--recorded-before <time>` | Only missions or files whose recording starts at or before this.                                                                                                                              |
+| `--sort <key>`             | Sort by `name` (A to Z), `recorded`, `created`, `size` or, for files, `uploaded` (newest or largest first). Missions and files without a recording time come last. `-n` keeps the first ones. |
+
+A time is a date (`2024-03-14`), which covers that whole day in UTC, or an ISO 8601 time with an offset
+(`2024-03-14T10:00+01:00`); a time without an offset is UTC. Both options together list what was recorded in that
+range, also when it started before or ended after it. They never list missions or files without a recording time.
+Without `--sort`, a table groups the entries by project and mission.
+
+```bash
+# the missions recorded on 14 March 2024 (UTC), the latest recording first
+klein mission list -p testProject --recorded-after 2024-03-14 --recorded-before 2024-03-14 --sort recorded
+
+# the 10 files uploaded last
+klein file list -p testProject --sort uploaded -n 10
+```
+
+`klein file info` shows a file's `recorded start`, `recorded end` and `duration`, when its current version was
+`uploaded` and when its first version was `created`. `klein mission info` shows the mission's `recorded start` and
+`recorded end`. All times are in UTC (`2024-03-14T08:12:04Z`); with `--no-verbose` they are ISO 8601 in UTC, and `null`
+when unknown. A recording in simulation time has a duration but no recording start or end. The JSON of a file keeps
+`date`, the recording start if known and the upload time otherwise, for scripts that read it; use `recording_start`
+and `uploaded_at` instead.
+
 ### Downloading Part of a Recording
 
 `.mcap` files carry an index, so the CLI can fetch only the messages you ask for
@@ -262,6 +295,7 @@ The other options of `upload`:
 | Option                      | Effect                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--metadata <file>`         | A JSON or YAML file with the metadata of the mission, as `name: value` pairs, where each name is a [metadata field](#metadata-files) of the project. It is only used together with `--create`, when the mission is created; the metadata of an existing mission is not changed. To change it, use `klein mission update --metadata`. |
+| `--meta`, `-M <key=value>`  | One metadata field of the mission, e.g. `--meta experiment_date=2023-02-12`. Repeat it for several fields. Like `--metadata`, only used with `--create`; it wins over the same field in `--metadata`.                                                                                                                                |
 | `--ignore-missing-metadata` | With `--create`: create the mission even if `--metadata` lacks metadata the project requires. Without it, the upload stops before anything is created.                                                                                                                                                                               |
 | `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                                                                                               |
 | `--new-version`             | Upload files whose content differs from the file of that name in the mission as a [new version](#uploading-a-new-version).                                                                                                                                                                                                           |
@@ -347,6 +381,9 @@ klein mission create testMission --project testProject --metadata metadata.yaml
 # a project can require metadata; add --ignore-missing-metadata to create the mission without it
 klein mission info testMission --project testProject
 klein mission update testMission --project testProject --metadata metadata.yaml
+# set single fields without a file; --meta wins over the same field in --metadata
+klein mission create testMission --project testProject --meta robot=anymal-d --meta experiment_date=2023-02-12
+klein mission update testMission --project testProject -M experiment_date=2023-02-12
 klein mission delete testMission --project testProject
 
 klein file info data.bag --project testProject --mission testMission
@@ -379,7 +416,12 @@ A metadata file (`--metadata`) maps names to values, in JSON or YAML:
 ```yaml
 robot: anymal-d
 site: Zurich
+experiment_date: 2023-02-12
 ```
+
+`--meta name=value` (`-M`) sets one field on the command line, for `klein mission create`, `klein mission update` and
+`klein upload --create`. Repeat it for several fields. Together with `--metadata`, it wins over the same field in the
+file. A date field takes a date like `2023-02-12`; `klein mission info` shows it the same way.
 
 Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
 defined on the project page in the web UI (**Metadata Fields**). A name the project does not have fails before

@@ -45,7 +45,6 @@ export const updateFile = async ({
         uuid: file.uuid,
         missionUuid,
         filename: file.filename,
-        date: file.date,
         categories: file.categories.map(
             (category: CategoryDto) => category.uuid,
         ),

@@ -307,9 +307,46 @@ grant, and groups are deleted rarely.
 - `down` deletes all `ACTION_COMPLETED` triggers and sets the trigger source of the actions they started to `MANUAL`,
   since Postgres cannot drop an enum value.
 
-### Canceled Action State (`1797400000000`)
+### Recording Dates (`1797400000000` to `1797700000000`)
 
-`1797400000000-rename-cancelled-action-state.ts` renames the value `CANCELLED` to `CANCELED` in `action_state_enum`
+Four migrations change how recording, upload and metadata dates are stored
+([#849](https://github.com/leggedrobotics/kleinkram/issues/849)). Each one checks the current state first (`IF NOT EXISTS`,
+or the type a column has), so it ends in the same state on an instance where a step was done by hand. Each one sets the
+session time zone to UTC for its statements, because the `timestamp` columns hold UTC.
+
+| Migration                                       | What it does                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `1797400000000-clean-sim-time-and-add-duration` | Adds `file_version_entity."recordingDurationSeconds"`. Removes recording dates outside [2000, 2100) UTC (simulation time, clocks counting from boot); `date` falls back to the upload time. A version whose start and end both lie before 2000 keeps its length as the duration. |
+| `1797500000000-add-mission-recording-range`     | Adds `mission."recordingStartDate"` and `"recordingEndDate"` and fills them from the current versions of the files that are not deleted or canceled. Adds `IDX_mission_project_recording_start` and `IDX_file_version_recording_start`.                                          |
+| `1797600000000-metadata-date-column-to-date`    | Turns `metadata."DATE"` into `date`. Every client stored a date as midnight UTC, so the UTC date is the date that was entered.                                                                                                                                                   |
+| `1797700000000-timestamps-to-timestamptz`       | Turns `createdAt`, `updatedAt` and `deletedAt` of every table, and the timestamps of `file_version_entity`, into `timestamptz`.                                                                                                                                                  |
+
+Cost on a large instance:
+
+- `1797400000000` scans `file_version_entity` once and updates only the versions with dates outside the window.
+- `1797500000000` fills the range in chunks of 5,000 missions, each one statement over the files of those missions, and
+  locks the updated `mission` rows until the migration transaction commits. The two indexes are built with a plain
+  `CREATE INDEX`, which blocks writes to `mission` and `file_version_entity` while it builds: TypeORM runs all pending
+  migrations in one transaction, which rules out `CONCURRENTLY`.
+- `1797600000000` rewrites `metadata` under an `ACCESS EXCLUSIVE` lock. Reads of mission metadata, and with them the
+  mission list, wait until the transaction commits; this is well below a second for 100,000 values.
+- `1797700000000` takes an `ACCESS EXCLUSIVE` lock on every table until the transaction commits. With the session in
+  UTC and no `USING` clause, Postgres does not rewrite the tables, but it rebuilds every index that contains one of the
+  changed columns or names it in its predicate, such as the partial indexes on `"deletedAt" IS NULL`
+  (`IDX_file_entity_active_updated`, `unique_file_version_number` and others). The access views and the
+  `check_current_version` triggers depend on `deletedAt`, so the migration drops them and recreates them from their own
+  definitions; permission checks wait until the transaction commits.
+
+The columns of the previous `file_entity` layout (`date`, `recordingStartDate`, ...) stay `timestamp`. An older backend
+that still writes them reaches `file_version_entity` through the `sync_legacy_file` trigger, which casts with the
+session time zone; the Postgres image defaults to UTC.
+
+`down` reverses each migration: the columns go back to `timestamp` (as UTC), `metadata."DATE"` to `timestamp` at midnight
+UTC, and the new columns and indexes are dropped. Recording dates removed by `1797400000000` are not restored.
+
+### Canceled Action State (`1797800000000`)
+
+`1797800000000-rename-cancelled-action-state.ts` renames the value `CANCELLED` to `CANCELED` in `action_state_enum`
 and `action_state_transition_state_enum` with `ALTER TYPE ... RENAME VALUE`, and rewrites the cause code
 `CANCELLED_BY_USER` to `CANCELED_BY_USER` in `action.state_cause_code` and `action_state_transition."causeCode"`. `down`
 does the reverse.

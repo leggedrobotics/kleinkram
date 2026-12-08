@@ -105,17 +105,17 @@ another datatype, the mission is not moved (`409`). The **Move Mission** dialog 
 before you move: which values fit, which fields will be added, which required fields of the target will have no value
 (the mission is still moved and shows as _Metadata missing_), and a datatype clash, which disables the button.
 
-Values have to match their datatype. This matters most in metadata files for the CLI (`--metadata`), since the web UI
-uses a matching input for each type:
+Values have to match their datatype. This matters most in the CLI (`--metadata` files and `--meta key=value`), since
+the web UI uses a matching input for each type:
 
-| Datatype | Accepted values                                             | Example               |
-| -------- | ----------------------------------------------------------- | --------------------- |
-| string   | Any text                                                    | `anymal-d`            |
-| number   | A number, decimals with a dot                               | `1.5`                 |
-| boolean  | `true` or `false`, in any case (`True` from Python is fine) | `true`                |
-| date     | An ISO 8601 date or date and time (`T` or a space between)  | `2024-05-13`          |
-| location | Any text                                                    | `Zurich`              |
-| link     | An absolute `http://` or `https://` URL                     | `https://example.com` |
+| Datatype | Accepted values                                               | Example               |
+| -------- | ------------------------------------------------------------- | --------------------- |
+| string   | Any text                                                      | `anymal-d`            |
+| number   | A number, decimals with a dot                                 | `1.5`                 |
+| boolean  | `true` or `false`, in any case (`True` from Python is fine)   | `true`                |
+| date     | A date, `YYYY-MM-DD`; of a date and time only the date counts | `2024-05-13`          |
+| location | Any text                                                      | `Zurich`              |
+| link     | An absolute `http://` or `https://` URL                       | `https://example.com` |
 
 A request with values that don't match is rejected as a whole with `422` and lists every invalid value, e.g.
 `Metadata "recorded" must be a date like 2024-05-13`; nothing is created or changed. Besides the `message`, the

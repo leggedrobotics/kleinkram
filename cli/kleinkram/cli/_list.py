@@ -37,6 +37,9 @@ def files(
         include_states=None,
         exclude_states=None,
         limit=None,
+        sort=None,
+        recorded_after=None,
+        recorded_before=None,
     )
 
 
@@ -49,7 +52,7 @@ def missions(
 
     warn_deprecated("`klein list missions`", "`klein mission list`")
 
-    list_missions(projects=projects, missions=missions, limit=None)
+    list_missions(projects=projects, missions=missions, limit=None, sort=None, recorded_after=None, recorded_before=None)
 
 
 @list_typer.command()

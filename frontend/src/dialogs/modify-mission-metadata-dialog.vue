@@ -34,7 +34,6 @@
 
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
-import { DataType } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
 import { Notify, QForm, useDialogPluginComponent } from 'quasar';
@@ -62,21 +61,6 @@ const errorMessage = ref('');
 const serverErrors = ref<Record<string, string>>({});
 const formReference = ref<QForm>();
 
-/**
- * The DATE values as stored, by metadata type uuid. The date field only
- * holds the day: an unchanged value is sent as stored, so a time set by the
- * CLI (e.g. `2024-05-13T10:30:00Z`) is kept.
- */
-const storedDates = ref<Record<string, { formValue: string; iso: string }>>({});
-const withStoredDates = (
-    values: Record<string, string>,
-): Record<string, string> =>
-    Object.fromEntries(
-        Object.entries(values).map(([uuid, value]) => {
-            const stored = storedDates.value[uuid];
-            return [uuid, stored?.formValue === value ? stored.iso : value];
-        }),
-    );
 const dirty = computed(
     () => JSON.stringify(metadataValues.value) !== initialValues.value,
 );
@@ -85,26 +69,13 @@ watch(
     (newMission) => {
         if (newMission) {
             metadataValues.value = {};
-            storedDates.value = {};
 
             for (const metadata of newMission.metadata) {
-                const value = metadata.value as
-                    string | Date | number | boolean | null | undefined;
-                const formValue = toMetadataFormValue(
+                metadataValues.value[metadata.type.uuid] = toMetadataFormValue(
                     metadata.type.datatype,
-                    value,
+                    metadata.value as
+                        string | Date | number | boolean | null | undefined,
                 );
-                metadataValues.value[metadata.type.uuid] = formValue;
-                if (
-                    metadata.type.datatype === DataType.DATE &&
-                    value instanceof Date &&
-                    !Number.isNaN(value.getTime())
-                ) {
-                    storedDates.value[metadata.type.uuid] = {
-                        formValue,
-                        iso: value.toISOString(),
-                    };
-                }
             }
             initialValues.value = JSON.stringify(metadataValues.value);
         }
@@ -116,7 +87,7 @@ const { mutate: mutateMissionMetadata, isPending } = useMutation({
     mutationFn: () => {
         return updateMissionMetadata(
             properties.mission?.uuid ?? '',
-            withStoredDates(metadataValues.value),
+            metadataValues.value,
         );
     },
     onSuccess: async () => {

@@ -15,22 +15,8 @@ import {
     IsString,
     ValidateNested,
 } from 'class-validator';
+import { durationSeconds, toDateOrNull } from './date-values';
 import { FileVersionDto } from './file-version.dto';
-
-const toDateOrNull = (value: unknown): Date | null => {
-    if (value === null || value === undefined) return null;
-    const date = value instanceof Date ? value : new Date(value as string);
-    return Number.isNaN(date.getTime()) ? null : date;
-};
-
-const durationSeconds = (start: unknown, end: unknown): number | null => {
-    const startDate = toDateOrNull(start);
-    const endDate = toDateOrNull(end);
-    if (!startDate || !endDate) return null;
-
-    const seconds = (endDate.getTime() - startDate.getTime()) / 1000;
-    return seconds >= 0 ? seconds : null;
-};
 
 @Expose()
 export class FileDto {
@@ -44,12 +30,12 @@ export class FileDto {
     @Expose()
     filename!: string;
 
-    /**
-     * The date the file is sorted and filtered by: the recording start where
-     * it is known, the upload time otherwise. Prefer `recordingStartDate` when
-     * you need to tell the two apart.
-     */
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Deprecated: the recording start where it is known, the upload ' +
+            'time otherwise. Use recordingStartDate and uploadedAt.',
+        deprecated: true,
+    })
     @IsDate()
     @Expose()
     @Transform(({ value, obj }) => obj.activeVersion?.date ?? obj.date ?? value)
@@ -85,33 +71,39 @@ export class FileDto {
     )
     recordingEndDate!: Date | null;
 
-    /**
-     * Wall-clock length of the recording in seconds, derived from the
-     * recording bounds. Null whenever either bound is unknown.
-     */
     @ApiProperty({
         description:
-            'Wall-clock length of the recording in seconds, null while unknown',
+            'Length of the recording in seconds, null while unknown. Known ' +
+            'for recordings in simulation time too, which have no dates.',
         nullable: true,
     })
     @IsNumber()
     @IsOptional()
     @Expose()
-    @Transform(({ obj }) =>
-        durationSeconds(
-            obj.activeVersion?.recordingStartDate ?? obj.recordingStartDate,
-            obj.activeVersion?.recordingEndDate ?? obj.recordingEndDate,
-        ),
+    @Transform(
+        ({ value, obj }) =>
+            obj.activeVersion?.recordingDurationSeconds ??
+            obj.recordingDurationSeconds ??
+            value ??
+            durationSeconds(
+                obj.activeVersion?.recordingStartDate ?? obj.recordingStartDate,
+                obj.activeVersion?.recordingEndDate ?? obj.recordingEndDate,
+            ),
     )
     durationSeconds!: number | null;
 
-    /**
-     * The time the file was uploaded to Kleinkram.
-     */
-    @ApiProperty()
+    @ApiProperty({ description: 'When the first version was uploaded' })
     @IsDate()
     @Expose()
     createdAt!: Date;
+
+    @ApiProperty({ description: 'When the current version was uploaded' })
+    @IsDate()
+    @Expose()
+    @Transform(({ value, obj }) =>
+        toDateOrNull(obj.activeVersion?.createdAt ?? value ?? obj.createdAt),
+    )
+    uploadedAt!: Date;
 
     @ApiProperty()
     @IsDate()

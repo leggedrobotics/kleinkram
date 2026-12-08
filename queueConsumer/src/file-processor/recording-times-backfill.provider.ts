@@ -1,6 +1,10 @@
 import { redis } from '@kleinkram/backend-common/consts';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import {
+    findMissionsWithStaleRecordingRange,
+    recomputeMissionRecordingRange,
+} from '@kleinkram/backend-common/services/mission-recording-range';
+import {
     findFilesMissingRecordingTimes,
     RECORDING_TIMES_BACKFILL_JOB,
     recordingTimesBackfillJobOptions,
@@ -23,6 +27,9 @@ import logger from '../logger';
  */
 const BATCH_SIZE = 1000;
 
+/** Missions whose recording range one run reconciles. */
+const MISSION_BATCH_SIZE = 500;
+
 /**
  * Recovers the recording windows of files that were ingested before the
  * recording times were stored, or while the MCAP extractor still read the
@@ -31,6 +38,10 @@ const BATCH_SIZE = 1000;
  * Files we cannot recover a start date for are picked up again on the next
  * run. That is a handful of unreadable objects at worst, and it means a file
  * that only becomes readable later (a restored object, say) is still fixed.
+ *
+ * Every run also corrects the cached recording range of missions that
+ * disagrees with their files, so that a range missed by a write path or
+ * broken by a change in the database by hand does not stay wrong.
  */
 @Injectable()
 export class RecordingTimesBackfillProvider implements OnModuleInit {
@@ -66,6 +77,20 @@ export class RecordingTimesBackfillProvider implements OnModuleInit {
                 logger.debug(
                     `Scheduled ${String(files.length)} files for recording time backfill`,
                 );
+
+                const stale = await findMissionsWithStaleRecordingRange(
+                    this.fileRepository.manager,
+                    MISSION_BATCH_SIZE,
+                );
+                if (stale.length > 0) {
+                    await recomputeMissionRecordingRange(
+                        this.fileRepository.manager,
+                        stale,
+                    );
+                    logger.info(
+                        `Reconciled the recording range of ${String(stale.length)} missions`,
+                    );
+                }
             })
             .catch(() => {
                 logger.debug(

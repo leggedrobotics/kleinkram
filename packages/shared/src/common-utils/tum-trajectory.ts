@@ -8,6 +8,11 @@
  * and the frontend, which draws the trajectory.
  */
 
+import {
+    EARLIEST_RECORDING_MS,
+    isWallClockRecordingMs,
+} from './recording-window';
+
 export interface TumTrajectory {
     /** Seconds, as written in the file */
     timestamps: Float64Array;
@@ -143,9 +148,6 @@ export const parseTumTrajectory = (text: string): TumTrajectory => {
     };
 };
 
-const EARLIEST_RECORDING_MS = Date.UTC(2000, 0, 1);
-const LATEST_RECORDING_MS = Date.UTC(2100, 0, 1);
-
 /**
  * The wall-clock time of a TUM timestamp, or `undefined` when it is not one.
  *
@@ -155,13 +157,7 @@ const LATEST_RECORDING_MS = Date.UTC(2100, 0, 1);
  */
 export const tumTimestampToDate = (seconds: number): Date | undefined => {
     const ms = seconds * 1000;
-    if (
-        !Number.isFinite(ms) ||
-        ms < EARLIEST_RECORDING_MS ||
-        ms >= LATEST_RECORDING_MS
-    )
-        return undefined;
-    return new Date(ms);
+    return isWallClockRecordingMs(ms) ? new Date(ms) : undefined;
 };
 
 /** Timestamp of the first pose among `lines`, searching from the end if `fromEnd` */
@@ -190,7 +186,7 @@ export const tumRecordingTimes = (
     head: string,
     tail: string,
     tailIsWholeFile: boolean,
-): { startDate?: Date; endDate?: Date } => {
+): { startDate?: Date; endDate?: Date; durationSeconds?: number } => {
     const start = firstTimestamp(head.split('\n'));
     const tailLines = tail.split('\n');
     if (!tailIsWholeFile) tailLines.shift();
@@ -198,11 +194,23 @@ export const tumRecordingTimes = (
 
     const startDate =
         start === undefined ? undefined : tumTimestampToDate(start);
-    const endDate = end === undefined ? undefined : tumTimestampToDate(end);
-    return {
-        ...(startDate ? { startDate } : {}),
-        ...(endDate && !(startDate && endDate < startDate) ? { endDate } : {}),
-    };
+    if (startDate) {
+        if (end === undefined) return { startDate };
+        const endDate = tumTimestampToDate(end);
+        if (!endDate) return {};
+        return endDate < startDate
+            ? { startDate }
+            : { startDate, endDate, durationSeconds: end - (start ?? 0) };
+    }
+    // the same rules as for bags and MCAPs: simulation time keeps its length,
+    // bounds on either side of the window give nothing
+    const isBeforeWindow =
+        start !== undefined &&
+        end !== undefined &&
+        end > 0 &&
+        end >= start &&
+        end * 1000 < EARLIEST_RECORDING_MS;
+    return isBeforeWindow ? { durationSeconds: end - start } : {};
 };
 
 export interface TumTrajectorySummary {

@@ -53,6 +53,20 @@
                     <span v-if="props.value === ''" class="text-grey-5">
                         &ndash;
                     </span>
+                    <app-calendar-date
+                        v-else-if="
+                            metadataCalendarDate(
+                                props.row,
+                                props.col.metadataType.name,
+                            )
+                        "
+                        :value="
+                            metadataCalendarDate(
+                                props.row,
+                                props.col.metadataType.name,
+                            )
+                        "
+                    />
                     <a
                         v-else-if="
                             metadataHref(props.row, props.col.metadataType.name)
@@ -80,6 +94,20 @@
                 >
                     {{ props.row.name }}
                 </router-link>
+            </q-td>
+        </template>
+        <template #body-cell-recordingStartDate="props">
+            <q-td :props="props">
+                <app-timestamp-range
+                    :start="props.row.recordingStartDate"
+                    :end="props.row.recordingEndDate"
+                    :unknown-reason="NO_MISSION_RECORDING_REASON"
+                />
+            </q-td>
+        </template>
+        <template #body-cell-createdAt="props">
+            <q-td :props="props">
+                <app-timestamp :value="props.row.createdAt" />
             </q-td>
         </template>
         <template #body-cell-missingMetadata="props">
@@ -181,45 +209,60 @@
                             >
                                 {{ props.row.name }}
                             </div>
-                            <div class="text-caption text-grey-7 q-mt-xs">
+                            <div
+                                v-if="props.row.filesCount > 0"
+                                class="text-caption text-grey-7 q-mt-xs"
+                            >
+                                Recorded
+                                <app-timestamp-range
+                                    :start="props.row.recordingStartDate"
+                                    :end="props.row.recordingEndDate"
+                                    :unknown-reason="
+                                        NO_MISSION_RECORDING_REASON
+                                    "
+                                />
+                            </div>
+                            <div class="text-caption text-grey-7">
                                 {{ props.row.filesCount }}
                                 {{
                                     props.row.filesCount === 1
                                         ? 'file'
                                         : 'files'
                                 }}
-                                &middot; {{ formatSize(props.row.size) }}
+                                &middot;
+                                {{ formatSize(props.row.size) }} &middot;
+                                {{ props.row.creator.name }}
                             </div>
                             <div class="text-caption text-grey-7">
-                                {{ props.row.creator.name }} &middot;
-                                {{ formatDate(new Date(props.row.createdAt)) }}
-                            </div>
-                            <div
-                                v-if="
-                                    missingMetadataTypes(props.row).length === 0
-                                "
-                                class="text-caption q-mt-xs"
-                            >
-                                <q-icon
-                                    name="sym_o_check"
-                                    color="black"
-                                    size="14px"
-                                    class="q-mr-xs"
-                                />
-                                Metadata complete
-                            </div>
-                            <div
-                                v-else
-                                class="text-caption q-mt-xs"
-                                style="color: red"
-                            >
-                                <q-icon
-                                    name="sym_o_error"
-                                    color="red"
-                                    size="16px"
-                                    class="q-mr-xs"
-                                />
-                                {{ missingMetadataText(props.row) }}
+                                Created
+                                <app-timestamp :value="props.row.createdAt" />
+                                &middot;
+                                <span
+                                    v-if="
+                                        missingMetadataTypes(props.row)
+                                            .length === 0
+                                    "
+                                    class="text-black text-no-wrap"
+                                >
+                                    <q-icon
+                                        name="sym_o_check"
+                                        color="black"
+                                        size="14px"
+                                    />
+                                    Metadata complete
+                                </span>
+                                <span
+                                    v-else
+                                    class="text-no-wrap"
+                                    style="color: red"
+                                >
+                                    <q-icon
+                                        name="sym_o_error"
+                                        color="red"
+                                        size="16px"
+                                    />
+                                    {{ missingMetadataText(props.row) }}
+                                </span>
                             </div>
                         </div>
 
@@ -374,15 +417,20 @@ import type {
     MissionsDto,
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { keepPreviousData, useQuery } from '@tanstack/vue-query';
+import AppCalendarDate from 'components/common/app-calendar-date.vue';
 import AppTable from 'components/common/app-table.vue';
+import AppTimestampRange from 'components/common/app-timestamp-range.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import {
+    metadataCalendarDate,
     metadataHref,
     missionColumns,
     missionMetadataColumn,
+    missionSortKey,
 } from 'components/explorer-page/explorer-page-table-columns';
 import { Notify, useQuasar } from 'quasar';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
@@ -394,10 +442,10 @@ import {
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
-import { formatDate } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import { missionsOfProject } from 'src/services/queries/mission';
 import { TableRequest } from 'src/services/query-handler';
+import { NO_MISSION_RECORDING_REASON } from 'src/services/recording-time';
 import { computed, ref, watch } from 'vue';
 import { RouteLocationRaw, useRoute, useRouter } from 'vue-router';
 
@@ -442,6 +490,7 @@ const columnLayout = useTableColumns(
         compact: isCompact,
         compactColumns: [
             'name',
+            'recordingStartDate',
             'filesCount',
             'missingMetadata',
             'missionaction',
@@ -476,11 +525,21 @@ const pagination = computed({
 const projectUuid = useProjectUUID();
 const { data: project } = useProjectQuery(projectUuid);
 
+/** The sort of the table as `GET /missions` takes it */
+const apiSortBy = computed(() =>
+    missionSortKey(
+        queryHandler.value.sortBy,
+        (metadataTypes.value ?? []).filter(
+            (type) => type.projectUuid === projectUuid.value,
+        ),
+    ),
+);
+
 // lets the mission page step through missions in the order shown here
 watch(
     () => [
         projectUuid.value,
-        queryHandler.value.sortBy,
+        apiSortBy.value,
         queryHandler.value.descending,
         queryHandler.value.searchParams.name,
     ],
@@ -489,7 +548,7 @@ watch(
         // briefly holds that page's (file) sorting
         if ($route.name !== ROUTES.MISSIONS.routeName) return;
         rememberMissionOrder(projectUuid.value, {
-            sortBy: queryHandler.value.sortBy,
+            sortBy: apiSortBy.value,
             descending: queryHandler.value.descending,
             search: queryHandler.value.searchParams.name ?? '',
         });
@@ -510,6 +569,7 @@ const queryKey = computed(() => [
     'missions',
     projectUuid,
     queryHandler.value.queryKey,
+    apiSortBy.value,
 ]);
 
 /**
@@ -521,7 +581,7 @@ function fetchMissionsPage(take: number, skip: number): Promise<MissionsDto> {
         projectUuid.value ?? '',
         take,
         skip,
-        queryHandler.value.sortBy,
+        apiSortBy.value,
         queryHandler.value.descending,
         queryHandler.value.searchParams as { name: string },
     );

@@ -17,7 +17,16 @@ export class UpdateFile {
     @IsUUID()
     @NormalizeUuid()
     missionUuid?: string;
-    @IsDate() @Type(() => Date) date!: Date;
+
+    /**
+     * @deprecated The server ignores it: the recording time of a file is read
+     * from its data. Older clients still send it.
+     */
+    @IsOptional()
+    @IsDate()
+    @Type(() => Date)
+    date?: Date;
+
     @IsOptional()
     @IsUUID('all', { each: true })
     @NormalizeUuid()

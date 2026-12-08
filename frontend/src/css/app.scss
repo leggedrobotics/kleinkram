@@ -358,6 +358,32 @@ label {
     white-space: nowrap;
 }
 
+/* <app-timestamp>, <app-timestamp-range> and their tooltips */
+.app-timestamp {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.app-timestamp--unknown {
+    color: #8d8d8d;
+}
+
+.app-timestamp__span {
+    color: #525252;
+}
+
+.app-timestamp__grid {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 12px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.app-timestamp__label {
+    color: #c6c6c6;
+}
+
 /* While a column is dragged wider, the cursor must not flicker or select */
 body.kk-col-resizing,
 body.kk-col-resizing * {

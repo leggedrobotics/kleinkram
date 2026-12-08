@@ -14,6 +14,7 @@ import {
     NOVATEL_FRAMING_LABELS,
     NovatelFraming,
     parseLogTimestamp,
+    recordingBoundsFromMs,
     RecordingChannel,
     RecordingChunk,
     scanNovatelFrames,
@@ -133,14 +134,7 @@ class TopicTimeline {
                 };
             }),
             stats: this.stats(format, idOf, channels),
-            recordingTimes: {
-                ...(this.start === undefined
-                    ? {}
-                    : { startDate: new Date(this.start) }),
-                ...(this.end === undefined
-                    ? {}
-                    : { endDate: new Date(this.end) }),
-            },
+            recordingTimes: recordingBoundsFromMs(this.start, this.end),
         };
     }
 

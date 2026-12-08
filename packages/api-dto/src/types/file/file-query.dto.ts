@@ -6,12 +6,11 @@ import {
     TransformToBoolean,
 } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Transform } from 'class-transformer';
 import {
     ArrayNotEmpty,
     IsArray,
     IsBoolean,
-    IsDate,
     IsEnum,
     IsObject,
     IsOptional,
@@ -101,24 +100,6 @@ export class FileQueryDto extends MissionQueryDto {
     })
     @NormalizeUuid()
     missionUUID?: string;
-
-    @IsOptional()
-    @IsDate()
-    @Type(() => Date)
-    @ApiProperty({
-        required: false,
-        description: 'Date specifying the start of the filtered time range',
-    })
-    startDate?: Date;
-
-    @IsOptional()
-    @IsDate()
-    @Type(() => Date)
-    @ApiProperty({
-        required: false,
-        description: 'Date specifying the end of the filtered time range',
-    })
-    endDate?: Date;
 
     @IsOptional()
     @IsString()

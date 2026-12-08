@@ -88,6 +88,30 @@ The preview reads the first 32 MB of the file (about 300 000 poses); for a large
 If the timestamps are Unix time, the first and the last pose set the recording time of the file, as for a bag. Timestamps
 that count from zero or from the time since boot leave the recording time empty.
 
+## Recording, Upload and Creation Times
+
+Kleinkram keeps two kinds of times apart:
+
+| Name         | Of                     | Meaning                                                                                  |
+| ------------ | ---------------------- | ---------------------------------------------------------------------------------------- |
+| **Recorded** | File, mission          | The time of the first (and last) message, read from the file. A mission spans its files. |
+| **Uploaded** | File                   | When the current version of the file was uploaded.                                       |
+| **Created**  | File, mission, project | When it was added to Kleinkram; for a file, when its first version was uploaded.         |
+
+Nobody can change these times by hand. The recording time comes from `.bag`, `.mcap`, `.db3`, `.tum` and `.log` files
+with time stamps between the years 2000 and 2100. A recording in simulation time, or with a clock that counts from
+boot, has a duration but no recording time. Other files, such as a `.yaml` or a `.svo2`, have neither; they show `–`.
+A mission's recording time spans the recording times of the current versions of its files, so it changes when files
+are added, replaced, moved or deleted.
+
+For a date that the files do not carry, e.g. the day of an experiment in simulation, give the project a metadata field
+of type date (see [Metadata](../getting-started.md#mission-level-metadata)). A date field holds a calendar day without
+time and time zone, written `2023-02-12` in the API and the CLI.
+
+The web UI shows times in the time zone of your browser; hover over a time to see it with its offset and in UTC. The
+API and the CLI use UTC. A date range filter on **Recorded** finds the missions and files whose recording overlaps the
+range; missions and files without a recording time never match it.
+
 ## File Versions
 
 A mission cannot hold two files with the same name, but a file can have several versions. If a file of that name exists,

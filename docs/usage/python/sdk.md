@@ -88,6 +88,19 @@ files = kleinkram.list_files(
 triggers = kleinkram.list_triggers(mission_uuid="...")
 ```
 
+Missions and files carry their recording time as timezone-aware UTC `datetime`s, `None` when unknown:
+
+| Attribute                          | Of            | Meaning                                                                                     |
+| ---------------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| `recording_start`, `recording_end` | Mission, File | First and last message time; for a mission, over the current versions of its files.         |
+| `duration_seconds`                 | File          | Length of the recording; also known for a recording in simulation time, which has no start. |
+| `uploaded_at`                      | File          | When the current version was uploaded.                                                      |
+| `created_at`                       | Mission, File | When the mission was created, or the first version of the file was uploaded.                |
+| `date`                             | File          | Deprecated: `recording_start` if known, `uploaded_at` otherwise.                            |
+
+The value of a `DATE` metadata field is a date without a time, e.g. `mission.metadata["experiment_date"].value` is
+`"2023-02-12"`.
+
 ### Downloading Part of a Recording
 
 `download` takes the same MCAP filters as the CLI. Passing any of them fetches
@@ -274,14 +287,12 @@ kleinkram.update_mission(mission_id="...", metadata={"status": "completed"})
 
 # Rename a file
 kleinkram.update_file(file_id="...", new_name="run_2.bag")
-
-# Change a file's recording date
-from datetime import datetime, timezone
-kleinkram.update_file(file_id="...", date=datetime(2025, 6, 1, 8, 30, tzinfo=timezone.utc))
 ```
 
 `update_file` only changes the arguments you pass; everything else stays as it is. It does not re-process the file:
-the stored content and the extracted topics stay unchanged. To move files to another mission, use `move_files` (see
+the stored content and the extracted topics stay unchanged. Its `date` argument is deprecated and ignored by the
+server: a file's recording time comes from its content. For a date that the files do not carry, e.g. of a recording in
+simulation time, use a `DATE` metadata field of the mission (`metadata={"experiment_date": "2023-02-12"}`). To move files to another mission, use `move_files` (see
 below).
 
 ### Moving and Copying Files

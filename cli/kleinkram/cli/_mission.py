@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import List
 from typing import Optional
 
@@ -22,12 +21,18 @@ from kleinkram.cli._deprecation import require
 from kleinkram.cli._deprecation import warn_deprecated
 from kleinkram.cli._list_limit import limit_option
 from kleinkram.cli._list_limit import resolve_limit
+from kleinkram.cli._list_order import SORT_HELP
+from kleinkram.cli._list_order import MissionSort
+from kleinkram.cli._list_order import listing_options
+from kleinkram.cli._list_order import recorded_after_option
+from kleinkram.cli._list_order import recorded_before_option
+from kleinkram.cli._metadata import meta_option
+from kleinkram.cli._metadata import resolve_metadata
 from kleinkram.config import get_shared_state
 from kleinkram.errors import InvalidMissionQuery
 from kleinkram.printing import print_listing_footer
 from kleinkram.printing import print_mission_info
 from kleinkram.printing import print_missions
-from kleinkram.utils import load_metadata
 from kleinkram.utils import split_args
 
 CREATE_HELP = "create a mission"
@@ -63,6 +68,7 @@ def create(
     name: Optional[str] = typer.Argument(None, metavar="NAME", help="mission name"),
     project: str = typer.Option(..., "--project", "-p", help="project id or name"),
     metadata: Optional[str] = typer.Option(None, help="path to metadata file (json or yaml)"),
+    meta: Optional[List[str]] = meta_option(),
     ignore_missing_metadata: bool = typer.Option(False, help="ignore missing required metadata"),
     ignore_missing_tags: Optional[bool] = typer.Option(None, "--ignore-missing-tags/--no-ignore-missing-tags", hidden=True),
     mission_flag: Optional[str] = typer.Option(None, "--mission", "-m", hidden=True),
@@ -78,7 +84,7 @@ def create(
     project_ids, project_patterns = split_args([project])
     project_query = ProjectQuery(ids=project_ids, patterns=project_patterns)
 
-    metadata_dct = load_metadata(Path(metadata)) if metadata else {}  # noqa
+    metadata_dct = resolve_metadata(metadata, meta) or {}
 
     client = AuthenticatedClient()
     project_parsed = get_project(client, project_query, exact_match=True)
@@ -114,7 +120,10 @@ def info(
 def update(
     mission: Optional[str] = typer.Argument(None, metavar="MISSION", help=MISSION_ARG_HELP),
     project: Optional[str] = typer.Option(None, "--project", "-p", help=PROJECT_OPT_HELP),
-    metadata: str = typer.Option(help="path to metadata file (json or yaml); merged over the existing metadata"),
+    metadata: Optional[str] = typer.Option(
+        None, help="path to metadata file (json or yaml); merged over the existing metadata"
+    ),
+    meta: Optional[List[str]] = meta_option(),
     mission_flag: Optional[str] = typer.Option(None, "--mission", "-m", hidden=True),
 ) -> None:
     mission = require(
@@ -122,7 +131,9 @@ def update(
     )
     mission_query = _mission_query(mission, project)
 
-    metadata_dct = load_metadata(Path(metadata))
+    metadata_dct = resolve_metadata(metadata, meta)
+    if metadata_dct is None:
+        raise typer.BadParameter("give the metadata with --metadata or --meta")
 
     client = AuthenticatedClient()
     mission_id = get_mission(client, mission_query).id
@@ -170,7 +181,11 @@ def list_missions(
     ),
     missions: Optional[List[str]] = typer.Argument(None, help="mission names, ids or patterns"),
     limit: Optional[int] = limit_option(),
+    sort: Optional[MissionSort] = typer.Option(None, "--sort", help=SORT_HELP),
+    recorded_after: Optional[str] = recorded_after_option(),
+    recorded_before: Optional[str] = recorded_before_option(),
 ) -> None:
+    options = listing_options(sort, recorded_after, recorded_before)
     mission_ids, mission_patterns = split_args(missions or [])
     project_ids, project_patterns = split_args(projects or [])
 
@@ -182,8 +197,8 @@ def list_missions(
     )
 
     client = AuthenticatedClient()
-    listing = get_mission_listing(client, mission_query, limit=resolve_limit(limit))
+    listing = get_mission_listing(client, mission_query, limit=resolve_limit(limit), options=options)
     verbose = get_shared_state().verbose
-    print_missions(listing.entries, pprint=verbose)
+    print_missions(listing.entries, pprint=verbose, server_order=sort is not None)
     if verbose:
-        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="missions")
+        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="missions", sort=sort)

@@ -23,6 +23,7 @@ from typing import Tuple
 from typing import TypeVar
 from uuid import UUID
 
+import dateutil.parser
 import yaml
 from rich.console import Console
 
@@ -288,6 +289,56 @@ def load_metadata(path: Path) -> Dict[str, str]:
             return {str(k): _metadata_value_to_string(v) for k, v in yaml.safe_load(f).items()}
     except Exception as e:
         raise ValueError(f"could not parse metadata file: {e}")
+
+
+def parse_metadata_args(args: Iterable[str]) -> Dict[str, str]:
+    """\
+    `KEY=VALUE` pairs as given to `--meta`; a later value for a key wins
+    """
+    ret: Dict[str, str] = {}
+    for arg in args:
+        key, sep, value = arg.partition("=")
+        key = key.strip()
+        if not sep or not key:
+            raise ValueError(f"expected KEY=VALUE, got: {arg!r}")
+        ret = merge_metadata(ret, {key: value})
+    return ret
+
+
+def merge_metadata(base: Dict[str, str], overrides: Dict[str, str]) -> Dict[str, str]:
+    """\
+    `overrides` over `base`, matching keys ignoring case like the server
+    matches them to the project's metadata fields
+    """
+    overridden = {key.lower() for key in overrides}
+    merged = {key: value for key, value in base.items() if key.lower() not in overridden}
+    merged.update(overrides)
+    return merged
+
+
+_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def parse_time_bound(value: str, *, end: bool) -> datetime.datetime:
+    """\
+    a date (`2024-03-14`) or an ISO 8601 time as the bound of a time range
+
+    a date covers the whole UTC day, so as an `end` it is the last instant of
+    that day; a time without an offset is read as UTC
+    """
+    text = value.strip()
+    try:
+        if _DATE_ONLY.fullmatch(text):
+            day = datetime.date.fromisoformat(text)
+            return datetime.datetime.combine(
+                day, datetime.time.max if end else datetime.time.min, tzinfo=datetime.timezone.utc
+            )
+        moment = dateutil.parser.isoparse(text)
+    except ValueError as e:
+        raise ValueError(f"not a date (YYYY-MM-DD) or ISO 8601 time: {value!r}") from e
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=datetime.timezone.utc)
+    return moment
 
 
 MINUTES_PER_HOUR = 60

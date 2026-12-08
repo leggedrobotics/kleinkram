@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return */
 import { UserDto } from '@api-dto/user/user.dto';
 import { FileOrigin, FileState, FileType } from '@kleinkram/shared';
 import { IsStrictBoolean } from '@kleinkram/validation';
@@ -12,6 +13,7 @@ import {
     IsString,
     ValidateNested,
 } from 'class-validator';
+import { durationSeconds } from './date-values';
 
 @Expose()
 export class FileVersionDto {
@@ -72,7 +74,12 @@ export class FileVersionDto {
     @Expose()
     origin?: FileOrigin | null;
 
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Deprecated: the recording start where it is known, the upload ' +
+            'time otherwise.',
+        deprecated: true,
+    })
     @IsDate()
     @Expose()
     date!: Date;
@@ -88,6 +95,23 @@ export class FileVersionDto {
     @IsOptional()
     @Expose()
     recordingEndDate?: Date | null;
+
+    @ApiPropertyOptional({
+        nullable: true,
+        description:
+            'Length of the recording in seconds, also for recordings in ' +
+            'simulation time, which have no dates',
+    })
+    @IsNumber()
+    @IsOptional()
+    @Expose()
+    @Transform(
+        ({ value, obj }) =>
+            obj.recordingDurationSeconds ??
+            value ??
+            durationSeconds(obj.recordingStartDate, obj.recordingEndDate),
+    )
+    durationSeconds?: number | null;
 
     @ApiProperty()
     @IsDate()
