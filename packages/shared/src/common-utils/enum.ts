@@ -89,6 +89,30 @@ export enum AccessGroupType {
     PUBLIC = 'PUBLIC',
 }
 
+/** Instance-wide changes made by an admin, recorded in the audit log. */
+export enum SystemEventType {
+    /** An instance-wide setting changed; details hold the key and both values. */
+    SETTING_CHANGED = 'SETTING_CHANGED',
+    /** An admin started a maintenance job; details hold the job. */
+    MAINTENANCE_STARTED = 'MAINTENANCE_STARTED',
+}
+
+/** The part of Kleinkram an audit log entry belongs to. */
+export enum AuditArea {
+    FILE = 'file',
+    ACCESS = 'access',
+    SYSTEM = 'system',
+}
+
+/** The maintenance jobs an admin can start from the System page. */
+export enum MaintenanceJob {
+    RESET_STORAGE_TAGS = 'RESET_STORAGE_TAGS',
+    RECOMPUTE_FILE_SIZES = 'RECOMPUTE_FILE_SIZES',
+    RECALCULATE_HASHES = 'RECALCULATE_HASHES',
+    REEXTRACT_TOPICS = 'REEXTRACT_TOPICS',
+    BACKFILL_RECORDING_TIMES = 'BACKFILL_RECORDING_TIMES',
+}
+
 export enum AccessGroupEventType {
     CREATE_GROUP = 'CREATE_GROUP',
     ADD_USER = 'ADD_USER',

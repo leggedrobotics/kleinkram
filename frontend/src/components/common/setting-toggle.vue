@@ -10,6 +10,7 @@
             v-model="model"
             :name="name"
             :aria-label="label"
+            :disable="disable"
             color="button-primary"
             dense
         />
@@ -17,7 +18,7 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{ label: string; name: string }>();
+defineProps<{ label: string; name: string; disable?: boolean }>();
 const model = defineModel<boolean>({ required: true });
 </script>
 

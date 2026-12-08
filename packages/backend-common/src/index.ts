@@ -83,6 +83,7 @@ import { MissionEntity } from './entities/mission/mission.entity';
 import { ProjectReadmeEntity } from './entities/project/project-readme.entity';
 import { ProjectStarEntity } from './entities/project/project-star.entity';
 import { ProjectEntity } from './entities/project/project.entity';
+import { SystemEventEntity } from './entities/system/system-event.entity';
 import { SystemSettingEntity } from './entities/system/system-setting.entity';
 import { TopicEntity } from './entities/topic/topic.entity';
 import { UserEntity } from './entities/user/user.entity';
@@ -115,6 +116,7 @@ export const ALL_ENTITIES = [
     ProjectStarEntity,
     MetadataTypeEntity,
     SessionEntity,
+    SystemEventEntity,
     SystemSettingEntity,
     TopicEntity,
     UploadEntity,
