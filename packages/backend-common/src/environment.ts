@@ -175,6 +175,18 @@ export default {
         return asOptionalString('S3_FILER_ENDPOINT');
     },
 
+    /**
+     * Size in MiB at which SeaweedFS stops writing to a volume
+     * (`-master.volumeSizeLimitMB`). The master reports it in no metric, so
+     * the storage capacity needs it from here. Defaults to SeaweedFS's 30720.
+     */
+    get SEAWEEDFS_VOLUME_SIZE_LIMIT_MB(): number {
+        if (asOptionalString('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB') === undefined) {
+            return 30_720;
+        }
+        return asNumber('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB');
+    },
+
     get GOOGLE_CLIENT_ID(): string | undefined {
         return asOptionalString('GOOGLE_CLIENT_ID');
     },
