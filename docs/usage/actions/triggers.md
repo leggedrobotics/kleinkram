@@ -143,7 +143,8 @@ version can be read, it becomes current. The corrupted version stays in the **Ve
 [**Keep forever**](../files/files.md#file-versions), so the original recording is never deleted automatically. Delete
 it by hand once you no longer need it.
 
-- The recovery is on by default. Turn it off with **Recover corrupted MCAP files** when creating or editing a project.
+- The recovery is on by default. Turn it off with **Recover corrupted MCAP files** on the **Settings** tab when creating or
+  editing a project.
 - It runs with the access rights of whoever created the project, or of whoever turned the setting on.
 - Only the current version of a file starts it, and versions an action uploaded never do, so a recovery that produces
   another broken file does not run again by itself.

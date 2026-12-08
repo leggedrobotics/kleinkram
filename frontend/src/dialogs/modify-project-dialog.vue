@@ -3,88 +3,109 @@
         ref="dialogRef"
         v-model:error="errorMessage"
         :busy="saving"
+        fixed-height
         :dirty="dirty"
         :submit-disabled="saving"
         @submit="saveProject"
     >
         <template #title>Edit Project</template>
 
+        <template #tabs>
+            <q-tabs
+                v-model="tab"
+                dense
+                align="left"
+                :breakpoint="0"
+                active-color="button-primary"
+                indicator-color="button-primary"
+            >
+                <q-tab name="details" label="Details" />
+                <q-tab name="settings" label="Settings" />
+            </q-tabs>
+        </template>
+
         <template #content>
-            <q-form v-if="project" ref="formReference" greedy @submit.prevent>
-                <label :for="nameId">
-                    Name<span class="text-error">*</span>
-                </label>
-                <NameField
-                    :id="nameId"
-                    v-model="projectName"
-                    label="Project name"
-                    autofocus
-                    :accepted="project.name"
-                    :server-error="serverNameError"
-                    @edit="clearServerNameError"
-                />
-
-                <label :for="descriptionId">
-                    Description<span class="text-error">*</span>
-                </label>
-                <q-input
-                    v-model="projectDescription"
-                    :for="descriptionId"
-                    name="projectDescription"
-                    type="textarea"
-                    outlined
-                    dense
-                    no-error-icon
-                    lazy-rules
-                    color="button-primary"
-                    :rules="[required('Project description')]"
-                />
-
-                <q-toggle
-                    v-model="autoConvert"
-                    name="autoConvert"
-                    label="Auto-convert to mcap"
-                    color="button-primary"
-                    dense
-                />
-                <p class="text-secondary q-mt-sm q-mb-none">
-                    Auto-convert has
-                    <a
-                        href="https://github.com/leggedrobotics/kleinkram/issues/1250"
-                        target="_blank"
-                        rel="noopener"
-                        >known limitations</a
-                    >.
-                </p>
-
-                <q-toggle
-                    v-model="foxglovePreviewEnabled"
-                    name="foxglovePreviewEnabled"
-                    label="Show the Preview tab in missions"
-                    color="button-primary"
-                    dense
-                    class="q-mt-md"
-                />
-                <p
-                    v-if="systemSettings?.foxglovePreviewEnabled === false"
-                    class="text-secondary q-mt-sm q-mb-none"
+            <div v-if="project" class="dialog-tab-panels">
+                <div
+                    role="tabpanel"
+                    class="dialog-tab-panel"
+                    :class="{ 'dialog-tab-panel--active': tab === 'details' }"
+                    :inert="tab !== 'details'"
                 >
-                    Turned off for the whole instance by an admin.
-                </p>
+                    <q-form ref="formReference" greedy @submit.prevent>
+                        <label :for="nameId">
+                            Name<span class="text-error">*</span>
+                        </label>
+                        <NameField
+                            :id="nameId"
+                            v-model="projectName"
+                            label="Project name"
+                            autofocus
+                            :accepted="project.name"
+                            :server-error="serverNameError"
+                            @edit="clearServerNameError"
+                        />
 
-                <q-toggle
-                    v-model="autoRecoverMcap"
-                    name="autoRecoverMcap"
-                    label="Recover corrupted MCAP files"
-                    color="button-primary"
-                    dense
-                    class="q-mt-md"
-                />
-                <p class="text-secondary q-mt-sm q-mb-none">
-                    Runs mcap recover on MCAP files that fail to read and
-                    uploads the result as a new version.
-                </p>
-            </q-form>
+                        <label :for="descriptionId">
+                            Description<span class="text-error">*</span>
+                        </label>
+                        <q-input
+                            v-model="projectDescription"
+                            :for="descriptionId"
+                            name="projectDescription"
+                            type="textarea"
+                            outlined
+                            dense
+                            no-error-icon
+                            lazy-rules
+                            color="button-primary"
+                            :rules="[required('Project description')]"
+                        />
+                    </q-form>
+                </div>
+
+                <div
+                    role="tabpanel"
+                    class="dialog-tab-panel"
+                    :class="{ 'dialog-tab-panel--active': tab === 'settings' }"
+                    :inert="tab !== 'settings'"
+                >
+                    <setting-toggle
+                        v-model="autoConvert"
+                        name="autoConvert"
+                        label="Auto-convert to MCAP"
+                    >
+                        Auto-convert has
+                        <a
+                            href="https://github.com/leggedrobotics/kleinkram/issues/1250"
+                            target="_blank"
+                            rel="noopener"
+                            >known limitations</a
+                        >.
+                    </setting-toggle>
+                    <setting-toggle
+                        v-model="foxglovePreviewEnabled"
+                        name="foxglovePreviewEnabled"
+                        label="Show the Preview tab in missions"
+                    >
+                        <template
+                            v-if="
+                                systemSettings?.foxglovePreviewEnabled === false
+                            "
+                        >
+                            Turned off for the whole instance by an admin.
+                        </template>
+                    </setting-toggle>
+                    <setting-toggle
+                        v-model="autoRecoverMcap"
+                        name="autoRecoverMcap"
+                        label="Recover corrupted MCAP files"
+                    >
+                        Runs mcap recover on MCAP files that fail to read and
+                        uploads the result as a new version.
+                    </setting-toggle>
+                </div>
+            </div>
             <q-spinner v-else />
         </template>
 
@@ -105,6 +126,7 @@
 import type { ProjectWithRequiredMetadataTypesDto } from '@kleinkram/api-dto/types/project/project-with-required-metadata-types.dto';
 import { useQueryClient } from '@tanstack/vue-query';
 import NameField from 'components/common/name-field.vue';
+import SettingToggle from 'components/common/setting-toggle.vue';
 import { Notify, QForm, useDialogPluginComponent } from 'quasar';
 import { useSystemSettings } from 'src/composables/use-foxglove-preview';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
@@ -117,7 +139,7 @@ import {
 } from 'src/services/error-handling';
 import { required } from 'src/services/form-rules';
 import { updateProject } from 'src/services/mutations/project';
-import { computed, ref, useId, watch } from 'vue';
+import { computed, nextTick, ref, useId, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
@@ -174,10 +196,20 @@ const dirty = computed(
 );
 
 const formReference = ref<QForm>();
+const tab = ref('details');
+
+/** Validates the details; shows them with the first invalid field focused */
+async function validateDetails(): Promise<boolean> {
+    if (await formReference.value?.validate(false)) return true;
+    tab.value = 'details';
+    await nextTick();
+    await formReference.value?.validate(true);
+    return false;
+}
 
 async function saveProject(): Promise<void> {
     if (!project.value || saving.value) return;
-    if (!(await formReference.value?.validate(true))) return;
+    if (!(await validateDetails())) return;
     // nothing changed: nothing to save
     if (!dirty.value) {
         onDialogOK();
@@ -199,6 +231,7 @@ async function saveProject(): Promise<void> {
         if (isNameError(error)) {
             // e.g. the name is already taken: shown on the name field
             serverNameError.value = getErrorMessage(error);
+            tab.value = 'details';
             focusField(nameId);
         } else {
             errorMessage.value = getDialogErrorMessage(error);

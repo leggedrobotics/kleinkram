@@ -279,15 +279,11 @@
                         >
                             <q-menu auto-close>
                                 <q-list>
-                                    <q-item
-                                        v-ripple
-                                        clickable
+                                    <menu-item
+                                        icon="sym_o_folder_open"
+                                        label="Open"
                                         @click="() => openMission(props.row)"
-                                    >
-                                        <q-item-section>
-                                            View Files
-                                        </q-item-section>
-                                    </q-item>
+                                    />
                                     <copy-menu-items
                                         :name="props.row.name"
                                         :uuid="props.row.uuid"
@@ -296,41 +292,39 @@
                                         v-if="!isReadOnlyPublicView"
                                         :mission="props.row"
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Edit Mission
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_edit"
+                                            label="Edit"
+                                        />
                                     </EditMissionDialogOpener>
                                     <MissionMetadataOpener
                                         v-if="!isReadOnlyPublicView"
                                         :mission="props.row"
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Edit Metadata
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_sell"
+                                            label="Edit metadata"
+                                        />
                                     </MissionMetadataOpener>
                                     <MoveMissionDialogOpener
                                         v-if="!isReadOnlyPublicView"
                                         :mission="props.row"
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Move
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_move_down"
+                                            label="Move"
+                                        />
                                     </MoveMissionDialogOpener>
+                                    <q-separator />
                                     <DeleteMissionDialogOpener
                                         v-if="!isReadOnlyPublicView"
                                         :mission="props.row"
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
+                                        />
                                     </DeleteMissionDialogOpener>
                                 </q-list>
                             </q-menu>
@@ -355,13 +349,11 @@
                 >
                     <q-menu auto-close>
                         <q-list>
-                            <q-item
-                                v-ripple
-                                clickable
+                            <menu-item
+                                icon="sym_o_folder_open"
+                                label="Open"
                                 @click="() => openMission(props.row)"
-                            >
-                                <q-item-section>View Files</q-item-section>
-                            </q-item>
+                            />
                             <copy-menu-items
                                 :name="props.row.name"
                                 :uuid="props.row.uuid"
@@ -370,37 +362,36 @@
                                 v-if="!isReadOnlyPublicView"
                                 :mission="props.row"
                             >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>
-                                        Edit Mission
-                                    </q-item-section>
-                                </q-item>
+                                <menu-item icon="sym_o_edit" label="Edit" />
                             </EditMissionDialogOpener>
                             <MissionMetadataOpener
                                 v-if="!isReadOnlyPublicView"
                                 :mission="props.row"
                             >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>
-                                        Edit Metadata
-                                    </q-item-section>
-                                </q-item>
+                                <menu-item
+                                    icon="sym_o_sell"
+                                    label="Edit metadata"
+                                />
                             </MissionMetadataOpener>
                             <MoveMissionDialogOpener
                                 v-if="!isReadOnlyPublicView"
                                 :mission="props.row"
                             >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Move</q-item-section>
-                                </q-item>
+                                <menu-item
+                                    icon="sym_o_move_down"
+                                    label="Move"
+                                />
                             </MoveMissionDialogOpener>
+                            <q-separator />
                             <DeleteMissionDialogOpener
                                 v-if="!isReadOnlyPublicView"
                                 :mission="props.row"
                             >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Delete</q-item-section>
-                                </q-item>
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
                             </DeleteMissionDialogOpener>
                         </q-list>
                     </q-menu>
@@ -422,6 +413,7 @@ import AppTable from 'components/common/app-table.vue';
 import AppTimestampRange from 'components/common/app-timestamp-range.vue';
 import AppTimestamp from 'components/common/app-timestamp.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';

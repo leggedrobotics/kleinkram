@@ -21,6 +21,7 @@
                     </span>
                 </div>
                 <q-btn
+                    aria-label="Copy command"
                     icon="sym_o_content_copy"
                     flat
                     style="padding: 3px; color: #0f62fe; rotate: 180deg"

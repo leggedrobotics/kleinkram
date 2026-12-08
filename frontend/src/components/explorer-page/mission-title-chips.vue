@@ -1,7 +1,7 @@
 <template>
     <div class="q-shrink row no-wrap items-center" style="gap: 8px">
         <q-btn
-            v-if="mission.metadata"
+            v-if="metadataFieldCount > 0"
             unelevated
             no-caps
             dense
@@ -18,7 +18,10 @@
         >
             <span class="text-center col items-center justify-center row">
                 <q-icon name="sym_o_sell" size="14px" class="q-mr-xs" />
-                <span>{{ mission.metadata.length }} metadata attributes</span>
+                <span>
+                    {{ mission.metadata.length }} of
+                    {{ metadataFieldCount }} metadata fields
+                </span>
             </span>
         </q-btn>
         <my-access-chip
@@ -33,7 +36,11 @@ import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dt
 import MyAccessChip from 'components/my-access/my-access-chip.vue';
 
 /** The chips next to a mission's name: its metadata and the viewer's access */
-defineProps<{ mission: FlatMissionDto }>();
+defineProps<{
+    mission: FlatMissionDto;
+    /** Fields defined by the project; without any there is nothing to show */
+    metadataFieldCount: number;
+}>();
 
 const emit = defineEmits<(event: 'open-metadata') => void>();
 

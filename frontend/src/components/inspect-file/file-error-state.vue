@@ -33,53 +33,6 @@
                     </div>
                     <pre class="file-error-state__cause">{{ cause }}</pre>
                 </div>
-
-                <div
-                    v-if="showRecovery"
-                    class="file-error-state__recovery q-mt-md"
-                >
-                    <p class="text-body2 text-grey-8 q-mb-sm">
-                        Kleinkram can run <code>mcap recover</code> on this
-                        recording and upload the messages that are still
-                        readable as a new version of this file. The corrupted
-                        version is kept forever in the version history.
-                    </p>
-                    <div class="row items-center q-gutter-sm">
-                        <!--
-                            Stays available after a run has been started: a
-                            recovery that failed is exactly when you want to
-                            try again.
-                        -->
-                        <q-btn
-                            unelevated
-                            no-caps
-                            color="primary"
-                            icon="sym_o_healing"
-                            :label="
-                                hasRecoveryAction
-                                    ? 'Recover again'
-                                    : 'Try to recover'
-                            "
-                            :loading="recovering"
-                            @click="recoverFile"
-                        >
-                            <template #loading>
-                                <q-spinner-hourglass class="on-left" />
-                                Starting...
-                            </template>
-                        </q-btn>
-                        <q-btn
-                            v-if="hasRecoveryAction"
-                            flat
-                            dense
-                            no-caps
-                            color="primary"
-                            icon-right="sym_o_open_in_new"
-                            label="View recovery run"
-                            :to="actionLink"
-                        />
-                    </div>
-                </div>
             </div>
         </div>
     </section>
@@ -87,11 +40,8 @@
 
 <script setup lang="ts">
 import type { FileDto } from '@kleinkram/api-dto/types/file/file.dto';
-import { FileEventType, FileState } from '@kleinkram/shared';
-import { useQuasar } from 'quasar';
-import { recoverMcapFile } from 'src/services/mutations/file';
-import { getFileEvents } from 'src/services/queries/file';
-import { computed, onMounted, ref } from 'vue';
+import { FileState } from '@kleinkram/shared';
+import { computed } from 'vue';
 
 interface ErrorPresentation {
     tone: 'negative' | 'warning' | 'neutral';
@@ -103,10 +53,6 @@ interface ErrorPresentation {
 const properties = defineProps<{
     file: FileDto;
 }>();
-
-const $q = useQuasar();
-const recovering = ref(false);
-const recoveryActionUuid = ref<string | undefined>(undefined);
 
 const fileExtension = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -165,64 +111,6 @@ const state = computed<ErrorPresentation>(() => {
 const cause = computed(() =>
     state.value.tone === 'neutral' ? undefined : properties.file.stateComment,
 );
-
-const showRecovery = computed(
-    () =>
-        properties.file.state === FileState.CORRUPTED &&
-        fileExtension.value === 'mcap',
-);
-
-const hasRecoveryAction = computed(
-    () => recoveryActionUuid.value !== undefined,
-);
-
-const actionLink = computed(() => ({
-    name: 'AnalysisDetailsPage',
-    params: { id: recoveryActionUuid.value },
-}));
-
-onMounted(async () => {
-    if (properties.file.state !== FileState.CORRUPTED) return;
-
-    try {
-        const events = await getFileEvents(properties.file.uuid);
-        const recoveryEvent = events.data.find(
-            (fileEvent) =>
-                fileEvent.type === FileEventType.RECOVERY_TRIGGERED &&
-                fileEvent.action !== undefined,
-        );
-        recoveryActionUuid.value = recoveryEvent?.action?.uuid;
-    } catch {
-        // A missing history only costs us the link to the running recovery.
-    }
-});
-
-const recoverFile = async (): Promise<void> => {
-    recovering.value = true;
-    try {
-        const result = await recoverMcapFile(properties.file.uuid);
-        recoveryActionUuid.value = result.actionUUID;
-        $q.notify({
-            message: 'Recovery started for this file',
-            color: 'positive',
-            icon: 'sym_o_healing',
-            position: 'bottom',
-            timeout: 3000,
-        });
-    } catch (error_: unknown) {
-        const error = error_ as { response?: { data?: { message?: string } } };
-        $q.notify({
-            message:
-                error.response?.data?.message ?? 'Could not start recovery',
-            color: 'negative',
-            icon: 'sym_o_warning',
-            position: 'bottom',
-            timeout: 3000,
-        });
-    } finally {
-        recovering.value = false;
-    }
-};
 </script>
 
 <style scoped>
@@ -275,13 +163,6 @@ const recoverFile = async (): Promise<void> => {
     overflow-x: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-}
-
-.file-error-state__recovery code {
-    padding: 1px 5px;
-    border-radius: 3px;
-    background-color: rgba(0, 0, 0, 0.06);
-    font-size: 0.9em;
 }
 
 @media (max-width: 599px) {

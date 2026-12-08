@@ -329,7 +329,8 @@
 
         <!-- Fallback / Unsupported / Error -->
         <div v-else-if="!displayTopics && !isLoading">
-            <FileErrorState :file="file" />
+            <CorruptedMcapState v-if="isCorruptedMcap" :file="file" />
+            <FileErrorState v-else :file="file" />
         </div>
 
         <div
@@ -436,6 +437,7 @@ import type { TumPreview } from 'src/services/tum-preview';
 import { fetchTumPreview } from 'src/services/tum-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import AuditLog from './audit-log.vue';
+import CorruptedMcapState from './corrupted-mcap-state.vue';
 import FileAttachments from './file-attachments.vue';
 import FileErrorState from './file-error-state.vue';
 import FileHeader from './file-header.vue';
@@ -598,6 +600,11 @@ const loadedFileUuid = ref<string | undefined>(undefined);
 const fileExtension = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     () => file.value?.filename?.split('.').pop()?.toLowerCase() ?? '',
+);
+const isCorruptedMcap = computed(
+    () =>
+        file.value?.state === FileState.CORRUPTED &&
+        fileExtension.value === 'mcap',
 );
 const isYaml = computed(
     () =>

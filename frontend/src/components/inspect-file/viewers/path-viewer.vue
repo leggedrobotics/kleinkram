@@ -29,6 +29,7 @@
                         Frame: {{ frameId }}
                     </q-badge>
                     <q-btn
+                        aria-label="Copy JSON"
                         icon="sym_o_content_copy"
                         flat
                         round
@@ -48,6 +49,7 @@
                 class="row items-center q-mb-md q-gutter-x-md"
             >
                 <q-btn
+                    :aria-label="isPlaying ? 'Pause' : 'Play'"
                     :icon="isPlaying ? 'sym_o_pause' : 'sym_o_play_arrow'"
                     flat
                     round

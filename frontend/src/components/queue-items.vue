@@ -302,6 +302,7 @@
         <template #body-cell-action="props">
             <q-td :props="props">
                 <q-btn
+                    aria-label="Upload actions"
                     flat
                     round
                     dense

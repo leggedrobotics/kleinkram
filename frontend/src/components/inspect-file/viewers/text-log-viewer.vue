@@ -53,6 +53,7 @@
                         left-label
                     />
                     <q-btn
+                        aria-label="Copy shown lines"
                         icon="sym_o_content_copy"
                         flat
                         round

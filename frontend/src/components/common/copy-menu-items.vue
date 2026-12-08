@@ -1,14 +1,12 @@
 <template>
-    <q-item v-ripple clickable @click="copyName">
-        <q-item-section>Copy name</q-item-section>
-    </q-item>
-    <q-item v-ripple clickable @click="copyUuid">
-        <q-item-section>Copy UUID</q-item-section>
-    </q-item>
+    <q-separator />
+    <menu-item icon="sym_o_content_copy" label="Copy name" @click="copyName" />
+    <menu-item icon="sym_o_fingerprint" label="Copy UUID" @click="copyUuid" />
     <q-separator />
 </template>
 
 <script setup lang="ts">
+import MenuItem from 'components/common/menu-item.vue';
 import { copyToClipboard, Notify } from 'quasar';
 
 const properties = defineProps<{ name: string; uuid: string }>();

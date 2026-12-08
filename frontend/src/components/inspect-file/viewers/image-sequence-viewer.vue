@@ -97,6 +97,7 @@
                     >
                 </q-btn>
                 <q-btn
+                    aria-label="Previous frame"
                     flat
                     dense
                     round
@@ -108,6 +109,7 @@
                     <q-tooltip>Previous frame (←)</q-tooltip>
                 </q-btn>
                 <q-btn
+                    aria-label="Next frame"
                     flat
                     dense
                     round

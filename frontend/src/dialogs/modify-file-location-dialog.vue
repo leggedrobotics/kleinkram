@@ -248,6 +248,7 @@
                     <div class="row no-wrap items-start">
                         <code class="col cli-hint__code">{{ cliCommand }}</code>
                         <q-btn
+                            aria-label="Copy command"
                             flat
                             dense
                             size="sm"

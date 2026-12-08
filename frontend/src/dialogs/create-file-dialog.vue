@@ -11,6 +11,8 @@
                 ref="createFileReference"
                 v-model:ready="ready"
                 v-model:has-files="hasFiles"
+                v-model:upload-label="uploadLabel"
+                v-model:blocked-reason="blockedReason"
                 :mission="mission"
                 :uploads="uploads"
                 :disable-scope="!!mission"
@@ -18,20 +20,19 @@
             />
         </template>
 
+        <template v-if="blockedReason" #footer-start>
+            <span class="upload-blocked-reason">{{ blockedReason }}</span>
+        </template>
+
         <template #actions>
-            <span class="disabled-reason">
-                <q-btn
-                    no-caps
-                    flat
-                    label="Upload"
-                    class="bg-button-primary"
-                    :disable="!ready || clockBlocksUpload"
-                    @click="createFileAction"
-                />
-                <q-tooltip v-if="!ready"
-                    >Choose a mission and valid files</q-tooltip
-                >
-            </span>
+            <q-btn
+                no-caps
+                flat
+                :label="uploadLabel"
+                class="bg-button-primary"
+                :disable="!ready || clockBlocksUpload"
+                @click="createFileAction"
+            />
         </template>
     </base-dialog>
 </template>
@@ -61,6 +62,9 @@ const clockBlocksUpload = computed(
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
+const uploadLabel = ref('Upload');
+const blockedReason = ref('');
+
 defineProps<{
     mission?: FlatMissionDto;
     uploads: Ref<FileUploadDto[]>;
@@ -77,3 +81,9 @@ const createFileAction = (): void => {
     onDialogOK();
 };
 </script>
+
+<style scoped>
+.upload-blocked-reason {
+    color: #525252;
+}
+</style>

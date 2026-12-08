@@ -112,7 +112,7 @@ created. The primary group is used to assign access rights to a single user.
 
 ## Public Projects
 
-A project can be made public under **Manage Access → General access** by switching from _Restricted_ to
+A project can be made public under **Manage access → General access** by switching from _Restricted_ to
 _All Kleinkram users_. Every user who can log in, including users who sign up later, then gets <Read/> on the
 project and can find, view and download it without being added to a group. Public projects are marked with a
 _Public_ badge and can be listed with the _Public Projects_ filter of the project list.

@@ -25,6 +25,11 @@
                         class="mode-toggle"
                     />
                     <q-btn
+                        :aria-label="
+                            theme === 'light'
+                                ? 'Dark background'
+                                : 'Light background'
+                        "
                         :icon="
                             theme === 'light'
                                 ? 'sym_o_dark_mode'
@@ -43,6 +48,7 @@
                         </q-tooltip>
                     </q-btn>
                     <q-btn
+                        aria-label="Reset view"
                         icon="sym_o_restart_alt"
                         flat
                         round
@@ -54,6 +60,7 @@
                         <q-tooltip>Reset view</q-tooltip>
                     </q-btn>
                     <q-btn
+                        aria-label="Copy metadata"
                         icon="sym_o_content_copy"
                         flat
                         round
@@ -114,6 +121,7 @@
 
                 <div class="zoom-buttons column q-gutter-y-xs">
                     <q-btn
+                        aria-label="Zoom in"
                         unelevated
                         dense
                         size="sm"
@@ -122,6 +130,7 @@
                         @click="zoomIn"
                     />
                     <q-btn
+                        aria-label="Zoom out"
                         unelevated
                         dense
                         size="sm"
@@ -134,6 +143,7 @@
 
             <div class="row items-center no-wrap q-mt-sm q-gutter-x-sm">
                 <q-btn
+                    aria-label="Previous scan"
                     round
                     flat
                     dense
@@ -143,6 +153,7 @@
                     @click="previousScan"
                 />
                 <q-btn
+                    aria-label="Next scan"
                     round
                     flat
                     dense

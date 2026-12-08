@@ -153,6 +153,7 @@
         <template #body-cell-action="props">
             <q-td :props="props">
                 <q-btn
+                    aria-label="File actions"
                     flat
                     round
                     dense
@@ -164,18 +165,14 @@
                 >
                     <q-menu auto-close>
                         <q-list>
-                            <edit-file-dialog-opener :file="props.row">
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Edit File</q-item-section>
-                                </q-item>
-                            </edit-file-dialog-opener>
-                            <q-item
-                                v-ripple
-                                clickable
+                            <menu-item
+                                icon="sym_o_open_in_new"
+                                label="Open"
                                 @click="() => openFile(props.row)"
-                            >
-                                <q-item-section>View File</q-item-section>
-                            </q-item>
+                            />
+                            <edit-file-dialog-opener :file="props.row">
+                                <menu-item icon="sym_o_edit" label="Edit" />
+                            </edit-file-dialog-opener>
                             <copy-menu-items
                                 :name="props.row.filename"
                                 :uuid="props.row.uuid"
@@ -184,9 +181,11 @@
                                 v-if="props.row"
                                 :file="props.row"
                             >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Delete File</q-item-section>
-                                </q-item>
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
                             </DeleteFileDialogOpener>
                         </q-list>
                     </q-menu>
@@ -239,24 +238,19 @@
                             >
                                 <q-menu auto-close>
                                     <q-list>
+                                        <menu-item
+                                            icon="sym_o_open_in_new"
+                                            label="Open"
+                                            @click="() => openFile(props.row)"
+                                        />
                                         <edit-file-dialog-opener
                                             :file="props.row"
                                         >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Edit File
-                                                </q-item-section>
-                                            </q-item>
+                                            <menu-item
+                                                icon="sym_o_edit"
+                                                label="Edit"
+                                            />
                                         </edit-file-dialog-opener>
-                                        <q-item
-                                            v-ripple
-                                            clickable
-                                            @click="() => openFile(props.row)"
-                                        >
-                                            <q-item-section>
-                                                View File
-                                            </q-item-section>
-                                        </q-item>
                                         <copy-menu-items
                                             :name="props.row.filename"
                                             :uuid="props.row.uuid"
@@ -264,11 +258,11 @@
                                         <DeleteFileDialogOpener
                                             :file="props.row"
                                         >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Delete File
-                                                </q-item-section>
-                                            </q-item>
+                                            <menu-item
+                                                icon="sym_o_delete"
+                                                label="Delete"
+                                                negative
+                                            />
                                         </DeleteFileDialogOpener>
                                     </q-list>
                                 </q-menu>
@@ -331,6 +325,7 @@ import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-ope
 import AppTable from 'components/common/app-table.vue';
 import AppTimestamp from 'components/common/app-timestamp.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import TableEmptyState from 'components/common/table-empty-state.vue';

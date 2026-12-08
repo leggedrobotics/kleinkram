@@ -6,8 +6,9 @@
         color="grey-8"
         target="_blank"
         icon="sym_o_help"
+        aria-label="Documentation"
     >
-        <q-tooltip> Support</q-tooltip>
+        <q-tooltip>Documentation</q-tooltip>
     </q-btn>
 </template>
 <script setup lang="ts">

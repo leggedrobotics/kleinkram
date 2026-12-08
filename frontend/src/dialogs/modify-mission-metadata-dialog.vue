@@ -4,12 +4,18 @@
         v-model:error="errorMessage"
         :busy="isPending"
         :dirty="dirty"
-        :submit-disabled="isPending"
+        :submit-disabled="isPending || !hasFields"
+        :cancel-label="hasFields ? 'Cancel' : 'Close'"
         @submit="saveMetadata"
     >
         <template #title>Edit Metadata</template>
         <template #content>
-            <q-form ref="formReference" greedy @submit.prevent>
+            <NoMetadataFields
+                v-if="project && !hasFields && mission"
+                :project-uuid="mission.project.uuid"
+                @configure="onDialogOK"
+            />
+            <q-form v-else ref="formReference" greedy @submit.prevent>
                 <select-mission-metadata
                     v-if="mission?.project?.uuid"
                     v-model:server-errors="serverErrors"
@@ -21,6 +27,7 @@
         </template>
         <template #actions>
             <q-btn
+                v-if="hasFields"
                 flat
                 no-caps
                 class="bg-button-primary"
@@ -35,9 +42,11 @@
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
+import NoMetadataFields from 'components/no-metadata-fields.vue';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
 import { Notify, QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
+import { useProjectQuery } from 'src/hooks/query-hooks';
 import {
     getDialogErrorMessage,
     getFieldErrors,
@@ -53,6 +62,14 @@ const properties = defineProps<{
 }>();
 
 const queryClient = useQueryClient();
+
+const { data: project } = useProjectQuery(
+    computed(() => properties.mission?.project.uuid),
+);
+// while the project loads, the form is shown as before
+const hasFields = computed(
+    () => !project.value || project.value.metadataTypes.length > 0,
+);
 
 const metadataValues: Ref<Record<string, string>> = ref({});
 const initialValues = ref('');

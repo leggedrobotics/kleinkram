@@ -56,8 +56,10 @@ Names of projects, missions, files, access groups, action templates and triggers
 | Action template | 3 to 100 characters                       | the instance  |
 | Trigger         | 3 to 100 characters                       | its mission   |
 
-The extension of a file must be one of the [supported file types](./files/files.md), in lowercase. The web interface
-lowercases the extension for you, and `klein upload --fix-filenames` turns any file name into a valid one.
+The extension of a file must be one of the [supported file types](./files/files.md), in lowercase. The upload dialog of
+the web interface lowercases the extension for you and offers a valid name for any other file name that breaks the rules
+(**Rename to …**, or **Fix all** for several files); it uploads only the files whose names are valid.
+`klein upload --fix-filenames` turns any file name into a valid one.
 
 Valid names:
 

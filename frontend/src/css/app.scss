@@ -569,3 +569,10 @@ body.kk-col-resizing * {
 .base-dialog__content .field-group + label {
     margin-top: 24px;
 }
+
+/* menu items behind a permission check may be missing; no divider is left dangling */
+.q-menu .q-list > .q-separator:first-child,
+.q-menu .q-list > .q-separator + .q-separator,
+.q-menu .q-list > .q-separator:not(:has(~ :not(.q-separator))) {
+    display: none;
+}

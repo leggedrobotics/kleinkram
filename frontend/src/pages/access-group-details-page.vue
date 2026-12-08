@@ -339,6 +339,7 @@
                 <template #body-cell-project-action="props">
                     <q-td :props="props">
                         <q-btn
+                            aria-label="Member actions"
                             flat
                             round
                             dense
@@ -727,6 +728,7 @@
                 <template #body-cell-actions="props">
                     <q-td :props="props">
                         <q-btn
+                            aria-label="Member actions"
                             flat
                             round
                             dense

@@ -14,6 +14,7 @@ export const createProject = async (
     )[],
     removedDefaultGroups: string[],
     autoRecoverMcap = true,
+    foxglovePreviewEnabled = true,
 ) => {
     const response = await axios.post('/projects', {
         name,
@@ -27,6 +28,7 @@ export const createProject = async (
         accessGroups,
         removedDefaultGroups,
         autoRecoverMcap,
+        foxglovePreviewEnabled,
     });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return response.data;

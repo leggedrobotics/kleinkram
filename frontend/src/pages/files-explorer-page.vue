@@ -18,6 +18,7 @@
             <template v-if="mission && !isPhone" #titleAppend>
                 <mission-title-chips
                     :mission="mission"
+                    :metadata-field-count="metadataFieldCount"
                     @open-metadata="openMetadataDrawer"
                 />
             </template>
@@ -26,6 +27,7 @@
                     v-if="isPhone"
                     class="q-mb-md"
                     :mission="mission"
+                    :metadata-field-count="metadataFieldCount"
                     @open-metadata="openMetadataDrawer"
                 />
                 <mission-header-facts :mission="mission" />
@@ -46,6 +48,7 @@
                     </q-btn>
 
                     <q-btn
+                        aria-label="Mission actions"
                         icon="sym_o_more_vert"
                         class="button-border"
                         flat
@@ -69,9 +72,7 @@
                                         <q-item-section avatar>
                                             <q-icon name="sym_o_move_down" />
                                         </q-item-section>
-                                        <q-item-section>
-                                            Move Mission
-                                        </q-item-section>
+                                        <q-item-section> Move </q-item-section>
                                     </q-item>
                                 </MoveMissionDialogOpener>
 
@@ -81,7 +82,7 @@
                                     </q-item-section>
                                     <q-item-section>
                                         <q-item-section>
-                                            Manage Access
+                                            Manage access
                                         </q-item-section>
                                     </q-item-section>
                                     <q-tooltip>
@@ -100,7 +101,7 @@
                                         </q-item-section>
                                         <q-item-section>
                                             <q-item-section>
-                                                Edit Mission
+                                                Edit
                                             </q-item-section>
                                         </q-item-section>
                                     </q-item>
@@ -117,6 +118,8 @@
                                     <q-item-section> Copy UUID</q-item-section>
                                 </q-item>
 
+                                <q-separator />
+
                                 <delete-mission-dialog-opener
                                     v-if="mission"
                                     :mission="mission"
@@ -131,7 +134,7 @@
                                         </q-item-section>
                                         <q-item-section>
                                             <q-item-section>
-                                                Delete Mission
+                                                Delete
                                             </q-item-section>
                                         </q-item-section>
                                     </q-item>
@@ -358,6 +361,9 @@ const loadError = computed(() =>
 
 // loaded by the breadcrumbs as well; the way back if the mission is gone
 const { data: project } = useProjectQuery(projectUuid);
+const metadataFieldCount = computed(
+    () => project.value?.metadataTypes.length ?? 0,
+);
 const backTo = computed(() =>
     project.value && projectUuid.value
         ? {

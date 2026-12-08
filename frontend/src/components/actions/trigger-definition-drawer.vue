@@ -8,20 +8,11 @@
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
         <div class="column full-height">
-            <!-- Header -->
-            <div class="row justify-between items-center q-pa-md border-bottom">
-                <div class="text-h6">
-                    {{ isEditing ? 'Edit Trigger' : 'Create Trigger' }}
-                </div>
-                <q-btn
-                    flat
-                    round
-                    dense
-                    icon="sym_o_close"
-                    aria-label="Close"
-                    @click="closeDrawer"
-                />
-            </div>
+            <DrawerHeader
+                :title="isEditing ? 'Edit Trigger' : 'Create Trigger'"
+                @close="closeDrawer"
+            />
+            <q-separator />
 
             <!-- Content -->
             <q-scroll-area class="col">
@@ -167,6 +158,7 @@
                                             }}
                                         </div>
                                         <q-btn
+                                            aria-label="Copy URL"
                                             icon="sym_o_content_copy"
                                             flat
                                             dense
@@ -389,6 +381,7 @@ import {
     TriggerType,
 } from '@kleinkram/shared';
 import { getNameValidationError } from '@kleinkram/validation/frontend';
+import DrawerHeader from 'components/common/drawer-header.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import { QForm, useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';

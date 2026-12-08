@@ -100,6 +100,7 @@
                                     </q-item-section>
                                     <q-item-section>Copy UUID</q-item-section>
                                 </q-item>
+                                <q-separator />
                                 <CancelUploadDialogOpener :file="file">
                                     <q-item v-ripple clickable>
                                         <q-item-section avatar>
@@ -123,7 +124,7 @@
                                             <q-icon name="sym_o_delete" />
                                         </q-item-section>
                                         <q-item-section>
-                                            Delete File
+                                            Delete
                                         </q-item-section>
                                     </q-item>
                                 </DeleteFileDialogOpener>

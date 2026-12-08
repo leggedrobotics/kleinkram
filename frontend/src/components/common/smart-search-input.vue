@@ -52,6 +52,7 @@
                 />
                 <slot name="append-actions">
                     <q-btn
+                        aria-label="Advanced Filters"
                         flat
                         dense
                         icon="sym_o_tune"
