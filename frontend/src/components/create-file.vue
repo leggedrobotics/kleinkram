@@ -172,6 +172,23 @@
                             {{ formatSize(entry.file.size) }}
                         </span>
                         <q-btn
+                            v-if="
+                                !entry.editing &&
+                                !entry.reason &&
+                                entry.canRename
+                            "
+                            flat
+                            dense
+                            round
+                            size="sm"
+                            icon="sym_o_edit"
+                            color="grey-8"
+                            :aria-label="`Rename ${entry.fullName}`"
+                            @click="() => startEditing(entry)"
+                        >
+                            <q-tooltip>Rename</q-tooltip>
+                        </q-btn>
+                        <q-btn
                             flat
                             dense
                             round
