@@ -1,6 +1,6 @@
 {
     "name": "@kleinkram/validation",
-    "version": "0.68.2",
+    "version": "0.69.0",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
     "license": "MIT",
