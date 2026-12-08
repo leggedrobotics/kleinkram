@@ -188,5 +188,10 @@ export function parseFilterDay(
     const date = endOfDay
         ? new Date(year, month - 1, day, 23, 59, 59, 999)
         : new Date(year, month - 1, day, 0, 0, 0, 0);
-    return Number.isNaN(date.getTime()) ? undefined : date;
+    // `Date` rolls an impossible day such as 31.02. over into the next month
+    const isSameDay =
+        date.getFullYear() === year &&
+        date.getMonth() === month - 1 &&
+        date.getDate() === day;
+    return isSameDay ? date : undefined;
 }

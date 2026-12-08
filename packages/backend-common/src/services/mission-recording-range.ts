@@ -22,11 +22,13 @@ export const MISSION_RECORDING_RANGE_SQL = `
  * missions from their files. Call it after every write that changes which
  * files a mission has or what their current versions recorded.
  *
- * One statement for all missions. The missions are locked in the order of
- * their uuids, so two moves between the same missions in opposite directions
- * cannot deadlock. `updatedAt` is left alone: the range is derived data, and a
- * new range is no edit of the mission. Rows whose range did not change are not
- * written.
+ * The missions are locked in the order of their uuids, so two moves between
+ * the same missions in opposite directions cannot deadlock. The files are read
+ * in a statement after the lock: under read committed each statement reads its
+ * own snapshot, so that one sees every change committed by a transaction that
+ * held the lock before. `updatedAt` is left alone: the range is derived data,
+ * and a new range is no edit of the mission. Rows whose range did not change
+ * are not written.
  */
 export const recomputeMissionRecordingRange = async (
     manager: EntityManager,
@@ -41,27 +43,31 @@ export const recomputeMissionRecordingRange = async (
     ];
     if (uuids.length === 0) return;
 
-    await manager.query(
-        `WITH "target" AS (
-            SELECT "uuid" FROM "mission"
-            WHERE "uuid" = ANY($1::uuid[])
-            ORDER BY "uuid"
-            FOR NO KEY UPDATE
-        ), "range" AS (
-            ${MISSION_RECORDING_RANGE_SQL}
-              AND f."missionUuid" = ANY($1::uuid[])
-            GROUP BY f."missionUuid"
-        )
-        UPDATE "mission" m
-        SET "recordingStartDate" = "range"."start",
-            "recordingEndDate" = "range"."end"
-        FROM "target"
-        LEFT JOIN "range" ON "range"."missionUuid" = "target"."uuid"
-        WHERE m."uuid" = "target"."uuid"
-          AND (m."recordingStartDate" IS DISTINCT FROM "range"."start"
-               OR m."recordingEndDate" IS DISTINCT FROM "range"."end")`,
-        [uuids],
-    );
+    await manager.transaction(async (transaction) => {
+        await transaction.query(
+            `SELECT 1 FROM "mission"
+             WHERE "uuid" = ANY($1::uuid[])
+             ORDER BY "uuid"
+             FOR NO KEY UPDATE`,
+            [uuids],
+        );
+        await transaction.query(
+            `WITH "range" AS (
+                ${MISSION_RECORDING_RANGE_SQL}
+                  AND f."missionUuid" = ANY($1::uuid[])
+                GROUP BY f."missionUuid"
+            )
+            UPDATE "mission" m
+            SET "recordingStartDate" = "range"."start",
+                "recordingEndDate" = "range"."end"
+            FROM unnest($1::uuid[]) AS "target"("uuid")
+            LEFT JOIN "range" ON "range"."missionUuid" = "target"."uuid"
+            WHERE m."uuid" = "target"."uuid"
+              AND (m."recordingStartDate" IS DISTINCT FROM "range"."start"
+                   OR m."recordingEndDate" IS DISTINCT FROM "range"."end")`,
+            [uuids],
+        );
+    });
 };
 
 /** {@link recomputeMissionRecordingRange} for the missions of these files. */
