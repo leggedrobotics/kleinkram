@@ -41,17 +41,40 @@ In production deployments, you should typically run these components separately 
 ### Storage Capacity
 
 The storage figures on the System page, and the check that refuses an upload larger than the free space (HTTP 507),
-come from the metrics of the SeaweedFS volume server (`seaweedfs:9324/metrics`):
+come from SeaweedFS itself: the API asks the filer for its statistics over gRPC (`Statistics`, on the filer's HTTP port
+plus 10000, `seaweedfs:18888` by default; see `S3_FILER_ENDPOINT`). SeaweedFS computes them from its own settings:
 
-- **Used** is the size of this SeaweedFS's own volumes, so other data on the same disk does not count.
-- **Capacity** is the smaller of two limits: the volume slots (`-volume.max` × `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`) and
-  the used space plus the free space on the disk. Volumes written under a larger size limit keep their size; the
-  slots still free count on top of them.
+- **Used** is the size of this SeaweedFS's volumes, so other data on the same disk does not count.
+- **Capacity** is the smaller of two limits: the volume slots (`-volume.max` × `-master.volumeSizeLimitMB`) and the
+  used space plus the free space on the disk, less what `-volume.minFreeSpace` keeps free. If volumes written under a
+  larger size limit hold more than that, the capacity reads as full.
 
-To give an instance a fixed share of a disk it shares with other data, set a fixed `-volume.max` and a volume size
-limit that fit that share. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` sets SeaweedFS's `-master.volumeSizeLimitMB` and tells the API
-the same value; set it for both the `seaweedfs` and the `api-server` service. It takes a positive whole number; with
-any other value the API answers storage requests and uploads with an error.
+The upload check is advisory, since SeaweedFS refuses writes itself once its disk is full. When the API cannot read the
+statistics, it lets the upload through, logs a warning and counts it in `backend_storage_check_skipped_total`. The API
+refreshes the figures every 20 s and uses the last ones for up to 5 minutes while SeaweedFS cannot be reached.
+
+The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
+free disk space, so the disk limits the capacity. SeaweedFS grants a new slot only for free space that the unfilled part
+of every writable volume leaves over. The entrypoint therefore creates two volumes at a time
+(`SEAWEEDFS_VOLUME_GROWTH_COUNT`), and a new instance uses volumes of 1 GiB, so that every bucket gets a volume on a disk
+of a few GB.
+
+Volumes keep the size they were written under, and under a smaller limit SeaweedFS counts each of them as one full slot,
+so the capacity would read too low. The entrypoint therefore records the volume size limit in
+`/data/.kleinkram-volume-size-limit` and keeps it across restarts:
+
+1. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`, when set, wins and is recorded.
+2. Otherwise the recorded limit applies.
+3. Otherwise, if `/data` already holds volumes, they were written under SeaweedFS's default of 30000 MiB, and that is
+   recorded.
+4. Otherwise (a new instance) 1024 MiB is recorded.
+
+To move an existing instance to smaller volumes, set `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`. The existing volumes stay readable
+and take no further writes. Until the free disk space exceeds what they hold beyond their new slot size, the capacity
+reads too low and uploads are refused with HTTP 507.
+
+To give an instance a fixed share of a disk it shares with other data, run SeaweedFS with a fixed `-volume.max` and a
+volume size limit that fit that share. The API reads both from SeaweedFS and needs no setting of its own.
 
 ### Reclaiming Deleted Space (Vacuum)
 

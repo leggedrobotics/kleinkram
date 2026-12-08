@@ -22,6 +22,7 @@ import { FileState, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
 import { ConflictException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
+import { Counter } from 'prom-client';
 import { DataSource, Repository } from 'typeorm';
 import { MissionGuardService } from '../../src/endpoints/auth/mission-guard.service';
 import { FileLifecycleService } from '../../src/services/file-lifecycle.service';
@@ -158,6 +159,7 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             {} as unknown as MissionGuardService,
             {} as unknown as Repository<ActionTemplateEntity>,
             {} as unknown as ActionDispatcherService,
+            { inc: jest.fn() } as unknown as Counter,
         );
     });
 
