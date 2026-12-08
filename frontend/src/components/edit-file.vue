@@ -90,7 +90,6 @@ import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import { Notify, QForm, useDialogPluginComponent } from 'quasar';
-import { formatDate, parseDate } from 'src/services/date-formating';
 import {
     focusField,
     getDialogErrorMessage,
@@ -152,7 +151,6 @@ const formReference = ref<QForm>();
 const { data: queryData } = useFile(fileUuid);
 
 // --- Local State ---
-const dateTime = ref('');
 const editableFile = ref<FileWithTopicDto | undefined>(undefined);
 
 // --- Scope Selection Logic ---
@@ -190,7 +188,6 @@ watch(
         missionUuid.value = newValue.mission.uuid;
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, unicorn/prefer-structured-clone
         editableFile.value = JSON.parse(JSON.stringify(newValue));
-        dateTime.value = formatDate(new Date(newValue.date));
         initialState.value = snapshot();
     },
     { immediate: true },
@@ -249,19 +246,7 @@ async function saveFile(): Promise<void> {
         await formReference.value?.validate(true);
         return;
     }
-    const convertedDate = parseDate(dateTime.value);
-
-    if (
-        !dateTime.value ||
-        !editableFile.value ||
-        !missionUuid.value ||
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        !convertedDate ||
-        Number.isNaN(convertedDate.getTime())
-    ) {
-        return;
-    }
-    editableFile.value.date = convertedDate;
+    if (!editableFile.value || !missionUuid.value) return;
     errorMessage.value = '';
 
     // The mission selected in the ScopeSelector is the target location of

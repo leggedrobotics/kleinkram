@@ -24,23 +24,24 @@ describe('Metadata Values', () => {
     });
 
     test.each([
-        '2024-02-29',
-        '2024-05-13T10:30',
-        '2024-05-13T10:30:00.000Z',
-        '2024-05-13T10:30:00.123456Z',
+        ['2024-02-29', '2024-02-29'],
+        ['2024-05-13T10:30', '2024-05-13'],
+        ['2024-05-13T10:30:00.000Z', '2024-05-13'],
+        ['2024-05-13T10:30:00.123456Z', '2024-05-13'],
         // what older CLI versions send for an unquoted YAML timestamp
-        '2024-05-13 10:30:00+00:00',
-        '2024-05-13T10:30:00+02:00',
-    ])('should accept the ISO date %s', (value) => {
-        expect(parseMetadataValue('m', DataType.DATE, value).ok).toBe(true);
-    });
-
-    test('should accept an ISO date', () => {
-        const parsed = parseMetadataValue('m', DataType.DATE, '2024-05-13');
-        expect(parsed.ok && parsed.columns.value_date?.toISOString()).toBe(
-            '2024-05-13T00:00:00.000Z',
-        );
-    });
+        ['2024-05-13 10:30:00+00:00', '2024-05-13'],
+        // the date as written, not the date of the instant in UTC
+        ['2024-05-13T23:30:00-05:00', '2024-05-13'],
+        ['2024-05-13T00:30:00+02:00', '2024-05-13'],
+    ])(
+        'should store the ISO date %s as the calendar date %s',
+        (value, date) => {
+            expect(parseMetadataValue('m', DataType.DATE, value)).toEqual({
+                ok: true,
+                columns: { value_date: date },
+            });
+        },
+    );
 
     test.each([
         [DataType.NUMBER, 'abc', 'a number'],

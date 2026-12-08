@@ -67,8 +67,10 @@ export const findFilesMissingRecordingTimes = async (
         now.getTime() - RECORDING_TIMES_RETRY_AFTER_MS,
     );
 
+    // a recording in simulation time has a duration and never gets a start
     const eligible = {
         recordingStartDate: IsNull(),
+        recordingDurationSeconds: IsNull(),
         state: FileState.OK,
         type: In(RECORDING_TIMES_FILE_TYPES),
     };

@@ -54,7 +54,7 @@ setSeederFactory(MetadataEntity, (context: Partial<MetadataContext> = {}) => {
         metadata.value_boolean = valueBoolean;
     }
     if (valueDate !== undefined) {
-        metadata.value_date = valueDate;
+        metadata.value_date = valueDate.toISOString().slice(0, 10);
     }
     if (valueLocation !== undefined) {
         metadata.value_location = valueLocation;

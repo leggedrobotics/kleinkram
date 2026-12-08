@@ -122,7 +122,11 @@ export class MetadataDto {
     })
     type!: MetadataTypeDto;
 
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'The value. A DATE is a calendar date without time or zone, ' +
+            'as YYYY-MM-DD.',
+    })
     @IsDefined()
     @Expose()
     @Transform(({ value, obj }) => {

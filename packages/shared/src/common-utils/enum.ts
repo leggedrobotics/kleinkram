@@ -216,6 +216,16 @@ export enum FileState {
     CANCELED = 'CANCELED',
 }
 
+/** Which time a date range filter or sort applies to. */
+export enum DateField {
+    /** Recording time, read from the message timestamps of the data. */
+    RECORDED = 'recorded',
+    /** When the current version of a file was uploaded. */
+    UPLOADED = 'uploaded',
+    /** When the entity was created in Kleinkram. */
+    CREATED = 'created',
+}
+
 export enum HealthStatus {
     HEALTHY = 'Healthy',
     UNHEALTHY = 'Unhealthy',
