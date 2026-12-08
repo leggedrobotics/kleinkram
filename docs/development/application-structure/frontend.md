@@ -94,6 +94,11 @@ footer with Cancel and the main button.
 Side drawers start with `<drawer-header>` (`components/common/drawer-header.vue`): the title, an optional subtitle or
 `caption` slot, an `actions` slot for buttons, and the close button.
 
+### Copyable values
+
+A value people paste elsewhere, such as a UUID, is a `<copy-value :value="uuid" />`
+(`components/common/copy-value.vue`): a click on the text copies it, and the icon next to it confirms the copy.
+
 ### Toasts
 
 Use `notify.success`, `notify.info`, `notify.warning` or `notify.error` from `src/services/notify.ts` instead of

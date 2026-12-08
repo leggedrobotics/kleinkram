@@ -29,7 +29,7 @@
                     :class="$q.screen.xs ? 'text-subtitle2' : 'text-h6'"
                 >
                     Project UUID:<br />
-                    {{ projectUuid }}
+                    <copy-value :value="projectUuid" label="project UUID" />
                 </div>
             </q-card-section>
 
@@ -50,6 +50,8 @@
 </template>
 
 <script setup lang="ts">
+import CopyValue from 'components/common/copy-value.vue';
+
 const urlParameters = new URLSearchParams(globalThis.location.search);
 const message = urlParameters.get('message');
 const projectUuid = urlParameters.get('projectUuid');
