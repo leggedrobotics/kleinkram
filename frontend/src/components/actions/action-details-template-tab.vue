@@ -38,6 +38,7 @@
                 >
                     <template v-if="dockerHubUrl" #append>
                         <q-btn
+                            aria-label="View on Docker Hub"
                             flat
                             round
                             dense

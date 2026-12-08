@@ -232,6 +232,7 @@
         <template #body-cell-Details="props">
             <q-td :props="props">
                 <q-btn
+                    aria-label="Execution actions"
                     flat
                     round
                     dense

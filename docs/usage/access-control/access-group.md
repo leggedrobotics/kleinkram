@@ -9,7 +9,7 @@ The valid operations that can be performed on an access group are:
 | add user       | Add a user to Access Group             | <CanEdit/>                                                                                                        |
 | remove user    | Remove a user from the Access Group    | <CanEdit/>                                                                                                        |
 | add project    | Add a project to the Access Group      | <Write hint="The user needs at least the rights they grant the access group on the project, and at least Write"/> |
-| remove project | Remove a project from the Access Group | <Delete hint="From the group page. Under Manage Access on the project, Write is enough for entries up to Write"/> |
+| remove project | Remove a project from the Access Group | <Delete hint="From the group page. Under Manage access on the project, Write is enough for entries up to Write"/> |
 | delete         | Delete the Access Group                | <CanEdit/>                                                                                                        |
 
 You can add several users, or add the group to several projects, in one step. Kleinkram then adds all of them or none:

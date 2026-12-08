@@ -181,18 +181,14 @@
                         >
                             <q-menu auto-close>
                                 <q-list>
-                                    <q-item
-                                        v-ripple
-                                        clickable
+                                    <menu-item
+                                        icon="sym_o_folder_open"
+                                        label="Open"
                                         @click="
                                             (event) =>
                                                 onRowClick(event, props.row)
                                         "
-                                    >
-                                        <q-item-section>
-                                            View Missions
-                                        </q-item-section>
-                                    </q-item>
+                                    />
                                     <copy-menu-items
                                         :name="props.row.name"
                                         :uuid="props.row.uuid"
@@ -200,20 +196,18 @@
                                     <EditProjectDialogOpener
                                         :project-uuid="props.row.uuid"
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Edit Project
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_edit"
+                                            label="Edit"
+                                        />
                                     </EditProjectDialogOpener>
                                     <ConfigureMetadataTypesDialogOpener
                                         :project-uuid="props.row.uuid"
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Metadata Fields
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_sell"
+                                            label="Metadata fields"
+                                        />
                                     </ConfigureMetadataTypesDialogOpener>
                                     <change-project-rights-dialog-opener
                                         :project-uuid="props.row.uuid"
@@ -221,23 +215,23 @@
                                             props.row.project_access_uuid ?? ''
                                         "
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Manage Access
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_lock"
+                                            label="Manage access"
+                                        />
                                     </change-project-rights-dialog-opener>
+                                    <q-separator />
                                     <DeleteProjectDialogOpener
                                         :project-uuid="props.row.uuid"
                                         :has-missions="
                                             props.row.missionCount > 0
                                         "
                                     >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
+                                        />
                                     </DeleteProjectDialogOpener>
                                 </q-list>
                             </q-menu>
@@ -294,17 +288,13 @@
                     >
                         <q-menu auto-close>
                             <q-list>
-                                <q-item
-                                    v-ripple
-                                    clickable
+                                <menu-item
+                                    icon="sym_o_folder_open"
+                                    label="Open"
                                     @click="
                                         (event) => onRowClick(event, props.row)
                                     "
-                                >
-                                    <q-item-section>
-                                        View Missions
-                                    </q-item-section>
-                                </q-item>
+                                />
                                 <copy-menu-items
                                     :name="props.row.name"
                                     :uuid="props.row.uuid"
@@ -312,20 +302,15 @@
                                 <EditProjectDialogOpener
                                     :project-uuid="props.row.uuid"
                                 >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>
-                                            Edit Project
-                                        </q-item-section>
-                                    </q-item>
+                                    <menu-item icon="sym_o_edit" label="Edit" />
                                 </EditProjectDialogOpener>
                                 <ConfigureMetadataTypesDialogOpener
                                     :project-uuid="props.row.uuid"
                                 >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>
-                                            Metadata Fields
-                                        </q-item-section>
-                                    </q-item>
+                                    <menu-item
+                                        icon="sym_o_sell"
+                                        label="Metadata fields"
+                                    />
                                 </ConfigureMetadataTypesDialogOpener>
 
                                 <change-project-rights-dialog-opener
@@ -334,19 +319,21 @@
                                         props.row.project_access_uuid ?? ''
                                     "
                                 >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>
-                                            Manage Access
-                                        </q-item-section>
-                                    </q-item>
+                                    <menu-item
+                                        icon="sym_o_lock"
+                                        label="Manage access"
+                                    />
                                 </change-project-rights-dialog-opener>
+                                <q-separator />
                                 <DeleteProjectDialogOpener
                                     :project-uuid="props.row.uuid"
                                     :has-missions="props.row.missionCount > 0"
                                 >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>Delete</q-item-section>
-                                    </q-item>
+                                    <menu-item
+                                        icon="sym_o_delete"
+                                        label="Delete"
+                                        negative
+                                    />
                                 </DeleteProjectDialogOpener>
                             </q-list>
                         </q-menu>
@@ -366,6 +353,7 @@ import DialogOpenerCreateProject from 'components/button-wrapper/dialog-opener-c
 import EditProjectDialogOpener from 'components/button-wrapper/edit-project-dialog-opener.vue';
 import AppTable from 'components/common/app-table.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';

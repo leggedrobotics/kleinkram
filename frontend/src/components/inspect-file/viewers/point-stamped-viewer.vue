@@ -12,6 +12,7 @@
                 <q-spinner-dots v-if="isLoading" color="primary" size="1em" />
                 <q-space />
                 <q-btn
+                    aria-label="Copy JSON"
                     icon="sym_o_content_copy"
                     flat
                     round

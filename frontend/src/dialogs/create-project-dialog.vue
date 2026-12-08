@@ -26,6 +26,11 @@
                     :disable="!formIsValid"
                 />
                 <q-tab
+                    name="settings"
+                    label="Settings"
+                    :disable="!formIsValid"
+                />
+                <q-tab
                     name="manage_access"
                     label="Access"
                     :disable="!formIsValid"
@@ -69,18 +74,6 @@
                             color="button-primary"
                             :rules="[required('Project description')]"
                         />
-
-                        <q-toggle
-                            v-model="autoRecoverMcap"
-                            name="autoRecoverMcap"
-                            label="Recover corrupted MCAP files"
-                            color="button-primary"
-                            dense
-                        />
-                        <p class="text-secondary q-mt-sm q-mb-none">
-                            Runs mcap recover on MCAP files that fail to read
-                            and uploads the result as a new version.
-                        </p>
                     </q-form>
                 </div>
 
@@ -91,6 +84,35 @@
                     :inert="tab !== 'metadata'"
                 >
                     <ConfigureMetadata v-model:fields="metadataFields" />
+                </div>
+
+                <div
+                    role="tabpanel"
+                    class="dialog-tab-panel"
+                    :class="{ 'dialog-tab-panel--active': tab === 'settings' }"
+                    :inert="tab !== 'settings'"
+                >
+                    <setting-toggle
+                        v-model="foxglovePreviewEnabled"
+                        name="foxglovePreviewEnabled"
+                        label="Show the Preview tab in missions"
+                    >
+                        <template
+                            v-if="
+                                systemSettings?.foxglovePreviewEnabled === false
+                            "
+                        >
+                            Turned off for the whole instance by an admin.
+                        </template>
+                    </setting-toggle>
+                    <setting-toggle
+                        v-model="autoRecoverMcap"
+                        name="autoRecoverMcap"
+                        label="Recover corrupted MCAP files"
+                    >
+                        Runs mcap recover on MCAP files that fail to read and
+                        uploads the result as a new version.
+                    </setting-toggle>
                 </div>
 
                 <div
@@ -134,9 +156,11 @@ import type { DefaultRightDto } from '@kleinkram/api-dto/types/access-control/de
 import { getNameValidationError } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
 import NameField from 'components/common/name-field.vue';
+import SettingToggle from 'components/common/setting-toggle.vue';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
 import ConfigureMetadata from 'components/configure-metadata.vue';
 import { QForm, useDialogPluginComponent, useQuasar } from 'quasar';
+import { useSystemSettings } from 'src/composables/use-foxglove-preview';
 import { useProjectDefaultAccess } from 'src/hooks/query-hooks';
 import {
     focusField,
@@ -158,7 +182,9 @@ const descriptionId = `new-project-description-${useId()}`;
 
 const newProjectName = ref('');
 const newProjectDescription = ref('');
+const foxglovePreviewEnabled = ref(true);
 const autoRecoverMcap = ref(true);
+const { data: systemSettings } = useSystemSettings();
 const formReference = ref<QForm>();
 // error returned by the server for a rejected name
 const serverNameError = ref('');
@@ -189,6 +215,8 @@ const dirty = computed(
         newProjectName.value !== '' ||
         newProjectDescription.value !== '' ||
         metadataFields.value.length > 0 ||
+        !foxglovePreviewEnabled.value ||
+        !autoRecoverMcap.value ||
         JSON.stringify(accessGroups.value) !==
             JSON.stringify(defaultRights.value?.data ?? []),
 );
@@ -208,10 +236,23 @@ async function validateDetails(): Promise<boolean> {
 
 const nextTab = async (): Promise<void> => {
     if (!(await validateDetails())) return;
-    if (tab.value === 'details') {
-        tab.value = 'metadata';
-    } else if (tab.value === 'metadata') {
-        tab.value = 'manage_access';
+    switch (tab.value) {
+        case 'details': {
+            tab.value = 'metadata';
+
+            break;
+        }
+        case 'metadata': {
+            tab.value = 'settings';
+
+            break;
+        }
+        case 'settings': {
+            tab.value = 'manage_access';
+
+            break;
+        }
+        // No default
     }
 };
 
@@ -244,6 +285,7 @@ const submitNewProject = async (): Promise<void> => {
                 )
                 .map((r) => r.uuid),
             autoRecoverMcap.value,
+            foxglovePreviewEnabled.value,
         );
     } catch (error: unknown) {
         if (isNameError(error)) {

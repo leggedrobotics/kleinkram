@@ -70,6 +70,7 @@
                             </q-tooltip>
                         </q-toggle>
                         <q-btn
+                            aria-label="Copy shown logs"
                             icon="sym_o_content_copy"
                             flat
                             round
@@ -82,6 +83,7 @@
                             <q-tooltip>Copy shown logs</q-tooltip>
                         </q-btn>
                         <q-btn
+                            aria-label="Download shown logs"
                             icon="sym_o_download"
                             flat
                             round

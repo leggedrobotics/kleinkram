@@ -4,6 +4,7 @@
             <span style="font-size: larger">Running Actions</span>
             <div class="arrow-buttons">
                 <q-btn
+                    aria-label="Open"
                     flat
                     icon="sym_o_arrow_outward"
                     class="scroll-button"

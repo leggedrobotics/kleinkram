@@ -5,7 +5,7 @@
         :busy="running"
         size="sm"
     >
-        <template #title>Launch Action?</template>
+        <template #title>Run Action?</template>
         <template #content>
             <p class="q-ma-none">
                 This action has <b>{{ access }}</b> access:
@@ -20,7 +20,7 @@
             <q-btn
                 flat
                 no-caps
-                label="Launch Action"
+                label="Run Action"
                 class="bg-button-primary"
                 :loading="running"
                 @click="confirm"

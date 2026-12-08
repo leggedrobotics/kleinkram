@@ -107,6 +107,7 @@
 
             <div class="map-controls column q-gutter-y-xs">
                 <q-btn
+                    aria-label="Zoom in"
                     dense
                     unelevated
                     size="sm"
@@ -118,6 +119,7 @@
                     <q-tooltip>Zoom in</q-tooltip>
                 </q-btn>
                 <q-btn
+                    aria-label="Zoom out"
                     dense
                     unelevated
                     size="sm"
@@ -129,6 +131,7 @@
                     <q-tooltip>Zoom out</q-tooltip>
                 </q-btn>
                 <q-btn
+                    aria-label="Fit track"
                     dense
                     unelevated
                     size="sm"
@@ -146,6 +149,11 @@
                     :color="showTiles ? 'primary' : 'white'"
                     :text-color="showTiles ? 'white' : 'grey-9'"
                     icon="sym_o_map"
+                    :aria-label="
+                        showTiles
+                            ? 'Hide map background'
+                            : 'Show map background'
+                    "
                     @click.stop="toggleTiles"
                 >
                     <q-tooltip>

@@ -28,7 +28,8 @@ The toolbar also exports the current layout as JSON and switches the preview to 
 
 The Preview tab is on by default. Two switches hide it, and the tab is shown only when both are on:
 
-- **Per project:** a user with `Write` rights on the project turns off **Foxglove preview** in the project's edit dialog.
+- **Per project:** a user with `Write` rights on the project turns off **Show the Preview tab in missions** on the
+  **Settings** tab of the project's edit dialog. The same switch is on the **Settings** tab when creating a project.
 - **For the whole instance:** an admin turns off **Foxglove preview** under **Settings** on the System page. The API
   equivalent is `PUT /system/settings` with `{ "foxglovePreviewEnabled": false }`; only admins may call it.
 

@@ -69,6 +69,7 @@
                     </q-btn>
 
                     <q-btn
+                        aria-label="Mission actions"
                         icon="sym_o_more_vert"
                         class="button-border"
                         flat
@@ -92,9 +93,7 @@
                                         <q-item-section avatar>
                                             <q-icon name="sym_o_move_down" />
                                         </q-item-section>
-                                        <q-item-section>
-                                            Move Mission
-                                        </q-item-section>
+                                        <q-item-section> Move </q-item-section>
                                     </q-item>
                                 </MoveMissionDialogOpener>
 
@@ -104,7 +103,7 @@
                                     </q-item-section>
                                     <q-item-section>
                                         <q-item-section>
-                                            Manage Access
+                                            Manage access
                                         </q-item-section>
                                     </q-item-section>
                                     <q-tooltip>
@@ -123,7 +122,7 @@
                                         </q-item-section>
                                         <q-item-section>
                                             <q-item-section>
-                                                Edit Mission
+                                                Edit
                                             </q-item-section>
                                         </q-item-section>
                                     </q-item>
@@ -140,6 +139,8 @@
                                     <q-item-section> Copy UUID</q-item-section>
                                 </q-item>
 
+                                <q-separator />
+
                                 <delete-mission-dialog-opener
                                     v-if="mission"
                                     :mission="mission"
@@ -154,7 +155,7 @@
                                         </q-item-section>
                                         <q-item-section>
                                             <q-item-section>
-                                                Delete Mission
+                                                Delete
                                             </q-item-section>
                                         </q-item-section>
                                     </q-item>

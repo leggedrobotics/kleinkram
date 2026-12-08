@@ -7,28 +7,16 @@
         bordered
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
-        <div
-            class="q-pa-lg flex row justify-between items-center"
-            style="height: 84px"
-        >
-            <h3 class="q-ma-none" :class="$q.screen.xs ? 'text-h5' : 'text-h4'">
-                {{
-                    mode === ActionDrawerMode.ACTION_RESTORE
-                        ? 'Restore Action Template Version'
-                        : isEditing
-                          ? 'Edit Action Template'
-                          : 'Create Action Template'
-                }}
-            </h3>
-            <q-btn
-                flat
-                dense
-                :padding="$q.screen.xs ? '10px' : '6px'"
-                class="button-border"
-                icon="sym_o_close"
-                @click="closeDrawer"
-            />
-        </div>
+        <DrawerHeader
+            :title="
+                mode === ActionDrawerMode.ACTION_RESTORE
+                    ? 'Restore Action Template Version'
+                    : isEditing
+                      ? 'Edit Action Template'
+                      : 'Create Action Template'
+            "
+            @close="closeDrawer"
+        />
 
         <q-separator />
 
@@ -233,6 +221,7 @@ import {
     isValidDockerImageName,
 } from '@kleinkram/validation/frontend';
 import ComputeResourcesSelector from 'components/actions/compute-resources-selector.vue';
+import DrawerHeader from 'components/common/drawer-header.vue';
 import { debounce, Notify, QForm } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import {

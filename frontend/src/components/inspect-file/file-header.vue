@@ -100,6 +100,7 @@
                                     </q-item-section>
                                     <q-item-section>Copy UUID</q-item-section>
                                 </q-item>
+                                <q-separator />
                                 <DeleteFileDialogOpener
                                     v-if="file"
                                     :file="file"
@@ -113,7 +114,7 @@
                                             <q-icon name="sym_o_delete" />
                                         </q-item-section>
                                         <q-item-section>
-                                            Delete File
+                                            Delete
                                         </q-item-section>
                                     </q-item>
                                 </DeleteFileDialogOpener>

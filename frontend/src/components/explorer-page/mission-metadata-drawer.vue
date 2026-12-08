@@ -27,6 +27,7 @@
                     @click="openMetadataDialog"
                 />
                 <q-btn
+                    aria-label="Close"
                     flat
                     dense
                     padding="6px"

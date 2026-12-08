@@ -543,3 +543,9 @@ body.kk-col-resizing * {
 .base-dialog__content .field-group + label {
     margin-top: 24px;
 }
+
+/* menu items behind a permission check may be missing; no divider is left dangling */
+.q-menu .q-list > .q-separator:last-child,
+.q-menu .q-list > .q-separator + .q-separator {
+    display: none;
+}

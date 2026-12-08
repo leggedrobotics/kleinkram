@@ -113,7 +113,7 @@
                                         </q-item-section>
                                         <q-item-section>
                                             <q-item-section>
-                                                Manage Access
+                                                Manage access
                                             </q-item-section>
                                         </q-item-section>
                                     </q-item>
@@ -129,7 +129,7 @@
                                         </q-item-section>
                                         <q-item-section>
                                             <q-item-section>
-                                                Edit Project
+                                                Edit
                                             </q-item-section>
                                         </q-item-section>
                                     </q-item>
@@ -144,6 +144,7 @@
                                     </q-item-section>
                                     <q-item-section> Copy UUID</q-item-section>
                                 </q-item>
+                                <q-separator />
                                 <DeleteProjectDialogOpener
                                     v-if="!isReadOnlyPublicView"
                                     :project-uuid="projectUuid ?? ''"
@@ -162,7 +163,7 @@
                                         </q-item-section>
                                         <q-item-section>
                                             <q-item-section>
-                                                Delete Project
+                                                Delete
                                             </q-item-section>
                                         </q-item-section>
                                     </q-item>

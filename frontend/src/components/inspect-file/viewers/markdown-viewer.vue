@@ -14,6 +14,7 @@
                 ]"
             />
             <q-btn
+                aria-label="Copy Content"
                 icon="sym_o_content_copy"
                 flat
                 round

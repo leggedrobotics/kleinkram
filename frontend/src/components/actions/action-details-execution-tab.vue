@@ -56,6 +56,7 @@
                                 >
                             </q-btn>
                             <q-btn
+                                aria-label="Go to Triggers"
                                 flat
                                 round
                                 dense
@@ -98,6 +99,7 @@
                 >
                     <template #append>
                         <q-btn
+                            aria-label="Go to Mission"
                             flat
                             round
                             dense
@@ -188,6 +190,7 @@
                 >
                     <template v-if="dockerHubUrl" #append>
                         <q-btn
+                            aria-label="View on Docker Hub"
                             flat
                             round
                             dense
@@ -209,6 +212,7 @@
                 >
                     <template v-if="action.image.sha" #append>
                         <q-btn
+                            aria-label="Copy Image ID"
                             flat
                             round
                             dense
@@ -224,6 +228,7 @@
                             dense
                             icon="sym_o_help"
                             color="grey-7"
+                            aria-label="About the image ID"
                         >
                             <q-tooltip>
                                 The image ID is a hash of the local image JSON
@@ -265,6 +270,7 @@
                             dense
                             icon="sym_o_info"
                             color="grey-7"
+                            aria-label="About the image source"
                         >
                             <q-tooltip>
                                 <div
@@ -349,6 +355,7 @@
                 >
                     <template v-if="action.image.repoDigests?.[0]" #append>
                         <q-btn
+                            aria-label="Copy Repo Digest"
                             flat
                             round
                             dense
@@ -364,6 +371,7 @@
                             dense
                             icon="sym_o_help"
                             color="grey-7"
+                            aria-label="About the digest"
                         >
                             <q-tooltip>
                                 The "digest" is a hash of the manifest of the

@@ -29,6 +29,7 @@
                     <slot name="header-actions"></slot>
 
                     <q-btn
+                        aria-label="Copy JSON"
                         icon="sym_o_content_copy"
                         flat
                         round

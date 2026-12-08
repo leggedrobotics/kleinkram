@@ -7,19 +7,10 @@
         bordered
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
-        <div class="q-pa-lg flex row justify-between" style="height: 84px">
-            <h3 class="q-ma-none" :class="$q.screen.xs ? 'text-h5' : 'text-h4'">
-                {{ selectedTemplate ? 'Configure Action' : 'Create Action' }}
-            </h3>
-            <q-btn
-                flat
-                dense
-                :padding="$q.screen.xs ? '10px' : '6px'"
-                class="button-border"
-                icon="sym_o_close"
-                @click="closeDrawer"
-            />
-        </div>
+        <DrawerHeader
+            :title="selectedTemplate ? 'Configure Action' : 'Create Action'"
+            @close="closeDrawer"
+        />
 
         <q-separator />
 
@@ -270,6 +261,7 @@
 </template>
 
 <script setup lang="ts">
+import DrawerHeader from 'components/common/drawer-header.vue';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';

@@ -30,6 +30,7 @@
                         Child: {{ childFrameId }}
                     </q-badge>
                     <q-btn
+                        aria-label="Copy JSON"
                         icon="sym_o_content_copy"
                         flat
                         round

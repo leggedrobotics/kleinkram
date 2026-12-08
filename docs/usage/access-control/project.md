@@ -38,7 +38,7 @@ every project keeps at least one access group with <Delete/> that does not end.
 
 ### Access Until
 
-Under **Manage Access**, the rights menu of each user or group also sets when their access to the project ends: _Never_
+Under **Manage access**, the rights menu of each user or group also sets when their access to the project ends: _Never_
 (the default) or a date. The menu shows it next to the rights, for example `Write · until 13.05.2027`. Setting or
 changing the date counts as changing the entry, so the rules above apply.
 
@@ -47,7 +47,7 @@ changing the date counts as changing the entry, so the rules above apply.
 - The projects list of a group shows the same date next to the rights, for example `Read · until 13.05.2027` or
   `Read · ended`.
 - The date has to be in the future. Public access cannot have one.
-- Adding a user or group again under **Manage Access** after their access ended gives them access without an end date.
+- Adding a user or group again under **Manage access** after their access ended gives them access without an end date.
 - When you add a group to projects from the group's page, the rights menu of each project has the same _Access until_
   choice. Where the group already has the same or higher rights on a project, that entry and its date stay as they are;
   where its rights are raised or its access had ended, the entry takes the date you chose.

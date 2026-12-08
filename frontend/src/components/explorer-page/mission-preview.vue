@@ -134,6 +134,7 @@
         <section class="mission-preview__viewer">
             <div class="mission-preview__toolbar">
                 <q-btn
+                    aria-label="Toggle file list"
                     flat
                     dense
                     :icon="
@@ -168,10 +169,17 @@
                         project or per mission
                     </q-tooltip>
                 </q-btn-toggle>
-                <q-btn flat dense icon="sym_o_download" @click="exportLayout">
+                <q-btn
+                    aria-label="Export layout as JSON"
+                    flat
+                    dense
+                    icon="sym_o_download"
+                    @click="exportLayout"
+                >
                     <q-tooltip>Export layout as JSON</q-tooltip>
                 </q-btn>
                 <q-btn
+                    aria-label="Fullscreen"
                     flat
                     dense
                     :icon="

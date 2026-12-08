@@ -192,6 +192,7 @@
         <template #body-cell-fileaction="props">
             <q-td :props="props">
                 <q-btn
+                    aria-label="File actions"
                     flat
                     round
                     dense
@@ -203,25 +204,21 @@
                 >
                     <q-menu auto-close>
                         <q-list>
-                            <q-item
-                                v-ripple
-                                clickable
+                            <menu-item
+                                icon="sym_o_open_in_new"
+                                label="Open"
                                 @click="() => openFile(props.row)"
-                            >
-                                <q-item-section>View</q-item-section>
-                            </q-item>
+                            />
                             <copy-menu-items
                                 :name="props.row.filename"
                                 :uuid="props.row.uuid"
                             />
                             <edit-file-dialog-opener :file="props.row">
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Edit</q-item-section>
-                                </q-item>
+                                <menu-item icon="sym_o_edit" label="Edit" />
                             </edit-file-dialog-opener>
-                            <q-item
-                                v-ripple
-                                clickable
+                            <menu-item
+                                icon="sym_o_download"
+                                label="Download"
                                 @click="
                                     () =>
                                         _downloadFile(
@@ -229,24 +226,26 @@
                                             props.row.filename,
                                         )
                                 "
-                            >
-                                <q-item-section>Download</q-item-section>
-                            </q-item>
+                            />
                             <MoveFileDialogOpener
                                 :files="[props.row]"
                                 :mission="props.row.mission"
                             >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Move</q-item-section>
-                                </q-item>
+                                <menu-item
+                                    icon="sym_o_move_down"
+                                    label="Move"
+                                />
                             </MoveFileDialogOpener>
+                            <q-separator />
                             <DeleteFileDialogOpener
                                 v-if="props.row"
                                 :file="props.row"
                             >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Delete File</q-item-section>
-                                </q-item>
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
                             </DeleteFileDialogOpener>
                         </q-list>
                     </q-menu>
@@ -299,15 +298,11 @@
                             >
                                 <q-menu auto-close>
                                     <q-list>
-                                        <q-item
-                                            v-ripple
-                                            clickable
+                                        <menu-item
+                                            icon="sym_o_open_in_new"
+                                            label="Open"
                                             @click="() => openFile(props.row)"
-                                        >
-                                            <q-item-section>
-                                                View
-                                            </q-item-section>
-                                        </q-item>
+                                        />
                                         <copy-menu-items
                                             :name="props.row.filename"
                                             :uuid="props.row.uuid"
@@ -315,15 +310,14 @@
                                         <edit-file-dialog-opener
                                             :file="props.row"
                                         >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Edit
-                                                </q-item-section>
-                                            </q-item>
+                                            <menu-item
+                                                icon="sym_o_edit"
+                                                label="Edit"
+                                            />
                                         </edit-file-dialog-opener>
-                                        <q-item
-                                            v-ripple
-                                            clickable
+                                        <menu-item
+                                            icon="sym_o_download"
+                                            label="Download"
                                             @click="
                                                 () =>
                                                     _downloadFile(
@@ -331,29 +325,25 @@
                                                         props.row.filename,
                                                     )
                                             "
-                                        >
-                                            <q-item-section>
-                                                Download
-                                            </q-item-section>
-                                        </q-item>
+                                        />
                                         <MoveFileDialogOpener
                                             :files="[props.row]"
                                             :mission="props.row.mission"
                                         >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Move
-                                                </q-item-section>
-                                            </q-item>
+                                            <menu-item
+                                                icon="sym_o_move_down"
+                                                label="Move"
+                                            />
                                         </MoveFileDialogOpener>
+                                        <q-separator />
                                         <DeleteFileDialogOpener
                                             :file="props.row"
                                         >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Delete File
-                                                </q-item-section>
-                                            </q-item>
+                                            <menu-item
+                                                icon="sym_o_delete"
+                                                label="Delete"
+                                                negative
+                                            />
                                         </DeleteFileDialogOpener>
                                     </q-list>
                                 </q-menu>
@@ -412,6 +402,7 @@ import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-ope
 import MoveFileDialogOpener from 'components/button-wrapper/move-file-dialog-opener.vue';
 import AppTable from 'components/common/app-table.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';

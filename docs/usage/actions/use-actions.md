@@ -22,8 +22,8 @@ Actions can be configured and launched directly within the Kleinkram web interfa
 "Actions" page in the main menu.
 
 In the "Templates" tab, you will see a list of available [Action Templates](#action-templates). To launch an
-action, click **Run** in its row, which opens a side panel where you can select the scope of the action execution
-and confirm the launch.
+action, click **Run** in its row. This opens a side panel where you select the mission the action runs on; then click
+**Run Action**.
 
 ![Launch Kleinkram Actions](../../assets/launch_action.png)
 

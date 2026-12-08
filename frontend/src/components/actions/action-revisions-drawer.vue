@@ -7,22 +7,7 @@
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
         overlay
     >
-        <div
-            class="q-pa-lg flex row justify-between items-center"
-            style="height: 84px"
-        >
-            <h3 class="q-ma-none" :class="$q.screen.xs ? 'text-h5' : 'text-h4'">
-                Version History
-            </h3>
-            <q-btn
-                flat
-                dense
-                :padding="$q.screen.xs ? '10px' : '6px'"
-                class="button-border"
-                icon="sym_o_close"
-                @click="closeDrawer"
-            />
-        </div>
+        <DrawerHeader :title="'Version History'" @close="closeDrawer" />
 
         <q-separator />
 
@@ -107,6 +92,7 @@
 
 <script setup lang="ts">
 import type { ActionTemplatesDto } from '@kleinkram/api-dto/types/actions/action-templates.dto';
+import DrawerHeader from 'components/common/drawer-header.vue';
 import {
     canCreateActionTemplate,
     usePermissionsQuery,

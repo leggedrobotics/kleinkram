@@ -208,9 +208,9 @@
                                 >
                                     <q-menu auto-close>
                                         <q-list>
-                                            <q-item
-                                                v-ripple
-                                                clickable
+                                            <menu-item
+                                                icon="sym_o_open_in_new"
+                                                label="Open"
                                                 @click="
                                                     () =>
                                                         rowClick(
@@ -218,24 +218,19 @@
                                                             props.row,
                                                         )
                                                 "
-                                            >
-                                                <q-item-section>
-                                                    View Details
-                                                </q-item-section>
-                                            </q-item>
-                                            <q-item v-ripple clickable disabled>
-                                                <q-item-section>
-                                                    Edit
-                                                </q-item-section>
-                                            </q-item>
+                                            />
+                                            <copy-menu-items
+                                                :name="props.row.name"
+                                                :uuid="props.row.uuid"
+                                            />
                                             <DeleteAccessGroup
                                                 :access-group="props.row"
                                             >
-                                                <q-item v-ripple clickable>
-                                                    <q-item-section>
-                                                        Delete
-                                                    </q-item-section>
-                                                </q-item>
+                                                <menu-item
+                                                    icon="sym_o_delete"
+                                                    label="Delete"
+                                                    negative
+                                                />
                                             </DeleteAccessGroup>
                                         </q-list>
                                     </q-menu>
@@ -384,6 +379,7 @@
             <template #body-cell-accessgroupaction="props">
                 <q-td :props="props">
                     <q-btn
+                        aria-label="Access group actions"
                         flat
                         round
                         dense
@@ -395,41 +391,27 @@
                     >
                         <q-menu auto-close>
                             <q-list>
-                                <q-item
-                                    v-ripple
-                                    clickable
+                                <menu-item
+                                    icon="sym_o_open_in_new"
+                                    label="Open"
                                     @click="
                                         () => rowClick(undefined, props.row)
                                     "
+                                />
+                                <copy-menu-items
+                                    :name="props.row.name"
+                                    :uuid="props.row.uuid"
+                                />
+                                <DeleteAccessGroup
+                                    v-if="!isMine"
+                                    :access-group="props.row"
                                 >
-                                    <q-item-section>
-                                        View Details
-                                    </q-item-section>
-                                </q-item>
-
-                                <template v-if="!isMine">
-                                    <q-item v-ripple clickable disabled>
-                                        <q-tooltip
-                                            v-if="
-                                                filterOptions.type ===
-                                                AccessGroupType.PRIMARY
-                                            "
-                                        >
-                                            You can't edit personal access
-                                            groups
-                                        </q-tooltip>
-                                        <q-item-section>Edit</q-item-section>
-                                    </q-item>
-                                    <DeleteAccessGroup
-                                        :access-group="props.row"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
-                                    </DeleteAccessGroup>
-                                </template>
+                                    <menu-item
+                                        icon="sym_o_delete"
+                                        label="Delete"
+                                        negative
+                                    />
+                                </DeleteAccessGroup>
                             </q-list>
                         </q-menu>
                     </q-btn>
@@ -455,6 +437,8 @@ import ButtonGroup from 'components/buttons/button-group.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';

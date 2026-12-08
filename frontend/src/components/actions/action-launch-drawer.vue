@@ -8,7 +8,7 @@
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
         <DrawerHeader
-            title="Launch Action"
+            title="Run Action"
             :subtitle="
                 template ? `${template.name} (v${template.version})` : ''
             "
@@ -133,14 +133,14 @@
                         <q-btn
                             unelevated
                             class="bg-button-secondary text-on-color"
-                            label="Launch Action"
-                            icon="sym_o_rocket_launch"
+                            label="Run Action"
+                            icon="sym_o_play_arrow"
                             type="submit"
                             :loading="isSubmitting"
                             :disable="!canSubmit || !hasLaunchPermission"
                         />
                         <q-tooltip v-if="!canSubmit">
-                            Please select a mission to launch this action
+                            Select a mission to run this action
                         </q-tooltip>
                     </div>
                 </div>
@@ -345,7 +345,7 @@ async function submitAnalysis(): Promise<void> {
                     ? error.message
                     : 'Unknown error occurred';
             Notify.create({
-                message: message || 'Launch Failed',
+                message: message || 'Run failed',
                 color: 'negative',
             });
         }
@@ -371,7 +371,7 @@ async function launch(): Promise<LaunchResult> {
 /** After a successful launch: confirm it and open the run(s) */
 async function afterLaunch(result: LaunchResult): Promise<void> {
     Notify.create({
-        message: 'Action Launched Successfully',
+        message: 'Action started',
         color: 'positive',
     });
 
