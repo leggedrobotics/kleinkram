@@ -9,7 +9,7 @@ import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { filerGrpcAddress } from './seaweedfs-filer';
 import { StorageSystemMetrics } from './types';
 
-const DEADLINE_MS = 10_000;
+const DEADLINE_MS = 2000;
 
 /** The part of SeaweedFS's `filer.proto` that the storage capacity needs. */
 const FILER_PROTO: Parameters<typeof fromJSON>[0] = {

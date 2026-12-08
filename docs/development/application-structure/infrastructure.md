@@ -49,6 +49,9 @@ plus 10000, `seaweedfs:18888` by default; see `S3_FILER_ENDPOINT`). SeaweedFS co
   used space plus the free space on the disk, less what `-volume.minFreeSpace` keeps free. If volumes written under a
   larger size limit hold more than that, the capacity reads as full.
 
+The upload check is advisory, since SeaweedFS refuses writes itself once its disk is full. When the API cannot read the
+statistics, it lets the upload through, logs a warning and counts it in `backend_storage_check_skipped_total`.
+
 The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
 free disk space, so the disk limits the capacity. SeaweedFS grants a new slot only for free space that the unfilled part
 of every writable volume leaves over. The entrypoint therefore uses volumes of 1 GiB (`SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`)

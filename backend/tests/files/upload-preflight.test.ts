@@ -17,6 +17,7 @@ import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.ser
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { HttpException, HttpStatus } from '@nestjs/common';
+import { Counter } from 'prom-client';
 import { DataSource, Repository } from 'typeorm';
 import { MissionGuardService } from '../../src/endpoints/auth/mission-guard.service';
 import { FileLifecycleService } from '../../src/services/file-lifecycle.service';
@@ -25,11 +26,13 @@ import { TriggerService } from '../../src/services/trigger.service';
 describe('File Upload Pre-Flight Capacity Check', () => {
     let service: FileLifecycleService;
     let mockGetSystemMetrics: jest.Mock;
+    let mockSkippedCounterInc: jest.Mock;
     let mockMissionRepo: jest.Mocked<Repository<MissionEntity>>;
     let mockUserRepo: jest.Mocked<Repository<UserEntity>>;
     let mockDataSource: jest.Mocked<DataSource>;
 
     beforeEach(() => {
+        mockSkippedCounterInc = jest.fn();
         mockGetSystemMetrics = jest.fn().mockResolvedValue({
             usedBytes: 800,
             totalBytes: 1000, // 200 free bytes
@@ -103,6 +106,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             {
                 dispatch: jest.fn(),
             } as unknown as ActionDispatcherService,
+            { inc: mockSkippedCounterInc } as unknown as Counter,
         );
     });
 
@@ -169,6 +173,24 @@ describe('File Upload Pre-Flight Capacity Check', () => {
         );
     });
 
+    it('if the storage figures cannot be read, should let the upload through and count the skipped check', async () => {
+        mockGetSystemMetrics.mockRejectedValue(
+            new Error('Failed to fetch storage metrics'),
+        );
+
+        const result = await service.getTemporaryAccess(
+            ['test.bag'],
+            'mission-uuid',
+            'user-uuid',
+            undefined,
+            'CLI',
+            [250],
+        );
+
+        expect(result).toBeDefined();
+        expect(mockSkippedCounterInc).toHaveBeenCalledTimes(1);
+    });
+
     it('should skip capacity check when fileSizes is not provided', async () => {
         const result = await service.getTemporaryAccess(
             ['test.bag'],
@@ -224,6 +246,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             {
                 dispatch: jest.fn(),
             } as unknown as ActionDispatcherService,
+            { inc: mockSkippedCounterInc } as unknown as Counter,
         );
 
         const result = await serviceNoMetrics.getTemporaryAccess(
