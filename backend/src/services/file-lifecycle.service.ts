@@ -1196,7 +1196,10 @@ export class FileLifecycleService implements OnModuleInit {
                             version = file.activeVersion!;
                         }
 
-                        await this.auditService.log(
+                        // The file row of a new upload is not committed
+                        // yet, so the event has to be written in its savepoint.
+                        await this.auditService.logInTransaction(
+                            nestedManager,
                             FileEventType.UPLOAD_STARTED,
                             {
                                 fileUuid: file.uuid,

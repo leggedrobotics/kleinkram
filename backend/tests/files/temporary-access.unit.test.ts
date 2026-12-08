@@ -150,7 +150,10 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             {} as unknown as Repository<CategoryEntity>,
             { generateTemporaryCredential } as unknown as IStorageBucket,
             dataSource,
-            { log: jest.fn() } as unknown as FileAuditService,
+            {
+                log: jest.fn(),
+                logInTransaction: jest.fn(),
+            } as unknown as FileAuditService,
             {} as unknown as TriggerService,
             {} as unknown as MissionGuardService,
             {} as unknown as Repository<ActionTemplateEntity>,

@@ -87,7 +87,10 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             {} as unknown as jest.Mocked<Repository<CategoryEntity>>,
             mockDataStorage,
             mockDataSource,
-            { log: jest.fn() } as unknown as jest.Mocked<FileAuditService>,
+            {
+                log: jest.fn(),
+                logInTransaction: jest.fn(),
+            } as unknown as jest.Mocked<FileAuditService>,
             {
                 addFileEvent: jest.fn(),
             } as unknown as jest.Mocked<TriggerService>,
@@ -205,7 +208,10 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             {} as unknown as jest.Mocked<Repository<CategoryEntity>>,
             mockDataStorageNoMetrics,
             mockDataSource, // reuse the mocked dataSource
-            { log: jest.fn() } as unknown as jest.Mocked<FileAuditService>,
+            {
+                log: jest.fn(),
+                logInTransaction: jest.fn(),
+            } as unknown as jest.Mocked<FileAuditService>,
             {
                 addFileEvent: jest.fn(),
             } as unknown as jest.Mocked<TriggerService>,
