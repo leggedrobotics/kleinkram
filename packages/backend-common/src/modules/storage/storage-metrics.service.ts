@@ -5,11 +5,26 @@ import {
     ServiceError,
 } from '@grpc/grpc-js';
 import { fromJSON } from '@grpc/proto-loader';
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+    Injectable,
+    InternalServerErrorException,
+    Logger,
+} from '@nestjs/common';
 import { filerGrpcAddress } from './seaweedfs-filer';
 import { StorageSystemMetrics } from './types';
 
 const DEADLINE_MS = 2000;
+/**
+ * SeaweedFS's own figures trail by a volume heartbeat, so figures this young
+ * are as good as a new call; `weed mount` refreshes its `df` at the same pace.
+ */
+const REFRESH_AFTER_MS = 20_000;
+/**
+ * How long the last figures stand in while SeaweedFS cannot be reached. The
+ * limit keeps old figures from approving uploads onto a disk that has filled
+ * up since.
+ */
+const KEEP_FOR_MS = 5 * 60_000;
 
 /** The part of SeaweedFS's `filer.proto` that the storage capacity needs. */
 const FILER_PROTO: Parameters<typeof fromJSON>[0] = {
@@ -82,16 +97,56 @@ export function capacityFromStatistics(
 @Injectable()
 export class StorageMetricsService {
     private statistics?: StatisticsCall;
+    private last?: { metrics: StorageSystemMetrics; at: number };
+    private refreshing?: Promise<StorageSystemMetrics>;
 
+    /**
+     * Answers from the last figures and refreshes them in the background, so
+     * an upload request waits for SeaweedFS only when there are no usable
+     * figures at all.
+     */
     async getSystemMetrics(): Promise<StorageSystemMetrics> {
+        const last = this.last;
+        const age = last ? this.now() - last.at : Infinity;
+        if (last && age < REFRESH_AFTER_MS) return last.metrics;
+
+        const refresh = this.refresh();
+        if (last && age < KEEP_FOR_MS) {
+            refresh.catch((error: unknown) => {
+                Logger.warn(
+                    `Refreshing the storage figures failed, keeping the last ones: ${String(error)}`,
+                    'StorageMetricsService',
+                );
+            });
+            return last.metrics;
+        }
+
         try {
-            return capacityFromStatistics(await this.fetchStatistics());
+            return await refresh;
         } catch (error) {
             throw new InternalServerErrorException(
                 'Failed to fetch storage metrics',
                 { cause: error as Error },
             );
         }
+    }
+
+    protected now(): number {
+        return Date.now();
+    }
+
+    /** Callers that ask while a call is under way share it. */
+    private refresh(): Promise<StorageSystemMetrics> {
+        this.refreshing ??= this.fetchStatistics()
+            .then((statistics) => {
+                const metrics = capacityFromStatistics(statistics);
+                this.last = { metrics, at: this.now() };
+                return metrics;
+            })
+            .finally(() => {
+                this.refreshing = undefined;
+            });
+        return this.refreshing;
     }
 
     private fetchStatistics(): Promise<FilerStatistics> {

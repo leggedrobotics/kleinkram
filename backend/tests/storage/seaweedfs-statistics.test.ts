@@ -4,6 +4,7 @@ import {
     ServerCredentials,
     ServerUnaryCall,
     ServiceDefinition,
+    status,
 } from '@grpc/grpc-js';
 import { filerGrpcAddress } from '@kleinkram/backend-common/modules/storage/seaweedfs-filer';
 import {
@@ -110,6 +111,26 @@ describe('SeaweedFS Storage Statistics', () => {
         let server: Server;
         let port: number;
         let response: Buffer;
+        let failing: boolean;
+        let calls: number;
+
+        /** A service whose clock the test sets. */
+        class ClockedStorageMetricsService extends StorageMetricsService {
+            time = 0;
+
+            protected override now(): number {
+                return this.time;
+            }
+        }
+
+        /** Resolves once the filer has answered `count` calls in total. */
+        async function untilCalls(count: number): Promise<void> {
+            while (calls < count) {
+                await new Promise((resolve) => setImmediate(resolve));
+            }
+            // Let the answer of the last call reach the service.
+            await new Promise((resolve) => setTimeout(resolve, 20));
+        }
 
         beforeAll(async () => {
             server = new Server();
@@ -118,6 +139,14 @@ describe('SeaweedFS Storage Statistics', () => {
                     _call: ServerUnaryCall<Buffer, Buffer>,
                     callback: sendUnaryData<Buffer>,
                 ) => {
+                    calls += 1;
+                    if (failing) {
+                        callback({
+                            code: status.UNAVAILABLE,
+                            details: 'filer down',
+                        });
+                        return;
+                    }
                     callback(null, response);
                 },
             });
@@ -134,6 +163,12 @@ describe('SeaweedFS Storage Statistics', () => {
             process.env.S3_FILER_ENDPOINT = `127.0.0.1:${(port - 10_000).toString()}`;
         });
 
+        beforeEach(() => {
+            response = statisticsResponse(48 * 1024 * GIB, 3 * 1024 * GIB);
+            failing = false;
+            calls = 0;
+        });
+
         afterAll(() => {
             server.forceShutdown();
             if (originalFiler === undefined) {
@@ -144,8 +179,6 @@ describe('SeaweedFS Storage Statistics', () => {
         });
 
         it('should read the capacity from the Statistics call of the filer', async () => {
-            response = statisticsResponse(48 * 1024 * GIB, 3 * 1024 * GIB);
-
             await expect(
                 new StorageMetricsService().getSystemMetrics(),
             ).resolves.toEqual({
@@ -162,6 +195,72 @@ describe('SeaweedFS Storage Statistics', () => {
             await expect(
                 new StorageMetricsService().getSystemMetrics(),
             ).rejects.toThrow('Failed to fetch storage metrics');
+        });
+
+        it('should reuse the figures within 20 s', async () => {
+            const service = new ClockedStorageMetricsService();
+            await service.getSystemMetrics();
+
+            service.time = 19_999;
+            await service.getSystemMetrics();
+
+            expect(calls).toBe(1);
+        });
+
+        it('if several callers ask at once, should make one call', async () => {
+            const service = new ClockedStorageMetricsService();
+
+            const answers = await Promise.all([
+                service.getSystemMetrics(),
+                service.getSystemMetrics(),
+                service.getSystemMetrics(),
+            ]);
+
+            expect(calls).toBe(1);
+            expect(new Set(answers.map((a) => a.usedBytes)).size).toBe(1);
+        });
+
+        it('if the figures are older than 20 s, should answer from them and refresh in the background', async () => {
+            const service = new ClockedStorageMetricsService();
+            await service.getSystemMetrics();
+            response = statisticsResponse(48 * 1024 * GIB, 4 * 1024 * GIB);
+
+            service.time = 20_000;
+            await expect(service.getSystemMetrics()).resolves.toMatchObject({
+                usedBytes: 3 * 1024 * GIB,
+            });
+            await untilCalls(2);
+
+            await expect(service.getSystemMetrics()).resolves.toMatchObject({
+                usedBytes: 4 * 1024 * GIB,
+            });
+            expect(calls).toBe(2);
+        });
+
+        it('if a refresh fails, should keep the last figures', async () => {
+            const service = new ClockedStorageMetricsService();
+            await service.getSystemMetrics();
+            failing = true;
+
+            service.time = 20_000;
+            await service.getSystemMetrics();
+            await untilCalls(2);
+
+            service.time = 4 * 60_000;
+            await expect(service.getSystemMetrics()).resolves.toMatchObject({
+                usedBytes: 3 * 1024 * GIB,
+            });
+        });
+
+        it('if the last figures are older than 5 minutes, should throw', async () => {
+            const service = new ClockedStorageMetricsService();
+            await service.getSystemMetrics();
+            failing = true;
+
+            service.time = 5 * 60_000;
+            await expect(service.getSystemMetrics()).rejects.toThrow(
+                'Failed to fetch storage metrics',
+            );
         });
     });
 });
