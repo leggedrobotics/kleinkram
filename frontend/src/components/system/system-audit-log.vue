@@ -1,0 +1,555 @@
+<template>
+    <div class="audit-log">
+        <div class="audit-log__filters row items-center">
+            <app-search-bar
+                v-model="search"
+                placeholder="File, group, mission or project"
+                class="audit-log__search"
+            />
+            <q-btn-toggle
+                v-model="area"
+                :options="areaOptions"
+                no-caps
+                unelevated
+                dense
+                toggle-color="primary"
+                color="white"
+                text-color="grey-9"
+                class="audit-log__areas button-border"
+            />
+            <q-select
+                v-model="type"
+                :options="typeOptions"
+                label="Event"
+                dense
+                outlined
+                clearable
+                emit-value
+                map-options
+                options-dense
+                class="audit-log__select"
+            />
+            <q-select
+                v-model="actor"
+                :options="actorOptions"
+                label="Actor"
+                dense
+                outlined
+                clearable
+                use-input
+                input-debounce="300"
+                option-label="name"
+                options-dense
+                class="audit-log__select"
+                @filter="filterActors"
+            >
+                <template #no-option>
+                    <q-item>
+                        <q-item-section class="text-grey-7">
+                            Type a name or email
+                        </q-item-section>
+                    </q-item>
+                </template>
+            </q-select>
+            <q-select
+                v-model="period"
+                :options="periodOptions"
+                label="Time"
+                dense
+                outlined
+                emit-value
+                map-options
+                options-dense
+                class="audit-log__select"
+            />
+            <q-space />
+            <div class="audit-log__live row items-center no-wrap">
+                <span
+                    class="audit-log__dot"
+                    :class="{ 'audit-log__dot--on': isPolling }"
+                />
+                <q-toggle v-model="live" label="Live" dense />
+                <q-tooltip>
+                    {{
+                        isPolling
+                            ? 'Checks for new entries every 10 seconds'
+                            : live
+                              ? 'Paused while you look at older entries'
+                              : 'New entries appear after a refresh'
+                    }}
+                </q-tooltip>
+            </div>
+            <q-btn
+                flat
+                no-caps
+                class="button-border"
+                icon="sym_o_download"
+                label="Export CSV"
+                :disable="rows.length === 0"
+                @click="exportCsv"
+            />
+        </div>
+
+        <app-table
+            table-id="system-audit-log"
+            flat
+            bordered
+            :rows="rows"
+            :columns="columns"
+            row-key="uuid"
+            :loading="isFetching && !isFetchingNextPage"
+            :pagination="{ rowsPerPage: 0 }"
+            hide-bottom
+            wrap-cells
+            :no-data-label="
+                hasFilters
+                    ? 'No entries match the filters'
+                    : 'Nothing has been recorded yet'
+            "
+        >
+            <template #body-cell-createdAt="props">
+                <q-td :props="props" class="audit-log__time">
+                    <app-timestamp :value="props.row.createdAt" />
+                </q-td>
+            </template>
+            <template #body-cell-actor="props">
+                <q-td :props="props">
+                    <div v-if="props.row.actor" class="ellipsis">
+                        {{ props.row.actor.name }}
+                    </div>
+                    <div v-else class="text-grey-7">Kleinkram</div>
+                    <div
+                        v-if="props.row.action"
+                        class="text-caption text-grey-7 ellipsis"
+                    >
+                        via {{ props.row.action.name }}
+                    </div>
+                </q-td>
+            </template>
+            <template #body-cell-event="props">
+                <q-td :props="props">
+                    <div>
+                        <template
+                            v-for="(part, index) in describeEntry(props.row)"
+                            :key="index"
+                        >
+                            <span
+                                :class="{
+                                    'text-weight-medium': part.strong,
+                                }"
+                                >{{ part.text }}</span
+                            >
+                        </template>
+                    </div>
+                    <code class="audit-log__code cursor-pointer">
+                        {{ AREA_LABELS[props.row.area as AuditArea] }} ·
+                        {{ props.row.type }}
+                        <q-menu class="audit-log__details">
+                            <pre>{{
+                                JSON.stringify(props.row.details, null, 2)
+                            }}</pre>
+                        </q-menu>
+                    </code>
+                    <div
+                        v-if="$q.screen.xs"
+                        class="text-caption text-grey-7 q-mt-xs"
+                    >
+                        {{ props.row.actor?.name ?? 'Kleinkram' }}
+                        <span v-if="props.row.target.mission">
+                            · {{ props.row.target.mission.name }}
+                        </span>
+                    </div>
+                </q-td>
+            </template>
+            <template #body-cell-target="props">
+                <q-td :props="props">
+                    <router-link
+                        v-if="targetRoute(props.row)"
+                        :to="targetRoute(props.row)!"
+                        class="text-primary ellipsis block"
+                    >
+                        {{ props.row.target.name }}
+                    </router-link>
+                    <div v-else class="ellipsis">
+                        {{ props.row.target.name }}
+                    </div>
+                    <div
+                        v-if="props.row.target.project"
+                        class="text-caption text-grey-7 ellipsis"
+                    >
+                        {{ props.row.target.project.name }}
+                        <template v-if="props.row.target.mission">
+                            / {{ props.row.target.mission.name }}
+                        </template>
+                    </div>
+                </q-td>
+            </template>
+        </app-table>
+
+        <div v-if="hasNextPage" class="row justify-center q-mt-md">
+            <q-btn
+                flat
+                no-caps
+                class="button-border"
+                label="Load older entries"
+                :loading="isFetchingNextPage"
+                @click="loadMore"
+            />
+        </div>
+    </div>
+</template>
+
+<script setup lang="ts">
+import type {
+    SystemAuditLogDto,
+    SystemAuditLogEntryDto,
+    SystemAuditLogQueryDto,
+} from '@kleinkram/api-dto/types/system-audit-log.dto';
+import type { UserSearchResultDto } from '@kleinkram/api-dto/types/user/user-search.dto';
+import { AuditArea } from '@kleinkram/shared';
+import { useInfiniteQuery } from '@tanstack/vue-query';
+import AppSearchBar from 'components/common/app-search-bar.vue';
+import AppTable from 'components/common/app-table.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
+import {
+    AREA_LABELS,
+    describeEntry,
+    EVENT_TYPES,
+} from 'components/system/audit-log-description';
+import { exportFile, type QTableColumn, useQuasar } from 'quasar';
+import { notify } from 'src/services/notify';
+import { getSystemAuditLog } from 'src/services/queries/system';
+import { searchUsers } from 'src/services/queries/user';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { RouteLocationRaw } from 'vue-router';
+
+const POLL_INTERVAL_MS = 10_000;
+const PAGE_SIZE = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const $q = useQuasar();
+
+const search = ref('');
+const area = ref<AuditArea | 'all'>('all');
+const type = ref<string | null>(null);
+const actor = ref<UserSearchResultDto | null>(null);
+const period = ref<number>(0);
+const live = ref(true);
+
+const areaOptions = [
+    { label: 'All', value: 'all' },
+    ...Object.values(AuditArea).map((value) => ({
+        label: AREA_LABELS[value],
+        value,
+    })),
+];
+
+const periodOptions = [
+    { label: 'Any time', value: 0 },
+    { label: 'Last 24 hours', value: 1 },
+    { label: 'Last 7 days', value: 7 },
+    { label: 'Last 30 days', value: 30 },
+];
+
+const typeOptions = computed(() =>
+    (area.value === 'all' ? Object.values(AuditArea) : [area.value]).flatMap(
+        (value) =>
+            EVENT_TYPES[value].map((eventType) => ({
+                label: eventType,
+                value: eventType,
+            })),
+    ),
+);
+
+watch(area, () => {
+    if (type.value && !typeOptions.value.some((o) => o.value === type.value))
+        type.value = null;
+});
+
+const actorOptions = ref<UserSearchResultDto[]>([]);
+function filterActors(value: string, update: (callback: () => void) => void) {
+    searchUsers(value)
+        .then((result) => {
+            update(() => {
+                actorOptions.value = result.users;
+            });
+        })
+        .catch(() => {
+            update(() => {
+                actorOptions.value = [];
+            });
+        });
+}
+
+type AuditLogFilters = Pick<
+    SystemAuditLogQueryDto,
+    'search' | 'area' | 'type' | 'actorUuid' | 'from'
+>;
+
+const filters = computed<AuditLogFilters>(() => ({
+    search: search.value || undefined,
+    area: area.value === 'all' ? undefined : area.value,
+    type: type.value ?? undefined,
+    actorUuid: actor.value?.uuid,
+    from:
+        period.value > 0
+            ? new Date(Date.now() - period.value * DAY_MS)
+            : undefined,
+}));
+
+const hasFilters = computed(
+    () =>
+        search.value !== '' ||
+        area.value !== 'all' ||
+        type.value !== null ||
+        actor.value !== null ||
+        period.value > 0,
+);
+
+const {
+    data,
+    isPending,
+    isFetching,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+} = useInfiniteQuery({
+    queryKey: computed(() => ['systemAuditLog', filters.value]),
+    queryFn: ({ pageParam }) =>
+        getSystemAuditLog({
+            ...filters.value,
+            take: PAGE_SIZE,
+            cursor: pageParam,
+        }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (lastPage: SystemAuditLogDto) =>
+        lastPage.nextCursor ?? undefined,
+});
+
+/** Entries the live poll found after the first page was loaded */
+const fresh = ref<SystemAuditLogEntryDto[]>([]);
+watch(data, () => {
+    fresh.value = [];
+});
+
+const rows = computed<SystemAuditLogEntryDto[]>(() => {
+    const loaded = data.value?.pages.flatMap((page) => page.data) ?? [];
+    const seen = new Set(loaded.map((entry) => entry.uuid));
+    return [...fresh.value.filter((entry) => !seen.has(entry.uuid)), ...loaded];
+});
+
+// New entries go on top, so polling waits while the reader is further down
+// and would see the table jump.
+const scrollY = ref(0);
+const onScroll = (): void => {
+    scrollY.value = window.scrollY;
+};
+onMounted(() => {
+    window.addEventListener('scroll', onScroll, { passive: true });
+});
+
+const isPolling = computed(
+    () => live.value && scrollY.value < 200 && !isPending.value,
+);
+
+async function poll(): Promise<void> {
+    const newest = rows.value[0];
+    if (newest === undefined) return;
+    const { data: newer } = await getSystemAuditLog({
+        ...filters.value,
+        take: PAGE_SIZE,
+        newerThan: new Date(newest.createdAt),
+    });
+    const known = new Set(rows.value.map((entry) => entry.uuid));
+    const added = newer.filter((entry) => !known.has(entry.uuid));
+    if (added.length > 0) fresh.value = [...added, ...fresh.value];
+}
+
+let timer: ReturnType<typeof setInterval> | undefined;
+watch(
+    isPolling,
+    (polling) => {
+        clearInterval(timer);
+        timer = polling
+            ? setInterval(() => {
+                  poll().catch(() => {
+                      // retried on the next tick
+                  });
+              }, POLL_INTERVAL_MS)
+            : undefined;
+    },
+    { immediate: true },
+);
+onBeforeUnmount(() => {
+    clearInterval(timer);
+    window.removeEventListener('scroll', onScroll);
+});
+
+async function loadMore(): Promise<void> {
+    await fetchNextPage();
+}
+
+function targetRoute(entry: SystemAuditLogEntryDto): RouteLocationRaw | null {
+    const { target } = entry;
+    if (target.uuid === null) return null;
+    if (target.kind === 'group') {
+        return { name: 'AccessGroupDetailPage', params: { uuid: target.uuid } };
+    }
+    if (
+        target.kind === 'file' &&
+        target.mission?.uuid &&
+        target.project?.uuid
+    ) {
+        return {
+            name: 'FilePage',
+            params: {
+                projectUuid: target.project.uuid,
+                missionUuid: target.mission.uuid,
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                file_uuid: target.uuid,
+            },
+        };
+    }
+    return null;
+}
+
+const columns = computed<QTableColumn<SystemAuditLogEntryDto>[]>(() => [
+    {
+        name: 'createdAt',
+        label: 'Time',
+        field: 'createdAt',
+        align: 'left',
+        style: 'width: 150px',
+    },
+    ...($q.screen.xs
+        ? []
+        : [
+              {
+                  name: 'actor',
+                  label: 'Actor',
+                  field: (row: SystemAuditLogEntryDto) => row.actor?.name,
+                  align: 'left' as const,
+                  style: 'width: 180px',
+              },
+          ]),
+    { name: 'event', label: 'Event', field: 'type', align: 'left' },
+    ...($q.screen.xs
+        ? []
+        : [
+              {
+                  name: 'target',
+                  label: 'Target',
+                  field: (row: SystemAuditLogEntryDto) => row.target.name,
+                  align: 'left' as const,
+                  style: 'width: 240px',
+              },
+          ]),
+]);
+
+const csvCell = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+
+function exportCsv(): void {
+    const header = [
+        'time',
+        'actor',
+        'action',
+        'area',
+        'type',
+        'event',
+        'target',
+        'project',
+        'mission',
+        'details',
+    ];
+    const lines = rows.value.map((entry) =>
+        [
+            new Date(entry.createdAt).toISOString(),
+            entry.actor?.name ?? '',
+            entry.action?.name ?? '',
+            entry.area,
+            entry.type,
+            describeEntry(entry)
+                .map((part) => part.text)
+                .join(''),
+            entry.target.name,
+            entry.target.project?.name ?? '',
+            entry.target.mission?.name ?? '',
+            JSON.stringify(entry.details),
+        ]
+            .map((value) => csvCell(value))
+            .join(','),
+    );
+    const day = new Date().toISOString().slice(0, 10);
+    const status = exportFile(
+        `kleinkram-audit-log-${day}.csv`,
+        [header.join(','), ...lines].join('\n'),
+        'text/csv',
+    );
+    if (status !== true) notify.error('Your browser blocked the download');
+}
+</script>
+
+<style scoped>
+.audit-log__filters {
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.audit-log__search {
+    width: 260px;
+}
+
+.audit-log__select {
+    width: 170px;
+}
+
+.audit-log :deep(td) {
+    vertical-align: top;
+}
+
+.audit-log__areas :deep(.q-btn) {
+    padding: 4px 12px;
+}
+
+.audit-log__live {
+    gap: 8px;
+    padding: 0 8px;
+}
+
+.audit-log__dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #a8a8a8;
+}
+
+.audit-log__dot--on {
+    background: #24a148;
+    box-shadow: 0 0 0 3px rgb(36 161 72 / 20%);
+}
+
+.audit-log__time {
+    white-space: nowrap;
+}
+
+.audit-log__code {
+    display: inline-block;
+    margin-top: 2px;
+    font-size: 0.75rem;
+    color: #6f6f6f;
+}
+
+.audit-log__details pre {
+    margin: 0;
+    padding: 12px;
+    font-size: 0.75rem;
+}
+
+@media (max-width: 599px) {
+    .audit-log__search,
+    .audit-log__select,
+    .audit-log__areas {
+        width: 100%;
+    }
+}
+</style>

@@ -1,0 +1,287 @@
+import {
+    SystemAuditLogDto,
+    SystemAuditLogEntryDto,
+    SystemAuditLogQueryDto,
+    SystemAuditLogReferenceDto,
+    SystemAuditLogTargetDto,
+} from '@kleinkram/api-dto';
+import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
+import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import { AuditArea, MaintenanceJob, SystemEventType } from '@kleinkram/shared';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+
+const DEFAULT_TAKE = 50;
+
+interface StreamRow {
+    area: AuditArea;
+    uuid: string;
+    createdAt: Date;
+    type: string;
+    details: Record<string, unknown> | null;
+    actorUuid: string | null;
+    actorName: string | null;
+    actionUuid: string | null;
+    actionName: string | null;
+    targetUuid: string | null;
+    targetName: string;
+    missionUuid: string | null;
+    missionName: string | null;
+    projectUuid: string | null;
+    projectName: string | null;
+}
+
+/** A condition on one audit table, given its alias */
+type Condition = (table: string) => string;
+
+/**
+ * One SELECT per audit table, with the columns the log shows. Each filters on
+ * its own `createdAt` index before the rows are merged.
+ */
+const BRANCHES: Record<AuditArea, (where: string) => string> = {
+    [AuditArea.FILE]: (where) => `
+        SELECT 'file' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
+               e."actorUuid", e."actionUuid",
+               e."fileUuid" AS "targetUuid",
+               COALESCE(f.filename, e."filenameSnapshot") AS "targetName",
+               e."missionUuid"
+        FROM file_event e
+        LEFT JOIN file_entity f ON f.uuid = e."fileUuid"
+        WHERE ${where}`,
+    [AuditArea.ACCESS]: (where) => `
+        SELECT 'access' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
+               e."actorUuid", NULL::uuid AS "actionUuid",
+               e."accessGroupUuid" AS "targetUuid",
+               COALESCE(ag.name, e."groupName", e.details->>'name', 'Deleted group') AS "targetName",
+               NULL::uuid AS "missionUuid"
+        FROM access_group_event e
+        LEFT JOIN access_group ag ON ag.uuid = e."accessGroupUuid"
+        WHERE ${where}`,
+    [AuditArea.SYSTEM]: (where) => `
+        SELECT 'system' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
+               e."actorUuid", NULL::uuid AS "actionUuid", NULL::uuid AS "targetUuid",
+               'Instance' AS "targetName", NULL::uuid AS "missionUuid"
+        FROM system_event e
+        WHERE ${where}`,
+};
+
+const TARGET_KIND: Record<AuditArea, SystemAuditLogTargetDto['kind']> = {
+    [AuditArea.FILE]: 'file',
+    [AuditArea.ACCESS]: 'group',
+    [AuditArea.SYSTEM]: 'instance',
+};
+
+/** `createdAt|uuid` of the last row of a page, base64url encoded */
+const encodeCursor = (row: StreamRow): string =>
+    Buffer.from(`${row.createdAt.toISOString()}|${row.uuid}`).toString(
+        'base64url',
+    );
+
+const decodeCursor = (cursor: string): { createdAt: Date; uuid: string } => {
+    const [time = '', uuid] = Buffer.from(cursor, 'base64url')
+        .toString('utf8')
+        .split('|');
+    const createdAt = new Date(time);
+    if (!uuid || Number.isNaN(createdAt.getTime())) {
+        throw new BadRequestException('Invalid cursor');
+    }
+    return { createdAt, uuid };
+};
+
+@Injectable()
+export class SystemAuditLogService {
+    constructor(
+        @InjectDataSource() private readonly dataSource: DataSource,
+        @InjectRepository(SystemEventEntity)
+        private readonly systemEventRepository: Repository<SystemEventEntity>,
+    ) {}
+
+    async recordSettingChange(
+        actor: UserEntity,
+        key: string,
+        from: unknown,
+        to: unknown,
+    ): Promise<void> {
+        await this.systemEventRepository.save(
+            this.systemEventRepository.create({
+                type: SystemEventType.SETTING_CHANGED,
+                details: { key, from, to },
+                actor,
+            }),
+        );
+    }
+
+    async recordMaintenanceStart(
+        actor: UserEntity,
+        job: MaintenanceJob,
+    ): Promise<void> {
+        await this.systemEventRepository.save(
+            this.systemEventRepository.create({
+                type: SystemEventType.MAINTENANCE_STARTED,
+                details: { job },
+                actor,
+            }),
+        );
+    }
+
+    async list(query: SystemAuditLogQueryDto): Promise<SystemAuditLogDto> {
+        const take = query.take ?? DEFAULT_TAKE;
+        const parameters: unknown[] = [];
+        const bind = (value: unknown): string => {
+            parameters.push(value);
+            return `$${String(parameters.length)}`;
+        };
+
+        const conditions: Condition[] = [() => 'TRUE'];
+        if (query.newerThan) {
+            const after = bind(query.newerThan);
+            conditions.push((t) => `${t}."createdAt" > ${after}`);
+        }
+        if (query.from) {
+            const from = bind(query.from);
+            conditions.push((t) => `${t}."createdAt" >= ${from}`);
+        }
+        if (query.to) {
+            const to = bind(query.to);
+            conditions.push((t) => `${t}."createdAt" < ${to}`);
+        }
+        if (query.cursor) {
+            const cursor = decodeCursor(query.cursor);
+            const time = bind(cursor.createdAt);
+            const uuid = bind(cursor.uuid);
+            conditions.push(
+                (t) => `(${t}."createdAt", ${t}.uuid) < (${time}, ${uuid})`,
+            );
+        }
+        if (query.actorUuid) {
+            const actor = bind(query.actorUuid);
+            conditions.push((t) => `${t}."actorUuid" = ${actor}`);
+        }
+        if (query.type) {
+            const type = bind(query.type);
+            conditions.push((t) => `${t}.type::text = ${type}`);
+        }
+        const where = conditions
+            .map((condition) => condition('e'))
+            .join(' AND ');
+        const areas = query.area ? [query.area] : Object.values(AuditArea);
+        const stream = areas
+            .map((area) => BRANCHES[area](where))
+            .join(' UNION ALL ');
+
+        const outer = ['TRUE'];
+        if (query.search) {
+            const pattern = bind(`%${query.search}%`);
+            outer.push(
+                `(stream."targetName" ILIKE ${pattern} OR m.name ILIKE ${pattern} OR p.name ILIKE ${pattern})`,
+            );
+        }
+
+        const rows: StreamRow[] = await this.dataSource.query(
+            `SELECT stream.*, u.name AS "actorName", t.name AS "actionName",
+                    m.name AS "missionName", p.uuid AS "projectUuid", p.name AS "projectName"
+             FROM (${stream}) AS stream
+             LEFT JOIN "user" u ON u.uuid = stream."actorUuid"
+             LEFT JOIN action a ON a.uuid = stream."actionUuid"
+             LEFT JOIN action_template t ON t.uuid = a."templateUuid"
+             LEFT JOIN mission m ON m.uuid = stream."missionUuid"
+             LEFT JOIN project p ON p.uuid = m."projectUuid"
+             WHERE ${outer.join(' AND ')}
+             ORDER BY stream."createdAt" DESC, stream.uuid DESC
+             LIMIT ${bind(take + 1)}`,
+            parameters,
+        );
+
+        const page = rows.slice(0, take);
+        const references = await this.resolveReferences(page);
+        const last = page.at(-1);
+        return {
+            data: page.map((row) => this.toEntry(row, references)),
+            nextCursor: rows.length > take && last ? encodeCursor(last) : null,
+        };
+    }
+
+    private toEntry(
+        row: StreamRow,
+        references: Map<string, string>,
+    ): SystemAuditLogEntryDto {
+        const details = row.details ?? {};
+        return {
+            uuid: row.uuid,
+            area: row.area,
+            type: row.type,
+            createdAt: new Date(row.createdAt),
+            actor: row.actorUuid
+                ? { uuid: row.actorUuid, name: row.actorName ?? 'Deleted user' }
+                : null,
+            action: row.actionUuid
+                ? { uuid: row.actionUuid, name: row.actionName ?? 'Action' }
+                : null,
+            target: {
+                kind: TARGET_KIND[row.area],
+                uuid: row.targetUuid,
+                name: row.targetName,
+                ...(row.missionUuid
+                    ? {
+                          mission: {
+                              uuid: row.missionUuid,
+                              name: row.missionName ?? 'Deleted mission',
+                          },
+                      }
+                    : {}),
+                ...(row.projectUuid
+                    ? {
+                          project: {
+                              uuid: row.projectUuid,
+                              name: row.projectName ?? '',
+                          },
+                      }
+                    : {}),
+            },
+            details,
+            references: referencedUuids(details)
+                .filter((uuid) => references.has(uuid))
+                .map((uuid): SystemAuditLogReferenceDto => ({
+                    uuid,
+                    name: references.get(uuid) ?? '',
+                })),
+        };
+    }
+
+    /** Names of the users and projects that details refer to by UUID. */
+    private async resolveReferences(
+        rows: StreamRow[],
+    ): Promise<Map<string, string>> {
+        const uuids = [
+            ...new Set(rows.flatMap((row) => referencedUuids(row.details))),
+        ];
+        if (uuids.length === 0) return new Map();
+        const named: { uuid: string; name: string }[] =
+            await this.dataSource.query(
+                `SELECT uuid, name FROM "user" WHERE uuid = ANY($1::uuid[])
+                 UNION ALL
+                 SELECT uuid, name FROM project WHERE uuid = ANY($1::uuid[])`,
+                [uuids],
+            );
+        return new Map(named.map(({ uuid, name }) => [uuid, name]));
+    }
+}
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+
+/** `userUuid`, `userUuids` and `projectUuid` as the access-group events write them */
+const referencedUuids = (details: Record<string, unknown> | null): string[] => {
+    if (!details) return [];
+    const values = [
+        details.userUuid,
+        details.projectUuid,
+        ...(Array.isArray(details.userUuids)
+            ? (details.userUuids as unknown[])
+            : []),
+    ];
+    return values.filter(
+        (value): value is string =>
+            typeof value === 'string' && UUID.test(value),
+    );
+};
