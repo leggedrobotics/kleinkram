@@ -166,5 +166,18 @@ module.exports = function (grunt) {
         } else {
             console.log(`Version in ${filePath} matches ${version}`);
         }
+
+        const envExample = 'self-hosting/.env.example';
+        const pinned = fs
+            .readFileSync(envExample, 'utf8')
+            .match(/^KLEINKRAM_VERSION=(.*)$/m)?.[1]
+            ?.trim();
+        if (pinned !== version) {
+            grunt.fail.warn(
+                `Version mismatch: ${envExample} has KLEINKRAM_VERSION ${pinned} instead of ${version}`,
+            );
+        } else {
+            console.log(`Version in ${envExample} matches ${version}`);
+        }
     });
 };
