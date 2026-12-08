@@ -8,7 +8,6 @@
             <div v-if="index > 0" class="row-grid__separator" />
             <div class="row-grid__name">
                 <div class="row-grid__label">{{ project.name }}</div>
-                <div class="row-grid__type">Project</div>
             </div>
 
             <div class="row-grid__setting">
@@ -375,15 +374,6 @@ defineExpose({ mutateAsync });
     color: #161616;
     font-size: 14px;
     line-height: 18px;
-}
-
-/* $text-secondary */
-.row-grid__type {
-    color: #525252;
-    font-family: monospace;
-    font-size: 11px;
-    line-height: 16px;
-    text-transform: uppercase;
 }
 
 .row-grid__setting {

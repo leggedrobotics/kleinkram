@@ -8,7 +8,7 @@
         }"
     >
         <div
-            v-for="(group, index) in accessRights"
+            v-for="(group, index) in rows"
             :key="group.uuid"
             class="row-grid__row"
         >
@@ -19,7 +19,15 @@
                     :avatar-url="group.avatarUrl"
                 />
                 <div class="row-grid__name">
-                    <div class="row-grid__label">{{ group.name }}</div>
+                    <div class="row-grid__label">
+                        {{ group.name }}
+                        <span
+                            v-if="isOwn(group) && isUser(group)"
+                            class="row-grid__you"
+                        >
+                            (you)
+                        </span>
+                    </div>
                     <div
                         class="row-grid__type"
                         :class="{ 'row-grid__type--email': !!group.email }"
@@ -178,6 +186,11 @@ const properties = defineProps<{
     allowExpiration?: boolean;
     /** Shows each entry's rights as text, without controls */
     readonly?: boolean;
+    /**
+     * The current user's own entry, marked "(you)", and the groups they belong
+     * to, marked "including you"; both are listed first
+     */
+    ownGroupUuids?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -195,6 +208,25 @@ const emit = defineEmits<{
 }>();
 
 const $q = useQuasar();
+
+const ownGroups = computed(() => new Set(properties.ownGroupUuids));
+
+const isOwn = (group: AccessRightRow): boolean =>
+    ownGroups.value.has(group.uuid);
+
+const isUser = (group: AccessRightRow): boolean =>
+    group.type === AccessGroupType.PRIMARY;
+
+/** 0: your own entry, 1: your groups, 2: everyone else */
+const ownRank = (group: AccessRightRow): number => {
+    if (!isOwn(group)) return 2;
+    return isUser(group) ? 0 : 1;
+};
+
+// sort is stable, so the server's name order holds within each rank
+const rows = computed(() =>
+    properties.accessRights.toSorted((a, b) => ownRank(a) - ownRank(b)),
+);
 
 const lastOwnerMessage =
     'Project must keep one group with Delete rights and no end date.';
@@ -237,11 +269,17 @@ const pickEnd = (group: AccessRightRow): void => {
     });
 };
 
-/** The email (or "User") for a user's own group, "Group · 12" for others */
-const typeLine = (group: AccessRightRow): string =>
-    group.type === AccessGroupType.PRIMARY
-        ? (group.email ?? 'User')
-        : `Group · ${String(group.memberCount)}`;
+/** The email (or "User") for a user, "12 members, including you" for groups */
+const memberLine = (group: AccessRightRow): string => {
+    const count = group.memberCount;
+    const members = `${String(count)} ${count === 1 ? 'member' : 'members'}`;
+    return isOwn(group) ? `${members}, including you` : members;
+};
+
+const typeLine = (group: AccessRightRow): string => {
+    if (isUser(group)) return group.email ?? 'User';
+    return memberLine(group);
+};
 
 /**
  * There is only one global rule for the access rights of a project:
@@ -329,18 +367,20 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
 }
 
 /* $text-secondary */
+.row-grid__you {
+    color: #525252;
+}
+
+/* $text-secondary */
 .row-grid__type {
     color: #525252;
-    font-family: monospace;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 16px;
-    text-transform: uppercase;
 }
 
 .row-grid__type--email {
     overflow: hidden;
     text-overflow: ellipsis;
-    text-transform: none;
 }
 
 .row-grid__setting {
