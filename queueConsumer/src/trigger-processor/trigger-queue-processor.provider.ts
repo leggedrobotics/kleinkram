@@ -196,6 +196,7 @@ export class TriggerQueueProcessorProvider {
             return;
         }
 
+        const fileUuid = await this.fileStillInMission(upstream);
         const retryable: unknown[] = [];
         for (const trigger of matching) {
             // A retried job starts only the follow-ups that failed before.
@@ -219,9 +220,7 @@ export class TriggerQueueProcessorProvider {
                     {
                         upstreamActionUuid: upstream.uuid,
                         pipelineDepth: upstream.pipelineDepth + 1,
-                        ...(upstream.fileUuid
-                            ? { fileUuid: upstream.fileUuid }
-                            : {}),
+                        ...(fileUuid ? { fileUuid } : {}),
                     },
                 );
             } catch (error) {
@@ -240,6 +239,28 @@ export class TriggerQueueProcessorProvider {
                 `${retryable.length.toString()} follow-up action(s) of ${upstream.uuid} could not be started`,
             );
         }
+    }
+
+    /**
+     * The upstream action's file, if it is still in the mission. The
+     * follow-up's API key only reaches its own mission, so a file moved away
+     * or deleted meanwhile is not handed on.
+     */
+    private async fileStillInMission(
+        upstream: ActionEntity,
+    ): Promise<string | undefined> {
+        if (!upstream.fileUuid || !upstream.mission) return undefined;
+        const inMission = await this.fileRepository.exists({
+            where: {
+                uuid: upstream.fileUuid,
+                mission: { uuid: upstream.mission.uuid },
+            },
+        });
+        if (inMission) return upstream.fileUuid;
+        this.logger.warn(
+            `File ${upstream.fileUuid} of action ${upstream.uuid} left its mission; follow-ups start without it`,
+        );
+        return undefined;
     }
 
     private async templateNameOf(uuid: string): Promise<string | undefined> {

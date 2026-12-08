@@ -73,6 +73,8 @@ interface Upstream {
     state: ActionState;
     /** Triggers whose follow-up of this upstream action already exists. */
     startedBy?: string[];
+    /** Whether the upstream action's file is still in the mission. */
+    fileInMission?: boolean;
     templateUuid?: string;
     pipelineDepth?: number;
     fileUuid?: string;
@@ -116,9 +118,12 @@ const setup = (upstream: Upstream, triggers: Record<string, unknown>[]) => {
             ),
         },
     };
+    const fileRepository = {
+        exists: jest.fn().mockResolvedValue(upstream.fileInMission ?? true),
+    };
     const provider = new TriggerQueueProcessorProvider(
         { find: findTriggers } as never,
-        {} as never,
+        fileRepository as never,
         {} as never,
         actionRepository as never,
         { dispatch } as never,
@@ -236,5 +241,23 @@ describe('Action Completed Trigger', () => {
         dispatch.mockRejectedValue(new HttpException('Conflict', 409));
 
         await expect(run()).resolves.toBeUndefined();
+    });
+
+    it('if the upstream file left the mission, should start the follow-up without it', async () => {
+        const { dispatch, run } = setup(
+            { state: ActionState.DONE, fileUuid: 'file', fileInMission: false },
+            [trigger('convert-v2', [ActionState.DONE])],
+        );
+
+        await run();
+
+        expect(dispatch).toHaveBeenCalledWith(
+            'report',
+            MISSION,
+            CREATOR,
+            ActionTriggerSource.ACTION_COMPLETED,
+            'trigger-after-convert-v2',
+            { upstreamActionUuid: 'upstream-uuid', pipelineDepth: 1 },
+        );
     });
 });

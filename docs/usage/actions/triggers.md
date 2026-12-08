@@ -125,7 +125,7 @@ The trigger fires once the upstream action is completely finished, after its art
 the trigger's mission start it, however they were started: by hand, through the API or by another trigger.
 
 - The follow-up action gets the UUID of the action it ran after in `KLEINKRAM_UPSTREAM_ACTION_UUID`, and the
-  `KLEINKRAM_FILE_UUID` of that action if it had one (see
+  `KLEINKRAM_FILE_UUID` of that action if it had one and the file is still in the mission (see
   [Environment Variables](write-actions.md#environment-variables)). The action's API key can read actions of its
   mission, so it can download the upstream action's artifacts with `kleinkram.download_artifact`.
 - The action details page links to the upstream action next to **Triggered By**.
