@@ -69,7 +69,14 @@ elif [ -n "$(find /data -maxdepth 1 -name '*.dat' | head -n 1)" ]; then
 else
   volume_size_limit=1024
 fi
-echo "$volume_size_limit" > "$volume_size_limit_file"
+# A full disk must not keep SeaweedFS from starting, so failing to record the limit only warns.
+if [ "$(cat "$volume_size_limit_file" 2>/dev/null)" != "$volume_size_limit" ]; then
+  if ! { echo "$volume_size_limit" > "$volume_size_limit_file.tmp" &&
+    mv "$volume_size_limit_file.tmp" "$volume_size_limit_file"; } 2>/dev/null; then
+    rm -f "$volume_size_limit_file.tmp"
+    echo "WARNING: could not record the volume size limit in $volume_size_limit_file"
+  fi
+fi
 echo "Volume size limit: ${volume_size_limit} MiB"
 set -- "$@" -master.volumeSizeLimitMB="$volume_size_limit"
 export WEED_MASTER_VOLUME_GROWTH_COPY_1="${SEAWEEDFS_VOLUME_GROWTH_COUNT:-2}"
