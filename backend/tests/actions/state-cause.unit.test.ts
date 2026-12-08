@@ -43,10 +43,10 @@ describe('describeStateCause', () => {
         (name) => {
             expect(
                 describeStateCause(
-                    { code: ActionStateCause.CANCELLED_BY_USER },
+                    { code: ActionStateCause.CANCELED_BY_USER },
                     { actorName: name },
                 ),
-            ).toBe(`Cancelled by ${name}`);
+            ).toBe(`Canceled by ${name}`);
         },
     );
 

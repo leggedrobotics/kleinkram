@@ -4,7 +4,7 @@
  * Not a parser. Metadata records and attachments carry block-style YAML that a
  * tool wrote (rosbag2's `serialized_metadata`, calibration files), which is one
  * `key: value` or `- item` per line. One pattern per line covers that; flow
- * collections and multi-line scalars are shown uncoloured rather than wrong.
+ * collections and multi-line scalars are shown uncolored rather than wrong.
  */
 
 /** `indent`, any `- ` list markers, then `key:` followed by a space or the end. */

@@ -11,11 +11,11 @@ import { decodeTextSample } from '@kleinkram/shared';
 /** Number of leading bytes inspected; enough to judge a file without reading it all. */
 export const TEXT_SAMPLE_BYTES = 8192;
 
-/** Delimiters we recognise, in the order they are preferred on a tie. */
+/** Delimiters we recognize, in the order they are preferred on a tie. */
 const CSV_DELIMITERS = [',', ';', '\t'] as const;
 
 /**
- * Splits CSV text into the field counts of each record, honouring quoted fields
+ * Splits CSV text into the field counts of each record, honoring quoted fields
  * (which may contain the delimiter, newlines, and `""` escapes).
  *
  * The final record is dropped unless `sampleIsCompleteFile`, because a sample

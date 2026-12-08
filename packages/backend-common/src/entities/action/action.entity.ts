@@ -101,7 +101,7 @@ export class ActionEntity extends BaseEntity {
     /**
      * Number of distinct diagnostics stored for this action.
      *
-     * Denormalised so that the action list can show "3 warnings" without
+     * Denormalized so that the action list can show "3 warnings" without
      * joining the diagnostics table for every row.
      */
     @Column({ type: 'int', nullable: false, default: 0 })

@@ -161,9 +161,10 @@ export function useFilterParser<TContext extends FilterParserContext>(
         state.metadataFilter = {};
         state.filter = '';
         state.health = undefined;
-        if (defaults?.defaultStartDate)
+        if (defaults?.defaultStartDate !== undefined)
             state.startDates = defaults.defaultStartDate;
-        if (defaults?.defaultEndDate) state.endDates = defaults.defaultEndDate;
+        if (defaults?.defaultEndDate !== undefined)
+            state.endDates = defaults.defaultEndDate;
 
         if ('categories' in state) {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access

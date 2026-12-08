@@ -216,7 +216,7 @@ describe('Trigger Validation Tests', () => {
         test.each([
             ['no states', []],
             ['a state that is not final', [ActionState.PROCESSING]],
-            ['cancelled', [ActionState.CANCELLED]],
+            ['canceled', [ActionState.CANCELED]],
         ])('if the states are %s, should fail with 400', async (_, states) => {
             const response = await createAfterTrigger({
                 upstreamTemplateUuid: templateUuid,

@@ -119,7 +119,7 @@ describe('NovAtel log reader', () => {
         expect(skippedBytes).toBe(0);
     });
 
-    it('should resynchronise on a window that starts mid-message', () => {
+    it('should resynchronize on a window that starts mid-message', () => {
         const log = sampleLog();
         const { frames } = scanNovatelFrames(log.subarray(50));
         expect(frames.map((frame) => frame.name)).toContain('BESTPOS');
@@ -252,7 +252,7 @@ describe('NovAtel log reader robustness', () => {
 });
 
 describe('Log format detection', () => {
-    it('should recognise a NovAtel log', () => {
+    it('should recognize a NovAtel log', () => {
         expect(isNovatelLog(sampleLog())).toBe(true);
         expect(detectLogFormat(sampleLog(), true)).toBe('novatel');
     });
@@ -265,7 +265,7 @@ describe('Log format detection', () => {
         expect(detectLogFormat(text, true)).toBe('text');
     });
 
-    it('should accept ANSI colour codes in a text log', () => {
+    it('should accept ANSI color codes in a text log', () => {
         const text = Buffer.from(
             '\u001B[31mERROR\u001B[0m failed\n\u001B[32mINFO\u001B[0m ok\n',
         );

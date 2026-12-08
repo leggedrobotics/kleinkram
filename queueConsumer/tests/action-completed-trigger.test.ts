@@ -190,8 +190,8 @@ describe('Action Completed Trigger', () => {
         expect(dispatch).not.toHaveBeenCalled();
     });
 
-    it('if the upstream action was cancelled, should not look for triggers', async () => {
-        const { findTriggers, run } = setup({ state: ActionState.CANCELLED }, [
+    it('if the upstream action was canceled, should not look for triggers', async () => {
+        const { findTriggers, run } = setup({ state: ActionState.CANCELED }, [
             trigger('convert-v2', [ActionState.DONE, ActionState.FAILED]),
         ]);
 

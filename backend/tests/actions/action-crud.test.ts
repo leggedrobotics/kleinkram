@@ -184,12 +184,12 @@ describe('Action Management Tests', () => {
         // Expect 201 Created/Success because the worker queue is active on the API server
         expect(cancelResponse.status).toBe(201);
 
-        // Verify database state updated to CANCELLED
+        // Verify database state updated to CANCELED
         const actionAfter = await actionRepo.findOneOrFail({
             where: { uuid: actionUuid },
         });
-        expect(actionAfter.state).toBe(ActionState.CANCELLED);
-        expect(actionAfter.state_cause).toBe('Action cancelled by user');
+        expect(actionAfter.state).toBe(ActionState.CANCELED);
+        expect(actionAfter.state_cause).toBe('Action canceled by user');
     }, 30_000);
 
     test('should successfully cancel a running action run (state: PROCESSING) and transition state', async () => {
@@ -252,12 +252,12 @@ describe('Action Management Tests', () => {
         );
         expect(cancelResponse.status).toBe(201);
 
-        // Verify database state updated to CANCELLED
+        // Verify database state updated to CANCELED
         const actionAfter = await actionRepo.findOneOrFail({
             where: { uuid: actionUuid },
         });
-        expect(actionAfter.state).toBe(ActionState.CANCELLED);
-        expect(actionAfter.state_cause).toBe('Action cancelled by user');
+        expect(actionAfter.state).toBe(ActionState.CANCELED);
+        expect(actionAfter.state_cause).toBe('Action canceled by user');
     }, 30_000);
 
     test('should successfully cancel a starting action run (state: STARTING) and transition state', async () => {
@@ -320,12 +320,12 @@ describe('Action Management Tests', () => {
         );
         expect(cancelResponse.status).toBe(201);
 
-        // Verify database state updated to CANCELLED
+        // Verify database state updated to CANCELED
         const actionAfter = await actionRepo.findOneOrFail({
             where: { uuid: actionUuid },
         });
-        expect(actionAfter.state).toBe(ActionState.CANCELLED);
-        expect(actionAfter.state_cause).toBe('Action cancelled by user');
+        expect(actionAfter.state).toBe(ActionState.CANCELED);
+        expect(actionAfter.state_cause).toBe('Action canceled by user');
     }, 30_000);
 
     test('should fail to cancel an already completed action run (state: DONE) and return 400', async () => {
@@ -395,15 +395,15 @@ describe('Action Management Tests', () => {
         );
     }, 30_000);
 
-    test('should allow deleting a cancelled action run', async () => {
+    test('should allow deleting a canceled action run', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
-            'test-delete-cancelled@kleinkram.io',
-            'Delete Cancelled User',
+            'test-delete-canceled@kleinkram.io',
+            'Delete Canceled User',
         );
 
         const templateUuid = await createActionUsingPost(
             {
-                name: 'Delete-Cancelled-Test-Action',
+                name: 'Delete-Canceled-Test-Action',
                 description: 'desc',
                 accessRights: AccessGroupRights.READ,
                 dockerImage: 'hello-world',
@@ -415,7 +415,7 @@ describe('Action Management Tests', () => {
             user,
         );
 
-        await createMockWorker('test-worker-delete-cancelled');
+        await createMockWorker('test-worker-delete-canceled');
 
         const submitResponse = await fetch(`${DEFAULT_URL}/actions`, {
             method: 'POST',
@@ -435,11 +435,11 @@ describe('Action Management Tests', () => {
         };
         const actionUuid = submitResult.actionUUID;
 
-        // Simulate an action that was cancelled by the user
+        // Simulate an action that was canceled by the user
         const actionRepo = database.getRepository(ActionEntity);
         await actionRepo.update(
             { uuid: actionUuid },
-            { state: ActionState.CANCELLED },
+            { state: ActionState.CANCELED },
         );
 
         const deleteResponse = await fetch(

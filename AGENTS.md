@@ -154,3 +154,6 @@ bump the version in a feature Pull Request; the release does that with `pnpm bum
 **Tests**: files in `kebab-case.test.ts` under `tests/<component>/` or `tests/functional/`. `describe` names the
 feature (`'File Upload Service'`), test names start with "should" or "if" and state the condition and the result. One
 behavior per test; clean up in `afterEach`/`afterAll`.
+
+**Spelling**: American English everywhere: identifiers, enum values, API fields, user-facing text, comments, docs and
+test names.

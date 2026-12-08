@@ -15,43 +15,22 @@
                 ellipsized) mission name, so it is rendered underneath the
                 title instead of beside it.
             -->
-            <template v-if="mission" #[metadataChipSlot]>
-                <div class="q-shrink row no-wrap items-center" style="gap: 8px">
-                    <q-btn
-                        v-if="metadataFieldCount > 0"
-                        unelevated
-                        no-caps
-                        dense
-                        class="bg-grey-2 text-grey-9 q-px-sm"
-                        style="
-                            font-size: 12px;
-                            font-weight: 500;
-                            border-radius: 4px;
-                            min-height: 24px;
-                            padding-top: 2px;
-                            padding-bottom: 2px;
-                        "
-                        @click="openMetadataDrawer"
-                    >
-                        <span
-                            class="text-center col items-center justify-center row"
-                        >
-                            <q-icon
-                                name="sym_o_sell"
-                                size="14px"
-                                class="q-mr-xs"
-                            />
-                            <span>
-                                {{ mission.metadata.length }} of
-                                {{ metadataFieldCount }} metadata fields
-                            </span>
-                        </span>
-                    </q-btn>
-                    <my-access-chip
-                        :project-uuid="projectUuid"
-                        :mission-uuid="missionUuid"
-                    />
-                </div>
+            <template v-if="mission && !isPhone" #titleAppend>
+                <mission-title-chips
+                    :mission="mission"
+                    :metadata-field-count="metadataFieldCount"
+                    @open-metadata="openMetadataDrawer"
+                />
+            </template>
+            <template v-if="mission" #subtitle>
+                <mission-title-chips
+                    v-if="isPhone"
+                    class="q-mb-md"
+                    :mission="mission"
+                    :metadata-field-count="metadataFieldCount"
+                    @open-metadata="openMetadataDrawer"
+                />
+                <mission-header-facts :mission="mission" />
             </template>
 
             <template #buttons>
@@ -260,10 +239,11 @@ import KleinDownloadMission from 'components/cli-links/klein-download-mission.vu
 import PageErrorState from 'components/common/page-error-state.vue';
 import MissionActions from 'components/explorer-page/mission-actions.vue';
 import MissionFiles from 'components/explorer-page/mission-files.vue';
+import MissionHeaderFacts from 'components/explorer-page/mission-header-facts.vue';
 import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
 import MissionPreview from 'components/explorer-page/mission-preview.vue';
-import MyAccessChip from 'components/my-access/my-access-chip.vue';
+import MissionTitleChips from 'components/explorer-page/mission-title-chips.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
@@ -304,13 +284,8 @@ watch(
 
 const isMetadataDrawerOpen = ref(false);
 
-/**
- * The metadata chip sits next to the title on wider screens and moves below
- * it on phones, where the title row has no room left.
- */
-const metadataChipSlot = computed<'subtitle' | 'titleAppend'>(() =>
-    $q.screen.xs ? 'subtitle' : 'titleAppend',
-);
+/** On phones the metadata chip moves below the title, next to the facts */
+const isPhone = computed(() => $q.screen.xs);
 
 const openMetadataDrawer = () => {
     isMetadataDrawerOpen.value = true;

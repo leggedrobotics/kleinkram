@@ -6,6 +6,7 @@ import {
     VERSION_RETENTION_DAYS,
 } from '@kleinkram/shared';
 import { EntityManager, In, IsNull } from 'typeorm';
+import { recomputeRecordingRangeOfFiles } from '../../services/mission-recording-range';
 import { TopicEntity } from '../topic/topic.entity';
 import { UserEntity } from '../user/user.entity';
 import { FileVersionEntity } from './file-version.entity';
@@ -96,6 +97,7 @@ const setCurrent = async (
          WHERE "uuid" = $1`,
         [fileUuid, versionUuid],
     );
+    await recomputeRecordingRangeOfFiles(manager, [fileUuid]);
 };
 
 export interface NewVersion {
@@ -208,6 +210,11 @@ export const cancelVersion = (
                     : { deletedAt: new Date(), purgeAfter: new Date() }),
             },
         );
+        if (affected === 1 && current === version.uuid) {
+            await recomputeRecordingRangeOfFiles(transaction, [
+                version.fileUuid,
+            ]);
+        }
         return affected === 1;
     });
 
@@ -363,6 +370,8 @@ export const completeRestore = (
                 date: source.date,
                 recordingStartDate: source.recordingStartDate ?? null,
                 recordingEndDate: source.recordingEndDate ?? null,
+                recordingDurationSeconds:
+                    source.recordingDurationSeconds ?? null,
                 recordingTimesCheckedAt: source.recordingTimesCheckedAt ?? null,
                 topicStatsVersion: source.topicStatsVersion,
             },

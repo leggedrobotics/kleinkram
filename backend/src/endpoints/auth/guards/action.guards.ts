@@ -335,7 +335,7 @@ export abstract class BaseActionModificationGuard extends BaseGuard {
         const { user, apiKey, request } = await this.getUser(context);
 
         // `DELETE /actions/:uuid` and `POST /actions/:uuid/cancel` address the
-        // action through the route parameter. The body is only honoured when the
+        // action through the route parameter. The body is only honored when the
         // route has no parameter, so a body value can never override the path.
         const body = request.body as ActionBody | undefined;
         const params = request.params as { uuid?: string } | undefined;
@@ -392,7 +392,7 @@ export class DeleteActionGuard extends BaseActionModificationGuard {
 
         if (!isTerminalActionState(action.state)) {
             throw new BadRequestException(
-                "can't delete action unless its DONE, FAILED, UNPROCESSABLE or CANCELLED",
+                "can't delete action unless its DONE, FAILED, UNPROCESSABLE or CANCELED",
             );
         }
         if (action.creator.uuid === user.uuid) {

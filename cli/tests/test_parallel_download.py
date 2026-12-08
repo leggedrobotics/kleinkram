@@ -26,7 +26,7 @@ from kleinkram.api.file_transfer import _PartScheduler
 from kleinkram.api.file_transfer import _url_download
 from kleinkram.api.file_transfer import download_files
 from kleinkram.api.mcap_filter import McapFilterResult
-from kleinkram.errors import TransferCancelledError
+from kleinkram.errors import TransferCanceledError
 from tests.test_transfer_cancel import _remote_file
 
 URL = "https://s3.example.com/bucket/file.mcap?X-Amz-Signature=secret"
@@ -183,12 +183,12 @@ def test_should_download_an_empty_file_without_a_request(tmp_path: Path, monkeyp
     assert requests == []
 
 
-def test_if_cancelled_should_stop_and_remove_the_partial_file(tmp_path: Path, monkeypatch) -> None:
+def test_if_canceled_should_stop_and_remove_the_partial_file(tmp_path: Path, monkeypatch) -> None:
     serve(monkeypatch, lambda request: partial_content(BLOB, request))
     cancel_event = threading.Event()
     path = tmp_path / "file.mcap"
 
-    with pytest.raises(TransferCancelledError):
+    with pytest.raises(TransferCanceledError):
         _url_download(
             URL,
             path=path,
@@ -253,7 +253,7 @@ def test_if_the_download_is_stopped_a_part_should_send_no_further_request(tmp_pa
     out = file_transfer._PartFile(tmp_path / "file.mcap", len(BLOB))
 
     try:
-        with pytest.raises(TransferCancelledError):
+        with pytest.raises(TransferCanceledError):
             file_transfer._download_part(
                 file_transfer._storage_client(1),
                 file_transfer._DownloadUrl(URL, None),
@@ -339,7 +339,7 @@ def test_if_the_scheduler_is_shut_down_should_refuse_new_parts() -> None:
     scheduler = _PartScheduler(1)
     scheduler.shutdown()
 
-    with pytest.raises(TransferCancelledError):
+    with pytest.raises(TransferCanceledError):
         scheduler.submit((0, 0), lambda: None)
 
 
@@ -359,13 +359,13 @@ def test_if_a_part_fails_should_wake_the_parts_waiting_to_retry(tmp_path: Path, 
     assert list(tmp_path.iterdir()) == []
 
 
-def test_if_cancelled_before_an_empty_download_should_keep_the_existing_file(tmp_path: Path) -> None:
+def test_if_canceled_before_an_empty_download_should_keep_the_existing_file(tmp_path: Path) -> None:
     path = tmp_path / "empty.mcap"
     path.write_bytes(b"previous version")
     cancel_event = threading.Event()
     cancel_event.set()
 
-    with pytest.raises(TransferCancelledError):
+    with pytest.raises(TransferCanceledError):
         _url_download(URL, path=path, size=0, overwrite=True, cancel_event=cancel_event)
 
     assert path.read_bytes() == b"previous version"
@@ -400,7 +400,7 @@ def test_should_fetch_mcap_slices_over_the_shared_connections(tmp_path: Path, mo
     assert seen["concurrency"] == 3
 
 
-def test_if_cancelled_while_its_parts_are_queued_should_stop_without_waiting(tmp_path: Path, monkeypatch) -> None:
+def test_if_canceled_while_its_parts_are_queued_should_stop_without_waiting(tmp_path: Path, monkeypatch) -> None:
     serve(monkeypatch, lambda request: partial_content(BLOB, request))
     connections = file_transfer.DownloadConnections(1)
     release = threading.Event()
@@ -424,7 +424,7 @@ def test_if_cancelled_while_its_parts_are_queued_should_stop_without_waiting(tmp
     connections.close()
 
     assert not stuck
-    assert [type(e) for e in errors] == [TransferCancelledError]
+    assert [type(e) for e in errors] == [TransferCanceledError]
     assert list(tmp_path.iterdir()) == []
 
 

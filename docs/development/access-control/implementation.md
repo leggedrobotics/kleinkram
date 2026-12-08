@@ -54,7 +54,7 @@ The queue consumer creates the key when it starts the action and revokes it (sof
 safeguards cover a worker that dies before it gets there:
 
 - `findUserByAPIKey` (`backend/src/endpoints/auth/action-key-validity.ts`) rejects an action key with `401` if its
-  action is missing or in a terminal state (`DONE`, `FAILED`, `UNPROCESSABLE`, `CANCELLED`), or if the key is older
+  action is missing or in a terminal state (`DONE`, `FAILED`, `UNPROCESSABLE`, `CANCELED`), or if the key is older
   than the action's runtime limit plus one hour. The hour covers the image pull, which happens before the runtime
   limit starts counting.
 - On `SIGTERM`, the queue consumer revokes the keys of the actions it is running before it exits.

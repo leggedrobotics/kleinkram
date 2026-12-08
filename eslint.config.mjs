@@ -139,7 +139,7 @@ export default tseslint.config(
             // typescript-eslint v8.72. It flags ~30 intentional boundary
             // conversions into enums (URL query strings, numeric access
             // levels from DTOs, `Math.max` over `AccessGroupRights`). Off so
-            // this dependency bump stays behaviour neutral; replace those
+            // this dependency bump stays behavior neutral; replace those
             // casts with type guards and re-enable it separately.
             '@typescript-eslint/no-unsafe-enum-assignment': 'off',
 
@@ -148,13 +148,13 @@ export default tseslint.config(
             // an object literal where a DTO class is the declared type (e.g.
             // `return { success: true }` for `SuccessResponseDto`), which is
             // the normal NestJS pattern here. Off so this dependency bump
-            // stays behaviour neutral; adopt it in a separate change.
+            // stays behavior neutral; adopt it in a separate change.
             '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
 
             // --- Rules introduced by eslint-plugin-unicorn v74 ---
             // The v62 -> v74 jump added ~200 rules to `flat/recommended`. The
             // ones below report ~700 findings in pre-existing code; they are
-            // switched off here so this dependency bump stays behaviour
+            // switched off here so this dependency bump stays behavior
             // neutral. Re-enable and fix them one rule at a time.
             'unicorn/consistent-boolean-name': 'off',
             'unicorn/consistent-class-member-order': 'off',

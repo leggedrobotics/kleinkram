@@ -18,8 +18,10 @@ higher of your rights on the project and on the mission itself. Click it to see 
 access group with its rights, `public project` for public access, and an end date where your membership or the group's
 access ends.
 
-**Show all access** lists every user and group with access to the project, with your own rights pinned on top. With
-<Delete/> you can change the list there; everyone else sees it read-only. The same information is available from the
+**Show all access** lists every user and group with access to the project. Your own entry comes first, marked _(you)_,
+followed by the groups you belong to, marked _including you_. With
+<Delete/> the link reads **Manage access** and opens the same list as **Manage Access** in the project's menu, where you
+can change it; everyone else sees it read-only. The same information is available from the
 API at `GET /projects/{uuid}/my-access` and `GET /missions/{uuid}/my-access`.
 
 ## Managing Project Access
@@ -35,6 +37,23 @@ can never act above your own level: you need at least the rights the entry has *
 
 Your own level counts only memberships that have not expired. Project access cannot be set higher than <Delete/>, and
 every project keeps at least one access group with <Delete/> that does not end.
+
+### Finding Users and Groups
+
+**Add user or group** searches by name among the people you already work with:
+
+- users of your own affiliation groups (your colleagues on the same email domain);
+- members of the custom groups you belong to;
+- users added directly to a project you have access to.
+
+It also finds affiliation groups, the groups you belong to, and the groups with access to projects you have <Delete/>
+rights on. Anyone else is found by typing their full email address; admins find every user and group by name. A public
+project, or a group's access to a project, does not connect you to anyone.
+
+A user's email address shows in full if you typed it, share an affiliation group with them, edit a group they are a
+member of, or have <Delete/> rights on a project they were added to directly. **Change Access Rights** shows these
+addresses under each user's name. Otherwise you see a masked hint such as `d•••••@ethz.ch`. Lookups by full email
+address are limited to 60 per user every ten minutes.
 
 ### Access Until
 

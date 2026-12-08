@@ -76,7 +76,7 @@ const properties = withDefaults(
 const mode = ref<'rendered' | 'source'>('rendered');
 
 // `html: false` drops raw HTML blocks in the source, so untrusted markup never
-// reaches the renderer; DOMPurify is the second line of defence.
+// reaches the renderer; DOMPurify is the second line of defense.
 const markdown = new MarkdownIt({
     html: false,
     linkify: true,

@@ -6,7 +6,7 @@ export interface StorageBarItem {
     name: string;
     sub?: string;
     bytes: number;
-    /** shown in grey, e.g. all other projects together */
+    /** shown in gray, e.g. all other projects together */
     other?: boolean;
     to?: RouteLocationRaw;
 }

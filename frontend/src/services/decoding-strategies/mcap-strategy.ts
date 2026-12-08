@@ -675,7 +675,7 @@ export class McapStrategy extends DecodingStrategy {
         endTime?: bigint,
     ): Promise<ParsedChunkMessage[] | undefined> {
         // A failed range read must not take the topic down with it. Storage
-        // answers a cancelled request with a 500, and a preview cancels
+        // answers a canceled request with a 500, and a preview cancels
         // constantly -- collapsed panels, navigation, a re-login mid-load --
         // so returning undefined here hands the chunk back to the ordinary
         // reader instead of surfacing "Error reading <topic>".

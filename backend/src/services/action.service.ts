@@ -30,7 +30,7 @@ import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types'
 import {
     ActionTriggerSource,
     ArtifactState,
-    isCancellableActionState,
+    isCancelableActionState,
     LogType,
     MAX_ACTION_SCRIPT_BYTES,
     SCRIPT_RUNNER_TEMPLATE_NAME,
@@ -619,14 +619,14 @@ export class ActionService {
     }
 
     /**
-     * @param actorUuid the user cancelling, recorded in the action's history
+     * @param actorUuid the user canceling, recorded in the action's history
      */
     async cancel(actionUUID: string, actorUuid: string): Promise<void> {
         const action = await this.actionRepository.findOneOrFail({
             where: { uuid: actionUUID },
         });
 
-        if (!isCancellableActionState(action.state)) {
+        if (!isCancelableActionState(action.state)) {
             throw new BadRequestException(
                 `Cannot cancel action in state: ${action.state}`,
             );

@@ -1,7 +1,7 @@
-import { FileType, HealthStatus } from '@kleinkram/shared';
+import { DateField, FileType, HealthStatus } from '@kleinkram/shared';
 import { useQuery } from '@tanstack/vue-query';
 import { useHandler } from 'src/hooks/query-hooks';
-import { formatDate, parseDate } from 'src/services/date-formating';
+import { parseFilterDay } from 'src/services/date-formating';
 import { allTopicsNames, allTopicTypes } from 'src/services/queries/topic';
 import { FileTypeOption } from 'src/types/file-type-option';
 import { computed, reactive, ref, watch } from 'vue';
@@ -10,8 +10,12 @@ export interface MissionFilterState {
     filter: string; // filename
     health: HealthStatus | undefined;
     categories: string[]; // UUIDs
+    /** Local day `dd.mm.yyyy` the date range starts on, empty for none */
     startDates: string;
+    /** Local day the date range ends on, empty for none */
     endDates: string;
+    /** The time the date range applies to */
+    dateField: DateField;
     selectedTopics: string[];
     selectedDatatypes: string[];
     matchAllTopics: boolean;
@@ -20,10 +24,6 @@ export interface MissionFilterState {
 }
 
 export const DEFAULT_MISSION_STATE = (): MissionFilterState => {
-    const start = new Date(0);
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-
     const allFileTypes = Object.values(FileType)
         .filter((t) => t !== FileType.ALL)
         .map((name) => ({
@@ -35,8 +35,10 @@ export const DEFAULT_MISSION_STATE = (): MissionFilterState => {
         filter: '',
         health: undefined,
         categories: [],
-        startDates: formatDate(start),
-        endDates: formatDate(end),
+        // no bounds: a range would leave out files without a recording time
+        startDates: '',
+        endDates: '',
+        dateField: DateField.RECORDED,
         selectedTopics: [],
         selectedDatatypes: [],
         matchAllTopics: false,
@@ -67,6 +69,9 @@ export function useMissionFileFilter() {
     }
     if (handler.value.searchParams.endDate) {
         defaultState.endDates = handler.value.searchParams.endDate;
+    }
+    if (handler.value.searchParams.dateField === DateField.UPLOADED) {
+        defaultState.dateField = DateField.UPLOADED;
     }
     if (handler.value.searchParams.messageDatatypes) {
         defaultState.selectedDatatypes =
@@ -105,8 +110,8 @@ export function useMissionFileFilter() {
     });
 
     // -- Computed --
-    const startDate = computed(() => parseDate(state.startDates));
-    const endDate = computed(() => parseDate(state.endDates));
+    const startDate = computed(() => parseFilterDay(state.startDates));
+    const endDate = computed(() => parseFilterDay(state.endDates, true));
 
     const selectedFileTypesFilter = computed<FileType[]>(() => {
         const list = state.fileTypeFilter ?? [];

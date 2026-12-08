@@ -173,7 +173,7 @@ export default defineConfig((/* ctx */) => {
             // app-vite v3 changed the default to `false`. We still have a few
             // components declared as plain options objects (e.g.
             // src/dialogs/base-dialog.vue, src/components/rename-files-dialog.vue),
-            // so keep the v2 behaviour.
+            // so keep the v2 behavior.
             vueOptionsAPI: true,
 
             // rebuildCache: true, // rebuilds Vite/linter/etc cache on startup

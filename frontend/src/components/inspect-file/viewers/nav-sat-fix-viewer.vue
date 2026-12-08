@@ -101,7 +101,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { GeoPoint, trackLengthMetres } from './common/geo';
+import { GeoPoint, trackLengthMeters } from './common/geo';
 import TrackMap from './common/track-map.vue';
 import { BaseMessage, useViewer } from './common/use-viewer';
 import ViewerLayout from './common/viewer-layout.vue';
@@ -241,16 +241,16 @@ const track = computed<GeoPoint[]>(() =>
     }),
 );
 
-const trackLength = computed(() => trackLengthMetres(track.value));
+const trackLength = computed(() => trackLengthMeters(track.value));
 
 const droppedCount = computed(
     () => properties.messages.length - validMessages.value.length,
 );
 
-const formatDistance = (metres: number): string =>
-    metres >= 1000
-        ? `${(metres / 1000).toFixed(2)} km`
-        : `${metres.toFixed(0)} m`;
+const formatDistance = (meters: number): string =>
+    meters >= 1000
+        ? `${(meters / 1000).toFixed(2)} km`
+        : `${meters.toFixed(0)} m`;
 
 const formatCoordinate = (value: number | undefined, digits: number): string =>
     typeof value === 'number' && Number.isFinite(value)

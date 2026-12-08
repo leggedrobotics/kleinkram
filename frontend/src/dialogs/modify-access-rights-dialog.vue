@@ -7,13 +7,13 @@
         size="lg"
     >
         <template #title>
-            {{ readonly ? 'Access' : 'Change Access Rights' }}
+            {{ project ? `Access to ${project.name}` : 'Access' }}
         </template>
 
         <template #content>
-            <my-access-row :project-uuid="projectUuid" />
             <access-rights-manager
                 v-model="modifiableAccessRights"
+                :own-group-uuids="ownGroupUuids"
                 :general-access-disabled="!canChangeGeneralAccess"
                 :readonly="readonly"
                 allow-expiration
@@ -41,7 +41,6 @@ import {
     UserRole,
 } from '@kleinkram/shared';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
-import MyAccessRow from 'components/my-access/my-access-row.vue';
 import { useDialogPluginComponent, useQuasar } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
@@ -54,6 +53,7 @@ import {
     useUser,
 } from 'src/hooks/query-hooks';
 import { useEditablePaginatedResponse } from 'src/hooks/utility-hooks';
+import { isExpired } from 'src/services/date-formating';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { computed, ref } from 'vue';
@@ -67,6 +67,14 @@ const { data: user } = useUser();
 const { data: project } = useProjectQuery(projectUuid);
 const { data: projectAccess } = useProjectAccessRights(projectUuid);
 const modifiableAccessRights = useEditablePaginatedResponse(projectAccess);
+
+/** The user's own entry and the groups they belong to */
+const ownGroupUuids = computed(() =>
+    (user.value?.memberships ?? [])
+        .filter((membership) => !isExpired(membership.expirationDate))
+        .map((membership) => membership.accessGroup?.uuid)
+        .filter((uuid): uuid is string => !!uuid),
+);
 
 const { data: permissions } = usePermissionsQuery();
 const canChangeGeneralAccess = computed(() =>
@@ -112,11 +120,7 @@ const confirmMakingPublic = (): void => {
 const confirmAccessRightsModification: () => void = () => {
     if (!user.value) return;
 
-    const userAccessGroupUuids = new Set(
-        user.value.memberships
-            .map((m) => m.accessGroup?.uuid)
-            .filter((uuid): uuid is string => !!uuid),
-    );
+    const userAccessGroupUuids = new Set(ownGroupUuids.value);
 
     const hadDelete = (projectAccess.value?.data ?? []).some(
         (access) =>

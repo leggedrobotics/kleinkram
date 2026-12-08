@@ -12,7 +12,7 @@
  * - abbreviated ASCII: `<NAME ...` lines without a checksum, written for
  *   command responses such as the RXCONFIG dump at the start of a log
  *
- * There is no file header or magic number, so a file is recognised by finding
+ * There is no file header or magic number, so a file is recognized by finding
  * frames whose CRC matches. Random data or a text log practically never
  * produces one, let alone several in a row.
  *
@@ -583,7 +583,7 @@ export interface NovatelPosition {
     positionType: string;
     /** INS status for INS solutions, e.g. INS_SOLUTION_GOOD. */
     insStatus?: string;
-    /** 1-sigma horizontal error in metres, when the message reports it. */
+    /** 1-sigma horizontal error in meters, when the message reports it. */
     horizontalSigma?: number;
     /** Satellites used in the solution (BESTPOS family). */
     satellites?: number;

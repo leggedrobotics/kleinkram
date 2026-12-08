@@ -351,7 +351,7 @@ function toggleAll(): void {
 }
 
 // Bumped by every load and on unmount, so results of an outdated load are
-// dropped and its downloads cancelled.
+// dropped and its downloads canceled.
 let loadGeneration = 0;
 let loadAbort: AbortController | undefined;
 

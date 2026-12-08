@@ -359,8 +359,8 @@ describe('ActionDispatcherService Unit Tests', () => {
                 mockManager,
                 'action-uuid',
                 {
-                    state: ActionState.CANCELLED,
-                    cause: { code: ActionStateCause.CANCELLED_BY_USER },
+                    state: ActionState.CANCELED,
+                    cause: { code: ActionStateCause.CANCELED_BY_USER },
                     actorUuid: 'user-uuid',
                 },
             );

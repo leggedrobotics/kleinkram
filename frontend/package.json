@@ -8,7 +8,7 @@
     "type": "module",
     "scripts": {
         "start:dev": "sh ./create_build_info.sh && quasar dev -p 8003 ",
-        "test": "echo \"No test speciyafied\" && exit 0",
+        "test": "echo \"No test specified\" && exit 0",
         "build": "sh ./create_build_info.sh && quasar build"
     },
     "dependencies": {

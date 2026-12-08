@@ -9,6 +9,7 @@ conversion to the internal representation
 from __future__ import annotations
 
 import logging
+import warnings
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -469,7 +470,7 @@ def upload(
     With `new_version`, such a file is uploaded as a new version of the file in
     the mission instead. Files with unchanged content are still skipped.
 
-    On Ctrl+C, running uploads stop and are cancelled on the server, and
+    On Ctrl+C, running uploads stop and are canceled on the server, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
     available via `kleinkram.errors.get_transfer_result(exc)`.
     """
@@ -708,11 +709,19 @@ def update_file(
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
     """\
-    rename a file or change its recording date
+    rename a file
 
     fields that are not passed keep their current value. To move files to
-    another mission, use `move_files`.
+    another mission, use `move_files`. `date` is deprecated: the server reads
+    a file's recording time from its content and ignores it.
     """
+    if date is not None:
+        warnings.warn(
+            "update_file(date=...) is deprecated, the server reads a file's recording time from its content "
+            "and ignores the date",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     client = client or AuthenticatedClient()
     kleinkram.core.update_file(
         client=client,

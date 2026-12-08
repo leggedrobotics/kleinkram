@@ -118,9 +118,9 @@ function showResult(
     toFolder: boolean,
 ): void {
     const verb = toFolder ? 'downloaded' : 'started';
-    if (result.cancelled) {
+    if (result.canceled) {
         Notify.create({
-            message: 'Download cancelled',
+            message: 'Download canceled',
             caption: `${String(result.succeeded)} of ${plural(total, 'file')} ${verb}`,
             color: 'grey-10',
             position: 'bottom',

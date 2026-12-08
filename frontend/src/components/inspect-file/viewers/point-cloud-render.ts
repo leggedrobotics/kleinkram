@@ -294,11 +294,11 @@ export function colorScale(
         format:
             mode === 'intensity'
                 ? (v): string => String(Math.round(Math.expm1(v)))
-                : formatMetresValue,
+                : formatMetersValue,
     };
 }
 
-function formatMetresValue(value: number): string {
+function formatMetersValue(value: number): string {
     return `${value.toFixed(1)} m`;
 }
 
@@ -316,7 +316,7 @@ function niceStep(value: number): number {
 export interface Frame {
     centerX: number;
     centerY: number;
-    /** Half the shown extent along x (up on screen) and y (left), in metres. */
+    /** Half the shown extent along x (up on screen) and y (left), in meters. */
     extentX: number;
     extentY: number;
 }
@@ -348,8 +348,8 @@ export function fitFrame(cloud: ParsedCloud): Frame {
 
 export interface RenderResult {
     scale: ColorScale;
-    /** Length of the scale bar in metres and in CSS pixels. */
-    scaleBar: { metres: number; pixels: number };
+    /** Length of the scale bar in meters and in CSS pixels. */
+    scaleBar: { meters: number; pixels: number };
 }
 
 const COLOR_BUCKETS = 64;
@@ -377,7 +377,7 @@ function visibleSteps(from: number, to: number, step: number): number[] {
 /**
  * Grid and range rings around the sensor origin, sized to what is visible.
  * The origin can sit off-center when the cloud is in a map frame. Returns
- * the grid step in metres.
+ * the grid step in meters.
  */
 function drawGridAndRings(
     context: CanvasRenderingContext2D,
@@ -385,17 +385,17 @@ function drawGridAndRings(
     height: number,
     ox: number,
     oy: number,
-    pixelsPerMetre: number,
+    pixelsPerMeter: number,
     colors: (typeof CANVAS_COLORS)[CanvasTheme],
 ): number {
-    const visibleMetres = Math.min(width, height) / pixelsPerMetre;
-    const ringStep = niceStep(visibleMetres / 6);
+    const visibleMeters = Math.min(width, height) / pixelsPerMeter;
+    const ringStep = niceStep(visibleMeters / 6);
     const gridStep = ringStep / 2;
 
     // Only the visible lines and rings, counted from the canvas rather than
     // from the origin: a cloud far from its frame origin (map frames, or
     // corrupt coordinates around 1e20) must not loop over off-screen lines.
-    const gridPixels = gridStep * pixelsPerMetre;
+    const gridPixels = gridStep * pixelsPerMeter;
     context.lineWidth = 1;
     context.strokeStyle = colors.grid;
     context.beginPath();
@@ -417,7 +417,7 @@ function drawGridAndRings(
         Math.max(Math.abs(ox), Math.abs(width - ox)),
         Math.max(Math.abs(oy), Math.abs(height - oy)),
     );
-    const ringPixels = ringStep * pixelsPerMetre;
+    const ringPixels = ringStep * pixelsPerMeter;
     // From far away, the rings are straight lines and canvases draw huge
     // arcs badly. The grid alone is enough there.
     if (near > 100 * Math.max(width, height)) return gridStep;
@@ -453,16 +453,16 @@ export function renderTopDown(
     const { mode, values } = coloring;
     const scale = colorScale(coloring, theme);
 
-    const pixelsPerMetre =
+    const pixelsPerMeter =
         Math.min(height / 2 / frame.extentX, width / 2 / frame.extentY) *
         0.95 *
         view.zoom;
     const cx = width / 2 + view.panX;
     const cy = height / 2 + view.panY;
     const toScreenX = (_x: number, y: number): number =>
-        cx - (y - frame.centerY) * pixelsPerMetre;
+        cx - (y - frame.centerY) * pixelsPerMeter;
     const toScreenY = (x: number): number =>
-        cy - (x - frame.centerX) * pixelsPerMetre;
+        cy - (x - frame.centerX) * pixelsPerMeter;
 
     context.fillStyle = colors.background;
     context.fillRect(0, 0, width, height);
@@ -475,7 +475,7 @@ export function renderTopDown(
         height,
         ox,
         oy,
-        pixelsPerMetre,
+        pixelsPerMeter,
         colors,
     );
 
@@ -535,6 +535,6 @@ export function renderTopDown(
 
     return {
         scale,
-        scaleBar: { metres: gridStep, pixels: gridStep * pixelsPerMetre },
+        scaleBar: { meters: gridStep, pixels: gridStep * pixelsPerMeter },
     };
 }

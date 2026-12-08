@@ -75,7 +75,7 @@ const MAX_GUIDE_DEPTH = 24;
 
 /**
  * Counts material definitions: the named ones under `<robot>` and the ones
- * defined inline in a `<visual>` (with a colour or texture). A `<material>`
+ * defined inline in a `<visual>` (with a color or texture). A `<material>`
  * that only names a material defined elsewhere is a reference, not a new one.
  */
 const countMaterials = (robot: Element): number => {
@@ -219,7 +219,7 @@ export interface XmlToken {
 const XML_TOKEN =
     /<!--.*?-->|<\/?[?!]?[\w:.-]+|\/?>|\?>|[\w:.-]+(?=\s*=)|"[^"]*"|'[^']*'/g;
 
-/** Splits one line of formatted XML into tokens for syntax colouring. */
+/** Splits one line of formatted XML into tokens for syntax coloring. */
 export function tokenizeXmlLine(line: string): XmlToken[] {
     const tokens: XmlToken[] = [];
     let last = 0;
