@@ -52,7 +52,7 @@ All access through the group ends when the membership expires. Kleinkram removes
 every four hours.
 
 To end one user's or group's access to a single project instead, set [Access until](./project.md#access-until) on the
-project.
+project, or choose it for each project when you add the group to projects.
 
 ## Your Own Groups
 

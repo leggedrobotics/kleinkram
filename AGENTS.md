@@ -18,6 +18,8 @@ The detailed documentation lives in `docs/`; this file holds what an agent needs
 | `system-actions/`          | Actions shipped with Kleinkram, e.g. `recover-mcap`.                          |
 | `examples/`                | Example actions for users.                                                    |
 | `docs/`                    | VitePress documentation (port 4000).                                          |
+| `self-hosting/`            | Compose file and `.env.example` for running Kleinkram on your own server.     |
+| `docker-bake.hcl`          | Builds the images CI pushes (`docker buildx bake -f docker-bake.hcl`).        |
 
 ## Done means
 

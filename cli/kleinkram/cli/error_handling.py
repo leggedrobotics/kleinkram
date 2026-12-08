@@ -23,6 +23,7 @@ from kleinkram.config import get_shared_state
 from kleinkram.errors import InsufficientStorageError
 from kleinkram.errors import NotFound
 from kleinkram.errors import NotInsideAction
+from kleinkram.redact import redact_urls
 from kleinkram.utils import format_traceback
 from kleinkram.utils import upper_camel_case_to_words
 
@@ -57,7 +58,13 @@ class ErrorHandledTyper(typer.Typer):
                 raise
             for tp, handler in reversed(self._error_handlers.items()):
                 if isinstance(e, tp):
-                    exit_code = handler(e)
+                    try:
+                        exit_code = handler(e)
+                    except Exception as raised:
+                        # `--debug` hands the exception back for its traceback,
+                        # which gets the same redaction as every other message
+                        print(redact_urls(format_traceback(raised)), file=sys.stderr, end="")
+                        raise SystemExit(1) from None
                     raise SystemExit(exit_code)
             raise
 
@@ -71,7 +78,8 @@ def display_error(
 ) -> None:
     split_exc_name = upper_camel_case_to_words(type(exc).__name__)
     exc_name = title or " ".join(split_exc_name)
-    body = message or str(exc)
+    # every error message passes here, whichever request it came from
+    body = redact_urls(message or str(exc))
 
     if verbose:
         panel = Panel(
@@ -87,7 +95,7 @@ def display_error(
         else:
             text = f"{type(exc).__name__}"
             if str(exc):
-                text += f": {exc}"
+                text += f": {body}"
             print(text, file=sys.stderr)
 
 

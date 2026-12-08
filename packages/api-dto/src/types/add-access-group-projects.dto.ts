@@ -11,7 +11,9 @@ import {
     ArrayNotEmpty,
     ArrayUnique,
     IsArray,
+    IsDate,
     IsIn,
+    IsOptional,
     IsUUID,
     ValidateNested,
 } from 'class-validator';
@@ -29,6 +31,19 @@ export class AccessGroupProjectRightsDto {
         enum: GRANTABLE_ACCESS_GROUP_RIGHTS,
     })
     rights!: AccessGroupRights;
+
+    @ApiProperty({
+        description:
+            "When the group's access to the project ends; must be in the future. Null or missing: it does not end. Applies only where the rights are added or raised: an entry that already gives the same or higher rights keeps its end date.",
+        type: String,
+        format: 'date-time',
+        nullable: true,
+        required: false,
+    })
+    @IsOptional()
+    @Type(() => Date)
+    @IsDate()
+    expirationDate?: Date | null;
 }
 
 export class AddAccessGroupToProjectsDto {

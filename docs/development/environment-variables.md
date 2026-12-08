@@ -74,7 +74,7 @@ Configuration for SeaweedFS (or S3-compatible storage), which is used for object
 | `S3_REGION`                 | Optional. Region for requesting temporary upload credentials (STS). The S3 clients always use `us-east-1`.                                                         | `us-east-1`                                |
 | `SEAWEEDFS_COMPACTION_MBPS` | Optional. Speed limit in MB/s for compacting a volume (see [Reclaiming Deleted Space](./application-structure/infrastructure.md#reclaiming-deleted-space-vacuum)). | `50`                                       |
 
-The `seaweedfs-vacuum` service in `docker-compose.prod.yml` (see
+The `seaweedfs-vacuum` service in `self-hosting/docker-compose.yml` (see
 [Reclaiming Deleted Space](./application-structure/infrastructure.md#reclaiming-deleted-space-vacuum)) reads:
 
 | Variable                             | Description                                                                                                                                                 | Default            |
@@ -121,7 +121,7 @@ Configuration for the PostgreSQL database.
 | Variable             | Description                                                                                                                                                                                                                                                                                                                                                                              | Default                                             |
 | :------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------- |
 | `ACCESS_CONFIG_PATH` | Path (inside the container) to the `access_config.json` that defines the affiliation groups and whether external users may sign in (`allow_external_users`, see [Access Control](./access-control/base-concepts.md#restricting-sign-in-to-internal-users)). Required: the backend refuses to start without a valid config. The compose files set it to `/app/config/access_config.json`. | `/app/backend/access_config.dev.json` (from `.env`) |
-| `ACCESS_CONFIG_FILE` | Host path of the deployment's `access_config.json`, mounted by `docker-compose.dev.yml` and `docker-compose.prod.yml`.                                                                                                                                                                                                                                                                   | `./access_config.json`                              |
+| `ACCESS_CONFIG_FILE` | Host path of the deployment's `access_config.json`, mounted by `self-hosting/docker-compose.yml`.                                                                                                                                                                                                                                                                                        | `./access_config.json`                              |
 | `JWT_SECRET`         | Secret key used to sign and verify JWT tokens.                                                                                                                                                                                                                                                                                                                                           | `SECRET`                                            |
 
 ## Docker & Registry Configuration
@@ -131,7 +131,7 @@ Configuration for the PostgreSQL database.
 | `DOCKER_HUB_USERNAME`      | Username for Docker Hub authentication. Can be empty, but the queue consumer cannot pull images if it is unset.                                                                                                                                                                                                              | -                                            |
 | `DOCKER_HUB_PASSWORD`      | Password for Docker Hub authentication. Can be empty, but the queue consumer cannot pull images if it is unset.                                                                                                                                                                                                              | -                                            |
 | `DOCKER_HUB_NAMESPACE`     | Optional. Restricts allowed Docker images to one Docker Hub namespace (see [Writing Actions](../usage/actions/write-actions.md#push-actions-to-docker-hub)). Read by the API and the queue consumer when they start; set it on both. The web app gets it from the API. The old name `VITE_DOCKER_HUB_NAMESPACE` still works. | -                                            |
-| `ARTIFACTS_UPLOADER_IMAGE` | Docker image used for uploading artifacts.                                                                                                                                                                                                                                                                                   | `rslethz/kleinkram:artifact-uploader-latest` |
+| `ARTIFACTS_UPLOADER_IMAGE` | Docker image used for uploading artifacts. Use the image of the same Kleinkram version as the queue consumer.                                                                                                                                                                                                                | `rslethz/kleinkram:artifact-uploader-latest` |
 | `DOCKER_GID`               | The group ID of the docker group on the host system (`stat -c '%g' /var/run/docker.sock`). The compose files fall back to `999`.                                                                                                                                                                                             | `984`                                        |
 
 ## Web App (Build Time)
@@ -146,9 +146,10 @@ and `VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT` from above are read too.
 | `VITE_STATUS_PAGE_URL` | Optional. An uptime status page, linked in the footer and in the banner shown when the server is unreachable. Unset, the web app hides both links. | -                           |
 
 A Docker build (`docker/frontend.Dockerfile`) does not read `.env` and only takes these build arguments: `BACKEND_URL`,
-`VITE_S3_ENDPOINT`, `VITE_STATUS_PAGE_URL`, `GIT_BRANCH` and `GIT_COMMIT`. `docker-compose.dev.yml` and
-`docker-compose.prod.yml` fill `VITE_S3_ENDPOINT` from `S3_ENDPOINT` and `VITE_STATUS_PAGE_URL` from `STATUS_PAGE_URL`. To set another variable in the image, add an `ARG` and `ENV` for it to the Dockerfile
-and pass it under `args` in the compose file.
+`VITE_S3_ENDPOINT`, `VITE_STATUS_PAGE_URL`, `GIT_BRANCH` and `GIT_COMMIT`. `docker-bake.hcl` and
+`self-hosting/docker-compose.yml` fill `VITE_S3_ENDPOINT` from `S3_ENDPOINT` and `VITE_STATUS_PAGE_URL` from
+`STATUS_PAGE_URL`. To set another variable in the image, add an `ARG` and `ENV` for it to the Dockerfile and pass it
+in both files.
 
 ## Build and Compose
 
@@ -157,3 +158,25 @@ and pass it under `args` in the compose file.
 | `GIT_COMMIT`          | Optional. Commit hash. The web app gets it as a build argument. The queue consumer reads it when it starts and stores it with each action runner (`unknown` if unset). | -       |
 | `USER_ID`, `GROUP_ID` | User and group ID the development images run as, so files written to mounted volumes belong to you.                                                                    | `1000`  |
 | `DEVBUILD`            | Set by the compose files. `true` starts the API in watch mode, generates the API docs and, with `SEED=true`, seeds the database.                                       | -       |
+
+## Self-Hosting
+
+`self-hosting/docker-compose.yml` reads these from `self-hosting/.env` (see [Self-Hosting](./self-hosting.md)), in
+addition to the variables above. `docker-bake.hcl` reads `DOCKER_NAMESPACE`, `CHANNEL` and `VERSION` when it builds
+the images.
+
+| Variable                 | Description                                                                                                   | Default          |
+| :----------------------- | :------------------------------------------------------------------------------------------------------------ | :--------------- |
+| `KLEINKRAM_VERSION`      | Release whose images are pulled, e.g. `0.68.2`. Check out the tag `v<version>`, the web app is built from it. | -                |
+| `DOCKER_NAMESPACE`       | Docker Hub namespace (or `registry/namespace`) of the Kleinkram images.                                       | `rslethz`        |
+| `CHANNEL`                | `docker-bake.hcl` only. Tag suffix of the moving tags: `dev` for the `dev` branch, `latest` for `main`.       | `dev`            |
+| `VERSION`                | `docker-bake.hcl` only. Optional. Also tags every image with `<service>-<version>`.                           | -                |
+| `BIND_ADDRESS`           | Interface the ports are published on.                                                                         | `127.0.0.1`      |
+| `API_PORT`               | Host port of the API.                                                                                         | `3000`           |
+| `FRONTEND_PORT`          | Host port of the web app.                                                                                     | `8003`           |
+| `DOCS_PORT`              | Host port of the documentation.                                                                               | `4000`           |
+| `S3_PORT`                | Host port of the SeaweedFS S3 API.                                                                            | `9000`           |
+| `STATUS_PAGE_URL`        | Optional. Passed to the web app build as `VITE_STATUS_PAGE_URL`.                                              | -                |
+| `SEAWEEDFS_DATA`         | Named volume or host directory for the SeaweedFS data.                                                        | `seaweedfs_data` |
+| `GRAFANA_PORT`           | Host port of Grafana (`observability` profile).                                                               | `9050`           |
+| `GRAFANA_ADMIN_PASSWORD` | Password of the Grafana user `admin` (`observability` profile).                                               | -                |

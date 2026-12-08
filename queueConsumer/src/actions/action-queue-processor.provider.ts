@@ -57,6 +57,8 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
     constructor(
         @InjectQueue(`action-queue-${os.hostname()}`)
         private readonly analysisQueue: Queue,
+        @InjectQueue('trigger-queue')
+        private readonly triggerQueue: Queue,
         @InjectRepository(ActionEntity)
         private actionRepository: Repository<ActionEntity>,
         private actionController: ActionManagerService,
@@ -137,6 +139,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
     async onCompleted(job: Job<SubmittedAction>): Promise<void> {
         logger.debug(`Job ${job.id.toString()} of type ${job.name} completed.`);
         await this.markJobAsCompleted(job);
+        await this.announceCompletion(job);
     }
 
     @OnQueueFailed()
@@ -251,6 +254,34 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
         } catch (error_: unknown) {
             logger.error(
                 `Failed to update action state in database: ${(error_ as { message: string }).message}`,
+            );
+        }
+        await this.announceCompletion(job);
+    }
+
+    /**
+     * Hands the finished action to the completion triggers of its mission.
+     *
+     * Announced when the queue job ends, because only then are the artifacts
+     * uploaded and the follow-up can download them.
+     */
+    private async announceCompletion(job: Job<SubmittedAction>): Promise<void> {
+        const actionUuid = job.id.toString();
+        try {
+            await this.triggerQueue.add(
+                'actionCompleted',
+                { actionUuid },
+                {
+                    jobId: `actionCompleted-${actionUuid}`,
+                    attempts: 3,
+                    backoff: { type: 'exponential', delay: 30_000 },
+                    removeOnComplete: 100,
+                    removeOnFail: 100,
+                },
+            );
+        } catch (error: unknown) {
+            logger.error(
+                `Failed to announce completion of action ${actionUuid}: ${String(error)}`,
             );
         }
     }

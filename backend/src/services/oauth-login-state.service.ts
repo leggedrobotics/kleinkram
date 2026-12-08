@@ -48,21 +48,36 @@ export type LoginRoute =
     | { kind: 'web' }
     /** very old CLIs: tokens to http://localhost:8000 */
     | { kind: 'cli-legacy-port' }
-    /** tokens to the local callback port of the CLI */
-    | { kind: 'cli-port'; port: number }
+    /**
+     * tokens to the local callback port of the CLI, with the value the CLI
+     * chose for this login so it can tell its own callback apart
+     */
+    | { kind: 'cli-port'; port: number; nonce?: string }
     /** page that shows the tokens to copy (headless CLI login) */
     | { kind: 'cli-no-redirect' }
     /** fake-oauth login of the CLI without a browser (development) */
     | { kind: 'cli-direct' };
 
-export const parseLoginRoute = (value: unknown): LoginRoute => {
+/** query parameter with which the CLI passes a value of its own to its callback */
+export const CLI_NONCE_PARAMETER = 'cli_nonce';
+
+const CLI_NONCE_PATTERN = /^[\w-]{16,128}$/;
+
+export const parseLoginRoute = (
+    value: unknown,
+    nonce?: unknown,
+): LoginRoute => {
     if (value === 'cli') return { kind: 'cli-legacy-port' };
     if (value === 'cli-no-redirect') return { kind: 'cli-no-redirect' };
     if (value === 'cli-direct') return { kind: 'cli-direct' };
     if (typeof value === 'string') {
         const match = /^cli-port-(\d{1,5})$/.exec(value);
         const port = match ? Number.parseInt(match[1], 10) : NaN;
-        if (port >= 1 && port <= 65_535) return { kind: 'cli-port', port };
+        if (port >= 1 && port <= 65_535) {
+            return typeof nonce === 'string' && CLI_NONCE_PATTERN.test(nonce)
+                ? { kind: 'cli-port', port, nonce }
+                : { kind: 'cli-port', port };
+        }
     }
     return { kind: 'web' };
 };
@@ -240,5 +255,8 @@ export class OAuthLoginStateService implements OnModuleDestroy {
  * it to the provider as the `state`.
  */
 export const loginStateOptions = (request: Request): { route: LoginRoute } => ({
-    route: parseLoginRoute(request.query.state),
+    route: parseLoginRoute(
+        request.query.state,
+        request.query[CLI_NONCE_PARAMETER],
+    ),
 });

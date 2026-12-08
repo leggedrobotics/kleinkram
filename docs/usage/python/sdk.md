@@ -202,6 +202,9 @@ kleinkram.download(
 )
 ```
 
+`download` fetches each file in parts over `concurrency` parallel connections (8 by default), shared by all files; see
+[Downloading Resources](./cli.md#downloading-resources).
+
 A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
 [new version](../files/files.md#file-versions) if its content changed:
 
@@ -351,7 +354,15 @@ Triggers take a configuration object that matches their type:
 
 ```python
 import kleinkram
-from kleinkram.models import FileConfig, FileTriggerEvent, TimeConfig, TriggerType, WebhookConfig
+from kleinkram.models import (
+    ActionCompletedConfig,
+    CompletionState,
+    FileConfig,
+    FileTriggerEvent,
+    TimeConfig,
+    TriggerType,
+    WebhookConfig,
+)
 
 trigger_id = kleinkram.create_trigger(
     "on-upload",
@@ -360,7 +371,8 @@ trigger_id = kleinkram.create_trigger(
     type_=TriggerType.FILE,
     config=FileConfig(patterns=("*.bag",), event=(FileTriggerEvent.UPLOAD,)),
 )
-# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig()
+# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig(),
+# TriggerType.ACTION_COMPLETED with ActionCompletedConfig(upstream_template_uuid=..., states=(CompletionState.DONE,))
 
 # to change the configuration, pass both type_ and config
 kleinkram.update_trigger(

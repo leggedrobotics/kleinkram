@@ -134,6 +134,9 @@ klein login --oauth-provider github
 
 Supported providers are `google`, `github` and, for local development, `fake-oauth` (see the
 [Developer Guide](../../development/getting-started.md#fake-oauth-provider)).
+
+The callback port listens on `127.0.0.1` only, so the browser has to run on the same machine as `klein`. On a remote
+machine, log in with the code instead (`klein login --headless`).
 :::
 
 ### Logging Out

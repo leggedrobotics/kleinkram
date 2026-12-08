@@ -143,12 +143,12 @@ same.
 
 ### Docker Compose Files
 
-| File                         | Used for                                                                                                                                                                             |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `docker-compose.yml`         | Local development. Builds everything from source, mounts the source code into the containers and reloads on changes with `--watch`.                                                  |
-| `docker-compose.testing.yml` | The stack the API and CLI tests run against, locally and in CI. See [Testing](./testing/getting-started.md).                                                                         |
-| `docker-compose.dev.yml`     | Reference setup of the staging environment. CI builds and pushes the `*-dev` images from it on every push to `dev`.                                                                  |
-| `docker-compose.prod.yml`    | Reference setup of a production deployment. CI builds and pushes the `*-latest` images from it on every push to `main`. Use it as the starting point for hosting Kleinkram yourself. |
+| File                              | Used for                                                                                                                            |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `docker-compose.yml`              | Local development. Builds everything from source, mounts the source code into the containers and reloads on changes with `--watch`. |
+| `docker-compose.testing.yml`      | The stack the API and CLI tests run against, locally and in CI. See [Testing](./testing/getting-started.md).                        |
+| `self-hosting/docker-compose.yml` | Running Kleinkram on your own server from the published images. See [Self-Hosting](./self-hosting.md).                              |
+| `docker-bake.hcl`                 | Builds the images CI pushes (`docker buildx bake -f docker-bake.hcl`). See [Contributing](./contributing.md#release-workflow).      |
 
 ### Repository Layout
 

@@ -73,6 +73,7 @@ from kleinkram.errors import ProjectValidationError
 from kleinkram.errors import TemplateExists
 from kleinkram.errors import TemplateNotFound
 from kleinkram.errors import TemplateValidationError
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
 from kleinkram.models import Diagnostic
@@ -519,6 +520,15 @@ def get_file(client: AuthenticatedClient, query: FileQuery, *, strict: bool = Fa
     return get_file_by_id(client, file.id)
 
 
+def _trigger_config_payload(config: TriggerConfig) -> dict[str, Any]:
+    if isinstance(config, ActionCompletedConfig):
+        return {
+            "upstreamTemplateUuid": str(config.upstream_template_uuid),
+            "states": [state.value for state in config.states],
+        }
+    return config.__dict__
+
+
 def _create_trigger(
     client: AuthenticatedClient,
     name: str,
@@ -534,7 +544,7 @@ def _create_trigger(
         "templateUuid": str(template_uuid),
         "missionUuid": str(mission_uuid),
         "type": type_.value,
-        "config": config.__dict__,
+        "config": _trigger_config_payload(config),
     }
     resp = client.post("/triggers", json=payload)
     resp.raise_for_status()
@@ -815,7 +825,7 @@ def _update_trigger(
     if type_ is not None:
         body["type"] = type_.value
     if config is not None:
-        body["config"] = config.__dict__
+        body["config"] = _trigger_config_payload(config)
 
     resp = client.patch(TRIGGER_ENDPOINT.format(trigger_uuid), json=body)
     resp.raise_for_status()
