@@ -61,8 +61,9 @@ Compaction happens in two places:
   every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
   store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
   `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`. Because `volume.vacuum` can stop early without an error (for
-  example when the volume server re-registers during the run), the job lists the volumes afterwards and reports
-  `FAILED: N volumes still above threshold` when writable volumes above the threshold are left.
+  example when the volume server re-registers during the run), the job lists the volumes afterwards and retries up to
+  `SEAWEEDFS_VACUUM_MAX_ATTEMPTS` times (default `5`, sharing the 23-hour total timeout) before reporting
+  `FAILED: N volumes still above threshold after M attempts`.
 
 **Monitoring.** The job also pushes its `started`, `ok` and `FAILED` lines to Loki (`{job="seaweedfs-vacuum"}`, with
 `level` `info` or `error`), so a dashboard can show them and alert on a night without `ok`. Alert on the missing `ok`
