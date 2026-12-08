@@ -101,7 +101,7 @@ export class UserController {
     @ApiOperation({
         summary: 'Search users by name or full email address',
         description:
-            'Admins and members of an affiliation group find all users by name. Everyone else finds by name only the users they share a custom or affiliation group or a project with, and other users only by their full email address. Lookups by full email address are limited per user; past the limit the endpoint answers 429.',
+            'Admins find all users by name. Everyone else finds by name only the users they share a custom or affiliation group with or who are granted directly on a project they are on, and other users only by their full email address. Lookups by full email address are limited per user; past the limit the endpoint answers 429.',
     })
     @OutputDto(UserSearchResultsDto)
     async search(

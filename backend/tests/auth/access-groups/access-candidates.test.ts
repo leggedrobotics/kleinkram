@@ -9,6 +9,7 @@ import {
     AccessGroupRights,
     AccessGroupType,
     PUBLIC_ACCESS_GROUP,
+    UserRole,
 } from '@kleinkram/shared';
 import {
     createAccessGroupUsingPost,
@@ -262,7 +263,20 @@ describe('Access Candidate Search', () => {
         expect(ownCandidate?.emailHint).toBeNull();
     });
 
-    test('should let a member of an affiliation group find every group and user by name', async () => {
+    test('should let a member of an affiliation group find colleagues by name, with their full email', async () => {
+        const internal = await createInternal();
+        const colleague = await createInternal();
+
+        const { body } = await searchCandidates(internal, colleague.name);
+
+        const found = body.data.find(
+            (candidate) => candidate.name === colleague.name,
+        );
+        expect(found?.uuid).toBe(await primaryGroupOf(colleague));
+        expect(found?.emailHint).toBe(colleague.email);
+    });
+
+    test('if a member of an affiliation group shares nothing with a user or group, should not find them by name', async () => {
         const internal = await createInternal();
         const creator = await createInternal();
         const stranger = await createExternal();
@@ -276,6 +290,58 @@ describe('Access Candidate Search', () => {
         const groups = await searchCandidates(internal, tag);
         const users = await searchCandidates(internal, stranger.name);
 
+        expect(foundUuids(groups.body)).not.toContain(foreign);
+        expect(foundUuids(users.body)).not.toContain(
+            await primaryGroupOf(stranger),
+        );
+    });
+
+    test('if a project grants access to a group, should not find its members by name through that project', async () => {
+        const owner = await createInternal();
+        const groupCreator = await createInternal();
+        const outsider = await createExternal();
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: `cand_granted_${crypto.randomUUID().slice(0, 8)}` },
+            groupCreator,
+            [groupCreator, outsider],
+        );
+        await createProjectUsingPost(
+            {
+                name: `cand_group_grant_${crypto.randomUUID().slice(0, 8)}`,
+                description: 'group grant',
+                accessGroups: [
+                    {
+                        rights: AccessGroupRights.READ,
+                        accessGroupUUID: groupUuid,
+                    },
+                ],
+            },
+            owner,
+        );
+
+        const { body } = await searchCandidates(owner, outsider.name);
+
+        expect(foundUuids(body)).not.toContain(await primaryGroupOf(outsider));
+    });
+
+    test('should let an admin find every group and user by name', async () => {
+        const admin = await createInternal();
+        admin.role = UserRole.ADMIN;
+        await database
+            .getRepository(UserEntity)
+            .update({ uuid: admin.uuid }, { role: UserRole.ADMIN });
+        const creator = await createInternal();
+        const stranger = await createExternal();
+        const tag = crypto.randomUUID().slice(0, 8);
+        const foreign = await createAccessGroupUsingPost(
+            { name: `cand_foreign_${tag}` },
+            creator,
+            [creator],
+        );
+
+        const groups = await searchCandidates(admin, tag);
+        const users = await searchCandidates(admin, stranger.name);
+
         expect(foundUuids(groups.body)).toContain(foreign);
         expect(foundUuids(users.body)).toContain(
             await primaryGroupOf(stranger),
@@ -284,15 +350,17 @@ describe('Access Candidate Search', () => {
 
     test('should never return member lists or the public group', async () => {
         const creator = await createInternal();
+        const member = await createInternal();
         const external = await createExternal();
         const tag = crypto.randomUUID().slice(0, 8);
         await createAccessGroupUsingPost(
             { name: `cand_list_${tag}` },
             creator,
-            [creator, external],
+            [creator, member, external],
         );
 
-        const { body, raw } = await searchCandidates(creator, '');
+        // a member who cannot edit the group
+        const { body, raw } = await searchCandidates(member, '');
 
         expect(raw).not.toContain('memberships');
         expect(raw).not.toContain(external.email);

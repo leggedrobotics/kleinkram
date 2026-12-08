@@ -58,7 +58,7 @@ export class AccessController {
     @ApiOperation({
         summary: 'Get filtered AccessGroups',
         description:
-            'Joins: memberships, memberships.user, project_access, project_access.project, creator',
+            'Admins get every group that is not hidden. Everyone else gets affiliation groups, the groups they are an active member of, and the groups with access to a project they have Delete rights on. Member lists are only included for groups the requester is a member of; `memberCount` is always set. Grants on projects the requester cannot open are left out for groups they are not a member of.',
     })
     @ApiOkResponse({
         description: 'Returns the AccessGroups',
@@ -69,8 +69,10 @@ export class AccessController {
     @UserOnly()
     async search(
         @Query() query: GetFilteredAccessGroupsDto,
+        @AddUser() user: AuthHeader,
     ): Promise<AccessGroupsDto> {
         return this.accessQueryService.searchAccessGroup(
+            user.user,
             query.search,
             query.type,
             query.skip,
@@ -84,7 +86,7 @@ export class AccessController {
     @ApiOperation({
         summary: 'Search users and groups to give access to a project',
         description:
-            'Available to all users, including external users. Admins and members of an affiliation group find all groups and users by name. Everyone else finds by name their own custom and affiliation groups and the users they share a custom or affiliation group or a project with, and other users only by their full email address. Lookups by full email address are limited per user; past the limit the endpoint answers 429.',
+            'Available to all users, including external users. Admins find all groups and users by name. Everyone else finds affiliation groups, their own groups, groups with access to projects they have Delete rights on, and by name the users they share a custom or affiliation group with or who are granted directly on a project they are on; other users only by their full email address. Lookups by full email address are limited per user; past the limit the endpoint answers 429.',
     })
     @ApiOkResponse({
         description: 'The matching users (as primary groups) and groups',
@@ -246,6 +248,7 @@ export class AccessController {
         return this.accessQueryService.getAccessGroup(
             uuid,
             requestUser.user.uuid,
+            { leftGroup: [userUuid].includes(requestUser.user.uuid) },
         );
     }
 
@@ -273,6 +276,7 @@ export class AccessController {
         return this.accessQueryService.getAccessGroup(
             uuid,
             requestUser.user.uuid,
+            { leftGroup: body.userUuids.includes(requestUser.user.uuid) },
         );
     }
 

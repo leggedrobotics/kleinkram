@@ -10,9 +10,11 @@ import {
     IsBoolean,
     IsDate,
     IsEnum,
+    IsInt,
     IsOptional,
     IsString,
     IsUUID,
+    Min,
     ValidateNested,
 } from 'class-validator';
 
@@ -57,12 +59,25 @@ export class AccessGroupDto {
     @Transform(({ value }) => value ?? null)
     creator!: UserDto | null;
 
-    @ApiProperty({ type: () => [GroupMembershipDto] })
+    @ApiProperty({
+        type: () => [GroupMembershipDto],
+        description:
+            'The members, for admins and members of the group. Empty for everyone else; see `memberCount`.',
+    })
     @ValidateNested({ each: true })
     @Type(() => GroupMembershipDto)
     @Expose()
     @Transform(({ value }) => value ?? [])
     memberships!: GroupMembershipDto[];
+
+    @ApiProperty({
+        description: 'Number of active members of the group.',
+    })
+    @IsInt()
+    @Min(0)
+    @Expose()
+    @Transform(({ value, obj }) => value ?? obj.memberships?.length ?? 0)
+    memberCount!: number;
 
     @ApiProperty()
     @ValidateNested({ each: true })

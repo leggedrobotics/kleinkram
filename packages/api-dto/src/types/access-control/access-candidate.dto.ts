@@ -51,7 +51,7 @@ export class AccessCandidateDto {
 
     @ApiProperty({
         description:
-            'For a primary group, the email address of its user if the requester may see it (exact match or a shared affiliation group), otherwise a masked form such as "d•••••@ethz.ch". Null for other groups.',
+            'For a primary group, the email address of its user if the requester may see it (exact match, a shared affiliation group, or a user whose access the requester manages), otherwise a masked form such as "d•••••@ethz.ch". Null for other groups.',
         nullable: true,
         type: String,
     })

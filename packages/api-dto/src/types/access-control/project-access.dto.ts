@@ -91,6 +91,18 @@ export class ProjectAccessDto {
               : null,
     )
     avatarUrl?: string | null;
+
+    @ApiProperty({
+        description:
+            'Email address of the user of a primary group. In full if the requester has Delete rights on the project, shares an affiliation group with the user, or is an admin; otherwise masked, e.g. "d•••••@ethz.ch". Null for other groups. Ignored when sent.',
+        type: String,
+        nullable: true,
+        required: false,
+    })
+    @IsOptional()
+    @IsString()
+    @Expose()
+    email?: string | null;
 }
 
 export class ProjectAccessListDto implements Paginated<ProjectAccessDto> {

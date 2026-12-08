@@ -1109,7 +1109,10 @@ export class AccessModificationService {
                 );
         }
 
-        return await this.accessQueryService.getProjectAccesses(projectUuid);
+        return await this.accessQueryService.getProjectAccesses(
+            projectUuid,
+            authHeader.user,
+        );
     }
 
     async setExpireDate(

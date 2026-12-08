@@ -1,6 +1,10 @@
 import type { AccessGroupDto } from '@kleinkram/api-dto';
 import { AccessGroupEntity, UserEntity } from '@kleinkram/backend-common';
-import { AccessGroupType, PUBLIC_ACCESS_GROUP } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    AccessGroupType,
+    PUBLIC_ACCESS_GROUP,
+} from '@kleinkram/shared';
 import {
     createAccessGroupUsingPost,
     createProjectUsingPost,
@@ -50,7 +54,7 @@ const primaryGroupOf = async (user: UserEntity): Promise<string> => {
 describe('Access Group View', () => {
     setupDatabaseHooks();
 
-    test('if a user with create rights can open a group they are not a member of', async () => {
+    test('if a user with create rights shares nothing with a group, should get 403', async () => {
         const { user: owner } = await generateAndFetchDatabaseUser(
             'internal',
             'user',
@@ -65,31 +69,43 @@ describe('Access Group View', () => {
             [owner],
         );
 
-        const { status, body } = await getGroup(groupUuid, viewer);
-        expect(status).toBe(200);
-        expect(body.memberships.map((m) => m.user.uuid)).toEqual([owner.uuid]);
-        // emails stay limited to the group's editors
-        for (const membership of body.memberships) {
-            expect(membership.user.email ?? null).toBeNull();
-        }
+        expect(await statusOf(groupUuid, viewer)).toBe(403);
+        expect(await statusOf(await primaryGroupOf(owner), viewer)).toBe(403);
     });
 
-    test("if a user with create rights can open another user's primary group", async () => {
-        const { user: other } = await generateAndFetchDatabaseUser(
+    test('if a group has access to a project the user owns, should open it with the member count only', async () => {
+        const { user: groupOwner } = await generateAndFetchDatabaseUser(
             'internal',
             'user',
         );
-        const { user: viewer } = await generateAndFetchDatabaseUser(
+        const { user: projectOwner } = await generateAndFetchDatabaseUser(
             'internal',
             'user',
+        );
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: 'view_granted_group' },
+            groupOwner,
+            [groupOwner],
+        );
+        await createProjectUsingPost(
+            {
+                name: 'view_granted_project',
+                description: 'grants the group',
+                accessGroups: [
+                    {
+                        rights: AccessGroupRights.READ,
+                        accessGroupUUID: groupUuid,
+                    },
+                ],
+            },
+            projectOwner,
         );
 
-        const { status, body } = await getGroup(
-            await primaryGroupOf(other),
-            viewer,
-        );
+        const { status, body } = await getGroup(groupUuid, projectOwner);
+
         expect(status).toBe(200);
-        expect(body.type).toBe(AccessGroupType.PRIMARY);
+        expect(body.memberships).toEqual([]);
+        expect(body.memberCount).toBe(1);
     });
 
     test('if a user without create rights still gets 403 for a group they are not a member of', async () => {
