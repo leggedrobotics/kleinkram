@@ -44,7 +44,11 @@ import {
     fileCopyJobId,
     fileCopyJobOptions,
 } from '@kleinkram/backend-common/services/file-copy';
-import { recomputeMissionRecordingRange } from '@kleinkram/backend-common/services/mission-recording-range';
+import {
+    lockMissionsOfFiles,
+    recomputeMissionRecordingRange,
+    recomputeRecordingRangeOfFiles,
+} from '@kleinkram/backend-common/services/mission-recording-range';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
 import {
@@ -258,6 +262,9 @@ export class FileLifecycleService implements OnModuleInit {
         const { mission, categories } = databaseFile;
         await this.dataSource
             .transaction(async (manager) => {
+                const currentMissions = await lockMissionsOfFiles(manager, [
+                    uuid,
+                ]);
                 // Only what was edited. Saving the whole file would also write
                 // back what it was loaded with.
                 await manager.update(
@@ -270,6 +277,7 @@ export class FileLifecycleService implements OnModuleInit {
                 );
                 if (oldMissionUuid !== undefined) {
                     await recomputeMissionRecordingRange(manager, [
+                        ...currentMissions,
                         oldMissionUuid,
                         mission.uuid,
                     ]);
@@ -526,6 +534,10 @@ export class FileLifecycleService implements OnModuleInit {
 
         try {
             await this.dataSource.transaction(async (manager) => {
+                const currentMissions = await lockMissionsOfFiles(
+                    manager,
+                    files.map((file) => file.uuid),
+                );
                 for (const file of files) {
                     file.mission = targetMission;
                     file.filename = targetNames.get(file.uuid) ?? file.filename;
@@ -540,6 +552,7 @@ export class FileLifecycleService implements OnModuleInit {
                 }
                 await recomputeMissionRecordingRange(manager, [
                     targetMission.uuid,
+                    ...currentMissions,
                     ...[...previous.values()].map(
                         (before) => before.missionUuid,
                     ),
@@ -848,9 +861,9 @@ export class FileLifecycleService implements OnModuleInit {
                 await schedulePurgeOfFiles(transactionalEntityManager, [
                     fileToDelete.uuid,
                 ]);
-                await recomputeMissionRecordingRange(
+                await recomputeRecordingRangeOfFiles(
                     transactionalEntityManager,
-                    [file?.mission?.uuid],
+                    [fileToDelete.uuid],
                 );
             },
         );
@@ -1467,9 +1480,9 @@ export class FileLifecycleService implements OnModuleInit {
                     transactionalEntityManager,
                     uniqueDatabaseFilesUuids,
                 );
-                await recomputeMissionRecordingRange(
+                await recomputeRecordingRangeOfFiles(
                     transactionalEntityManager,
-                    [missionUUID],
+                    uniqueDatabaseFilesUuids,
                 );
             },
         );

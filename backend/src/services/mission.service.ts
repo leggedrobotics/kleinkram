@@ -283,6 +283,8 @@ export class MissionService {
     private async metadataSortKey(
         sortField: string,
         projectUuids: string[],
+        user: UserEntity,
+        apiKeyMissionUuid: string | undefined,
     ): Promise<Record<string, string> | undefined> {
         if (!sortField.startsWith(METADATA_SORT_PREFIX)) return undefined;
         const typeUuid = sortField
@@ -298,10 +300,16 @@ export class MissionService {
                 'Sorting by metadata needs exactly one project (projectUuid)',
             );
         }
-        const metadataType = await this.missionRepository.manager.findOne(
-            MetadataTypeEntity,
-            { where: { uuid: typeUuid, project: { uuid: projectUuids[0] } } },
-        );
+        // a project the caller cannot see answers like one without the type
+        const metadataType = (await this.canSeeMissionsOf(
+            projectUuids[0],
+            user,
+            apiKeyMissionUuid,
+        ))
+            ? await this.missionRepository.manager.findOne(MetadataTypeEntity, {
+                  where: { uuid: typeUuid, project: { uuid: projectUuids[0] } },
+              })
+            : null;
         const column =
             metadataType && METADATA_VALUE_COLUMN[metadataType.datatype];
         if (!column) {
@@ -313,6 +321,27 @@ export class MissionService {
         return {
             [sortField]: `(SELECT sortMetadata."${column}" FROM metadata sortMetadata WHERE sortMetadata."missionUuid" = "mission"."uuid" AND sortMetadata."metadataTypeUuid" = '${metadataType.uuid}' AND sortMetadata."deletedAt" IS NULL ORDER BY sortMetadata."createdAt" DESC LIMIT 1)`,
         };
+    }
+
+    private async canSeeMissionsOf(
+        projectUuid: string | undefined,
+        user: UserEntity,
+        apiKeyMissionUuid: string | undefined,
+    ): Promise<boolean> {
+        if (projectUuid === undefined) return false;
+        let query = this.missionRepository
+            .createQueryBuilder('mission')
+            .leftJoin('mission.project', 'project')
+            .where('project.uuid = :projectUuid', { projectUuid });
+        if (apiKeyMissionUuid !== undefined) {
+            query.andWhere('mission.uuid = :apiKeyMissionUuid', {
+                apiKeyMissionUuid,
+            });
+        }
+        if (user.role !== UserRole.ADMIN) {
+            query = addAccessConstraintsToMissionQuery(query, user.uuid);
+        }
+        return query.getExists();
     }
 
     async findOne(uuid: string): Promise<FlatMissionDto> {
@@ -421,6 +450,8 @@ export class MissionService {
         const metadataSort = await this.metadataSortKey(
             sortField,
             projectUuids,
+            user,
+            apiKeyMissionUuid,
         );
         idQuery = addSort(
             idQuery,

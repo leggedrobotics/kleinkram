@@ -132,7 +132,7 @@ export class TimestampsToTimestamptz1797700000000 implements MigrationInterface 
                 );
             }
             for (const view of views) {
-                await queryRunner.query(`DROP VIEW "${view.name}"`);
+                await queryRunner.query(`DROP VIEW ${view.name}`);
             }
 
             // one statement per table: its columns are changed together
@@ -146,7 +146,7 @@ export class TimestampsToTimestamptz1797700000000 implements MigrationInterface 
 
             for (const view of views) {
                 await queryRunner.query(
-                    `CREATE VIEW "${view.name}" AS ${view.definition}`,
+                    `CREATE VIEW ${view.name} AS ${view.definition}`,
                 );
             }
             for (const trigger of triggers) {
@@ -159,17 +159,20 @@ export class TimestampsToTimestamptz1797700000000 implements MigrationInterface 
         ]);
     }
 
-    /** Views that read any column of the tables. */
+    /** Views that read any column of the tables, by their qualified name. */
     private dependentViews(
         queryRunner: QueryRunner,
         tables: string[],
     ): Promise<Dependent[]> {
         return queryRunner.query(
-            `SELECT DISTINCT view.relname AS "name", '' AS "table",
+            `SELECT DISTINCT
+                    quote_ident(view_namespace.nspname) || '.' || quote_ident(view.relname) AS "name",
+                    '' AS "table",
                     pg_get_viewdef(view.oid) AS "definition"
              FROM pg_depend dependency
              JOIN pg_rewrite rule ON rule.oid = dependency.objid
-             JOIN pg_class view ON view.oid = rule.ev_class
+             JOIN pg_class view ON view.oid = rule.ev_class AND view.relkind = 'v'
+             JOIN pg_namespace view_namespace ON view_namespace.oid = view.relnamespace
              JOIN pg_class source ON source.oid = dependency.refobjid
              JOIN pg_namespace namespace ON namespace.oid = source.relnamespace
              WHERE dependency.classid = 'pg_rewrite'::regclass

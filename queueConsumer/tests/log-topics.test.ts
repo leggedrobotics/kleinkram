@@ -174,6 +174,7 @@ describe('Log topics', () => {
         expect(result.recordingTimes).toEqual({
             startDate: new Date('2024-12-03T13:12:05.100Z'),
             endDate: new Date('2024-12-03T13:14:06.000Z'),
+            durationSeconds: 120.9,
         });
         expect(result.stats.get('ERROR')?.firstSeen).toEqual(
             new Date('2024-12-03T13:12:07.250Z'),
@@ -195,6 +196,7 @@ describe('Log topics', () => {
         expect(result.recordingTimes).toEqual({
             startDate: new Date(1_733_231_525_500),
             endDate: new Date('2024-12-03T13:12:06Z'),
+            durationSeconds: 0.5,
         });
     });
 

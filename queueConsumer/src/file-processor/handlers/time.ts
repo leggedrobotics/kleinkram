@@ -1,4 +1,7 @@
-import { isWallClockRecordingMs } from '@kleinkram/shared';
+import {
+    EARLIEST_RECORDING_MS,
+    isWallClockRecordingMs,
+} from '@kleinkram/shared';
 
 export interface RosTime {
     sec: number;
@@ -52,33 +55,45 @@ export function nanosecondsToDate(
 }
 
 /**
- * Builds the recording bounds from the raw message timestamps, dropping an end
- * that lies before the start (which some writers emit for single-message or
- * truncated recordings).
+ * Builds the recording bounds from the raw message timestamps.
  *
- * The length is taken from the raw timestamps, so a recording in simulation
- * time keeps it although it gets no dates. A recording whose last timestamp is
- * zero has no messages and therefore no length.
+ * Both bounds have to be wall-clock time for the recording to get dates, and
+ * an end before the start (which some writers emit for single-message or
+ * truncated recordings) is dropped. A recording whose bounds both lie before
+ * the window runs in simulation time or on a clock counting from boot: it
+ * keeps its length but gets no dates. Bounds on either side of the window
+ * come from a stray placeholder or corrupt statistics, so they give neither.
+ * A recording whose last timestamp is zero has no messages and no length.
  */
 export function toRecordingTimes(
     startTimeNs: bigint | undefined,
     endTimeNs: bigint | undefined,
 ): RecordingTimes {
     const startDate = nanosecondsToDate(startTimeNs);
-    const endDate = nanosecondsToDate(endTimeNs);
-    const hasLength =
+    if (startDate) {
+        if (endTimeNs === undefined) return { startDate };
+        const endDate = nanosecondsToDate(endTimeNs);
+        if (!endDate) return {};
+        return endDate < startDate
+            ? { startDate }
+            : {
+                  startDate,
+                  endDate,
+                  durationSeconds: nanosecondsToSeconds(
+                      endTimeNs - (startTimeNs ?? 0n),
+                  ),
+              };
+    }
+
+    const isBeforeWindow =
         startTimeNs !== undefined &&
         endTimeNs !== undefined &&
         endTimeNs > 0n &&
-        endTimeNs >= startTimeNs;
-
-    return {
-        ...(startDate ? { startDate } : {}),
-        ...(endDate && !(startDate && endDate < startDate) ? { endDate } : {}),
-        ...(hasLength
-            ? { durationSeconds: nanosecondsToSeconds(endTimeNs - startTimeNs) }
-            : {}),
-    };
+        endTimeNs >= startTimeNs &&
+        Number(endTimeNs / 1_000_000n) < EARLIEST_RECORDING_MS;
+    return isBeforeWindow
+        ? { durationSeconds: nanosecondsToSeconds(endTimeNs - startTimeNs) }
+        : {};
 }
 
 /** Exact to the microsecond, which a double keeps for over a century. */

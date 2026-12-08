@@ -88,6 +88,27 @@ export const recomputeRecordingRangeOfFiles = async (
 };
 
 /**
+ * The missions the files are in, with the file rows locked until the
+ * transaction ends: a move or delete that recomputes these missions then
+ * covers the mission each file is really taken out of, even when another
+ * request moved it after the caller loaded it.
+ */
+export const lockMissionsOfFiles = async (
+    manager: EntityManager,
+    fileUuids: readonly string[],
+): Promise<string[]> => {
+    if (fileUuids.length === 0) return [];
+    const rows: { missionUuid: string }[] = await manager.query(
+        `SELECT "missionUuid" FROM "file_entity"
+         WHERE "uuid" = ANY($1::uuid[])
+         ORDER BY "uuid"
+         FOR NO KEY UPDATE`,
+        [[...new Set(fileUuids)]],
+    );
+    return [...new Set(rows.map((row) => row.missionUuid))];
+};
+
+/**
  * Missions whose cached range differs from their files, at most `limit` of
  * them. What the recording-times backfill reconciles on every run, so that a
  * range that drifted (a write path that missed the recompute, a fix by hand in

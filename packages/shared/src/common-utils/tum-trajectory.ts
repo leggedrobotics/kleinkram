@@ -8,7 +8,10 @@
  * and the frontend, which draws the trajectory.
  */
 
-import { isWallClockRecordingMs } from './recording-window';
+import {
+    EARLIEST_RECORDING_MS,
+    isWallClockRecordingMs,
+} from './recording-window';
 
 export interface TumTrajectory {
     /** Seconds, as written in the file */
@@ -191,18 +194,23 @@ export const tumRecordingTimes = (
 
     const startDate =
         start === undefined ? undefined : tumTimestampToDate(start);
-    const endDate = end === undefined ? undefined : tumTimestampToDate(end);
-    // From the raw timestamps: a trajectory in simulation time has no dates.
-    // Only zero timestamps are a placeholder, not a trajectory.
-    const durationSeconds =
-        start !== undefined && end !== undefined && end > 0 && end >= start
-            ? end - start
-            : undefined;
-    return {
-        ...(startDate ? { startDate } : {}),
-        ...(endDate && !(startDate && endDate < startDate) ? { endDate } : {}),
-        ...(durationSeconds === undefined ? {} : { durationSeconds }),
-    };
+    if (startDate) {
+        if (end === undefined) return { startDate };
+        const endDate = tumTimestampToDate(end);
+        if (!endDate) return {};
+        return endDate < startDate
+            ? { startDate }
+            : { startDate, endDate, durationSeconds: end - (start ?? 0) };
+    }
+    // the same rules as for bags and MCAPs: simulation time keeps its length,
+    // bounds on either side of the window give nothing
+    const isBeforeWindow =
+        start !== undefined &&
+        end !== undefined &&
+        end > 0 &&
+        end >= start &&
+        end * 1000 < EARLIEST_RECORDING_MS;
+    return isBeforeWindow ? { durationSeconds: end - start } : {};
 };
 
 export interface TumTrajectorySummary {

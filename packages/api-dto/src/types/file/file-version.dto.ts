@@ -13,6 +13,7 @@ import {
     IsString,
     ValidateNested,
 } from 'class-validator';
+import { durationSeconds } from './date-values';
 
 @Expose()
 export class FileVersionDto {
@@ -105,7 +106,10 @@ export class FileVersionDto {
     @IsOptional()
     @Expose()
     @Transform(
-        ({ value, obj }) => obj.recordingDurationSeconds ?? value ?? null,
+        ({ value, obj }) =>
+            obj.recordingDurationSeconds ??
+            value ??
+            durationSeconds(obj.recordingStartDate, obj.recordingEndDate),
     )
     durationSeconds?: number | null;
 

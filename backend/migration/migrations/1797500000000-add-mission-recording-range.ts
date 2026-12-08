@@ -76,8 +76,11 @@ export class AddMissionRecordingRange1797500000000 implements MigrationInterface
                         UPDATE "mission" m
                         SET "recordingStartDate" = "range"."start",
                             "recordingEndDate" = "range"."end"
-                        FROM "range"
-                        WHERE m."uuid" = "range"."missionUuid"
+                        FROM "chunk"
+                        LEFT JOIN "range" ON "range"."missionUuid" = "chunk"."uuid"
+                        WHERE m."uuid" = "chunk"."uuid"
+                          AND (m."recordingStartDate" IS DISTINCT FROM "range"."start"
+                               OR m."recordingEndDate" IS DISTINCT FROM "range"."end")
                     )
                     SELECT MAX("uuid"::text) AS "last" FROM "chunk"`,
                     [after, CHUNK_SIZE],
@@ -98,10 +101,10 @@ export class AddMissionRecordingRange1797500000000 implements MigrationInterface
 
     public async down(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(
-            `DROP INDEX IF EXISTS "public"."IDX_file_version_recording_start"`,
+            `DROP INDEX IF EXISTS "IDX_file_version_recording_start"`,
         );
         await queryRunner.query(
-            `DROP INDEX IF EXISTS "public"."IDX_mission_project_recording_start"`,
+            `DROP INDEX IF EXISTS "IDX_mission_project_recording_start"`,
         );
         await queryRunner.query(
             `ALTER TABLE "mission" DROP COLUMN "recordingEndDate", DROP COLUMN "recordingStartDate"`,

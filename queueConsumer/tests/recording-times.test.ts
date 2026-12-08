@@ -1,3 +1,4 @@
+import { recordingBoundsFromMs } from '@kleinkram/shared';
 import { recordingTimeColumns } from '../src/file-processor/handlers/abstract-metadata.service';
 import {
     nanosecondsToDate,
@@ -74,6 +75,33 @@ describe('Recording Times', () => {
                 ns('2024-03-14T08:00:00.000Z'),
             ),
         ).toEqual({ startDate: new Date('2024-03-14T08:12:04.000Z') });
+    });
+
+    test('if a placeholder at zero precedes wall-clock messages, should give nothing', () => {
+        expect(toRecordingTimes(0n, ns('2024-03-14T08:00:00.000Z'))).toEqual(
+            {},
+        );
+    });
+
+    test('if a corrupt end follows a wall-clock start, should give nothing', () => {
+        expect(
+            toRecordingTimes(ns('2024-03-14T08:00:00.000Z'), 2n ** 64n - 1n),
+        ).toEqual({});
+    });
+
+    test('if log bounds lie before the window, should give the length without dates', () => {
+        expect(recordingBoundsFromMs(1000, 61_000)).toEqual({
+            durationSeconds: 60,
+        });
+    });
+
+    test('if log bounds lie on either side of the window, should give nothing', () => {
+        expect(
+            recordingBoundsFromMs(
+                Date.parse('1980-01-06T00:00:00Z'),
+                Date.parse('2024-03-14T08:00:00Z'),
+            ),
+        ).toEqual({});
     });
 
     test('should write the length also without dates', () => {

@@ -79,10 +79,12 @@ export function isSameLocalDay(a: Date, b: Date): boolean {
     );
 }
 
+// the offset check keeps the repeated hour of a DST fall-back night apart
 const isSameLocalMinute = (a: Date, b: Date): boolean =>
     isSameLocalDay(a, b) &&
     a.getHours() === b.getHours() &&
-    a.getMinutes() === b.getMinutes();
+    a.getMinutes() === b.getMinutes() &&
+    a.getTimezoneOffset() === b.getTimezoneOffset();
 
 /** ISO 8601 in UTC to the second, e.g. `2024-03-14T08:12:04Z` */
 export function formatUtcIso(date: Date): string {

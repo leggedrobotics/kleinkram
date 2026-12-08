@@ -51,12 +51,9 @@ export class FileVersionEntity extends BaseEntity {
     versionNumber!: number;
 
     /**
-     * The date the file version is sorted and filtered by. It mirrors
-     * {@link recordingStartDate} as soon as the recording times are known and
-     * falls back to the upload time for files we cannot extract a recording
-     * start from (e.g. configs). Use {@link recordingStartDate} whenever you
-     * need to know whether a date really comes from the recorded data, and
-     * `createdAt` for the upload time.
+     * Deprecated, kept for older clients: {@link recordingStartDate} where it
+     * is known, the upload time otherwise. Sort and filter by
+     * {@link recordingStartDate} / {@link recordingEndDate} or `createdAt`.
      */
     @Column({ type: 'timestamptz' })
     date!: Date;

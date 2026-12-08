@@ -459,7 +459,7 @@ const queryKeyFiles = computed(() => [
     debouncedFilter,
     startDate,
     endDate,
-    () => state.dateField,
+    state.dateField,
     state.selectedTopics,
     state.selectedDatatypes,
     state.matchAllTopics,
