@@ -639,6 +639,22 @@ export class ProjectService {
             .map((ag) => ag.accessGroup)
             .filter((ag) => ag !== undefined);
 
+        // the creator's own access is granted through their primary group,
+        // so an end given for the creator by user UUID ends that group
+        const creatorEnd = accessEntries.find(
+            (entry) => 'userUuid' in entry && entry.userUuid === auth.user.uuid,
+        )?.expirationDate;
+        const primaryGroup = defaultAccessGroups.find(
+            (group) => group.type === AccessGroupType.PRIMARY,
+        );
+        if (
+            creatorEnd &&
+            primaryGroup &&
+            !defaultGroupEnds.has(primaryGroup.uuid)
+        ) {
+            defaultGroupEnds.set(primaryGroup.uuid, creatorEnd);
+        }
+
         const metadataTypes = await this.newProjectMetadataTypes(
             project,
             auth.user.uuid,
