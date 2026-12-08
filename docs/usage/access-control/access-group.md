@@ -38,8 +38,11 @@ There are four types of access groups:
 
 See [Base Concepts](./base-concepts.md#access-groups) for how affiliation groups, primary groups and public projects work.
 
-When you search for users to add, you see a user's full email address only if you are both active members of the same
-affiliation group, or if you typed their exact address. Otherwise you see a masked hint such as `d•••••@ethz.ch`.
+When you search for users to add, members of an affiliation group find every user by name. Everyone else finds by
+name only the users they already share a group or a project with, and other users by their full email address (see
+[Finding Users and Groups](./project.md#finding-users-and-groups)). You see a user's full email address only if you are
+both active members of the same affiliation group, or if you typed their exact address. Otherwise you see a masked hint
+such as `d•••••@ethz.ch`.
 
 ## Membership Expiry
 

@@ -1,6 +1,5 @@
 import { MetadataService } from '@/services/metadata.service';
 import { MissionService } from '@/services/mission.service';
-import { UserService } from '@/services/user.service';
 import { AccessGroupEntity } from '@kleinkram/backend-common';
 import { AccountEntity } from '@kleinkram/backend-common/entities/auth/account.entity';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
@@ -24,7 +23,7 @@ import { MissionController } from './mission.controller';
         ]),
         StorageModule,
     ],
-    providers: [MissionService, UserService, MetadataService],
+    providers: [MissionService, MetadataService],
     controllers: [MissionController],
     exports: [MissionService],
 })
