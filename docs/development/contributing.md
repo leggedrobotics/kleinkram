@@ -49,7 +49,8 @@ approval, this is merged to create a new release.
     pnpm bump:major   # 0.63.4 -> 1.0.0
     ```
 
-    This sets the version in every `package.json` and in `cli/setup.cfg`. `pnpm validateVersions` checks that they all
+    This sets the version in every `package.json`, in `cli/setup.cfg` and in `KLEINKRAM_VERSION` of
+    `self-hosting/.env.example`. `pnpm validateVersions` checks that they all
     match.
 
     Bumping the version does not block older clients by itself. Two separate checks exist:
