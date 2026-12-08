@@ -191,7 +191,9 @@ const primaryGroup = computed(
         padding-bottom: 8px;
     }
 
-    .profile-details__uuid {
+    /* names, emails and group names can be single long words */
+    .profile-details .q-table__cell {
+        white-space: normal;
         overflow-wrap: anywhere;
     }
 }
