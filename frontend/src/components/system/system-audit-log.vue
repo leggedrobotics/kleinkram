@@ -355,13 +355,11 @@ watch(filterKey, () => {
     fresh.value = [];
 });
 
-/** The server's order: `createdAt`, then `uuid`, both descending */
+/** The server's order: `sortKey`, then `uuid`, both descending */
 const newestFirst = (
     a: SystemAuditLogEntryDto,
     b: SystemAuditLogEntryDto,
-): number =>
-    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
-    b.uuid.localeCompare(a.uuid);
+): number => b.sortKey.localeCompare(a.sortKey) || b.uuid.localeCompare(a.uuid);
 
 const rows = computed<SystemAuditLogEntryDto[]>(() => {
     const loaded = data.value?.pages.flatMap((page) => page.data) ?? [];

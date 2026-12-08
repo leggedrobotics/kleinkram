@@ -9,6 +9,7 @@ interface Entry {
     uuid: string;
     area: AuditArea;
     type: string;
+    sortKey: string;
     createdAt: string;
     actor: { uuid: string | null; name: string } | null;
     target: { kind: string; uuid: string | null; name: string };
@@ -207,6 +208,29 @@ describe('System Audit Log', () => {
 
         expect(names).toHaveLength(4);
         expect(new Set(names).size).toBe(4);
+    });
+
+    test('should give entries in the same millisecond a sort key in the order of the log', async () => {
+        const user = await admin();
+        for (let index = 0; index < 3; index++) {
+            await saveFileEvent(user, `${String(index)}.bag`, new Date());
+        }
+        await database.query(
+            `UPDATE file_event
+             SET "createdAt" = '2026-01-01T00:00:00.000000Z'::timestamptz
+                 + make_interval(secs => (row_number * 0.000001)::double precision)
+             FROM (SELECT uuid, row_number() OVER (ORDER BY uuid) AS row_number FROM file_event) AS ranked
+             WHERE ranked.uuid = file_event.uuid`,
+        );
+
+        const { data } = await readAuditLog(user);
+        const keys = data.map((entry) => entry.sortKey);
+
+        expect(keys).toEqual([
+            '2026-01-01T00:00:00.000003Z',
+            '2026-01-01T00:00:00.000002Z',
+            '2026-01-01T00:00:00.000001Z',
+        ]);
     });
 
     test('should return only entries newer than `newerThan`', async () => {

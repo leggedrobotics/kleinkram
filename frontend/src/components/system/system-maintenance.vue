@@ -3,8 +3,10 @@
         <header class="maintenance__header">
             <h2 class="maintenance__title">Maintenance jobs</h2>
             <div class="maintenance__subtitle">
-                Repair the database from the files in storage. Jobs run in the
-                background on the workers; each start shows up in the audit log.
+                Repair the database from the files in storage. Resetting storage
+                tags and recomputing file sizes run until they finish, the other
+                jobs in the background on the workers. Each start shows up in
+                the audit log.
             </div>
         </header>
         <div

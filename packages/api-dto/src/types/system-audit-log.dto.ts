@@ -162,6 +162,13 @@ export class SystemAuditLogEntryDto {
     createdAt!: Date;
 
     @ApiProperty({
+        description:
+            'When the event happened, in UTC with microseconds (`2026-12-08T14:33:21.842512Z`). Entries sort by this, then by `uuid`, both descending; `createdAt` alone cannot tell apart events in the same millisecond',
+    })
+    @IsString()
+    sortKey!: string;
+
+    @ApiProperty({
         nullable: true,
         type: SystemAuditLogReferenceDto,
         description: 'The user who caused the event; null for Kleinkram itself',

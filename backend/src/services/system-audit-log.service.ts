@@ -48,7 +48,7 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
     [AuditArea.FILE]: (where) => `
         SELECT 'file' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", e."actionUuid",
-               e."fileUuid" AS "targetUuid",
+               CASE WHEN f."deletedAt" IS NULL THEN f.uuid END AS "targetUuid",
                COALESCE(f.filename, e."filenameSnapshot") AS "targetName",
                e."missionUuid"
         FROM file_event e
@@ -57,7 +57,7 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
     [AuditArea.ACCESS]: (where) => `
         SELECT 'access' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid",
-               e."accessGroupUuid" AS "targetUuid",
+               CASE WHEN ag."deletedAt" IS NULL THEN ag.uuid END AS "targetUuid",
                COALESCE(ag.name, e."groupName", e.details->>'name', 'Deleted group') AS "targetName",
                NULL::uuid AS "missionUuid"
         FROM access_group_event e
@@ -218,6 +218,7 @@ export class SystemAuditLogService {
             area: row.area,
             type: row.type,
             createdAt: new Date(row.createdAt),
+            sortKey: row.cursorTime,
             actor: row.actorUuid
                 ? { uuid: row.actorUuid, name: row.actorName ?? 'Deleted user' }
                 : null,
