@@ -105,6 +105,22 @@ Other users do not see the tab or the summary. The API answers `403 Forbidden` w
 (`GET /files/storage`), the storage insights (`GET /files/storage/insights`) or the list of workers (`GET /workers`).
 Only admins may request the storage per uploader (`GET /files/storage/insights/uploaders`).
 
+Admins see three more tabs on the System page, each marked _Admin_:
+
+- **Settings**: the instance settings, such as the [Foxglove preview](../files/foxglove-preview.md), and a read-only
+  view of the access group config the API read at start-up: its path, which email domains join which affiliation
+  groups, the rights each affiliation group gets on new projects, and whether external users may sign in. To change
+  the config, edit the file (`ACCESS_CONFIG_PATH`) and restart the API. _Show JSON_ and _Copy JSON_ give the file as
+  the API read it.
+- **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
+  missing topics again. Jobs that read or rewrite many files ask for confirmation first.
+- **Audit log**: one stream of the file events, the access group events and the admin changes of the whole instance
+  (changed settings, started maintenance jobs), newest first. Filter it by area, event type, actor, time and the name
+  of the file, group, mission or project; _Load older entries_ pages back. While _Live_ is on and the list is scrolled
+  to the top, new entries appear every 10 seconds. _Export CSV_ saves the loaded entries.
+
+The API equivalents are `GET /system/audit-log` and `GET /system/access-config`; only admins may call them.
+
 ## Primary Group
 
 Each user has a primary group. This group has the same name as the user and is automatically created when the user is

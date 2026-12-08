@@ -12,6 +12,7 @@ export class AccessGroupEventEntity {
         type: 'timestamptz',
         default: () => 'CURRENT_TIMESTAMP',
     })
+    @Index()
     createdAt!: Date;
 
     @Column({

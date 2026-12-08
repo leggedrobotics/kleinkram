@@ -27,8 +27,11 @@
                 </div>
             </div>
         </div>
-        <div v-if="slots.tabs" class="justify-start flex scroll-x-nowrap">
-            <div class="q-mt-sm q-pa-none">
+        <div
+            v-if="slots.tabs"
+            class="justify-start flex scroll-x-nowrap title-section__tab-bar"
+        >
+            <div class="q-mt-sm q-pa-none title-section__tabs">
                 <slot name="tabs" />
             </div>
         </div>
@@ -76,6 +79,12 @@ defineSlots<{
     padding: 10px var(--page-gutter);
     border-top: 1px solid #e0e0e0; /* $border-subtle */
     background: #f4f4f4; /* $layer */
+}
+
+/* tabs wider than a phone scroll inside the bar instead of widening the page */
+.title-section__tab-bar,
+.title-section__tabs {
+    max-width: 100%;
 }
 
 .title-section__inner {

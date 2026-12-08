@@ -1,3 +1,4 @@
+export * from '@api-dto/access-config.dto';
 export * from '@api-dto/access-control/access-candidate.dto';
 export * from '@api-dto/access-control/access-group-audit-log.dto';
 export * from '@api-dto/access-control/access-group-audit-logs.dto';
@@ -97,6 +98,7 @@ export * from '@api-dto/storage-overview.dto';
 export * from '@api-dto/storage-uploaders.dto';
 export * from '@api-dto/submit-action-response.dto';
 export * from '@api-dto/submit-action.dto';
+export * from '@api-dto/system-audit-log.dto';
 export * from '@api-dto/system-settings.dto';
 export * from '@api-dto/topic.dto';
 export * from '@api-dto/update-file.dto';
