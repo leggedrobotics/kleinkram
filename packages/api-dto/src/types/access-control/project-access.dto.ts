@@ -94,7 +94,7 @@ export class ProjectAccessDto {
 
     @ApiProperty({
         description:
-            'Email address of the user of a primary group, if the requester may see it in full: the requester has Delete rights on the project, shares an affiliation group with the user, or is an admin. Null otherwise and for other groups. Ignored when sent.',
+            'Email address of the user of a primary group. In full if the requester has Delete rights on the project, shares an affiliation group with the user, or is an admin; otherwise masked, e.g. "d•••••@ethz.ch". Null for other groups. Ignored when sent.',
         type: String,
         nullable: true,
         required: false,
