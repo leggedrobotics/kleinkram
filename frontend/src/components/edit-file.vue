@@ -13,7 +13,17 @@
         <template #tabs>
             <dialog-tabs v-model="tab">
                 <q-tab name="name" label="Name & location" />
-                <q-tab name="categories" label="Categories" />
+                <q-tab name="categories">
+                    <span>
+                        Categories
+                        <span
+                            v-if="selectedCount > 0"
+                            class="tab-count"
+                            :aria-label="`${String(selectedCount)} selected`"
+                            >{{ selectedCount }}</span
+                        >
+                    </span>
+                </q-tab>
             </dialog-tabs>
         </template>
         <template #content>
@@ -58,9 +68,10 @@
                     }"
                     :inert="tab !== 'categories'"
                 >
-                    <ConfigureCategories
-                        v-if="editableFile"
-                        :file="editableFile"
+                    <CategoryChecklist
+                        v-if="editableFile?.mission?.project?.uuid"
+                        :selected="editableFile.categories"
+                        :project-uuid="editableFile.mission.project.uuid"
                         @update:selected="onSelectionUpdate"
                         @update:creating="onCreatingUpdate"
                     />
@@ -94,11 +105,11 @@ import { notify } from 'src/services/notify';
 import { computed, nextTick, ref, useId, watch } from 'vue';
 
 // Components & Hooks
+import CategoryChecklist from 'components/category-checklist.vue';
 import DialogAction from 'components/common/dialog-action.vue';
 import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
-import ConfigureCategories from 'components/configure-categories.vue';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useFile } from 'src/hooks/query-hooks';
@@ -277,6 +288,10 @@ const creatingCategory = ref(false);
 const onCreatingUpdate = (creating: boolean): void => {
     creatingCategory.value = creating;
 };
+
+const selectedCount = computed(
+    () => editableFile.value?.categories.length ?? 0,
+);
 
 const onSelectionUpdate = ($event: CategoryDto[]): void => {
     if (editableFile.value) {
