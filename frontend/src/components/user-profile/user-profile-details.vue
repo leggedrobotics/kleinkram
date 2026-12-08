@@ -187,5 +187,11 @@ const primaryGroup = computed(
     .profile-details tr td:last-child {
         padding-bottom: 8px;
     }
+
+    /* names, emails and group names can be single long words */
+    .profile-details .q-table__cell {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
 }
 </style>
