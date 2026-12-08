@@ -1,7 +1,4 @@
-import type {
-    MyAccessDto,
-    MyAccessSourceDto,
-} from '@kleinkram/api-dto/types/access-control/my-access.dto';
+import type { MyAccessSourceDto } from '@kleinkram/api-dto/types/access-control/my-access.dto';
 import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
 import { formatDate } from 'src/services/date-formating';
 import { accessGroupRightsMap } from 'src/services/generic';
@@ -23,14 +20,3 @@ export const untilLabel = (source: MyAccessSourceDto): string | undefined =>
     source.expiresAt
         ? `until ${formatDate(new Date(source.expiresAt)).split(' ')[0] ?? ''}`
         : undefined;
-
-/** The source of the effective rights, for "You · via …" */
-export const viaLabel = (access: MyAccessDto): string => {
-    if (access.isAdmin) return 'system admin';
-    const top = access.sources[0];
-    if (!top) return '';
-    if (top.accessGroupType === AccessGroupType.PUBLIC) return 'public access';
-    if (top.accessGroupType === AccessGroupType.PRIMARY)
-        return 'added directly';
-    return `via ${top.accessGroupName}`;
-};

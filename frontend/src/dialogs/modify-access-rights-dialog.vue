@@ -11,11 +11,9 @@
         </template>
 
         <template #content>
-            <my-access-row v-if="!ownRowListed" :project-uuid="projectUuid" />
             <access-rights-manager
                 v-model="modifiableAccessRights"
-                :own-group-uuid="ownGroupUuid"
-                :own-note="ownNote"
+                :own-group-uuids="ownGroupUuids"
                 :general-access-disabled="!canChangeGeneralAccess"
                 :readonly="readonly"
                 allow-expiration
@@ -43,24 +41,22 @@ import {
     UserRole,
 } from '@kleinkram/shared';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
-import { rightsLabel, viaLabel } from 'components/my-access/my-access-labels';
-import MyAccessRow from 'components/my-access/my-access-row.vue';
 import { useDialogPluginComponent, useQuasar } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import { useUpdateAccessRightsMutation } from 'src/hooks/mutation-hooks';
 import {
     canDeleteProject,
-    useMyAccess,
     usePermissionsQuery,
     useProjectAccessRights,
     useProjectQuery,
     useUser,
 } from 'src/hooks/query-hooks';
 import { useEditablePaginatedResponse } from 'src/hooks/utility-hooks';
+import { isExpired } from 'src/services/date-formating';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
-import { computed, ref, toRef } from 'vue';
+import { computed, ref } from 'vue';
 
 const { projectUuid: projectUuid } = defineProps<{ projectUuid: string }>();
 
@@ -72,36 +68,13 @@ const { data: project } = useProjectQuery(projectUuid);
 const { data: projectAccess } = useProjectAccessRights(projectUuid);
 const modifiableAccessRights = useEditablePaginatedResponse(projectAccess);
 
-const { data: myAccess } = useMyAccess(toRef(() => projectUuid));
-
-/** The user's own group, if they were added to the project directly */
-const ownGroupUuid = computed(
-    () =>
-        myAccess.value?.sources.find(
-            (source) =>
-                source.scope === 'project' &&
-                source.accessGroupType === AccessGroupType.PRIMARY,
-        )?.accessGroupUuid ?? '',
+/** The user's own entry and the groups they belong to */
+const ownGroupUuids = computed(() =>
+    (user.value?.memberships ?? [])
+        .filter((membership) => !isExpired(membership.expirationDate))
+        .map((membership) => membership.accessGroup?.uuid)
+        .filter((uuid): uuid is string => !!uuid),
 );
-
-/** A user added directly is marked in the list instead of on a row of its own */
-const ownRowListed = computed(() =>
-    (projectAccess.value?.data ?? []).some(
-        (access) => access.uuid === ownGroupUuid.value,
-    ),
-);
-
-/** Where the user's rights come from, if not from their own row */
-const ownNote = computed(() => {
-    const access = myAccess.value;
-    const ownRights = (projectAccess.value?.data ?? []).find(
-        (row) => row.uuid === ownGroupUuid.value,
-    )?.rights;
-    if (!access || ownRights === undefined || access.rights <= ownRights) {
-        return '';
-    }
-    return `Your access: ${rightsLabel(access.rights)} ${viaLabel(access)}`;
-});
 
 const { data: permissions } = usePermissionsQuery();
 const canChangeGeneralAccess = computed(() =>
@@ -147,11 +120,7 @@ const confirmMakingPublic = (): void => {
 const confirmAccessRightsModification: () => void = () => {
     if (!user.value) return;
 
-    const userAccessGroupUuids = new Set(
-        user.value.memberships
-            .map((m) => m.accessGroup?.uuid)
-            .filter((uuid): uuid is string => !!uuid),
-    );
+    const userAccessGroupUuids = new Set(ownGroupUuids.value);
 
     const hadDelete = (projectAccess.value?.data ?? []).some(
         (access) =>

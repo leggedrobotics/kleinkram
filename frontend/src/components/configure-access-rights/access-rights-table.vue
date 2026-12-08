@@ -21,14 +21,14 @@
                 <div class="row-grid__name">
                     <div class="row-grid__label">
                         {{ group.name }}
-                        <span v-if="isOwn(group)" class="row-grid__you">
+                        <span
+                            v-if="isOwn(group) && isUser(group)"
+                            class="row-grid__you"
+                        >
                             (you)
                         </span>
                     </div>
                     <div class="row-grid__type">{{ typeLine(group) }}</div>
-                    <div v-if="isOwn(group) && ownNote" class="row-grid__note">
-                        {{ ownNote }}
-                    </div>
                 </div>
             </div>
 
@@ -181,10 +181,11 @@ const properties = defineProps<{
     allowExpiration?: boolean;
     /** Shows each entry's rights as text, without controls */
     readonly?: boolean;
-    /** The current user's own group: listed first and marked "(you)" */
-    ownGroupUuid?: string;
-    /** Shown under the own row, e.g. "Your access: Delete via UZH Field Team" */
-    ownNote?: string;
+    /**
+     * The current user's own entry, marked "(you)", and the groups they belong
+     * to, marked "includes you"; both are listed first
+     */
+    ownGroupUuids?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -203,8 +204,13 @@ const emit = defineEmits<{
 
 const $q = useQuasar();
 
+const ownGroups = computed(() => new Set(properties.ownGroupUuids));
+
 const isOwn = (group: AccessRightRow): boolean =>
-    !!properties.ownGroupUuid && group.uuid === properties.ownGroupUuid;
+    ownGroups.value.has(group.uuid);
+
+const isUser = (group: AccessRightRow): boolean =>
+    group.type === AccessGroupType.PRIMARY;
 
 const rows = computed(() => [
     ...properties.accessRights.filter((group) => isOwn(group)),
@@ -252,11 +258,12 @@ const pickEnd = (group: AccessRightRow): void => {
     });
 };
 
-/** "USER" for a user's own group, "GROUP · 12" for other groups */
-const typeLine = (group: AccessRightRow): string =>
-    group.type === AccessGroupType.PRIMARY
-        ? 'User'
-        : `Group · ${String(group.memberCount)}`;
+/** "USER" for a user's own group, "GROUP · 12 · INCLUDES YOU" for groups */
+const typeLine = (group: AccessRightRow): string => {
+    if (isUser(group)) return 'User';
+    const members = `Group · ${String(group.memberCount)}`;
+    return isOwn(group) ? `${members} · includes you` : members;
+};
 
 /**
  * There is only one global rule for the access rights of a project:
@@ -348,12 +355,6 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
     color: #525252;
 }
 
-/* $text-secondary */
-.row-grid__note {
-    color: #525252;
-    font-size: 12px;
-    line-height: 16px;
-}
 
 /* $text-secondary */
 .row-grid__type {

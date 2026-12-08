@@ -3,8 +3,7 @@
         :access-rights="groupAccessRights"
         :allow-expiration="allowExpiration"
         :readonly="readonly"
-        :own-group-uuid="ownGroupUuid"
-        :own-note="ownNote"
+        :own-group-uuids="ownGroupUuids"
         @update-rights="onUpdateRights"
         @update-expiration="onUpdateExpiration"
         @remove="onRemoveGroup"
@@ -124,18 +123,15 @@ const {
     generalAccessDisabled,
     allowExpiration,
     readonly,
-    ownGroupUuid = '',
-    ownNote = '',
+    ownGroupUuids = [],
 } = defineProps<{
     generalAccessDisabled?: boolean;
     /** Lets entries have an end date ("Access until") */
     allowExpiration?: boolean;
     /** Lists the access rights without controls to change them */
     readonly?: boolean;
-    /** The current user's own group, listed first and marked "(you)" */
-    ownGroupUuid?: string;
-    /** Shown under the own row, e.g. "Your access: Delete via UZH Field Team" */
-    ownNote?: string;
+    /** The current user's own entry and groups, listed first and marked */
+    ownGroupUuids?: string[];
 }>();
 
 /**
