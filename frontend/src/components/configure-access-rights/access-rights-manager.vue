@@ -3,6 +3,8 @@
         :access-rights="groupAccessRights"
         :allow-expiration="allowExpiration"
         :readonly="readonly"
+        :own-group-uuid="ownGroupUuid"
+        :own-note="ownNote"
         @update-rights="onUpdateRights"
         @update-expiration="onUpdateExpiration"
         @remove="onRemoveGroup"
@@ -118,12 +120,22 @@ const accessRights = defineModel<AccessRightRow[]>({ default: () => [] });
  * Disables making the project public or restricted again, which needs delete
  * rights on the project.
  */
-const { generalAccessDisabled, allowExpiration, readonly } = defineProps<{
+const {
+    generalAccessDisabled,
+    allowExpiration,
+    readonly,
+    ownGroupUuid = '',
+    ownNote = '',
+} = defineProps<{
     generalAccessDisabled?: boolean;
     /** Lets entries have an end date ("Access until") */
     allowExpiration?: boolean;
     /** Lists the access rights without controls to change them */
     readonly?: boolean;
+    /** The current user's own group, listed first and marked "(you)" */
+    ownGroupUuid?: string;
+    /** Shown under the own row, e.g. "Your access: Delete via UZH Field Team" */
+    ownNote?: string;
 }>();
 
 /**

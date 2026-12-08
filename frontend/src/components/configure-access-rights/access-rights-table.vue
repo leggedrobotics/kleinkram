@@ -8,7 +8,7 @@
         }"
     >
         <div
-            v-for="(group, index) in accessRights"
+            v-for="(group, index) in rows"
             :key="group.uuid"
             class="row-grid__row"
         >
@@ -19,8 +19,16 @@
                     :avatar-url="group.avatarUrl"
                 />
                 <div class="row-grid__name">
-                    <div class="row-grid__label">{{ group.name }}</div>
+                    <div class="row-grid__label">
+                        {{ group.name }}
+                        <span v-if="isOwn(group)" class="row-grid__you">
+                            (you)
+                        </span>
+                    </div>
                     <div class="row-grid__type">{{ typeLine(group) }}</div>
+                    <div v-if="isOwn(group) && ownNote" class="row-grid__note">
+                        {{ ownNote }}
+                    </div>
                 </div>
             </div>
 
@@ -173,6 +181,10 @@ const properties = defineProps<{
     allowExpiration?: boolean;
     /** Shows each entry's rights as text, without controls */
     readonly?: boolean;
+    /** The current user's own group: listed first and marked "(you)" */
+    ownGroupUuid?: string;
+    /** Shown under the own row, e.g. "Your access: Delete via UZH Field Team" */
+    ownNote?: string;
 }>();
 
 const emit = defineEmits<{
@@ -190,6 +202,14 @@ const emit = defineEmits<{
 }>();
 
 const $q = useQuasar();
+
+const isOwn = (group: AccessRightRow): boolean =>
+    !!properties.ownGroupUuid && group.uuid === properties.ownGroupUuid;
+
+const rows = computed(() => [
+    ...properties.accessRights.filter((group) => isOwn(group)),
+    ...properties.accessRights.filter((group) => !isOwn(group)),
+]);
 
 const lastOwnerMessage =
     'Project must keep one group with Delete rights and no end date.';
@@ -321,6 +341,18 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
     color: #161616;
     font-size: 14px;
     line-height: 18px;
+}
+
+/* $text-secondary */
+.row-grid__you {
+    color: #525252;
+}
+
+/* $text-secondary */
+.row-grid__note {
+    color: #525252;
+    font-size: 12px;
+    line-height: 16px;
 }
 
 /* $text-secondary */
