@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Any
@@ -28,6 +29,7 @@ from kleinkram.models import FileState
 from kleinkram.models import FileTriggerEvent
 from kleinkram.models import LogEntry
 from kleinkram.models import MetadataValue
+from kleinkram.models import MetadataValueType
 from kleinkram.models import Mission
 from kleinkram.models import Project
 from kleinkram.models import TimeConfig
@@ -57,8 +59,13 @@ PROJECT = "project"
 class FileObjectKeys(str, Enum):
     UUID = "uuid"
     FILENAME = "filename"
-    DATE = "date"  # at some point this will become a metadata
+    # deprecated: the recording start where known, the upload time otherwise
+    DATE = "date"
     CREATED_AT = "createdAt"
+    UPLOADED_AT = "uploadedAt"
+    RECORDING_START = "recordingStartDate"
+    RECORDING_END = "recordingEndDate"
+    DURATION_SECONDS = "durationSeconds"
     UPDATED_AT = "updatedAt"
     STATE = "state"
     SIZE = "size"
@@ -80,6 +87,8 @@ class MissionObjectKeys(str, Enum):
     LEGACY_METADATA = "tags"
     FILESIZE = "size"
     FILECOUNT = "filesCount"
+    RECORDING_START = "recordingStartDate"
+    RECORDING_END = "recordingEndDate"
 
 
 class ProjectObjectKeys(str, Enum):
@@ -160,6 +169,29 @@ def _parse_datetime(date: str) -> datetime:
         raise ParsingError(f"error parsing date: {date}") from e
 
 
+def _parse_optional_datetime(data: Mapping[str, Any], key: str) -> Optional[datetime]:
+    """\
+    `None` for a missing key too: servers before recording dates do not send it
+    """
+    raw = data.get(key)
+    return None if raw is None else _parse_datetime(raw)
+
+
+DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def _parse_date_metadata(raw: str) -> str:
+    """\
+    `YYYY-MM-DD` of a `DATE` metadata value
+
+    older servers send the date as a timestamp (`2023-02-12T00:00:00.000Z`);
+    its literal date part is the date that was entered, shifting it to another
+    time zone could move it to the day before
+    """
+    match = DATE_PREFIX.match(raw.strip())
+    return match.group(0) if match else raw
+
+
 def _parse_file_state(state: str) -> FileState:
     try:
         return FileState(state)
@@ -214,7 +246,11 @@ def _parse_metadata_value(metadata: Dict) -> MetadataValue:
     else:
         value = str(raw)
 
-    return MetadataValue(value, metadata.get("datatype"), _parse_metadata_type_id(metadata))
+    datatype = metadata.get("datatype")
+    if datatype == MetadataValueType.DATE.value:
+        value = _parse_date_metadata(value)
+
+    return MetadataValue(value, datatype, _parse_metadata_type_id(metadata))
 
 
 def _parse_metadata(metadata: List[Dict]) -> Dict[str, MetadataValue]:
@@ -267,6 +303,9 @@ def _parse_mission(mission: MissionObject) -> Mission:
         file_count = mission[MissionObjectKeys.FILECOUNT]
         filesize = mission[MissionObjectKeys.FILESIZE]
 
+        recording_start = _parse_optional_datetime(mission, MissionObjectKeys.RECORDING_START)
+        recording_end = _parse_optional_datetime(mission, MissionObjectKeys.RECORDING_END)
+
         project_id, project_name = _get_nested_info(mission, PROJECT)
 
         parsed = Mission(
@@ -279,6 +318,8 @@ def _parse_mission(mission: MissionObject) -> Mission:
             project_name=project_name,
             number_of_files=file_count,
             size=filesize,
+            recording_start=recording_start,
+            recording_end=recording_end,
         )
     except Exception as e:
         raise ParsingError(f"error parsing mission: {mission}") from e
@@ -300,9 +341,15 @@ def _parse_file(file: FileObject) -> File:
         fsize = file[FileObjectKeys.SIZE]
         fhash = file[FileObjectKeys.HASH]
         ftype = file[FileObjectKeys.TYPE].split(".")[-1]
-        fdate = _parse_datetime(file[FileObjectKeys.DATE])
         created_at = _parse_datetime(file[FileObjectKeys.CREATED_AT])
         updated_at = _parse_datetime(file[FileObjectKeys.UPDATED_AT])
+        # servers before `uploadedAt` have one upload time per file
+        uploaded_at = _parse_optional_datetime(file, FileObjectKeys.UPLOADED_AT) or created_at
+        recording_start = _parse_optional_datetime(file, FileObjectKeys.RECORDING_START)
+        recording_end = _parse_optional_datetime(file, FileObjectKeys.RECORDING_END)
+        raw_duration = file.get(FileObjectKeys.DURATION_SECONDS)
+        duration_seconds = None if raw_duration is None else float(raw_duration)
+        fdate = _parse_optional_datetime(file, FileObjectKeys.DATE) or recording_start or uploaded_at
         state = _parse_file_state(file[FileObjectKeys.STATE])
         state_comment = file.get(FileObjectKeys.STATE_COMMENT)
         categories = _parse_names(file.get(FileObjectKeys.CATEGORIES) or [])
@@ -330,6 +377,10 @@ def _parse_file(file: FileObject) -> File:
             mission_name=mission_name,
             project_id=project_id,
             project_name=project_name,
+            recording_start=recording_start,
+            recording_end=recording_end,
+            duration_seconds=duration_seconds,
+            uploaded_at=uploaded_at,
         )
     except Exception as e:
         raise ParsingError(f"error parsing file: {file}") from e

@@ -10,7 +10,7 @@ export class ActionCancellationService
 {
     private redisSubscriber!: Redis;
     private activeContainers = new Map<string, Dockerode.Container>();
-    private cancelledActions = new Set<string>();
+    private canceledActions = new Set<string>();
     private activeActions = new Set<string>();
 
     async onModuleInit(): Promise<void> {
@@ -41,7 +41,7 @@ export class ActionCancellationService
             logger.info(
                 `Killing container ${container.id} for action ${actionUuid}`,
             );
-            this.cancelledActions.add(actionUuid);
+            this.canceledActions.add(actionUuid);
             try {
                 await container.kill();
             } catch (error) {
@@ -50,7 +50,7 @@ export class ActionCancellationService
                 );
             }
         } else {
-            this.cancelledActions.add(actionUuid);
+            this.canceledActions.add(actionUuid);
         }
     }
 
@@ -69,12 +69,12 @@ export class ActionCancellationService
         this.activeContainers.delete(actionUuid);
     }
 
-    isCancelled(actionUuid: string): boolean {
-        return this.cancelledActions.has(actionUuid);
+    isCanceled(actionUuid: string): boolean {
+        return this.canceledActions.has(actionUuid);
     }
 
     cleanup(actionUuid: string): void {
-        this.cancelledActions.delete(actionUuid);
+        this.canceledActions.delete(actionUuid);
         this.activeContainers.delete(actionUuid);
         this.activeActions.delete(actionUuid);
     }

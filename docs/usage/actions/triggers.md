@@ -129,7 +129,7 @@ the trigger's mission start it, however they were started: by hand, through the 
   [Environment Variables](write-actions.md#environment-variables)). The action's API key can read actions of its
   mission, so it can download the upstream action's artifacts with `kleinkram.download_artifact`.
 - The action details page links to the upstream action next to **Triggered by**.
-- Cancelled actions, and actions that never ran because no worker could take them (_Unprocessable_), start no
+- Canceled actions, and actions that never ran because no worker could take them (_Unprocessable_), start no
   follow-up.
 - Pipelines may form a cycle, for example an action that starts itself again when it fails. Kleinkram stops a chain
   after 10 actions started by completion triggers one after another: the tenth starts no further actions.

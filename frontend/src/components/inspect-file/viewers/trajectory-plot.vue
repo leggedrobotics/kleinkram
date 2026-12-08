@@ -112,7 +112,7 @@ const WIDE = 600;
 const PADDING = 40;
 /** Distance in pixels within which the pointer picks up a pose */
 const PICK_RADIUS = 20;
-/** Number of colour steps of the time ramp; one path is drawn per step */
+/** Number of color steps of the time ramp; one path is drawn per step */
 const COLOR_STEPS = 48;
 const RAMP_START = [158, 202, 225];
 const RAMP_END = [8, 48, 107];
@@ -136,7 +136,7 @@ const hovered = shallowRef<
 >();
 const dragStart = ref<{ x: number; y: number } | undefined>();
 
-/** Centre of the view in metres and its scale in pixels per metre */
+/** Center of the view in meters and its scale in pixels per meter */
 let view = { centerH: 0, centerV: 0, scale: 1 };
 
 const duration = computed(() => {
@@ -233,7 +233,7 @@ function ticks(from: number, to: number, step: number): number[] {
     return values;
 }
 
-const formatMetres = (value: number, step: number): string =>
+const formatMeters = (value: number, step: number): string =>
     value.toFixed(Math.max(0, -Math.floor(Math.log10(step))));
 
 function rampColor(fraction: number): string {
@@ -264,7 +264,7 @@ function drawGrid(context: CanvasRenderingContext2D): void {
         const x = Math.round(toScreenX(g)) + 0.5;
         grid.moveTo(x, 0);
         grid.lineTo(x, h - 18);
-        context.fillText(formatMetres(g, step), x + 3, h - 5);
+        context.fillText(formatMeters(g, step), x + 3, h - 5);
     }
     const bottom = view.centerV - h / 2 / view.scale;
     const top = view.centerV + h / 2 / view.scale;
@@ -272,7 +272,7 @@ function drawGrid(context: CanvasRenderingContext2D): void {
         const y = Math.round(toScreenY(g)) + 0.5;
         grid.moveTo(34, y);
         grid.lineTo(w, y);
-        context.fillText(formatMetres(g, step), 3, y + 4);
+        context.fillText(formatMeters(g, step), 3, y + 4);
     }
     context.stroke(grid);
 
@@ -284,8 +284,8 @@ function drawGrid(context: CanvasRenderingContext2D): void {
     context.fillText(`↑ ${labelV} (m)`, 8, 16);
 
     // scale bar
-    const barMetres = niceStep(w / view.scale, 5);
-    const barPixels = barMetres * view.scale;
+    const barMeters = niceStep(w / view.scale, 5);
+    const barPixels = barMeters * view.scale;
     context.strokeStyle = '#333';
     context.lineWidth = 2;
     const bar = new Path2D();
@@ -294,7 +294,7 @@ function drawGrid(context: CanvasRenderingContext2D): void {
     context.stroke(bar);
     context.fillStyle = '#333';
     context.fillText(
-        `${formatMetres(barMetres, barMetres)} m`,
+        `${formatMeters(barMeters, barMeters)} m`,
         w - 16 - barPixels,
         15,
     );
@@ -322,7 +322,7 @@ function drawPath(context: CanvasRenderingContext2D): void {
         toScreenY(vertical[index] ?? 0),
     ];
 
-    // one path per colour step: stroking every segment on its own is slow
+    // one path per color step: stroking every segment on its own is slow
     // for files with hundreds of thousands of poses
     let index = 1;
     while (index < count) {

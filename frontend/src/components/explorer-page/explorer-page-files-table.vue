@@ -122,6 +122,19 @@
                 </router-link>
             </q-td>
         </template>
+        <template #body-cell-recordingStartDate="props">
+            <q-td :props="props">
+                <app-timestamp
+                    :value="props.row.recordingStartDate"
+                    :unknown-reason="missingRecordingReason(props.row)"
+                />
+            </q-td>
+        </template>
+        <template #body-cell-uploadedAt="props">
+            <q-td :props="props">
+                <app-timestamp :value="props.row.uploadedAt" />
+            </q-td>
+        </template>
         <template #body-cell-cats="props">
             <q-td :props="props">
                 <q-chip
@@ -233,6 +246,12 @@
                             <menu-item icon="sym_o_move_down" label="Move" />
                         </MoveFileDialogOpener>
                         <q-separator />
+                        <CancelUploadDialogOpener :file="props.row">
+                            <menu-item
+                                icon="sym_o_cancel"
+                                label="Cancel upload"
+                            />
+                        </CancelUploadDialogOpener>
                         <DeleteFileDialogOpener
                             v-if="props.row"
                             :file="props.row"
@@ -328,6 +347,12 @@
                                         />
                                     </MoveFileDialogOpener>
                                     <q-separator />
+                                    <CancelUploadDialogOpener :file="props.row">
+                                        <menu-item
+                                            icon="sym_o_cancel"
+                                            label="Cancel upload"
+                                        />
+                                    </CancelUploadDialogOpener>
                                     <DeleteFileDialogOpener :file="props.row">
                                         <menu-item
                                             icon="sym_o_delete"
@@ -344,8 +369,15 @@
                         >
                             <span>{{ formatSize(props.row.size) }}</span>
                             <span aria-hidden="true">&middot;</span>
-                            <span>
-                                {{ formatDate(new Date(props.row.date)) }}
+                            <span v-if="props.row.recordingStartDate">
+                                Recorded
+                                <app-timestamp
+                                    :value="props.row.recordingStartDate"
+                                />
+                            </span>
+                            <span v-else>
+                                Uploaded
+                                <app-timestamp :value="props.row.uploadedAt" />
                             </span>
                         </div>
 
@@ -379,18 +411,25 @@
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FilesDto } from '@kleinkram/api-dto/types/file/files.dto';
-import { FileState, FileType, HealthStatus } from '@kleinkram/shared';
+import {
+    DateField,
+    FileState,
+    FileType,
+    HealthStatus,
+} from '@kleinkram/shared';
 import {
     keepPreviousData,
     useQuery,
     UseQueryReturnType,
 } from '@tanstack/vue-query';
+import CancelUploadDialogOpener from 'components/button-wrapper/cancel-upload-dialog-opener.vue';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
 import MoveFileDialogOpener from 'components/button-wrapper/move-file-dialog-opener.vue';
 import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import MenuItem from 'components/common/menu-item.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
@@ -403,7 +442,7 @@ import { useTableColumns } from 'src/composables/use-table-columns';
 import { useHandler, useMission } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
-import { formatDate, parseDate } from 'src/services/date-formating';
+import { parseFilterDay } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import {
     _downloadFile,
@@ -415,6 +454,7 @@ import {
 import { notify } from 'src/services/notify';
 import { filesOfMission } from 'src/services/queries/file';
 import { TableRequest } from 'src/services/query-handler';
+import { missingRecordingReason } from 'src/services/recording-time';
 import { computed, Ref, ref, watch } from 'vue';
 import { RouteLocationRaw, useRouter } from 'vue-router';
 
@@ -432,13 +472,20 @@ const isPhone = computed(() => $q.screen.xs);
 
 const columnLayout = useTableColumns('files', fileColumns, {
     compact: () => $q.screen.lt.md,
-    compactColumns: ['state', 'filename', 'size', 'fileaction'],
+    compactColumns: [
+        'state',
+        'filename',
+        'recordingStartDate',
+        'size',
+        'fileaction',
+    ],
 });
 
 const sortOptions = [
     { label: 'File name', value: 'filename' },
     { label: 'Health', value: 'state' },
-    { label: 'Created', value: 'createdAt' },
+    { label: 'Recorded', value: 'recordingStartDate' },
+    { label: 'Uploaded', value: 'uploadedAt' },
     { label: 'Size', value: 'size' },
 ];
 
@@ -538,10 +585,8 @@ function fetchFilesPage(take: number, skip: number): Promise<FilesDto> {
         h.descending,
 
         h.searchParams.health as HealthStatus,
-        h.searchParams.startDate
-            ? parseDate(h.searchParams.startDate)
-            : undefined,
-        h.searchParams.endDate ? parseDate(h.searchParams.endDate) : undefined,
+        parseFilterDay(h.searchParams.startDate),
+        parseFilterDay(h.searchParams.endDate, true),
         // Topics and Datatypes
         h.searchParams.topics && h.searchParams.topics.length > 0
             ? h.searchParams.topics.split(',')
@@ -553,6 +598,9 @@ function fetchFilesPage(take: number, skip: number): Promise<FilesDto> {
         h.searchParams.matchAllTopics === 'true',
         undefined,
         [FileState.CANCELED],
+        h.searchParams.dateField === DateField.UPLOADED
+            ? DateField.UPLOADED
+            : undefined,
     );
 }
 

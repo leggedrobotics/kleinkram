@@ -23,7 +23,7 @@ class MetadataValueType(str, Enum):
     LINK = "LINK"  # string
     BOOLEAN = "BOOLEAN"  # bool
     NUMBER = "NUMBER"  # float
-    DATE = "DATE"  # datetime
+    DATE = "DATE"  # date, `YYYY-MM-DD`
 
 
 @dataclass(frozen=True)
@@ -89,6 +89,10 @@ class Mission:
     metadata: Dict[str, MetadataValue] = field(default_factory=dict)
     number_of_files: int = 0
     size: int = 0
+    # first and last message time over the mission's files; None when no file
+    # has a recording time or the server does not report it
+    recording_start: Optional[datetime] = None
+    recording_end: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,8 @@ class File:
     hash: str
     size: int
     type_: str
+    # deprecated: the recording start where known, the upload time otherwise;
+    # use `recording_start` and `uploaded_at`
     date: datetime
     created_at: datetime
     updated_at: datetime
@@ -109,6 +115,13 @@ class File:
     topics: List[str] = field(default_factory=list)
     state: FileState = FileState.OK
     state_comment: Optional[str] = None
+    # first and last message time; None for files without wall-clock times
+    recording_start: Optional[datetime] = None
+    recording_end: Optional[datetime] = None
+    # also known for recordings in simulation time, which have no recording start
+    duration_seconds: Optional[float] = None
+    # when the current version was uploaded; `created_at` is the first upload
+    uploaded_at: Optional[datetime] = None
 
 
 class UploadAction(str, Enum):

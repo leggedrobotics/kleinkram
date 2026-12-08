@@ -1,8 +1,8 @@
 import { ActionEntity } from '@kleinkram/backend-common';
 import {
     ActionState,
-    CANCELLABLE_ACTION_STATES,
-    isCancellableActionState,
+    CANCELABLE_ACTION_STATES,
+    isCancelableActionState,
     isTerminalActionState,
     resolveCompletedActionState,
     TERMINAL_ACTION_STATES,
@@ -16,14 +16,14 @@ describe('Action terminal state helpers', () => {
     test('every action state is either terminal or not, and the sets do not overlap', () => {
         for (const state of Object.values(ActionState)) {
             expect(
-                isTerminalActionState(state) && isCancellableActionState(state),
+                isTerminalActionState(state) && isCancelableActionState(state),
             ).toBe(false);
         }
     });
 
-    test('CANCELLED is a terminal state', () => {
-        expect(isTerminalActionState(ActionState.CANCELLED)).toBe(true);
-        expect(TERMINAL_ACTION_STATES).toContain(ActionState.CANCELLED);
+    test('CANCELED is a terminal state', () => {
+        expect(isTerminalActionState(ActionState.CANCELED)).toBe(true);
+        expect(TERMINAL_ACTION_STATES).toContain(ActionState.CANCELED);
     });
 
     test('DONE, FAILED and UNPROCESSABLE are terminal states', () => {
@@ -39,16 +39,16 @@ describe('Action terminal state helpers', () => {
         expect(isTerminalActionState(ActionState.STOPPING)).toBe(false);
     });
 
-    test('only PENDING, STARTING and PROCESSING are cancellable', () => {
-        expect(new Set(CANCELLABLE_ACTION_STATES)).toEqual(
+    test('only PENDING, STARTING and PROCESSING are cancelable', () => {
+        expect(new Set(CANCELABLE_ACTION_STATES)).toEqual(
             new Set([
                 ActionState.PENDING,
                 ActionState.PROCESSING,
                 ActionState.STARTING,
             ]),
         );
-        expect(isCancellableActionState(ActionState.STOPPING)).toBe(false);
-        expect(isCancellableActionState(ActionState.CANCELLED)).toBe(false);
+        expect(isCancelableActionState(ActionState.STOPPING)).toBe(false);
+        expect(isCancelableActionState(ActionState.CANCELED)).toBe(false);
     });
 });
 

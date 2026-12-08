@@ -38,6 +38,21 @@ The [self-hosting](../self-hosting.md) setup runs SeaweedFS with a single `serve
 In production deployments, you should typically run these components separately instead of using our default configuration. This provides better fault isolation and horizontal scaling. For more information, please see the [official SeaweedFS Components Documentation](https://github.com/seaweedfs/seaweedfs/wiki/Components).
 :::
 
+### Storage Capacity
+
+The storage figures on the System page, and the check that refuses an upload larger than the free space (HTTP 507),
+come from the metrics of the SeaweedFS volume server (`seaweedfs:9324/metrics`):
+
+- **Used** is the size of this SeaweedFS's own volumes, so other data on the same disk does not count.
+- **Capacity** is the smaller of two limits: the volume slots (`-volume.max` × `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`) and
+  the used space plus the free space on the disk. Volumes written under a larger size limit keep their size; the
+  slots still free count on top of them.
+
+To give an instance a fixed share of a disk it shares with other data, set a fixed `-volume.max` and a volume size
+limit that fit that share. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` sets SeaweedFS's `-master.volumeSizeLimitMB` and tells the API
+the same value; set it for both the `seaweedfs` and the `api-server` service. It takes a positive whole number; with
+any other value the API answers storage requests and uploads with an error.
+
 ### Reclaiming Deleted Space (Vacuum)
 
 Deleting an object in SeaweedFS only marks it as deleted; its bytes stay in the volume file until SeaweedFS compacts
@@ -61,8 +76,9 @@ Compaction happens in two places:
   every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
   store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
   `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`. Because `volume.vacuum` can stop early without an error (for
-  example when the volume server re-registers during the run), the job lists the volumes afterwards and reports
-  `FAILED: N volumes still above threshold` when writable volumes above the threshold are left.
+  example when the volume server re-registers during the run), the job lists the volumes afterwards and retries up to
+  `SEAWEEDFS_VACUUM_MAX_ATTEMPTS` times (default `5`, sharing the 23-hour total timeout) before reporting
+  `FAILED: N volumes still above threshold after M attempts`.
 
 **Monitoring.** The job also pushes its `started`, `ok` and `FAILED` lines to Loki (`{job="seaweedfs-vacuum"}`, with
 `level` `info` or `error`), so a dashboard can show them and alert on a night without `ok`. Alert on the missing `ok`

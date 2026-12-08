@@ -11,7 +11,7 @@ import { MetadataService } from '@/services/metadata.service';
 import { ProjectGuardService } from '@/services/project-guard.service';
 import { ProjectReadmeService } from '@/services/project-readme.service';
 import { ProjectService } from '@/services/project.service';
-import { ParameterUuid as ParameterUID } from '@/validation/parameter-decorators';
+import { ParameterUuid } from '@/validation/parameter-decorators';
 import { QueryTake } from '@/validation/query-decorators';
 import {
     AddUserToProjectDto,
@@ -29,8 +29,8 @@ import {
     ProjectsDto,
     ProjectStarDto,
     ProjectWithRequiredMetadataTypesDto,
+    RecentProjectsDto,
     RemoveMetadataTypeDto,
-    ResentProjectsDto,
     UpdateMetadataTypeDto,
     UpdateMetadataTypesBodyDto,
     UpdateMetadataTypesDto,
@@ -94,12 +94,12 @@ export class ProjectController {
     })
     @ApiOkResponse({
         description: 'Returns the most recent projects',
-        type: ResentProjectsDto,
+        type: RecentProjectsDto,
     })
     async getRecentProjects(
         @QueryTake('take') take: number,
         @AddUser() user: AuthHeader,
-    ): Promise<ResentProjectsDto> {
+    ): Promise<RecentProjectsDto> {
         const projects = await this.projectService.getRecentProjects(
             take,
             user.user,
@@ -137,7 +137,7 @@ export class ProjectController {
         type: ProjectWithRequiredMetadataTypesDto,
     })
     async getProjectById(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @AddUser() user: AuthHeader,
     ): Promise<ProjectWithRequiredMetadataTypesDto> {
         return this.projectService.findOne(uuid, user.user.uuid);
@@ -150,7 +150,7 @@ export class ProjectController {
         type: ProjectDto,
     })
     async updateProject(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body() dto: UpdateProject,
         @AddUser() user: AuthHeader,
     ): Promise<ProjectDto> {
@@ -165,7 +165,7 @@ export class ProjectController {
         type: DeleteProjectResponseDto,
     })
     @OutputDto(null) // TODO: add proper output dto
-    async deleteProject(@ParameterUID('uuid') uuid: string): Promise<void> {
+    async deleteProject(@ParameterUuid('uuid') uuid: string): Promise<void> {
         return this.projectService.deleteProject(uuid);
     }
 
@@ -215,7 +215,7 @@ export class ProjectController {
         type: ProjectStarDto,
     })
     async starProject(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @AddUser() user: AuthHeader,
     ): Promise<ProjectStarDto> {
         return this.projectService.starProject(uuid, user.user.uuid);
@@ -235,7 +235,7 @@ export class ProjectController {
         type: ProjectStarDto,
     })
     async unstarProject(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @AddUser() user: AuthHeader,
     ): Promise<ProjectStarDto> {
         return this.projectService.unstarProject(uuid, user.user.uuid);
@@ -248,7 +248,7 @@ export class ProjectController {
         type: ProjectReadmeDto,
     })
     async getProjectReadme(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<ProjectReadmeDto> {
         return this.projectReadmeService.get(uuid);
     }
@@ -260,7 +260,7 @@ export class ProjectController {
         type: ProjectReadmeDto,
     })
     async updateProjectReadme(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body() dto: UpdateProjectReadmeDto,
         @AddUser() user: AuthHeader,
     ): Promise<ProjectReadmeDto> {
@@ -280,7 +280,7 @@ export class ProjectController {
         type: ProjectReadmeDto,
     })
     async deleteProjectReadme(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<ProjectReadmeDto> {
         await this.projectReadmeService.remove(uuid);
         return this.projectReadmeService.get(uuid);
@@ -298,7 +298,7 @@ export class ProjectController {
     @CanWriteProject()
     @OutputDto(ProjectDto)
     async addUserToProject(
-        @ParameterUID('uuid', 'UUID of Project') uuid: string,
+        @ParameterUuid('uuid', 'UUID of Project') uuid: string,
         @Body() body: AddUserToProjectDto,
         @AddUser() requestUser: AuthHeader,
     ): Promise<ProjectDto> {
@@ -317,7 +317,7 @@ export class ProjectController {
     @ApiOperation({ summary: "List a project's metadata fields" })
     @ApiOkResponse({ type: MetadataTypeDto, isArray: true })
     async listMetadataTypes(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
     ): Promise<MetadataTypeDto[]> {
         return this.metadataService.listProjectMetadataTypes(uuid);
     }
@@ -332,7 +332,7 @@ export class ProjectController {
     })
     @ApiCreatedResponse({ type: MetadataTypeDto })
     async createMetadataType(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body() body: CreateMetadataTypeDto,
     ): Promise<MetadataTypeDto> {
         return this.metadataService.createMetadataType(uuid, body);
@@ -348,7 +348,7 @@ export class ProjectController {
     })
     @ApiCreatedResponse({ type: MetadataTypeDto, isArray: true })
     async copyMetadataTypes(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body() body: CopyMetadataTypesDto,
         @AddUser() auth: AuthHeader,
     ): Promise<MetadataTypeDto[]> {
@@ -377,8 +377,8 @@ export class ProjectController {
     })
     @ApiOkResponse({ type: MetadataTypeDto })
     async updateMetadataType(
-        @ParameterUID('uuid') uuid: string,
-        @ParameterUID('typeUuid') typeUuid: string,
+        @ParameterUuid('uuid') uuid: string,
+        @ParameterUuid('typeUuid') typeUuid: string,
         @Body() body: UpdateMetadataTypeDto,
     ): Promise<MetadataTypeDto> {
         return this.metadataService.updateMetadataType(uuid, typeUuid, body);
@@ -394,8 +394,8 @@ export class ProjectController {
     })
     @ApiOkResponse({ type: RemoveMetadataTypeDto })
     async removeMetadataType(
-        @ParameterUID('uuid') uuid: string,
-        @ParameterUID('typeUuid') typeUuid: string,
+        @ParameterUuid('uuid') uuid: string,
+        @ParameterUuid('typeUuid') typeUuid: string,
         @Query('force') force?: string,
     ): Promise<RemoveMetadataTypeDto> {
         await this.metadataService.deleteMetadataType(
@@ -422,7 +422,7 @@ export class ProjectController {
         type: UpdateMetadataTypesDto,
     })
     async updateMetadataTypes(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body() body: UpdateMetadataTypesBodyDto,
     ): Promise<UpdateMetadataTypesDto> {
         const uuids = body.metadataTypeUUIDs ?? body.tagTypeUUIDs;
@@ -449,9 +449,10 @@ export class ProjectController {
         type: ProjectAccessListDto,
     })
     async getProjectAccess(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
+        @AddUser() user: AuthHeader,
     ): Promise<ProjectAccessListDto> {
-        return this.accessQueryService.getProjectAccesses(uuid);
+        return this.accessQueryService.getProjectAccesses(uuid, user.user);
     }
 
     @Post(':uuid/access')
@@ -461,7 +462,7 @@ export class ProjectController {
         type: ProjectAccessListDto,
     })
     async updateProjectAccess(
-        @ParameterUID('uuid') uuid: string,
+        @ParameterUuid('uuid') uuid: string,
         @Body(new ParseArrayPipe({ items: ProjectAccessDto }))
         body: ProjectAccessDto[],
         @AddUser() auth: AuthHeader,

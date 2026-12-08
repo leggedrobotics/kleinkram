@@ -15,7 +15,7 @@ export interface DownloadResult {
     /** Files saved to the folder, or downloads handed to the browser */
     succeeded: number;
     failed: string[];
-    cancelled: boolean;
+    canceled: boolean;
 }
 
 type DirectoryPicker = (options?: {
@@ -113,7 +113,7 @@ export async function saveFilesToFolder(
     const result: DownloadResult = {
         succeeded: 0,
         failed: [],
-        cancelled: false,
+        canceled: false,
     };
     for (const [index, file] of files.entries()) {
         if (isAborted(signal)) break;
@@ -182,7 +182,7 @@ export async function saveFilesToFolder(
             result.failed.push(file.filename);
         }
     }
-    result.cancelled = signal.aborted;
+    result.canceled = signal.aborted;
     return result;
 }
 
@@ -199,7 +199,7 @@ export async function startBrowserDownloads(
     const result: DownloadResult = {
         succeeded: 0,
         failed: [],
-        cancelled: false,
+        canceled: false,
     };
     for (const [index, file] of files.entries()) {
         if (isAborted(signal)) break;
@@ -219,6 +219,6 @@ export async function startBrowserDownloads(
             await wait(BROWSER_DOWNLOAD_GAP_MS, signal);
         }
     }
-    result.cancelled = signal.aborted;
+    result.canceled = signal.aborted;
     return result;
 }

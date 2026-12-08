@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime
 from datetime import timezone
 from enum import Enum
@@ -268,14 +269,61 @@ def get_projects(
 NEWEST_FIRST = {"sortBy": "createdAt", "sortOrder": "desc"}
 
 
-def get_file_listing(client: AuthenticatedClient, file_query: FileQuery, *, limit: Optional[int]) -> Listing[File]:
-    params = {**_file_query_to_params(file_query), **NEWEST_FIRST}
+@dataclass(frozen=True)
+class ListingOptions:
+    """\
+    the order and recording time range of a listing
+
+    `sort_by` is a sort key of the API (e.g. `recordingStartDate`); without
+    it the newest entries come first. The range matches entities whose
+    recording overlaps it, never one without a recording time.
+    """
+
+    sort_by: Optional[str] = None
+    descending: bool = False
+    recorded_after: Optional[datetime] = None
+    recorded_before: Optional[datetime] = None
+
+
+def _utc_iso(moment: datetime) -> str:
+    return moment.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _listing_options_to_params(options: ListingOptions) -> Dict[str, str]:
+    params: Dict[str, str] = dict(NEWEST_FIRST)
+    if options.sort_by is not None:
+        params = {"sortBy": options.sort_by, "sortOrder": "desc" if options.descending else "asc"}
+    if options.recorded_after is not None:
+        params["startDate"] = _utc_iso(options.recorded_after)
+    if options.recorded_before is not None:
+        params["endDate"] = _utc_iso(options.recorded_before)
+    if options.recorded_after is not None or options.recorded_before is not None:
+        # explicit, so that a server without recording ranges rejects the
+        # request instead of filtering by another time
+        params["dateField"] = "recorded"
+    return params
+
+
+def get_file_listing(
+    client: AuthenticatedClient,
+    file_query: FileQuery,
+    *,
+    limit: Optional[int],
+    options: ListingOptions = ListingOptions(),
+) -> Listing[File]:
+    params = {**_file_query_to_params(file_query), **_listing_options_to_params(options)}
     listing = limited_request(client, FILE_ENDPOINT, params=params, limit=limit)
     return Listing(entries=[_parse_file(FileObject(f)) for f in listing.entries], total=listing.total)
 
 
-def get_mission_listing(client: AuthenticatedClient, mission_query: MissionQuery, *, limit: Optional[int]) -> Listing[Mission]:
-    params = {**_mission_query_to_params(mission_query), **NEWEST_FIRST}
+def get_mission_listing(
+    client: AuthenticatedClient,
+    mission_query: MissionQuery,
+    *,
+    limit: Optional[int],
+    options: ListingOptions = ListingOptions(),
+) -> Listing[Mission]:
+    params = {**_mission_query_to_params(mission_query), **_listing_options_to_params(options)}
     listing = limited_request(client, MISSION_ENDPOINT, params=params, limit=limit)
     return Listing(entries=[_parse_mission(MissionObject(m)) for m in listing.entries], total=listing.total)
 

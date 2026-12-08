@@ -1,20 +1,5 @@
 import { DataType } from '@kleinkram/shared';
-
-const pad = (value: number): string => String(value).padStart(2, '0');
-
-/**
- * A DATE value as the date field takes it: `YYYY-MM-DD`.
- *
- * The server stores `2024-05-13` as midnight UTC, and the axios client turns
- * the returned ISO string into a `Date`. The UTC parts give back the day
- * that was entered; the local parts (or `toISOString` on a local date) would
- * shift it by a day west of UTC.
- */
-export const toDateFieldValue = (value: Date | string): string => {
-    const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value);
-    return `${date.getUTCFullYear().toString()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
-};
+import { toCalendarDate } from 'src/services/date-formating';
 
 /**
  * A metadata value of a mission as the text the metadata form edits.
@@ -30,7 +15,8 @@ export const toMetadataFormValue = (
         datatype === DataType.DATE &&
         (value instanceof Date || typeof value === 'string')
     ) {
-        return toDateFieldValue(value);
+        // the date field takes `YYYY-MM-DD`, which the API sends
+        return toCalendarDate(value) ?? String(value);
     }
     // the axios client also turns text that looks like an ISO date into a
     // `Date`: keep it as ISO text instead of `Mon May 13 2024 …`. Text like

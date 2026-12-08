@@ -380,7 +380,7 @@ const isAnswered =
     color: #525252;
 }
 
-/* an unset boolean is neutral grey ($icon-on-color-disabled), not red */
+/* an unset boolean is neutral gray ($icon-on-color-disabled), not red */
 .metadata-grid__input :deep(.q-toggle__inner--indet) {
     color: #8d8d8d;
 }

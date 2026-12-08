@@ -129,8 +129,8 @@
 
 <script lang="ts" setup>
 import {
-    ResentProjectDto,
-    ResentProjectsDto,
+    RecentProjectDto,
+    RecentProjectsDto,
 } from '@kleinkram/api-dto/types/project/recent-projects.dto';
 import { useQuery } from '@tanstack/vue-query';
 import { formatDistanceToNow } from 'date-fns';
@@ -149,7 +149,7 @@ const $q = useQuasar();
  */
 const isMobile = computed(() => $q.screen.lt.md);
 
-const { data } = useQuery<ResentProjectsDto | undefined>({
+const { data } = useQuery<RecentProjectsDto | undefined>({
     queryKey: ['projects', 5],
     queryFn: () => recentProjects(5),
 });
@@ -158,7 +158,7 @@ const toProjects = async (): Promise<void> => {
     await router.push('projects');
 };
 
-const projects: ComputedRef<ResentProjectDto[]> = computed(() =>
+const projects: ComputedRef<RecentProjectDto[]> = computed(() =>
     data.value ? data.value.data : [],
 );
 
@@ -199,7 +199,7 @@ async function goToProject(uuid: string): Promise<void> {
     await router.push(`/project/${uuid}`);
 }
 
-const timeAgo = (project: ResentProjectDto): string => {
+const timeAgo = (project: RecentProjectDto): string => {
     return formatDistanceToNow(project.updatedAt, { addSuffix: true });
 };
 

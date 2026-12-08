@@ -1,3 +1,4 @@
+import { EmailLookupLimiter } from '@/services/email-lookup-limiter.service';
 import { UserService } from '@/services/user.service';
 import {
     AccountEntity,
@@ -20,7 +21,7 @@ import { UserController } from './user.controller';
         ]),
     ],
     controllers: [UserController],
-    providers: [UserService],
+    providers: [UserService, EmailLookupLimiter],
     exports: [
         UserService,
         TypeOrmModule.forFeature([

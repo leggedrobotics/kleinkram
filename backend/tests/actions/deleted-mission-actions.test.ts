@@ -119,14 +119,14 @@ describe('Actions and Triggers of Deleted Missions', () => {
         );
     });
 
-    test('should return 409 while the container of a cancelled action has not exited', async () => {
+    test('should return 409 while the container of a canceled action has not exited', async () => {
         const { user, missionUuid, templateUuid } = await setup();
         const actionUuid = await submitAction(user, missionUuid, templateUuid);
-        // cancelled, but the worker hasn't confirmed the container stopped
+        // canceled, but the worker hasn't confirmed the container stopped
         await database.getRepository(ActionEntity).update(
             { uuid: actionUuid },
             {
-                state: ActionState.CANCELLED,
+                state: ActionState.CANCELED,
                 actionContainerStartedAt: new Date(),
             },
         );
@@ -144,7 +144,7 @@ describe('Actions and Triggers of Deleted Missions', () => {
         await database.getRepository(ActionEntity).update(
             { uuid: actionUuid },
             {
-                state: ActionState.CANCELLED,
+                state: ActionState.CANCELED,
                 actionContainerStartedAt: new Date(
                     Date.now() - 3 * 24 * 60 * 60 * 1000,
                 ),

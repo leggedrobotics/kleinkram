@@ -32,7 +32,7 @@ export async function fetchTextPreview(
     const response = await fetch(url, {
         headers: { Range: `bytes=0-${String(fetchBytes - 1)}` },
     });
-    // 206 for an honoured range, 200 when the backend serves the whole object.
+    // 206 for an honored range, 200 when the backend serves the whole object.
     if (!response.ok) return undefined;
 
     const chunks: Uint8Array[] = [];

@@ -23,6 +23,11 @@ from kleinkram.cli._deprecation import warn_deprecated
 from kleinkram.cli._exit_codes import EXIT_INTERRUPTED
 from kleinkram.cli._list_limit import limit_option
 from kleinkram.cli._list_limit import resolve_limit
+from kleinkram.cli._list_order import SORT_HELP
+from kleinkram.cli._list_order import FileSort
+from kleinkram.cli._list_order import listing_options
+from kleinkram.cli._list_order import recorded_after_option
+from kleinkram.cli._list_order import recorded_before_option
 from kleinkram.config import get_shared_state
 from kleinkram.models import FileState
 from kleinkram.printing import print_file_info
@@ -257,7 +262,11 @@ def list_files(
         None, "--exclude-states", help="file states to exclude. Repeat flag for multiple values"
     ),
     limit: Optional[int] = limit_option(),
+    sort: Optional[FileSort] = typer.Option(None, "--sort", help=SORT_HELP),
+    recorded_after: Optional[str] = recorded_after_option(),
+    recorded_before: Optional[str] = recorded_before_option(),
 ) -> None:
+    options = listing_options(sort, recorded_after, recorded_before)
     file_ids, file_patterns = split_args(files or [])
     mission_ids, mission_patterns = split_args(missions or [])
     project_ids, project_patterns = split_args(projects or [])
@@ -279,8 +288,8 @@ def list_files(
     )
 
     client = AuthenticatedClient()
-    listing = get_file_listing(client, file_query, limit=resolve_limit(limit))
+    listing = get_file_listing(client, file_query, limit=resolve_limit(limit), options=options)
     verbose = get_shared_state().verbose
-    print_files(listing.entries, pprint=verbose)
+    print_files(listing.entries, pprint=verbose, server_order=sort is not None)
     if verbose:
-        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="files")
+        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="files", sort=sort)

@@ -1,7 +1,7 @@
 import type { MissionsDto } from '@kleinkram/api-dto';
+import type { AccessCandidatesDto } from '@kleinkram/api-dto/types/access-control/access-candidate.dto';
 import type { AccessGroupAuditLogsDto } from '@kleinkram/api-dto/types/access-control/access-group-audit-logs.dto';
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
-import type { AccessGroupsDto } from '@kleinkram/api-dto/types/access-control/access-groups.dto';
 import type { DefaultRights } from '@kleinkram/api-dto/types/access-control/default-rights';
 import type { MyAccessDto } from '@kleinkram/api-dto/types/access-control/my-access.dto';
 import type { ProjectAccessListDto } from '@kleinkram/api-dto/types/access-control/project-access.dto';
@@ -23,23 +23,20 @@ import type { StorageUploadersDto } from '@kleinkram/api-dto/types/storage-uploa
 import type { ApiKeysDto } from '@kleinkram/api-dto/types/user/api-keys.dto';
 import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-api-user.dto';
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
-import {
-    AccessGroupRights,
-    AccessGroupType,
-    UserRole,
-} from '@kleinkram/shared';
+import { AccessGroupRights, UserRole } from '@kleinkram/shared';
 import {
     ThrowOnError,
     useQuery,
     UseQueryReturnType,
 } from '@tanstack/vue-query';
+import { isAxiosError } from 'axios';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
     getAccessGroupAuditLogs,
     getMyAccess,
     getProjectAccess,
-    searchAccessGroups,
+    searchAccessCandidates,
 } from 'src/services/queries/access';
 import { getCategories } from 'src/services/queries/categories';
 import {
@@ -271,7 +268,7 @@ export const resolveLaunchTargets = (
 };
 
 /**
- * Cancelling an action: admins, its creator, or anyone with the template's
+ * Canceling an action: admins, its creator, or anyone with the template's
  * access rights on the mission (CancelActionGuard in the backend).
  */
 export const canCancelAction = (
@@ -677,19 +674,16 @@ export const useAccessGroup = (
     });
 };
 
-export const useSearchAccessGroup = (
-    search: Ref<string> | string,
-    type?: AccessGroupType,
-): UseQueryReturnType<AccessGroupsDto | undefined, Error> => {
+export const useAccessCandidates = (
+    search: Ref<string>,
+): UseQueryReturnType<AccessCandidatesDto | undefined, Error> => {
     return useQuery({
-        queryKey: ['searchAccessGroup', search],
-        queryFn: () =>
-            searchAccessGroups(
-                typeof search === 'string' ? search : search.value,
-                type,
-                0,
-                10,
-            ),
+        queryKey: ['accessCandidates', search],
+        queryFn: () => searchAccessCandidates(search.value, 10),
+        // a retry would only use up more of the email lookups
+        retry: (failureCount, error) =>
+            !(isAxiosError(error) && error.response?.status === 429) &&
+            failureCount < 3,
     });
 };
 

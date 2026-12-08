@@ -2,7 +2,7 @@ import type { DefaultRights } from '@kleinkram/api-dto/types/access-control/defa
 import type { ProjectReadmeDto } from '@kleinkram/api-dto/types/project/project-readme.dto';
 import type { ProjectWithRequiredMetadataTypesDto } from '@kleinkram/api-dto/types/project/project-with-required-metadata-types.dto';
 import type { ProjectsDto } from '@kleinkram/api-dto/types/project/projects.dto';
-import type { ResentProjectsDto } from '@kleinkram/api-dto/types/project/recent-projects.dto';
+import type { RecentProjectsDto } from '@kleinkram/api-dto/types/project/recent-projects.dto';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
 
@@ -71,8 +71,8 @@ export const getProjectDefaultAccess = async (): Promise<DefaultRights> => {
 
 export const recentProjects = async (
     take: number,
-): Promise<ResentProjectsDto> => {
-    const response = await axios.get<ResentProjectsDto>('/projects/recent', {
+): Promise<RecentProjectsDto> => {
+    const response = await axios.get<RecentProjectsDto>('/projects/recent', {
         params: { take },
     });
     return response.data;

@@ -83,13 +83,13 @@ import axios from 'src/api/axios';
 import { notify } from 'src/services/notify';
 
 async function resetS3Tagging(): Promise<void> {
-    await axios.post('file/resetS3Tags');
+    await axios.post('files/resetS3Tags');
 
     notify.success('Resetting S3 tagging started');
 }
 
 async function resetFileSizes(): Promise<void> {
-    await axios.post('file/recomputeFileSizes');
+    await axios.post('files/recomputeFileSizes');
 
     notify.success('Recomputing file sizes started');
 }

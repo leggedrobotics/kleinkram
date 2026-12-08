@@ -147,15 +147,21 @@ export abstract class AbstractMetadataService {
 /**
  * The columns the extracted recording bounds are written to.
  *
- * `date` is what the API sorts and filters by, so it follows the recording
- * start as soon as we know it; without a start it keeps the upload time the
- * file was created with rather than being cleared. Bounds we do not know are
- * left out entirely, so that a later pass can still fill them in.
+ * `date` is what older clients sort and filter by, so it follows the
+ * recording start as soon as we know it; without a start it keeps the upload
+ * time the file was created with rather than being cleared. Bounds we do not
+ * know are left out entirely, so that a later pass can still fill them in.
  */
 export function recordingTimeColumns(
     recordingTimes: RecordingTimes,
 ): Partial<
-    Pick<FileVersionEntity, 'date' | 'recordingStartDate' | 'recordingEndDate'>
+    Pick<
+        FileVersionEntity,
+        | 'date'
+        | 'recordingStartDate'
+        | 'recordingEndDate'
+        | 'recordingDurationSeconds'
+    >
 > {
     return {
         ...(recordingTimes.startDate
@@ -167,6 +173,9 @@ export function recordingTimeColumns(
         ...(recordingTimes.endDate
             ? { recordingEndDate: recordingTimes.endDate }
             : {}),
+        ...(recordingTimes.durationSeconds === undefined
+            ? {}
+            : { recordingDurationSeconds: recordingTimes.durationSeconds }),
     };
 }
 

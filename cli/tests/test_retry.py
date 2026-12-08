@@ -16,7 +16,7 @@ from kleinkram.api.retry import RetryPolicy
 from kleinkram.api.retry import describe_error
 from kleinkram.api.retry import is_transient
 from kleinkram.api.retry import retrying
-from kleinkram.errors import TransferCancelledError
+from kleinkram.errors import TransferCanceledError
 
 URL = "https://s3.example.com/bucket/file?X-Amz-Signature=secret"
 NO_JITTER = RetryPolicy(max_attempts=4, jitter=0)
@@ -146,18 +146,18 @@ def test_cancel_event_ends_the_wait(sleeps) -> None:
         cancel.set()  # Ctrl+C arrives while the request is failing
         raise httpx.ConnectError("refused")
 
-    with pytest.raises(TransferCancelledError):
+    with pytest.raises(TransferCanceledError):
         Retrier(NO_JITTER, cancel_event=cancel).call(down)
 
     assert len(sleeps) == 1
 
 
-def test_cancelled_transfer_is_never_retried(sleeps) -> None:
-    def cancelled() -> None:
-        raise TransferCancelledError("Transfer cancelled by user")
+def test_canceled_transfer_is_never_retried(sleeps) -> None:
+    def canceled() -> None:
+        raise TransferCanceledError("Transfer canceled by user")
 
-    with pytest.raises(TransferCancelledError):
-        Retrier(NO_JITTER).call(cancelled)
+    with pytest.raises(TransferCanceledError):
+        Retrier(NO_JITTER).call(canceled)
 
     assert sleeps == []
 

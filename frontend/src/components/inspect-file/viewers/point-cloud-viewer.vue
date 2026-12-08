@@ -112,7 +112,7 @@
                 </div>
 
                 <div v-if="scaleBar" class="overlay scale-bar">
-                    <div>{{ formatMetres(scaleBar.metres) }}</div>
+                    <div>{{ formatMeters(scaleBar.meters) }}</div>
                     <div
                         class="scale-bar-line"
                         :style="{ width: `${scaleBar.pixels}px` }"
@@ -354,7 +354,7 @@ const colorMode = computed<ColorMode>({
 
 const view = ref<ViewState>({ zoom: 1, panX: 0, panY: 0 });
 const scale = shallowRef<ColorScale | null>(null);
-const scaleBar = ref<{ metres: number; pixels: number } | null>(null);
+const scaleBar = ref<{ meters: number; pixels: number } | null>(null);
 
 function resetView(): void {
     view.value = { zoom: 1, panX: 0, panY: 0 };
@@ -404,10 +404,10 @@ function stopDrag(): void {
     dragStart.value = null;
 }
 
-function formatMetres(metres: number): string {
-    return metres < 1
-        ? `${String(Math.round(metres * 100))} cm`
-        : `${String(metres)} m`;
+function formatMeters(meters: number): string {
+    return meters < 1
+        ? `${String(Math.round(meters * 100))} cm`
+        : `${String(meters)} m`;
 }
 
 function toggleTheme(): void {

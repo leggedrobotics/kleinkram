@@ -24,7 +24,7 @@ import type { TopicDto } from '@kleinkram/api-dto/types/topic.dto';
 import { formatSize } from 'src/services/general-formatting';
 import type { NovatelSummary } from 'src/services/log-preview';
 import { computed } from 'vue';
-import { trackLengthMetres } from './common/geo';
+import { trackLengthMeters } from './common/geo';
 
 const properties = defineProps<{
     format: 'novatel' | 'text';
@@ -65,10 +65,10 @@ const plural = (count: number, word: string): string =>
 const pending = (): string =>
     properties.summaryFailed ? 'Not readable' : 'Reading…';
 
-const formatDistance = (metres: number): string =>
-    metres >= 1000
-        ? `${(metres / 1000).toFixed(2)} km`
-        : `${metres.toFixed(0)} m`;
+const formatDistance = (meters: number): string =>
+    meters >= 1000
+        ? `${(meters / 1000).toFixed(2)} km`
+        : `${meters.toFixed(0)} m`;
 
 const receiverFact = (summary: NovatelSummary | undefined): Fact => {
     if (!summary) return { label: 'Receiver', value: pending(), caption: '' };
@@ -102,7 +102,7 @@ const trackFact = (summary: NovatelSummary | undefined): Fact => {
         label: 'Track',
         value:
             summary.track.length > 0
-                ? formatDistance(trackLengthMetres(summary.track))
+                ? formatDistance(trackLengthMeters(summary.track))
                 : 'No position',
         caption: summary.trackSource ?? '',
     };

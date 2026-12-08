@@ -26,7 +26,7 @@ interface PendingCall {
 }
 
 const abortError = (): DOMException =>
-    new DOMException('The read was cancelled', 'AbortError');
+    new DOMException('The read was canceled', 'AbortError');
 
 /** Runs the host on this thread and returns the client's end of the channel. */
 async function startInProcess(): Promise<Endpoint> {
@@ -119,7 +119,7 @@ export class PreviewClient {
     private receive(response: PreviewResponse): void {
         if (response.type === 'ready') return;
         const call = this.pending.get(response.id);
-        // A call that was cancelled or belongs to a file left behind.
+        // A call that was canceled or belongs to a file left behind.
         if (!call) return;
         switch (response.type) {
             case 'batch': {

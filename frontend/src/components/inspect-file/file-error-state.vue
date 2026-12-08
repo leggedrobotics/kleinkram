@@ -2,7 +2,7 @@
     <!--
         One panel per state rather than a stack of banners: the diagnosis, the
         detail and what can be done about it all describe the same thing, and a
-        page-wide block of saturated colour is a lot of weight for the state of
+        page-wide block of saturated color is a lot of weight for the state of
         a single file. The severity is carried by the icon and the accent rule
         down the side, on a surface that stays readable.
     -->

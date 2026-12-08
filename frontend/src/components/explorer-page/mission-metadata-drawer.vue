@@ -55,6 +55,12 @@
                             {{ metadata.value }}
                         </div>
                         <div
+                            v-else-if="metadata.type.datatype === DataType.DATE"
+                            class="bg-grey-1 rounded-borders q-pa-sm text-body2 inline-block value-box"
+                        >
+                            <app-calendar-date :value="metadata.value" />
+                        </div>
+                        <div
                             v-else
                             class="bg-grey-1 rounded-borders q-pa-sm text-body2 inline-block value-box"
                         >
@@ -115,6 +121,7 @@
 import type { MetadataDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { DataType, safeLinkUrl } from '@kleinkram/shared';
+import AppCalendarDate from 'components/common/app-calendar-date.vue';
 import DrawerHeader from 'components/common/drawer-header.vue';
 import NoMetadataFields from 'components/no-metadata-fields.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
@@ -124,6 +131,7 @@ import {
     usePermissionsQuery,
     useProjectQuery,
 } from 'src/hooks/query-hooks';
+import { toCalendarDate } from 'src/services/date-formating';
 import { computed, ref } from 'vue';
 
 const props = defineProps<{
@@ -194,6 +202,8 @@ const copyMetadataValue = async (metadata: MetadataDto): Promise<void> => {
     let value: unknown;
     if (metadata.type.datatype === DataType.BOOLEAN) {
         value = metadata.value;
+    } else if (metadata.type.datatype === DataType.DATE) {
+        value = toCalendarDate(metadata.value) ?? '';
     } else {
         const rawValue = metadata.value as
             string | Date | number | boolean | null | undefined;

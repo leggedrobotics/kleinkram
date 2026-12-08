@@ -19,7 +19,7 @@ export class StartDateFilter extends BaseFilter<
     }
 
     parse(tokenValue: string, state: FilterState): void {
-        if (tokenValue) state.startDates = `${tokenValue} 00:00`;
+        if (tokenValue) state.startDates = tokenValue;
     }
 
     override getSuggestions(): Suggestion[] {
@@ -37,7 +37,7 @@ export class EndDateFilter extends BaseFilter<
         // No UI, handled by StartDateFilter
     }
     parse(tokenValue: string, state: FilterState): void {
-        if (tokenValue) state.endDates = `${tokenValue} 23:59`;
+        if (tokenValue) state.endDates = tokenValue;
     }
 
     override getSuggestions(): Suggestion[] {

@@ -335,7 +335,7 @@ async function _createFileAction(
                         handled = true;
                     } catch {
                         // the user closed the dialog instead of renaming
-                        notify.info('Upload cancelled');
+                        notify.info('Upload canceled');
                         return;
                     }
                 }
@@ -626,7 +626,7 @@ async function uploadFileMultipart(
             if ((partNumber - 1) % 20 === 0) {
                 const queueExists = await existsFile(key);
                 if (!queueExists) {
-                    throw new Error('Upload was cancelled');
+                    throw new Error('Upload was canceled');
                 }
             }
             const end = Math.min(start + partSize, file.size);

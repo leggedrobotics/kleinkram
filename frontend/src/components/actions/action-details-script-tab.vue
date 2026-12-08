@@ -153,7 +153,7 @@ const copyScript = async (): Promise<void> => {
     white-space: pre;
 }
 
-// Token colours, kept close to the muted palette used elsewhere.
+// Token colors, kept close to the muted palette used elsewhere.
 .script-viewer__code :deep(.tok-comment) {
     color: #8a8a8a;
     font-style: italic;

@@ -32,7 +32,7 @@ const fetchPage = async (
 describe('Mission list pagination', () => {
     setupDatabaseHooks();
 
-    test('honours take/skip and returns disjoint pages', async () => {
+    test('honors take/skip and returns disjoint pages', async () => {
         const { user, projectUuid } = await setupTestEnvironment(
             'mission-pagination@leggedrobotics.com',
             'Mission Pagination User',
@@ -98,7 +98,7 @@ describe('Mission list pagination', () => {
         expect(emptyPage.count).toBe(TOTAL_MISSIONS);
     }, 60_000);
 
-    test('honours take/skip for the minimal projection', async () => {
+    test('honors take/skip for the minimal projection', async () => {
         const { user, projectUuid } = await setupTestEnvironment(
             'mission-pagination-minimal@leggedrobotics.com',
             'Mission Pagination Minimal User',

@@ -40,7 +40,7 @@ export enum ActionStateCause {
     WORKER_NOT_FOUND = 'WORKER_NOT_FOUND',
     INTERNAL_ERROR = 'INTERNAL_ERROR',
 
-    CANCELLED_BY_USER = 'CANCELLED_BY_USER',
+    CANCELED_BY_USER = 'CANCELED_BY_USER',
 }
 
 /**
@@ -211,11 +211,9 @@ export const STATE_CAUSES: Record<ActionStateCause, StateCauseDefinition> = {
         describe: ({ message }) => message ?? 'Internal error',
     },
 
-    [ActionStateCause.CANCELLED_BY_USER]: {
+    [ActionStateCause.CANCELED_BY_USER]: {
         describe: (_cause, { actorName }) =>
-            actorName
-                ? `Cancelled by ${actorName}`
-                : 'Action cancelled by user',
+            actorName ? `Canceled by ${actorName}` : 'Action canceled by user',
     },
 };
 

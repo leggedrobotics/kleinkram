@@ -78,7 +78,7 @@ describe('Script actions', () => {
         const response = await submitScript(user, {
             missionUUID: missionUuid,
             script: SCRIPT,
-            filename: 'analyse.py',
+            filename: 'analyze.py',
             maxRuntimeHours: 0.1,
         });
         expect(response.status).toBe(201);
@@ -112,7 +112,7 @@ describe('Script actions', () => {
         );
         expect(script.status).toBe(200);
         expect(await script.json()).toEqual({
-            filename: 'analyse.py',
+            filename: 'analyze.py',
             content: SCRIPT,
         });
     }, 30_000);
@@ -130,7 +130,7 @@ describe('Script actions', () => {
         const response = await submitScript(user, {
             missionUUID: missionUuid,
             script: SCRIPT,
-            filename: 'analyse.py',
+            filename: 'analyze.py',
         });
         expect(response.status).toBe(409);
 
@@ -155,7 +155,7 @@ describe('Script actions', () => {
         const response = await submitScript(user, {
             missionUUID: missionUuid,
             script: SCRIPT,
-            filename: 'analyse.py',
+            filename: 'analyze.py',
             maxRuntimeHours: 1,
         });
         expect(response.status).toBe(400);
@@ -174,14 +174,14 @@ describe('Script actions', () => {
         const oversized = await submitScript(user, {
             missionUUID: missionUuid,
             script: 'é'.repeat(MAX_ACTION_SCRIPT_BYTES / 2 + 1),
-            filename: 'analyse.py',
+            filename: 'analyze.py',
         });
         expect(oversized.status).toBe(400);
 
         for (const filename of [
             '../escape.py',
-            'analyse.sh',
-            'dir/analyse.py',
+            'analyze.sh',
+            'dir/analyze.py',
         ]) {
             const response = await submitScript(user, {
                 missionUUID: missionUuid,
@@ -207,7 +207,7 @@ describe('Script actions', () => {
         const response = await submitScript(user, {
             missionUUID: missionUuid,
             script: SCRIPT,
-            filename: 'analyse.py',
+            filename: 'analyze.py',
         });
         expect(response.status).toBe(403);
     }, 30_000);

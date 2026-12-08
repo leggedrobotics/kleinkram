@@ -10,4 +10,6 @@ export type AccessRightRow = DefaultRightDto & {
     expirationDate?: Date | null;
     /** the picture of a user's own group, see AccessGroupAvatar */
     avatarUrl?: string | null;
+    /** a user's email address, or its masked hint, for a user's own group */
+    email?: string | null;
 };

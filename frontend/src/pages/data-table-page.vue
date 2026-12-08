@@ -124,6 +124,32 @@
                 </q-icon>
             </q-td>
         </template>
+        <template #body-cell-recordingStartDate="props">
+            <q-td :props="props">
+                <app-timestamp
+                    :value="props.row.recordingStartDate"
+                    :unknown-reason="missingRecordingReason(props.row)"
+                />
+            </q-td>
+        </template>
+        <template #body-cell-uploadedAt="props">
+            <q-td :props="props">
+                <app-timestamp :value="props.row.uploadedAt" />
+            </q-td>
+        </template>
+        <template #body-cell-recordingEndDate="props">
+            <q-td :props="props">
+                <app-timestamp
+                    :value="props.row.recordingEndDate"
+                    :unknown-reason="missingRecordingReason(props.row)"
+                />
+            </q-td>
+        </template>
+        <template #body-cell-createdAt="props">
+            <q-td :props="props">
+                <app-timestamp :value="props.row.createdAt" />
+            </q-td>
+        </template>
         <template #body-cell-action="props">
             <q-td :props="props">
                 <q-btn
@@ -244,8 +270,15 @@
                         >
                             <span>{{ formatSize(props.row.size) }}</span>
                             <span aria-hidden="true">&middot;</span>
-                            <span>
-                                {{ formatDate(new Date(props.row.createdAt)) }}
+                            <span v-if="props.row.recordingStartDate">
+                                Recorded
+                                <app-timestamp
+                                    :value="props.row.recordingStartDate"
+                                />
+                            </span>
+                            <span v-else>
+                                Uploaded
+                                <app-timestamp :value="props.row.uploadedAt" />
                             </span>
                         </div>
                     </div>
@@ -283,6 +316,7 @@ import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
 import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import MenuItem from 'components/common/menu-item.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
@@ -297,7 +331,7 @@ import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
 import { useHandler } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
-import { formatDate, formatDuration } from 'src/services/date-formating';
+import { formatDuration } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import {
     categoryTagStyle,
@@ -306,6 +340,7 @@ import {
     getTooltip,
 } from 'src/services/generic';
 import { fetchFilteredFiles } from 'src/services/queries/file';
+import { missingRecordingReason } from 'src/services/recording-time';
 import { computed, Ref, ref, watch } from 'vue';
 import { RouteLocationRaw, useRoute, useRouter } from 'vue-router';
 
@@ -315,10 +350,11 @@ const $q = useQuasar();
 const tableReference: Ref<QTable | undefined> = ref(undefined);
 const handler = useHandler();
 
-// Files are listed newest recording first. A sort pinned in the URL (a shared
-// deep link, a reload after clicking a column header) takes precedence.
+// Files are listed newest recording first, unrecorded files last. A sort
+// pinned in the URL (a shared deep link, a reload after clicking a column
+// header) takes precedence.
 if (!$route.query.sortBy) {
-    handler.value.sortBy = 'file.date';
+    handler.value.sortBy = 'recordingStartDate';
     handler.value.descending = true;
 }
 const loading = ref(false);
@@ -337,15 +373,15 @@ const sortOptions = [
     { label: 'Project', value: 'project.name' },
     { label: 'Mission', value: 'mission.name' },
     { label: 'Creator', value: 'creator.name' },
-    { label: 'Recording date', value: 'file.date' },
-    { label: 'Creation date', value: 'file.createdAt' },
+    { label: 'Recorded', value: 'recordingStartDate' },
+    { label: 'Uploaded', value: 'uploadedAt' },
     { label: 'Size', value: 'file.size' },
 ];
 
 const activeSortLabel = computed(
     () =>
         sortOptions.find((option) => option.value === handler.value.sortBy)
-            ?.label ?? 'Recording date',
+            ?.label ?? 'Recorded',
 );
 
 function toggleSort(name: string): void {
@@ -411,6 +447,7 @@ const queryKeyFiles = computed(() => [
     debouncedFilter,
     startDate,
     endDate,
+    state.dateField,
     state.selectedTopics,
     state.selectedDatatypes,
     state.matchAllTopics,
@@ -429,6 +466,7 @@ const { data: _data, isLoading }: UseQueryReturnType<FilesDto, Error> =
                 missionUUID: handler.value.missionUuid,
                 startDate: startDate.value,
                 endDate: endDate.value,
+                dateField: state.dateField,
                 topics: state.selectedTopics,
                 messageDatatypes: state.selectedDatatypes,
                 matchAllTopics: state.matchAllTopics,
@@ -496,23 +534,21 @@ const columns = [
         style: 'width:  15%; max-width:  15%; min-width: 15%;',
     },
     {
-        name: 'file.date',
+        name: 'recordingStartDate',
         required: true,
         classes: 'kk-nowrap',
-        label: 'Recording date',
+        label: 'Recorded',
         align: 'left',
-        field: (row: FileWithTopicDto): Date => row.date,
-        format: (value: string): string => formatDate(new Date(value)),
+        field: (row: FileWithTopicDto): Date | null => row.recordingStartDate,
         sortable: true,
     },
     {
-        name: 'file.createdAt',
+        name: 'uploadedAt',
         required: true,
         classes: 'kk-nowrap',
-        label: 'Creation date',
+        label: 'Uploaded',
         align: 'left',
-        field: (row: FileWithTopicDto): Date => row.createdAt,
-        format: (value: string): string => formatDate(new Date(value)),
+        field: (row: FileWithTopicDto): Date => row.uploadedAt,
         sortable: true,
     },
     {
@@ -536,8 +572,7 @@ const columns = [
         format: formatSize,
         sortable: true,
     },
-    // Off by default, can be added in the column settings. Not sortable: the
-    // backend only orders by the columns above.
+    // Off by default, can be added in the column settings
     {
         name: 'type',
         label: 'Type',
@@ -552,7 +587,7 @@ const columns = [
         defaultHidden: true,
     },
     {
-        name: 'duration',
+        name: 'durationSeconds',
         label: 'Duration',
         align: 'right',
         classes: 'kk-num',
@@ -560,27 +595,26 @@ const columns = [
         defaultHidden: true,
         field: (row: FileWithTopicDto): number | null => row.durationSeconds,
         format: (value: number | null): string =>
-            value === null ? '' : formatDuration(value),
+            value === null ? '–' : formatDuration(value),
+        sortable: true,
     },
     {
-        name: 'recordingStart',
-        label: 'Recording start',
-        align: 'left',
-        classes: 'kk-nowrap',
-        defaultHidden: true,
-        field: (row: FileWithTopicDto): Date | null => row.recordingStartDate,
-        format: (value: string | null): string =>
-            value ? formatDate(new Date(value)) : '',
-    },
-    {
-        name: 'recordingEnd',
+        name: 'recordingEndDate',
         label: 'Recording end',
         align: 'left',
         classes: 'kk-nowrap',
         defaultHidden: true,
         field: (row: FileWithTopicDto): Date | null => row.recordingEndDate,
-        format: (value: string | null): string =>
-            value ? formatDate(new Date(value)) : '',
+        sortable: true,
+    },
+    {
+        name: 'createdAt',
+        label: 'Created',
+        align: 'left',
+        classes: 'kk-nowrap',
+        defaultHidden: true,
+        field: (row: FileWithTopicDto): Date => row.createdAt,
+        sortable: true,
     },
     {
         name: 'hash',
@@ -601,7 +635,7 @@ const columns = [
 ];
 
 /**
- * Below 1024px only the essentials are shown: project, recording date and
+ * Below 1024px only the essentials are shown: project, upload time and
  * creator are dropped so that the remaining columns fit the viewport.
  */
 const columnLayout = useTableColumns('datatable', columns, {
@@ -610,7 +644,7 @@ const columnLayout = useTableColumns('datatable', columns, {
         'state',
         'mission.name',
         'file.filename',
-        'file.createdAt',
+        'recordingStartDate',
         'file.size',
         'action',
     ],

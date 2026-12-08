@@ -42,16 +42,24 @@ const send = (
         body: JSON.stringify(body),
     });
 
-const getMove = async (
+const getEvents = async (
     user: UserEntity,
     fileUuid: string,
-): Promise<FileEventDto | undefined> => {
+): Promise<FileEventDto[]> => {
     const response = await fetch(`${DEFAULT_URL}/files/${fileUuid}/events`, {
         headers: getAuthHeaders(user),
     });
     expect(response.status).toBe(200);
     const { data } = (await response.json()) as FileEventsDto;
-    return data.find(({ type }) => type === FileEventType.MOVED);
+    return data;
+};
+
+const getMove = async (
+    user: UserEntity,
+    fileUuid: string,
+): Promise<FileEventDto | undefined> => {
+    const events = await getEvents(user, fileUuid);
+    return events.find(({ type }) => type === FileEventType.MOVED);
 };
 
 /** A file moved from a mission in one project into one of another. */
@@ -143,5 +151,26 @@ describe('File events', () => {
             missionName: null,
             projectName: null,
         });
+    });
+
+    test('should log the start of an upload of a new file before it is confirmed', async () => {
+        const { user, missionUuid } = await setupTestEnvironment(
+            'file-events@kleinkram.dev',
+            'File Events User',
+        );
+        const started = await send(user, 'POST', '/files/temporaryAccess', {
+            filenames: ['unconfirmed.mcap'],
+            missionUUID: missionUuid,
+        });
+        expect(started.status).toBe(201);
+
+        const file = await database
+            .getRepository(FileEntity)
+            .findOneByOrFail({ filename: 'unconfirmed.mcap' });
+        expect(file.state).toBe(FileState.UPLOADING);
+        const events = await getEvents(user, file.uuid);
+        expect(events).toHaveLength(1);
+        expect(events[0]?.type).toBe(FileEventType.UPLOAD_STARTED);
+        expect(events[0]?.actor?.uuid).toBe(user.uuid);
     });
 });

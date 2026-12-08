@@ -1,3 +1,4 @@
+import type { AccessCandidatesDto } from '@kleinkram/api-dto/types/access-control/access-candidate.dto';
 import type { AccessGroupAuditLogsDto } from '@kleinkram/api-dto/types/access-control/access-group-audit-logs.dto';
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
 import type { AccessGroupsDto } from '@kleinkram/api-dto/types/access-control/access-groups.dto';
@@ -32,6 +33,22 @@ export const searchAccessGroups = async (
         },
     );
 
+    return response.data;
+};
+
+/**
+ * The users and groups the current user can give access to a project. Works
+ * for every user; users without an affiliation group find people outside
+ * their groups and projects only by full email address.
+ */
+export const searchAccessCandidates = async (
+    search: string,
+    take: number,
+): Promise<AccessCandidatesDto> => {
+    const response: AxiosResponse<AccessCandidatesDto> = await axios.get(
+        '/access-groups/candidates',
+        { params: { search, skip: 0, take } },
+    );
     return response.data;
 };
 

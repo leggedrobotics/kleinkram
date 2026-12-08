@@ -572,7 +572,22 @@
                                 size="64px"
                                 color="grey-4"
                             />
-                            <div class="text-h6 q-mt-md">
+                            <template
+                                v-if="viewOnly && accessGroup?.memberCount"
+                            >
+                                <div class="text-h6 q-mt-md">
+                                    {{ accessGroup.memberCount }}
+                                    {{
+                                        accessGroup.memberCount === 1
+                                            ? 'member'
+                                            : 'members'
+                                    }}
+                                </div>
+                                <div>
+                                    Only members see who is in this group.
+                                </div>
+                            </template>
+                            <div v-else class="text-h6 q-mt-md">
                                 There are no members in this group yet.
                             </div>
                             <DialogOpenerAddUser
@@ -1062,8 +1077,21 @@ const loadError = computed(() =>
 const { mutate: removeUsers } = useMutation({
     mutationFn: (userUuids: string[]) =>
         removeUsersFromAccessGroup(userUuids, uuid.value),
-    onSuccess: async () => {
+    onSuccess: async (_, userUuids) => {
         selectedUsers.value = [];
+        const me = user.data.value;
+        // a former member may no longer open the group
+        if (me && me.role !== UserRole.ADMIN && userUuids.includes(me.uuid)) {
+            queryClient.removeQueries({
+                queryKey: ['AccessGroup', uuid.value],
+            });
+            await queryClient.invalidateQueries({ queryKey: ['accessGroups'] });
+            await router.push({ name: 'AccessGroupsPage' });
+            notify.success(
+                `You left ${accessGroup.value?.name ?? 'the group'}`,
+            );
+            return;
+        }
         await queryClient.invalidateQueries({
             queryKey: ['AccessGroup', uuid.value],
         });

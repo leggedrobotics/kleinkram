@@ -16,18 +16,20 @@ import {
     UploadPartCopyCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import environment from '@backend-common/environment';
 import { Logger } from '@nestjs/common';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { toObjectTagValue } from './object-tags';
+import { seaweedfsCapacity } from './seaweedfs-capacity';
 import { renameInFiler } from './seaweedfs-filer';
 import { StorageAuthService } from './storage-auth.service';
 import {
     metadataRequestOptions,
     S3ClientContainer,
 } from './storage-config.factory';
-import { MetricPoint, StorageMetricsService } from './storage-metrics.service';
+import { StorageMetricsService } from './storage-metrics.service';
 import {
     IStorageBucket,
     PresignedResponseHeaders,
@@ -373,34 +375,19 @@ export class S3StorageBucket implements IStorageBucket {
             };
         }
         const raw = await this.metricsService.getSystemMetrics();
+        const capacity = seaweedfsCapacity(
+            raw,
+            environment.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB,
+        );
+        if (capacity) return capacity;
 
-        const totalRaw = raw.seaweedfs_master_disk_total_bytes as
-            MetricPoint[] | undefined;
-        const volRecord = raw.SeaweedFS_volumeServer_resource as
-            MetricPoint[] | undefined;
-
-        const totalValue =
-            totalRaw?.[0]?.value ??
-            volRecord?.find((m) => m.labels.type === 'all')?.value;
-        const total = totalValue ?? 0;
-
-        const freeRaw = raw.seaweedfs_master_disk_free_bytes as
-            MetricPoint[] | undefined;
-        const freeValue =
-            freeRaw?.[0]?.value ??
-            volRecord?.find((m) => m.labels.type === 'free')?.value;
-        const free = freeValue ?? 0;
-
-        if (totalValue === undefined && freeValue === undefined) {
-            Logger.warn(
-                'SeaweedFS storage metrics (seaweedfs_master_disk_total_bytes or SeaweedFS_volumeServer_resource) were not found in the parsed response. Storage capacity views may read zero.',
-                'S3StorageBucket:getSystemMetrics',
-            );
-        }
-
+        Logger.warn(
+            'SeaweedFS storage metrics (seaweedfs_master_disk_total_bytes or SeaweedFS_volumeServer_resource) were not found in the parsed response. Storage capacity views may read zero.',
+            'S3StorageBucket:getSystemMetrics',
+        );
         return {
-            usedBytes: total - free,
-            totalBytes: total,
+            usedBytes: 0,
+            totalBytes: 0,
             usedInodes: 0,
             totalInodes: 0,
         };

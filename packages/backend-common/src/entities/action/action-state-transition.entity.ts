@@ -53,7 +53,7 @@ export class ActionStateTransitionEntity {
     @Column({ type: 'uuid' })
     actionUuid!: string;
 
-    /** Who caused the change, e.g. who cancelled. Kept when the user is not. */
+    /** Who caused the change, e.g. who canceled. Kept when the user is not. */
     @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
     actor?: UserEntity | null;
 

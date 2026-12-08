@@ -269,7 +269,7 @@
 
 <script setup lang="ts">
 import type { ActionDto } from '@kleinkram/api-dto/types/actions/action.dto';
-import { ActionState, isCancellableActionState } from '@kleinkram/shared';
+import { ActionState, isCancelableActionState } from '@kleinkram/shared';
 import ActionBadge from 'components/action-badge.vue';
 import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
@@ -297,7 +297,7 @@ const route = useRoute();
 const $q = useQuasar();
 const { mutateAsync: cancelAction } = useCancelAction();
 
-const canCancel = (state: ActionState) => isCancellableActionState(state);
+const canCancel = (state: ActionState) => isCancelableActionState(state);
 
 const { data: permissions } = usePermissionsQuery();
 const { data: currentUser } = useUser();

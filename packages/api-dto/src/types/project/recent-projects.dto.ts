@@ -10,7 +10,7 @@ import {
     ValidateNested,
 } from 'class-validator';
 
-export class ResentProjectDto {
+export class RecentProjectDto {
     @ApiProperty()
     @IsUUID()
     uuid!: string;
@@ -32,15 +32,15 @@ export class ResentProjectDto {
     updatedAt!: Date;
 }
 
-export class ResentProjectsDto implements Paginated<ResentProjectDto> {
+export class RecentProjectsDto implements Paginated<RecentProjectDto> {
     @ApiProperty({
         name: 'data',
         description: 'List of resent projects',
-        type: () => ResentProjectDto,
+        type: () => RecentProjectDto,
     })
     @ValidateNested()
-    @Type(() => ResentProjectDto)
-    data!: ResentProjectDto[];
+    @Type(() => RecentProjectDto)
+    data!: RecentProjectDto[];
 
     @ApiProperty()
     @IsNumber()

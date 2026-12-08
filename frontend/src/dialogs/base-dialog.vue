@@ -75,7 +75,7 @@
 <script setup lang="ts">
 /**
  * The frame every dialog uses: a title with a close button, optional tabs,
- * the content, and a grey band with Cancel and the dialog's own actions.
+ * the content, and a gray band with Cancel and the dialog's own actions.
  *
  * Put the dialog's action buttons in the `actions` slot, after the Cancel
  * button the frame adds: a `dialog-action` for the main action, with

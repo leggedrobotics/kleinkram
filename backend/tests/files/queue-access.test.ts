@@ -148,10 +148,10 @@ describe('Queue entry access control', () => {
 
         expect(response.status).toBeLessThan(300);
 
-        const cancelled = await database
+        const canceled = await database
             .getRepository(IngestionJobEntity)
             .findOneOrFail({ where: { uuid: queueEntry.uuid } });
-        expect(cancelled.state).toBe(QueueState.CANCELED);
+        expect(canceled.state).toBe(QueueState.CANCELED);
     }, 30_000);
 
     test('a non-admin with DELETE rights passes the guard when stopping a queue entry', async () => {

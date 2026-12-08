@@ -7,7 +7,7 @@ rules live in one place (boto3 retries S3 uploads internally):
   such as `PermissionError` fails the same way on every attempt.
 - Waits back off exponentially with jitter, and follow `Retry-After` when the
   server asks for longer.
-- With a `cancel_event`, Ctrl+C ends a wait at once (`TransferCancelledError`).
+- With a `cancel_event`, Ctrl+C ends a wait at once (`TransferCanceledError`).
 - Log lines never contain a presigned URL (`describe_error`).
 """
 
@@ -25,7 +25,7 @@ from typing import TypeVar
 
 import httpx
 
-from kleinkram.errors import TransferCancelledError
+from kleinkram.errors import TransferCanceledError
 from kleinkram.redact import redact_urls
 
 logger = logging.getLogger(__name__)
@@ -132,22 +132,22 @@ class Retrier:
     def record_failure(self, e: BaseException) -> bool:
         """Count a failed attempt; return True if another one is worth making.
 
-        A cancelled transfer is never retried, whatever the policy says.
+        A canceled transfer is never retried, whatever the policy says.
         """
         self.attempt += 1
-        if isinstance(e, TransferCancelledError):
+        if isinstance(e, TransferCanceledError):
             return False
         return self.policy.retry_on(e) and self.attempt < self.policy.max_attempts
 
     def wait(self, e: BaseException) -> None:
-        """Back off before the next attempt; raise `TransferCancelledError` on Ctrl+C."""
+        """Back off before the next attempt; raise `TransferCanceledError` on Ctrl+C."""
         delay = self.policy.delay(e, self.attempt)
         logger.warning(
             f"{self.name} failed ({describe_error(e)}), "
             f"attempt {self.attempt}/{self.policy.max_attempts}; retrying in {delay:.1f}s"
         )
         if _sleep(delay, self.cancel_event):
-            raise TransferCancelledError("Transfer cancelled by user")
+            raise TransferCanceledError("Transfer canceled by user")
 
     def call(self, fn: Callable[..., T], *args, **kwargs) -> T:
         """Call `fn` until it succeeds or fails with an error that is final.

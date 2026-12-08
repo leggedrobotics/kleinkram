@@ -20,10 +20,13 @@ export class MetadataEntity extends BaseEntity {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     value_boolean?: boolean;
 
-    @Column({ nullable: true, name: 'DATE' })
-
+    /**
+     * A calendar date without time or zone, `YYYY-MM-DD` as stored and as
+     * returned (TypeORM reads `date` columns as strings).
+     */
+    @Column({ nullable: true, type: 'date', name: 'DATE' })
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    value_date?: Date;
+    value_date?: string;
 
     @Column({ nullable: true, name: 'LOCATION' })
     // eslint-disable-next-line @typescript-eslint/naming-convention
