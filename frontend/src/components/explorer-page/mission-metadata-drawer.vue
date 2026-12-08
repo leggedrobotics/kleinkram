@@ -11,7 +11,7 @@
                 {{ valueCount }} of {{ fieldCount }}
                 {{ fieldCount === 1 ? 'field' : 'fields' }} filled in
             </template>
-            <template v-if="canModify && hasFields" #actions>
+            <template v-if="canModify && !hasNoFields" #actions>
                 <q-btn
                     class="bg-button-secondary text-on-color"
                     unelevated
@@ -172,6 +172,11 @@ const { data: project } = useProjectQuery(
 );
 const fieldCount = computed(() => project.value?.metadataTypes.length ?? 0);
 const hasFields = computed(() => fieldCount.value > 0);
+// Mission editors may lack read access to the project, so only a loaded
+// project proves there is nothing to edit.
+const hasNoFields = computed(
+    () => project.value !== undefined && fieldCount.value === 0,
+);
 const valueCount = computed(() => props.mission.metadata.length);
 
 const openMetadataDialog = (): void => {
