@@ -1,4 +1,7 @@
-import { addAccessConstraintsToMissionQuery } from '@/endpoints/auth/auth-helper';
+import {
+    addAccessConstraintsToMissionQuery,
+    addAccessConstraintsToProjectQuery,
+} from '@/endpoints/auth/auth-helper';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
     missionEntityToFlatDto,
@@ -301,7 +304,7 @@ export class MissionService {
             );
         }
         // a project the caller cannot see answers like one without the type
-        const metadataType = (await this.canSeeMissionsOf(
+        const metadataType = (await this.canSeeProject(
             projectUuids[0],
             user,
             apiKeyMissionUuid,
@@ -323,25 +326,42 @@ export class MissionService {
         };
     }
 
-    private async canSeeMissionsOf(
+    /**
+     * Whether the caller can see the project, or through mission access or an
+     * API key at least one of its missions.
+     */
+    private async canSeeProject(
         projectUuid: string | undefined,
         user: UserEntity,
         apiKeyMissionUuid: string | undefined,
     ): Promise<boolean> {
         if (projectUuid === undefined) return false;
-        let query = this.missionRepository
+        if (apiKeyMissionUuid === undefined) {
+            if (user.role === UserRole.ADMIN) return true;
+            const projectQuery = addAccessConstraintsToProjectQuery(
+                this.projectRepository
+                    .createQueryBuilder('project')
+                    .where('project.uuid = :projectUuid', { projectUuid }),
+                user.uuid,
+            );
+            if (await projectQuery.getExists()) return true;
+        }
+        let missionQuery = this.missionRepository
             .createQueryBuilder('mission')
             .leftJoin('mission.project', 'project')
             .where('project.uuid = :projectUuid', { projectUuid });
         if (apiKeyMissionUuid !== undefined) {
-            query.andWhere('mission.uuid = :apiKeyMissionUuid', {
+            missionQuery.andWhere('mission.uuid = :apiKeyMissionUuid', {
                 apiKeyMissionUuid,
             });
         }
         if (user.role !== UserRole.ADMIN) {
-            query = addAccessConstraintsToMissionQuery(query, user.uuid);
+            missionQuery = addAccessConstraintsToMissionQuery(
+                missionQuery,
+                user.uuid,
+            );
         }
-        return query.getExists();
+        return missionQuery.getExists();
     }
 
     async findOne(uuid: string): Promise<FlatMissionDto> {
