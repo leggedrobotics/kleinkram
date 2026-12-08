@@ -123,6 +123,7 @@
                         <CreateFile
                             ref="createFileReference"
                             v-model:has-errors="uploadHasErrors"
+                            v-model:upload-label="uploadLabel"
                             :mission="newMission"
                             :uploads="uploads"
                             :disable-scope="true"
@@ -146,7 +147,7 @@
             />
             <span v-if="tab_selection === 'upload'" class="disabled-reason">
                 <dialog-action
-                    label="Upload & close"
+                    :label="uploadLabel"
                     :disable="uploadHasErrors"
                     @click="uploadEventHandler"
                 />
@@ -194,6 +195,8 @@ const createFileReference = ref<InstanceType<typeof CreateFile> | undefined>(
     undefined,
 );
 const uploadHasErrors = ref(false);
+// counts only the files that will upload, so a mixed selection is visible
+const uploadLabel = ref('Upload');
 
 const props = defineProps<{
     projectUuid: string | undefined;
