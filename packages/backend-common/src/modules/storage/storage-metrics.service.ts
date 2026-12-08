@@ -28,7 +28,10 @@ export class StorageMetricsService {
 }
 
 export function parsePrometheusMetrics(metricsText: string): PrometheusMetrics {
-    const lines = metricsText.split('\n').filter((line) => line.trim() !== '');
+    const lines = metricsText
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '');
 
     const result: PrometheusMetrics = {};
 

@@ -16,7 +16,9 @@ function sumOf(
     type?: string,
 ): number | undefined {
     const points = pointsOf(metrics, name)?.filter(
-        (point) => type === undefined || point.labels.type === type,
+        (point) =>
+            Number.isFinite(point.value) &&
+            (type === undefined || point.labels.type === type),
     );
     if (!points || points.length === 0) return undefined;
     return points.reduce((sum, point) => sum + point.value, 0);
@@ -28,9 +30,10 @@ function sumOf(
  * The file system under `-dir` can be shared with other data (another
  * instance on the same NAS share, for example), so its usage only bounds the
  * free space. What this instance holds is the size of its own volumes, and
- * what it can still take is limited by its free volume slots
+ * what it can take in total is limited by its volume slots
  * (`-volume.max` × `-master.volumeSizeLimitMB`) and the free space on disk,
- * whichever is smaller.
+ * whichever is smaller. Volumes written under a larger size limit stay as
+ * large as they are, so the slots still free count on top of them.
  *
  * @returns undefined when the metrics carry no disk figures at all
  */
@@ -63,10 +66,20 @@ export function seaweedfsCapacity(
     }
 
     const maxVolumes = sumOf(metrics, 'SeaweedFS_volumeServer_max_volumes');
-    const volumeSlotsBytes =
-        maxVolumes !== undefined && maxVolumes > 0
-            ? maxVolumes * volumeSizeLimitMib * BYTES_PER_MIB
-            : Infinity;
+    const volumeCount = sumOf(
+        metrics,
+        'SeaweedFS_volumeServer_volumes',
+        'volume',
+    );
+    const volumeBytes = volumeSizeLimitMib * BYTES_PER_MIB;
+    let volumeSlotsBytes = Infinity;
+    if (maxVolumes !== undefined && maxVolumes > 0) {
+        const freeSlots = Math.max(maxVolumes - (volumeCount ?? maxVolumes), 0);
+        volumeSlotsBytes = Math.max(
+            maxVolumes * volumeBytes,
+            volumesSize + freeSlots * volumeBytes,
+        );
+    }
     const capacity = Math.min(volumeSlotsBytes, volumesSize + free);
 
     return {

@@ -1,3 +1,4 @@
+import environment from '@kleinkram/backend-common/environment';
 import { seaweedfsCapacity } from '@kleinkram/backend-common/modules/storage/seaweedfs-capacity';
 import { parsePrometheusMetrics } from '@kleinkram/backend-common/modules/storage/storage-metrics.service';
 
@@ -8,11 +9,13 @@ function metricsText({
     diskAll,
     diskFree,
     maxVolumes,
+    volumeCount,
     volumeSizes,
 }: {
     diskAll: number;
     diskFree: number;
     maxVolumes?: number;
+    volumeCount?: number;
     volumeSizes?: Record<string, number>;
 }): string {
     const lines = [
@@ -24,6 +27,11 @@ function metricsText({
     ];
     if (maxVolumes !== undefined) {
         lines.push(`SeaweedFS_volumeServer_max_volumes ${String(maxVolumes)}`);
+    }
+    if (volumeCount !== undefined) {
+        lines.push(
+            `SeaweedFS_volumeServer_volumes{collection="data",type="volume"} ${String(volumeCount)}`,
+        );
     }
     for (const [collection, size] of Object.entries(volumeSizes ?? {})) {
         lines.push(
@@ -94,6 +102,43 @@ describe('SeaweedFS Storage Capacity', () => {
         });
     });
 
+    it('if volumes written under a larger size limit fill more than their slots, should still count the free slots as capacity', () => {
+        const metrics = parsePrometheusMetrics(
+            metricsText({
+                diskAll: 1e12,
+                diskFree: 0.5e12,
+                maxVolumes: 85,
+                volumeCount: 4,
+                volumeSizes: { data: 120 * GIB },
+            }),
+        );
+
+        expect(seaweedfsCapacity(metrics, 1024)?.totalBytes).toBe(
+            (120 + 81) * GIB,
+        );
+    });
+
+    it('if a sample is not a number, should leave it out of the sums', () => {
+        const metrics = parsePrometheusMetrics(
+            `${metricsText({ diskAll: 1000, diskFree: 200 })}\nSeaweedFS_volumeServer_resource{name="/other",type="free"} NaN`,
+        );
+
+        expect(seaweedfsCapacity(metrics, 1024)).toMatchObject({
+            usedBytes: 800,
+            totalBytes: 1000,
+        });
+    });
+
+    it('if the lines end in CRLF, should still read them', () => {
+        const metrics = parsePrometheusMetrics(
+            'SeaweedFS_volumeServer_max_volumes 85\r\n',
+        );
+
+        expect(metrics.SeaweedFS_volumeServer_max_volumes).toEqual([
+            { labels: {}, value: 85 },
+        ]);
+    });
+
     it('if the volume sizes are missing, should report the usage of the disk', () => {
         const metrics = parsePrometheusMetrics(
             metricsText({ diskAll: 1000, diskFree: 200 }),
@@ -112,4 +157,33 @@ describe('SeaweedFS Storage Capacity', () => {
 
         expect(seaweedfsCapacity(metrics, 1024)).toBeUndefined();
     });
+});
+
+describe('SeaweedFS Volume Size Limit Setting', () => {
+    const original = process.env.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB;
+
+    afterEach(() => {
+        if (original === undefined) {
+            delete process.env.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB;
+        } else {
+            process.env.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB = original;
+        }
+    });
+
+    it('if unset, should use the SeaweedFS default of 30 GiB', () => {
+        delete process.env.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB;
+
+        expect(environment.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB).toBe(30_720);
+    });
+
+    it.each(['0', '-1', '1024.5', '1024MiB', 'abc', 'Infinity'])(
+        'if set to %s, should throw',
+        (value) => {
+            process.env.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB = value;
+
+            expect(() => environment.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB).toThrow(
+                'SEAWEEDFS_VOLUME_SIZE_LIMIT_MB',
+            );
+        },
+    );
 });

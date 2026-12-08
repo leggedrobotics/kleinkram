@@ -187,10 +187,16 @@ export default {
      * the storage capacity needs it from here.
      */
     get SEAWEEDFS_VOLUME_SIZE_LIMIT_MB(): number {
-        if (asOptionalString('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB') === undefined) {
+        const value = asOptionalString('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB');
+        if (value === undefined) {
             return SEAWEEDFS_DEFAULT_VOLUME_SIZE_LIMIT_MB;
         }
-        return asNumber('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB');
+        if (!/^[1-9]\d*$/.test(value.trim())) {
+            throw new Error(
+                `The environment variable "SEAWEEDFS_VOLUME_SIZE_LIMIT_MB" has to be a positive whole number of MiB - not ${value}`,
+            );
+        }
+        return Number.parseInt(value, 10);
     },
 
     get GOOGLE_CLIENT_ID(): string | undefined {
