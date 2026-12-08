@@ -105,7 +105,8 @@ import {
 } from '../auth/roles.decorator';
 
 import { FoxgloveService } from '@/services/foxglove.service';
-import { FileSource } from '@kleinkram/shared';
+import { SystemAuditLogService } from '@/services/system-audit-log.service';
+import { FileSource, MaintenanceJob } from '@kleinkram/shared';
 
 @Controller(['files'])
 export class FileController {
@@ -117,6 +118,7 @@ export class FileController {
         private readonly fileLifecycleService: FileLifecycleService,
         private readonly queueService: QueueService,
         private readonly foxgloveService: FoxgloveService,
+        private readonly systemAuditLogService: SystemAuditLogService,
     ) {}
 
     @Get()
@@ -471,7 +473,11 @@ export class FileController {
     @SwaggerApiCreatedResponse({
         description: 'Resetting S3 tags completed',
     })
-    async resetS3Tags(): Promise<void> {
+    async resetS3Tags(@AddUser() auth: AuthHeader): Promise<void> {
+        await this.systemAuditLogService.recordMaintenanceStart(
+            auth.user,
+            MaintenanceJob.RESET_STORAGE_TAGS,
+        );
         logger.debug('Resetting S3 tags');
         await this.fileStorageService.renameTags();
         logger.debug('Resetting S3 tags done');
@@ -483,7 +489,11 @@ export class FileController {
     @SwaggerApiCreatedResponse({
         description: 'Recomputing file sizes completed',
     })
-    async recomputeFileSizes(): Promise<void> {
+    async recomputeFileSizes(@AddUser() auth: AuthHeader): Promise<void> {
+        await this.systemAuditLogService.recordMaintenanceStart(
+            auth.user,
+            MaintenanceJob.RECOMPUTE_FILE_SIZES,
+        );
         logger.debug('Recomputing file sizes');
         await this.fileStorageService.recomputeFileSizes();
         logger.debug('Recomputing file sizes done');
@@ -571,7 +581,13 @@ export class FileController {
         description: 'Reextracting topics completed',
         type: ReextractTopicsResponseDto,
     })
-    async reextractTopics(): Promise<ReextractTopicsResponseDto> {
+    async reextractTopics(
+        @AddUser() auth: AuthHeader,
+    ): Promise<ReextractTopicsResponseDto> {
+        await this.systemAuditLogService.recordMaintenanceStart(
+            auth.user,
+            MaintenanceJob.REEXTRACT_TOPICS,
+        );
         logger.debug('Triggering manual topic extraction for missing files');
         const count = await this.fileLifecycleService.reextractMissingTopics();
         return { count };
@@ -653,7 +669,13 @@ export class FileController {
         description: 'Recalculating hashes completed',
         type: RecalculateHashesResponseDto,
     })
-    async recalculateHashes(): Promise<RecalculateHashesResponseDto> {
+    async recalculateHashes(
+        @AddUser() auth: AuthHeader,
+    ): Promise<RecalculateHashesResponseDto> {
+        await this.systemAuditLogService.recordMaintenanceStart(
+            auth.user,
+            MaintenanceJob.RECALCULATE_HASHES,
+        );
         return await this.queueService.recalculateHashes();
     }
 
@@ -663,7 +685,13 @@ export class FileController {
         description: 'Recording time backfill scheduled',
         type: BackfillRecordingTimesResponseDto,
     })
-    async backfillRecordingTimes(): Promise<BackfillRecordingTimesResponseDto> {
+    async backfillRecordingTimes(
+        @AddUser() auth: AuthHeader,
+    ): Promise<BackfillRecordingTimesResponseDto> {
+        await this.systemAuditLogService.recordMaintenanceStart(
+            auth.user,
+            MaintenanceJob.BACKFILL_RECORDING_TIMES,
+        );
         logger.debug('Triggering manual recording time backfill');
         return await this.queueService.backfillRecordingTimes();
     }

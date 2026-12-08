@@ -19,12 +19,6 @@
                         style="color: #222"
                     />
                     <q-tab
-                        name="Admin"
-                        label="Admin"
-                        :disable="user.role === UserRole.USER"
-                        style="color: #222"
-                    />
-                    <q-tab
                         name="Sessions"
                         label="Sessions"
                         style="color: #222"
@@ -54,9 +48,6 @@
                     scope="mine"
                 />
             </q-tab-panel>
-            <q-tab-panel name="Admin">
-                <admin-settings />
-            </q-tab-panel>
             <q-tab-panel name="Sessions">
                 <user-profile-sessions />
             </q-tab-panel>
@@ -73,10 +64,8 @@
 </template>
 
 <script setup lang="ts">
-import { UserRole } from '@kleinkram/shared';
 import ExplorerPageProjectTable from 'components/explorer-page/explorer-page-project-table.vue';
 import TitleSection from 'components/title-section.vue';
-import AdminSettings from 'components/user-profile/admin-settings.vue';
 import UserProfileApiKeys from 'components/user-profile/user-profile-api-keys.vue';
 import UserProfileBanner from 'components/user-profile/user-profile-banner.vue';
 import UserProfileDetails from 'components/user-profile/user-profile-details.vue';

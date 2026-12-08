@@ -35,6 +35,7 @@ Defined in: `auth/access-group-event.entity.ts`
 
 | Index Definition                 |
 | :------------------------------- |
+| Column `createdAt`: `@Index()`   |
 | Column `accessGroup`: `@Index()` |
 
 ### Columns
@@ -396,9 +397,10 @@ Defined in: `file/file-event.entity.ts`
 
 ### Indices
 
-| Index Definition             |
-| :--------------------------- |
-| Column `mission`: `@Index()` |
+| Index Definition               |
+| :----------------------------- |
+| Column `createdAt`: `@Index()` |
+| Column `mission`: `@Index()`   |
 
 ### Columns
 
@@ -751,6 +753,30 @@ effect on the next request.
 | `generation`    | `integer`                      | Not Null                        | Number of the current refresh token, increased on every rotation.                                                                                                                                                                                         |
 | `rotatedAt`     | `timestamptz`                  | Nullable                        | When the current refresh token replaced the previous one.                                                                                                                                                                                                 |
 | `secret`        | `varchar(64)`                  | Not Null                        | Per-session input to the refresh token HMAC.                                                                                                                                                                                                              |
+
+---
+
+<h2 id="systemevententity-system_event">SystemEventEntity (system_event)</h2>
+
+Defined in: `system/system-event.entity.ts`
+
+Instance-wide changes by admins: settings and maintenance jobs.
+
+### Indices
+
+| Index Definition               |
+| :----------------------------- |
+| Column `createdAt`: `@Index()` |
+
+### Columns
+
+| Column      | Type                                   | Constraints                      | Description                                                                                        |
+| :---------- | :------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------- |
+| `uuid`      | `uuid`                                 | PK, Not Null                     |                                                                                                    |
+| `createdAt` | `timestamptz`                          | Not Null                         |                                                                                                    |
+| `type`      | `enum`                                 | Not Null                         |                                                                                                    |
+| `details`   | `jsonb`                                | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }` or `{ job: 'RECALCULATE_HASHES' }` |
+| `actor`     | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable |                                                                                                    |
 
 ---
 

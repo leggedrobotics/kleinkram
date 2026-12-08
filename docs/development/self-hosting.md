@@ -20,7 +20,7 @@ action logs. Prometheus, Tempo and Grafana are an optional profile.
 
 The API, queue consumer, documentation and artifact uploader images are pulled from
 `<DOCKER_NAMESPACE>/kleinkram:<service>-<KLEINKRAM_VERSION>`, by default from `rslethz` on Docker Hub. Every release
-publishes them with its version, e.g. `rslethz/kleinkram:api-server-0.68.2`.
+publishes them with its version, such as `rslethz/kleinkram:api-server-0.69.1`.
 
 The web app is built on the host from the checked-out repository, because the browser bundle contains `BACKEND_URL`
 and `S3_ENDPOINT`. Check out the release tag that matches `KLEINKRAM_VERSION`, so the web app and the API come from the
@@ -31,7 +31,7 @@ same version.
 ```bash
 git clone https://github.com/leggedrobotics/kleinkram.git
 cd kleinkram
-git checkout v0.68.2
+git checkout v<KLEINKRAM_VERSION>                    # the release set in .env
 cd self-hosting
 
 cp .env.example .env                                 # fill in the addresses and secrets
@@ -129,7 +129,7 @@ services:
 `docker-bake.hcl` in the repository root builds all images. To publish them under your own Docker Hub namespace:
 
 ```bash
-DOCKER_NAMESPACE=myorg CHANNEL=latest VERSION=0.68.2 \
+DOCKER_NAMESPACE=myorg CHANNEL=latest VERSION=<version> \
 BACKEND_URL=https://api.kleinkram.example.org S3_ENDPOINT=https://s3.kleinkram.example.org \
 docker buildx bake -f docker-bake.hcl --push
 ```
