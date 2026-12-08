@@ -44,14 +44,17 @@ The storage figures on the System page, and the check that refuses an upload lar
 come from the metrics of the SeaweedFS volume server (`seaweedfs:9324/metrics`):
 
 - **Used** is the size of this SeaweedFS's own volumes, so other data on the same disk does not count.
-- **Capacity** is the smaller of two limits: the volume slots (`-volume.max` × `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`) and
-  the used space plus the free space on the disk. Volumes written under a larger size limit keep their size; the
-  slots still free count on top of them.
+- **Capacity** is the used space plus the free space on the disk. When `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` is set, it is
+  also limited by the volume slots (`-volume.max` × `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`), whichever is smaller. Volumes
+  written under a larger size limit keep their size; the slots still free count on top of them.
 
-To give an instance a fixed share of a disk it shares with other data, set a fixed `-volume.max` and a volume size
-limit that fit that share. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` sets SeaweedFS's `-master.volumeSizeLimitMB` and tells the API
-the same value; set it for both the `seaweedfs` and the `api-server` service. It takes a positive whole number; with
-any other value the API answers storage requests and uploads with an error.
+The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
+free disk space, so the disk alone limits the capacity. To give an instance a fixed share of a disk it shares with
+other data, run SeaweedFS with a fixed `-volume.max` and set `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` so that both fit that
+share. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` sets SeaweedFS's `-master.volumeSizeLimitMB` and tells the API the same value;
+set it for both the `seaweedfs` and the `api-server` service. Without it, the API does not know the size of a slot and
+counts the disk only, even with a fixed `-volume.max`. It takes a positive whole number; with any other value the API
+answers storage requests and uploads with an error.
 
 ### Reclaiming Deleted Space (Vacuum)
 

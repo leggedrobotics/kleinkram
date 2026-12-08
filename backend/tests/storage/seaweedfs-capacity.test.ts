@@ -86,6 +86,24 @@ describe('SeaweedFS Storage Capacity', () => {
         );
     });
 
+    it('if no volume size limit is given, should limit the capacity by the disk only', () => {
+        const metrics = parsePrometheusMetrics(
+            metricsText({
+                diskAll: 53.69e12,
+                diskFree: 4.16e12,
+                maxVolumes: 85,
+                volumeSizes: { data: 16.13e9, dbdumps: 1.33e9 },
+            }),
+        );
+
+        expect(seaweedfsCapacity(metrics, undefined)).toEqual({
+            usedBytes: 17.46e9,
+            totalBytes: 17.46e9 + 4.16e12,
+            usedInodes: 0,
+            totalInodes: 0,
+        });
+    });
+
     it('if the volumes hold more than the volume slots allow, should report the capacity as full', () => {
         const metrics = parsePrometheusMetrics(
             metricsText({
@@ -170,10 +188,16 @@ describe('SeaweedFS Volume Size Limit Setting', () => {
         }
     });
 
-    it('if unset, should use the SeaweedFS default of 30 GiB', () => {
+    it('if unset, should be undefined', () => {
         delete process.env.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB;
 
-        expect(environment.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB).toBe(30_720);
+        expect(environment.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB).toBeUndefined();
+    });
+
+    it('if set to a positive whole number, should return it', () => {
+        process.env.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB = '1024';
+
+        expect(environment.SEAWEEDFS_VOLUME_SIZE_LIMIT_MB).toBe(1024);
     });
 
     it.each(['0', '-1', '1024.5', '1024MiB', 'abc', 'Infinity'])(

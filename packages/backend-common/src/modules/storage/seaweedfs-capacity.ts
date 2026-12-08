@@ -35,11 +35,16 @@ function sumOf(
  * whichever is smaller. Volumes written under a larger size limit stay as
  * large as they are, so the slots still free count on top of them.
  *
+ * The slots count only when the size limit is given, which an operator sets
+ * together with a fixed `-volume.max`. With `-volume.max=0` SeaweedFS derives
+ * the slot count from the free disk space, so the disk alone limits the
+ * capacity.
+ *
  * @returns undefined when the metrics carry no disk figures at all
  */
 export function seaweedfsCapacity(
     metrics: PrometheusMetrics,
-    volumeSizeLimitMib: number,
+    volumeSizeLimitMib: number | undefined,
 ): StorageSystemMetrics | undefined {
     const diskTotal =
         sumOf(metrics, 'seaweedfs_master_disk_total_bytes') ??
@@ -71,9 +76,13 @@ export function seaweedfsCapacity(
         'SeaweedFS_volumeServer_volumes',
         'volume',
     );
-    const volumeBytes = volumeSizeLimitMib * BYTES_PER_MIB;
     let volumeSlotsBytes = Infinity;
-    if (maxVolumes !== undefined && maxVolumes > 0) {
+    if (
+        volumeSizeLimitMib !== undefined &&
+        maxVolumes !== undefined &&
+        maxVolumes > 0
+    ) {
+        const volumeBytes = volumeSizeLimitMib * BYTES_PER_MIB;
         const freeSlots = Math.max(maxVolumes - (volumeCount ?? maxVolumes), 0);
         volumeSlotsBytes = Math.max(
             maxVolumes * volumeBytes,

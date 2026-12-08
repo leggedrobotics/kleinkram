@@ -1,12 +1,6 @@
 import { normalizeDockerNamespace } from '@kleinkram/validation';
 
 /**
- * The default of `weed server -master.volumeSizeLimitMB` (30 GiB), which
- * SeaweedFS runs with when `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` is unset.
- */
-const SEAWEEDFS_DEFAULT_VOLUME_SIZE_LIMIT_MB = 30_720;
-
-/**
  * Ensures extracted environment variable is a string
  *
  * @param key - environment variable name
@@ -184,13 +178,13 @@ export default {
     /**
      * Size in MiB at which SeaweedFS stops writing to a volume
      * (`-master.volumeSizeLimitMB`). The master reports it in no metric, so
-     * the storage capacity needs it from here.
+     * the storage capacity needs it from here. Unset, the capacity is limited
+     * by the disk only, which is what a volume server with `-volume.max=0`
+     * allows anyway.
      */
-    get SEAWEEDFS_VOLUME_SIZE_LIMIT_MB(): number {
+    get SEAWEEDFS_VOLUME_SIZE_LIMIT_MB(): number | undefined {
         const value = asOptionalString('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB');
-        if (value === undefined) {
-            return SEAWEEDFS_DEFAULT_VOLUME_SIZE_LIMIT_MB;
-        }
+        if (value === undefined) return undefined;
         if (!/^[1-9]\d*$/.test(value.trim())) {
             throw new Error(
                 `The environment variable "SEAWEEDFS_VOLUME_SIZE_LIMIT_MB" has to be a positive whole number of MiB - not ${value}`,
