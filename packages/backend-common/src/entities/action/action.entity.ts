@@ -249,6 +249,29 @@ export class ActionEntity extends BaseEntity {
     @Column({ nullable: true })
     triggerUuid?: string;
 
+    /** The action whose completion started this one through a trigger. */
+    @Index('IDX_action_upstream_action', ['upstreamActionUuid'], {
+        where: '"upstreamActionUuid" IS NOT NULL',
+    })
+    @ManyToOne(() => ActionEntity, {
+        nullable: true,
+        onDelete: 'SET NULL',
+    })
+    @JoinColumn({ name: 'upstreamActionUuid' })
+    upstreamAction?: ActionEntity;
+
+    @Column({ nullable: true })
+    upstreamActionUuid?: string;
+
+    /**
+     * How many actions completion triggers chained before this one; 0 for an
+     * action started any other way. Stored rather than walked through
+     * {@link upstreamAction}, which is lost when an upstream action is
+     * deleted, so a cycle of triggers stays bounded.
+     */
+    @Column({ type: 'int', nullable: false, default: 0 })
+    pipelineDepth!: number;
+
     @ManyToOne(() => FileEntity, {
         nullable: true,
         onDelete: 'SET NULL',

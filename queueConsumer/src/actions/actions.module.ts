@@ -28,6 +28,7 @@ import { ResourceMonitorService } from './services/resource-monitor.service';
         BullModule.registerQueue({
             name: `action-queue-${os.hostname()}`,
         }),
+        BullModule.registerQueue({ name: 'trigger-queue' }),
         TypeOrmModule.forFeature([
             ActionEntity,
             ActionDiagnosticEntity,

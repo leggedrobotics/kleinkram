@@ -91,6 +91,11 @@ export class ContainerLifecycleService {
             ...(action.fileUuid
                 ? { KLEINKRAM_FILE_UUID: action.fileUuid }
                 : {}),
+            ...(action.upstreamActionUuid
+                ? {
+                      KLEINKRAM_UPSTREAM_ACTION_UUID: action.upstreamActionUuid,
+                  }
+                : {}),
         };
 
         // Single-file script actions carry their code in the scripts bucket

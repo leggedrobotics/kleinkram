@@ -228,6 +228,14 @@ class TriggerType(str, Enum):
     FILE = "FILE"
     WEBHOOK = "WEBHOOK"
     TIME = "TIME"
+    ACTION_COMPLETED = "ACTION_COMPLETED"
+
+
+class CompletionState(str, Enum):
+    """Final state of an upstream action that starts an ACTION_COMPLETED trigger."""
+
+    DONE = "DONE"
+    FAILED = "FAILED"
 
 
 class FileTriggerEvent(str, Enum):
@@ -262,7 +270,15 @@ class WebhookConfig:
     extra_options: Mapping[str, Any] = field(default_factory=dict)
 
 
-TriggerConfig = FileConfig | TimeConfig | WebhookConfig
+@dataclass(frozen=True)
+class ActionCompletedConfig:
+    """Runs the trigger's template after an action of any version of `upstream_template_uuid` ends in `states`."""
+
+    upstream_template_uuid: UUID
+    states: Tuple[CompletionState, ...] = (CompletionState.DONE,)
+
+
+TriggerConfig = FileConfig | TimeConfig | WebhookConfig | ActionCompletedConfig
 
 
 @dataclass(frozen=True)

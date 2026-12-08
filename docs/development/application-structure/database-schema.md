@@ -110,11 +110,12 @@ Defined in: `action/action.entity.ts`
 
 ### Indices
 
-| Index Definition                   |
-| :--------------------------------- |
-| Column `state`: `@Index()`         |
-| Column `severity`: `@Index()`      |
-| Column `failureOrigin`: `@Index()` |
+| Index Definition                                                                                                                        |
+| :-------------------------------------------------------------------------------------------------------------------------------------- |
+| Column `state`: `@Index()`                                                                                                              |
+| Column `severity`: `@Index()`                                                                                                           |
+| Column `failureOrigin`: `@Index()`                                                                                                      |
+| Column `upstreamAction`: `@Index('IDX_action_upstream_action', ['upstreamActionUuid'], { where: '"upstreamActionUuid" IS NOT NULL', })` |
 
 ### Columns
 
@@ -153,6 +154,9 @@ Defined in: `action/action.entity.ts`
 | `triggerSource`            | `enum`                                                                                | Not Null                          |                                                                                                                                                                                                                                                                                                                                   |
 | `trigger`                  | [ActionTriggerEntity](#actiontriggerentity-action_trigger)                            | FK, On Delete SET NULL, Nullable  |                                                                                                                                                                                                                                                                                                                                   |
 | `triggerUuid`              | `varchar`                                                                             | Nullable                          |                                                                                                                                                                                                                                                                                                                                   |
+| `upstreamAction`           | [ActionEntity](#actionentity-action)                                                  | FK, On Delete SET NULL, Nullable  | The action whose completion started this one through a trigger.                                                                                                                                                                                                                                                                   |
+| `upstreamActionUuid`       | `varchar`                                                                             | Nullable                          |                                                                                                                                                                                                                                                                                                                                   |
+| `pipelineDepth`            | `integer`                                                                             | Not Null                          | How many actions completion triggers chained before this one; 0 for an action started any other way. Stored rather than walked through `upstreamAction`, which is lost when an upstream action is deleted, so a cycle of triggers stays bounded.                                                                                  |
 | `file`                     | [FileEntity](#fileentity-fileentity)                                                  | FK, On Delete SET NULL, Nullable  |                                                                                                                                                                                                                                                                                                                                   |
 | `fileUuid`                 | `varchar`                                                                             | Nullable                          |                                                                                                                                                                                                                                                                                                                                   |
 | `errorHint`                | `enum`                                                                                | Nullable                          |                                                                                                                                                                                                                                                                                                                                   |

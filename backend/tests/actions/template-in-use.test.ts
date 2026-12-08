@@ -1,6 +1,6 @@
 import { ActionTemplatesDto, CreateActionTriggerDto } from '@kleinkram/api-dto';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { AccessGroupRights, TriggerType } from '@kleinkram/shared';
+import { AccessGroupRights, ActionState, TriggerType } from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
     createActionUsingPost,
@@ -55,6 +55,28 @@ const createWebhookTrigger = async (
     return ((await response.json()) as { uuid: string }).uuid;
 };
 
+const createCompletionTrigger = async (
+    user: UserEntity,
+    templateUuid: string,
+    upstreamTemplateUuid: string,
+    missionUuid: string,
+): Promise<void> => {
+    const dto: CreateActionTriggerDto = {
+        name: 'after-upstream',
+        description: 'runs after the upstream template',
+        missionUuid,
+        templateUuid,
+        type: TriggerType.ACTION_COMPLETED,
+        config: { upstreamTemplateUuid, states: [ActionState.DONE] },
+    };
+    const response = await fetch(`${DEFAULT_URL}/triggers`, {
+        method: 'POST',
+        headers: jsonHeaders(user),
+        body: JSON.stringify(dto),
+    });
+    expect(response.status).toBe(201);
+};
+
 const deleteTemplate = (user: UserEntity, uuid: string): Promise<Response> =>
     fetch(`${DEFAULT_URL}/templates/${uuid}`, {
         method: 'DELETE',
@@ -90,6 +112,39 @@ describe('Action Template In Use', () => {
         );
         const template = await findTemplate(user, 'used-by-trigger');
         expect(template?.archived).toBe(false);
+        expect(template?.triggerCount).toBe(1);
+    });
+
+    test('should return 409 if a completion trigger waits for the template', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const upstreamUuid = await createTemplate(user, 'upstream-of-trigger');
+        const followUpUuid = await createTemplate(user, 'follow-up');
+        await createCompletionTrigger(
+            user,
+            followUpUuid,
+            upstreamUuid,
+            missionUuid,
+        );
+
+        const response = await deleteTemplate(user, upstreamUuid);
+
+        expect(response.status).toBe(409);
+        const template = await findTemplate(user, 'upstream-of-trigger');
+        expect(template?.archived).toBe(false);
+        expect(template?.triggerCount).toBe(1);
+    });
+
+    test('should count a trigger that runs after its own template once', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const templateUuid = await createTemplate(user, 'self-cycle');
+        await createCompletionTrigger(
+            user,
+            templateUuid,
+            templateUuid,
+            missionUuid,
+        );
+
+        const template = await findTemplate(user, 'self-cycle');
         expect(template?.triggerCount).toBe(1);
     });
 
