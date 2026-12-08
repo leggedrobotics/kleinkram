@@ -22,8 +22,10 @@ export class SystemSettingsService {
         private readonly auditLogService: SystemAuditLogService,
     ) {}
 
-    async get(): Promise<SystemSettingsDto> {
-        const rows = await this.settingRepository.find();
+    async get(
+        repository: Repository<SystemSettingEntity> = this.settingRepository,
+    ): Promise<SystemSettingsDto> {
+        const rows = await repository.find();
         const settings: SystemSettingsDto = {
             foxglovePreviewEnabled: DEFAULTS.foxglovePreviewEnabled,
             dockerHubNamespace: environment.DOCKER_HUB_NAMESPACE,
@@ -43,24 +45,34 @@ export class SystemSettingsService {
         changes: UpdateSystemSettingsDto,
         actor: UserEntity,
     ): Promise<SystemSettingsDto> {
-        const before = await this.get();
-        const entries = (Object.keys(DEFAULTS) as SettingKey[])
-            .filter(
-                (key) =>
-                    changes[key] !== undefined && changes[key] !== before[key],
-            )
-            .map((key) => ({ key, value: changes[key] }));
-        if (entries.length > 0) {
-            await this.settingRepository.upsert(entries, ['key']);
+        await this.settingRepository.manager.transaction(async (manager) => {
+            // A missing row cannot be locked, so concurrent updates queue on
+            // one lock for the whole table and each records the value it
+            // replaced.
+            await manager.query(
+                "SELECT pg_advisory_xact_lock(hashtext('system_setting'))",
+            );
+            const repository = manager.getRepository(SystemSettingEntity);
+            const before = await this.get(repository);
+            const entries = (Object.keys(DEFAULTS) as SettingKey[])
+                .filter(
+                    (key) =>
+                        changes[key] !== undefined &&
+                        changes[key] !== before[key],
+                )
+                .map((key) => ({ key, value: changes[key] }));
+            if (entries.length === 0) return;
+            await repository.upsert(entries, ['key']);
             for (const { key, value } of entries) {
                 await this.auditLogService.recordSettingChange(
                     actor,
                     key,
                     before[key],
                     value,
+                    manager,
                 );
             }
-        }
+        });
         return this.get();
     }
 }

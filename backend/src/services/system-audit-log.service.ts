@@ -10,14 +10,19 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import { AuditArea, MaintenanceJob, SystemEventType } from '@kleinkram/shared';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 
 const DEFAULT_TAKE = 50;
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 interface StreamRow {
     area: AuditArea;
     uuid: string;
     createdAt: Date;
+    /** `createdAt` in UTC with the microseconds a Date drops */
+    cursorTime: string;
     type: string;
     details: Record<string, unknown> | null;
     actorUuid: string | null;
@@ -74,16 +79,13 @@ const TARGET_KIND: Record<AuditArea, SystemAuditLogTargetDto['kind']> = {
 
 /** `createdAt|uuid` of the last row of a page, base64url encoded */
 const encodeCursor = (row: StreamRow): string =>
-    Buffer.from(`${row.createdAt.toISOString()}|${row.uuid}`).toString(
-        'base64url',
-    );
+    Buffer.from(`${row.cursorTime}|${row.uuid}`).toString('base64url');
 
-const decodeCursor = (cursor: string): { createdAt: Date; uuid: string } => {
-    const [time = '', uuid] = Buffer.from(cursor, 'base64url')
+const decodeCursor = (cursor: string): { createdAt: string; uuid: string } => {
+    const [createdAt = '', uuid = ''] = Buffer.from(cursor, 'base64url')
         .toString('utf8')
         .split('|');
-    const createdAt = new Date(time);
-    if (!uuid || Number.isNaN(createdAt.getTime())) {
+    if (!UUID.test(uuid) || !CURSOR_TIME.test(createdAt)) {
         throw new BadRequestException('Invalid cursor');
     }
     return { createdAt, uuid };
@@ -102,9 +104,10 @@ export class SystemAuditLogService {
         key: string,
         from: unknown,
         to: unknown,
+        manager: EntityManager = this.systemEventRepository.manager,
     ): Promise<void> {
-        await this.systemEventRepository.save(
-            this.systemEventRepository.create({
+        await manager.save(
+            manager.create(SystemEventEntity, {
                 type: SystemEventType.SETTING_CHANGED,
                 details: { key, from, to },
                 actor,
@@ -151,7 +154,8 @@ export class SystemAuditLogService {
             const time = bind(cursor.createdAt);
             const uuid = bind(cursor.uuid);
             conditions.push(
-                (t) => `(${t}."createdAt", ${t}.uuid) < (${time}, ${uuid})`,
+                (t) =>
+                    `(${t}."createdAt", ${t}.uuid) < (${time}::timestamptz, ${uuid}::uuid)`,
             );
         }
         if (query.actorUuid) {
@@ -174,12 +178,14 @@ export class SystemAuditLogService {
         if (query.search) {
             const pattern = bind(`%${query.search}%`);
             outer.push(
-                `(stream."targetName" ILIKE ${pattern} OR m.name ILIKE ${pattern} OR p.name ILIKE ${pattern})`,
+                `(stream."targetName" ILIKE ${pattern} OR m.name ILIKE ${pattern} OR p.name ILIKE ${pattern}
+                  OR EXISTS (SELECT 1 FROM project dp
+                             WHERE dp.uuid::text = stream.details->>'projectUuid' AND dp.name ILIKE ${pattern}))`,
             );
         }
 
         const rows: StreamRow[] = await this.dataSource.query(
-            `SELECT stream.*, u.name AS "actorName", t.name AS "actionName",
+            `SELECT stream.*, to_char(stream."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorTime", u.name AS "actorName", t.name AS "actionName",
                     m.name AS "missionName", p.uuid AS "projectUuid", p.name AS "projectName"
              FROM (${stream}) AS stream
              LEFT JOIN "user" u ON u.uuid = stream."actorUuid"
@@ -267,8 +273,6 @@ export class SystemAuditLogService {
         return new Map(named.map(({ uuid, name }) => [uuid, name]));
     }
 }
-
-const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 /** `userUuid`, `userUuids` and `projectUuid` as the access-group events write them */
 const referencedUuids = (details: Record<string, unknown> | null): string[] => {

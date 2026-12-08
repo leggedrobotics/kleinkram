@@ -13,9 +13,7 @@
                     :model-value="settings?.foxglovePreviewEnabled ?? true"
                     label="Foxglove preview"
                     name="foxglovePreviewEnabled"
-                    :class="{
-                        'system-panel--disabled': !settings || isPending,
-                    }"
+                    :disable="!settings || isPending"
                     @update:model-value="setFoxglovePreview"
                 >
                     Preview tab in missions. Projects can also turn it off.
@@ -73,7 +71,6 @@
                     :rows="config.domains"
                     :columns="domainColumns"
                     row-key="domain"
-                    hide-pagination
                     no-data-label="No domains are listed"
                 >
                     <template #body-cell-groups="props">
@@ -107,7 +104,6 @@
                     :rows="config.groups"
                     :columns="groupColumns"
                     row-key="uuid"
-                    hide-pagination
                     no-data-label="No groups are listed"
                 >
                     <template #body-cell-name="props">
@@ -126,7 +122,8 @@
                     :model-value="config.allowExternalUsers"
                     label="External users"
                     name="allowExternalUsers"
-                    class="q-mt-md system-panel--readonly"
+                    disable
+                    class="q-mt-md"
                 >
                     {{
                         config.allowExternalUsers
@@ -294,16 +291,6 @@ async function copyJson(): Promise<void> {
 
 .system-panel__hint {
     margin: 2px 0 8px;
-}
-
-.system-panel--disabled {
-    opacity: 0.6;
-    pointer-events: none;
-}
-
-/* shows the value from the file; the toggle cannot be changed here */
-.system-panel--readonly :deep(.q-toggle) {
-    pointer-events: none;
 }
 
 .config-path {

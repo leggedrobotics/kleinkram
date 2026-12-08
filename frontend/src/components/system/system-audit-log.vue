@@ -90,7 +90,25 @@
             />
         </div>
 
+        <div
+            v-if="isError && rows.length === 0"
+            class="audit-log__error column items-center"
+        >
+            <div>
+                Could not load the audit log: {{ getErrorMessage(error) }}
+            </div>
+            <q-btn
+                flat
+                no-caps
+                class="button-border"
+                icon="sym_o_refresh"
+                label="Retry"
+                :loading="isFetching"
+                @click="retry"
+            />
+        </div>
         <app-table
+            v-else
             table-id="system-audit-log"
             flat
             bordered
@@ -217,6 +235,7 @@ import {
     EVENT_TYPES,
 } from 'components/system/audit-log-description';
 import { exportFile, type QTableColumn, useQuasar } from 'quasar';
+import { getErrorMessage } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
 import { getSystemAuditLog } from 'src/services/queries/system';
 import { searchUsers } from 'src/services/queries/user';
@@ -308,11 +327,14 @@ const hasFilters = computed(
 
 const {
     data,
+    error,
+    isError,
     isPending,
     isFetching,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
+    refetch,
 } = useInfiniteQuery({
     queryKey: computed(() => ['systemAuditLog', filters.value]),
     queryFn: ({ pageParam }) =>
@@ -328,7 +350,8 @@ const {
 
 /** Entries the live poll found after the first page was loaded */
 const fresh = ref<SystemAuditLogEntryDto[]>([]);
-watch(data, () => {
+const filterKey = computed(() => JSON.stringify(filters.value));
+watch(filterKey, () => {
     fresh.value = [];
 });
 
@@ -354,15 +377,31 @@ const isPolling = computed(
 
 async function poll(): Promise<void> {
     const newest = rows.value[0];
-    if (newest === undefined) return;
-    const { data: newer } = await getSystemAuditLog({
-        ...filters.value,
-        take: PAGE_SIZE,
-        newerThan: new Date(newest.createdAt),
-    });
+    if (newest === undefined) {
+        if (!isFetching.value) await refetch();
+        return;
+    }
+    const key = filterKey.value;
+    const query = { ...filters.value, newerThan: new Date(newest.createdAt) };
+    const newer: SystemAuditLogEntryDto[] = [];
+    let cursor: string | undefined;
+    do {
+        const page = await getSystemAuditLog({
+            ...query,
+            take: PAGE_SIZE,
+            cursor,
+        });
+        newer.push(...page.data);
+        cursor = page.nextCursor ?? undefined;
+    } while (cursor !== undefined && filterKey.value === key);
+    if (filterKey.value !== key) return;
     const known = new Set(rows.value.map((entry) => entry.uuid));
     const added = newer.filter((entry) => !known.has(entry.uuid));
     if (added.length > 0) fresh.value = [...added, ...fresh.value];
+}
+
+async function retry(): Promise<void> {
+    await refetch();
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -446,7 +485,11 @@ const columns = computed<QTableColumn<SystemAuditLogEntryDto>[]>(() => [
           ]),
 ]);
 
-const csvCell = (value: string): string => `"${value.replaceAll('"', '""')}"`;
+/** Quoted, and with a leading `'` where a spreadsheet would read a formula */
+const csvCell = (value: string): string => {
+    const text = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+    return `"${text.replaceAll('"', '""')}"`;
+};
 
 function exportCsv(): void {
     const header = [
@@ -493,6 +536,14 @@ function exportCsv(): void {
 .audit-log__filters {
     gap: 8px;
     margin-bottom: 12px;
+}
+
+.audit-log__error {
+    gap: 12px;
+    padding: 32px 16px;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    text-align: center;
 }
 
 .audit-log__search {

@@ -181,6 +181,34 @@ describe('System Audit Log', () => {
         expect(new Set(names).size).toBe(5);
     });
 
+    test('should page through entries that differ only in microseconds without skipping one', async () => {
+        const user = await admin();
+        for (let index = 0; index < 4; index++) {
+            await saveFileEvent(user, `${String(index)}.bag`, new Date());
+        }
+        await database.query(
+            `UPDATE file_event
+             SET "createdAt" = '2026-01-01T00:00:00.000000Z'::timestamptz
+                 + make_interval(secs => (row_number * 0.000001)::double precision)
+             FROM (SELECT uuid, row_number() OVER (ORDER BY uuid) AS row_number FROM file_event) AS ranked
+             WHERE ranked.uuid = file_event.uuid`,
+        );
+
+        const names: string[] = [];
+        let cursor = '';
+        do {
+            const page = await readAuditLog(user, {
+                take: '1',
+                ...(cursor ? { cursor } : {}),
+            });
+            names.push(...page.data.map((entry) => entry.target.name));
+            cursor = page.nextCursor ?? '';
+        } while (cursor);
+
+        expect(names).toHaveLength(4);
+        expect(new Set(names).size).toBe(4);
+    });
+
     test('should return only entries newer than `newerThan`', async () => {
         const user = await admin();
         const now = Date.now();
