@@ -2,7 +2,7 @@ import { UserDto } from '@api-dto/user/user.dto';
 import { FileOrigin, FileState, FileType } from '@kleinkram/shared';
 import { IsStrictBoolean } from '@kleinkram/validation';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Expose, Type } from 'class-transformer';
+import { Expose, Transform, Type } from 'class-transformer';
 import {
     IsBoolean,
     IsDate,
@@ -109,6 +109,24 @@ export class FileVersionDto {
     @Type(() => UserDto)
     @Expose()
     author?: UserDto | null;
+
+    @ApiProperty({
+        description:
+            'The content is still being copied from another file. Such a version is ended by deleting the file, not by canceling an upload.',
+    })
+    @IsBoolean()
+    @Expose()
+    // a DTO that is serialized again keeps the value it was built with
+    @Transform(
+        ({
+            value,
+            obj,
+        }: {
+            value?: boolean;
+            obj: { copySourceVersionUuid?: string | null };
+        }) => value ?? obj.copySourceVersionUuid != null,
+    )
+    copying!: boolean;
 
     @ApiProperty({ description: 'Excluded from the automatic deletion' })
     @IsBoolean()

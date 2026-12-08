@@ -240,6 +240,13 @@
                                     <q-item-section>Move</q-item-section>
                                 </q-item>
                             </MoveFileDialogOpener>
+                            <CancelUploadDialogOpener :file="props.row">
+                                <q-item v-ripple clickable>
+                                    <q-item-section
+                                        >Cancel upload</q-item-section
+                                    >
+                                </q-item>
+                            </CancelUploadDialogOpener>
                             <DeleteFileDialogOpener
                                 v-if="props.row"
                                 :file="props.row"
@@ -346,6 +353,15 @@
                                                 </q-item-section>
                                             </q-item>
                                         </MoveFileDialogOpener>
+                                        <CancelUploadDialogOpener
+                                            :file="props.row"
+                                        >
+                                            <q-item v-ripple clickable>
+                                                <q-item-section>
+                                                    Cancel upload
+                                                </q-item-section>
+                                            </q-item>
+                                        </CancelUploadDialogOpener>
                                         <DeleteFileDialogOpener
                                             :file="props.row"
                                         >
@@ -406,6 +422,7 @@ import {
     useQuery,
     UseQueryReturnType,
 } from '@tanstack/vue-query';
+import CancelUploadDialogOpener from 'components/button-wrapper/cancel-upload-dialog-opener.vue';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';

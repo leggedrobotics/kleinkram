@@ -100,6 +100,16 @@
                                     </q-item-section>
                                     <q-item-section>Copy UUID</q-item-section>
                                 </q-item>
+                                <CancelUploadDialogOpener :file="file">
+                                    <q-item v-ripple clickable>
+                                        <q-item-section avatar>
+                                            <q-icon name="sym_o_cancel" />
+                                        </q-item-section>
+                                        <q-item-section>
+                                            Cancel upload
+                                        </q-item-section>
+                                    </q-item>
+                                </CancelUploadDialogOpener>
                                 <DeleteFileDialogOpener
                                     v-if="file"
                                     :file="file"
@@ -240,6 +250,7 @@
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { FileState, FileType } from '@kleinkram/shared';
+import CancelUploadDialogOpener from 'components/button-wrapper/cancel-upload-dialog-opener.vue';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import EditFileButton from 'components/buttons/edit-file-button.vue';
