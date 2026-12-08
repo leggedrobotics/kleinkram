@@ -77,6 +77,15 @@ const TARGET_KIND: Record<AuditArea, SystemAuditLogTargetDto['kind']> = {
     [AuditArea.SYSTEM]: 'instance',
 };
 
+/**
+ * `cursorTime` (`YYYY-MM-DDTHH:MM:SS.ffffffZ`) as a number, which stays exact
+ * in a double until the year 2255. A number keeps the frontend from reading it
+ * as a date, which would drop the microseconds again.
+ */
+const microsecondsSinceEpoch = (cursorTime: string): number =>
+    Date.parse(`${cursorTime.slice(0, 19)}Z`) * 1000 +
+    Number(cursorTime.slice(20, 26));
+
 /** `createdAt|uuid` of the last row of a page, base64url encoded */
 const encodeCursor = (row: StreamRow): string =>
     Buffer.from(`${row.cursorTime}|${row.uuid}`).toString('base64url');
@@ -218,7 +227,7 @@ export class SystemAuditLogService {
             area: row.area,
             type: row.type,
             createdAt: new Date(row.createdAt),
-            sortKey: row.cursorTime,
+            sortKey: microsecondsSinceEpoch(row.cursorTime),
             actor: row.actorUuid
                 ? { uuid: row.actorUuid, name: row.actorName ?? 'Deleted user' }
                 : null,

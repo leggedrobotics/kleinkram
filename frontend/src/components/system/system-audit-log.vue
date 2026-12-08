@@ -359,7 +359,7 @@ watch(filterKey, () => {
 const newestFirst = (
     a: SystemAuditLogEntryDto,
     b: SystemAuditLogEntryDto,
-): number => b.sortKey.localeCompare(a.sortKey) || b.uuid.localeCompare(a.uuid);
+): number => b.sortKey - a.sortKey || b.uuid.localeCompare(a.uuid);
 
 const rows = computed<SystemAuditLogEntryDto[]>(() => {
     const loaded = data.value?.pages.flatMap((page) => page.data) ?? [];

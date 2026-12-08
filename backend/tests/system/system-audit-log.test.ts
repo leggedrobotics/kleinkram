@@ -9,7 +9,7 @@ interface Entry {
     uuid: string;
     area: AuditArea;
     type: string;
-    sortKey: string;
+    sortKey: number;
     createdAt: string;
     actor: { uuid: string | null; name: string } | null;
     target: { kind: string; uuid: string | null; name: string };
@@ -226,11 +226,8 @@ describe('System Audit Log', () => {
         const { data } = await readAuditLog(user);
         const keys = data.map((entry) => entry.sortKey);
 
-        expect(keys).toEqual([
-            '2026-01-01T00:00:00.000003Z',
-            '2026-01-01T00:00:00.000002Z',
-            '2026-01-01T00:00:00.000001Z',
-        ]);
+        const start = Date.parse('2026-01-01T00:00:00Z') * 1000;
+        expect(keys).toEqual([start + 3, start + 2, start + 1]);
     });
 
     test('should return only entries newer than `newerThan`', async () => {
