@@ -1,19 +1,28 @@
 import { ActionEntity, environment } from '@kleinkram/backend-common';
 import { ActionDiagnosticEntity } from '@kleinkram/backend-common/entities/action/action-diagnostic.entity';
 import {
+    IStorageBucket,
+    StorageCredentials,
+} from '@kleinkram/backend-common/modules/storage/types';
+import {
     ACTION_DIAGNOSTIC_LIMIT,
     ActionSeverity,
     ArtifactState,
     DiagnosticSeverity,
     severitiesBelow,
 } from '@kleinkram/shared';
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { sanitizeStateComment } from '../../file-processor/helper/state-comment';
 import logger from '../../logger';
 import { tracing } from '../../tracing';
-import { ContainerLimits, DockerDaemon } from './docker-daemon.service';
+import { artifactObjectName } from '../helper/artifact-uploader-environment';
+import {
+    ContainerLimits,
+    defaultContainerLimitations,
+    DockerDaemon,
+} from './docker-daemon.service';
 
 /**
  * Service for handling artifact uploads after action completion.
@@ -27,6 +36,8 @@ export class ArtifactService {
         @InjectRepository(ActionDiagnosticEntity)
         private diagnosticRepository: Repository<ActionDiagnosticEntity>,
         private readonly dockerDaemon: DockerDaemon,
+        @Inject('ArtifactStorageBucket')
+        private readonly artifactStorage: IStorageBucket,
     ) {}
 
     /**
@@ -53,6 +64,34 @@ export class ArtifactService {
             { artifacts: ArtifactState.UPLOADING },
         );
 
+        const filename = artifactObjectName(actionUuid);
+
+        // The uploader only gets credentials that can write its own archive.
+        let credentials: StorageCredentials;
+        try {
+            credentials =
+                await this.artifactStorage.generateTemporaryCredential(
+                    filename,
+                );
+        } catch (error: unknown) {
+            logger.error(
+                `Could not get storage credentials for the artifact upload of action ${actionUuid}: ${String(error)}`,
+            );
+            await this.dockerDaemon.removeArtifactVolume(runnerId, actionUuid);
+            await this.markUploadFailed(
+                actionUuid,
+                'Artifact upload failed: no storage credentials',
+            );
+            return {
+                artifactPath: '',
+                containerLimits: defaultContainerLimitations,
+                volumeName: DockerDaemon.getArtifactVolumeName(
+                    runnerId,
+                    actionUuid,
+                ),
+            };
+        }
+
         const {
             container: artifactUploadContainer,
             artifactMetadata,
@@ -62,6 +101,7 @@ export class ArtifactService {
         } = await this.dockerDaemon.launchArtifactUploadContainer(
             actionUuid,
             runnerId,
+            credentials,
         );
 
         const { StatusCode: exitCode } =
@@ -79,26 +119,19 @@ export class ArtifactService {
             logger.error(
                 `Artifact upload failed for action ${actionUuid} (uploader exit code ${String(exitCode)})`,
             );
-            await this.actionRepository.update(
-                { uuid: actionUuid },
-                { artifacts: ArtifactState.ERROR },
-            );
-            // Reporting is best effort: a failed write here must not turn a
-            // finished run into a system failure in the action manager.
-            await this.reportUploadFailure(
+            // A Python traceback ends with the exception, which names the cause.
+            const lastLine = uploaderStderr.trim().split(/\r?\n/).pop() ?? '';
+            const detail = sanitizeStateComment(lastLine);
+            await this.markUploadFailed(
                 actionUuid,
-                exitCode,
-                uploaderStderr,
-            ).catch((error: unknown) => {
-                logger.error(
-                    `Failed to record the artifact upload failure for action ${actionUuid}: ${String(error)}`,
-                );
-            });
+                detail
+                    ? `Artifact upload failed: ${detail}`
+                    : `Artifact upload failed (uploader exit code ${String(exitCode)})`,
+            );
             return { artifactPath: '', containerLimits, volumeName };
         }
 
         const bucketName = environment.S3_ARTIFACTS_BUCKET_NAME;
-        const filename = `${actionUuid}.tar.gz`;
         const artifactPath = `/${bucketName}/${filename}`;
 
         const expirationDate = new Date();
@@ -129,24 +162,35 @@ export class ArtifactService {
         };
     }
 
+    private async markUploadFailed(
+        actionUuid: string,
+        message: string,
+    ): Promise<void> {
+        await this.actionRepository.update(
+            { uuid: actionUuid },
+            { artifacts: ArtifactState.ERROR },
+        );
+        // Reporting is best effort: a failed write here must not turn a
+        // finished run into a system failure in the action manager.
+        await this.reportUploadFailure(actionUuid, message).catch(
+            (error: unknown) => {
+                logger.error(
+                    `Failed to record the artifact upload failure for action ${actionUuid}: ${String(error)}`,
+                );
+            },
+        );
+    }
+
     /**
-     * Records a failed upload as a warning on the action, with the uploader's
-     * last error line, so that the cause shows up in the action's diagnostics
-     * instead of only in the queue consumer's debug log.
+     * Records a failed upload as a warning on the action, so that the cause
+     * shows up in the action's diagnostics instead of only in the queue
+     * consumer's debug log.
      */
     private async reportUploadFailure(
         actionUuid: string,
-        exitCode: number,
-        uploaderStderr: string,
+        failure: string,
     ): Promise<void> {
-        // A Python traceback ends with the exception, which names the cause.
-        const lastLine = uploaderStderr.trim().split(/\r?\n/).pop() ?? '';
-        const detail = sanitizeStateComment(lastLine);
-        const message = sanitizeStateComment(
-            detail
-                ? `Artifact upload failed: ${detail}`
-                : `Artifact upload failed (uploader exit code ${String(exitCode)})`,
-        );
+        const message = sanitizeStateComment(failure);
 
         // Same limit as ActionDiagnosticService.record.
         const action = await this.actionRepository.findOne({
