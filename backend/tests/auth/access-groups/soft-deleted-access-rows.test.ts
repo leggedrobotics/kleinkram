@@ -3,7 +3,6 @@ import {
     GroupMembershipEntity,
     MissionAccessEntity,
     MissionAccessViewEntity,
-    MissionEntity,
     ProjectAccessEntity,
     ProjectAccessViewEntity,
     UserEntity,
@@ -239,7 +238,7 @@ describe('Soft-Deleted Access Rows', () => {
         );
         await database.getRepository(MissionAccessEntity).insert({
             accessGroup: { uuid: groupUuid },
-            mission: { uuid: missionUuid } as MissionEntity,
+            mission: { uuid: missionUuid },
             rights: AccessGroupRights.WRITE,
         });
         expect(await projectRights(projectUuid, member.uuid)).toBe(

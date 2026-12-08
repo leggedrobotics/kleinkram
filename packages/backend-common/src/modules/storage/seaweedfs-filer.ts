@@ -19,6 +19,16 @@ export const filerEndpoint = (): string => {
 };
 
 /**
+ * The gRPC address of the filer: SeaweedFS listens for gRPC on its HTTP port
+ * plus 10000 unless told otherwise.
+ */
+export const filerGrpcAddress = (): string => {
+    const url = new URL(filerEndpoint());
+    const httpPort = Number(url.port || FILER_PORT);
+    return `${url.hostname}:${(httpPort + 10_000).toString()}`;
+};
+
+/**
  * Renames an object through the SeaweedFS filer, for which a bucket is a
  * directory. Unlike an S3 copy this is a single metadata operation, whatever
  * the size of the object.

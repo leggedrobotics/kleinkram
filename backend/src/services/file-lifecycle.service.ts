@@ -75,12 +75,15 @@ import {
     HttpStatus,
     Inject,
     Injectable,
+    Logger,
     NotFoundException,
     OnModuleInit,
     UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import Queue from 'bull';
+import { Counter } from 'prom-client';
 import {
     DataSource,
     EntityManager,
@@ -153,6 +156,8 @@ export class FileLifecycleService implements OnModuleInit {
         @InjectRepository(ActionTemplateEntity)
         private actionTemplateRepository: Repository<ActionTemplateEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
+        @InjectMetric('backend_storage_check_skipped_total')
+        private readonly storageCheckSkipped: Counter,
     ) {}
 
     onModuleInit(): void {
@@ -1044,6 +1049,26 @@ export class FileLifecycleService implements OnModuleInit {
         );
     }
 
+    /**
+     * Free space of the data storage, or undefined when SeaweedFS cannot tell.
+     * The upload check is advisory: SeaweedFS refuses writes itself once its
+     * disk is full, so without its figures the upload goes ahead.
+     */
+    private async freeStorageBytes(): Promise<number | undefined> {
+        try {
+            const metrics = await this.dataStorage.getSystemMetrics?.();
+            if (!metrics) return undefined;
+            return metrics.totalBytes - metrics.usedBytes;
+        } catch (error) {
+            this.storageCheckSkipped.inc();
+            Logger.warn(
+                `Skipping the storage check of an upload: ${String(error)}`,
+                'FileLifecycleService',
+            );
+            return undefined;
+        }
+    }
+
     async getTemporaryAccess(
         filenames: string[],
         missionUUID: string,
@@ -1069,13 +1094,12 @@ export class FileLifecycleService implements OnModuleInit {
             fileSizes.length > 0 &&
             this.dataStorage.getSystemMetrics
         ) {
-            const metrics = await this.dataStorage.getSystemMetrics();
-            const freeBytes = metrics.totalBytes - metrics.usedBytes;
+            const freeBytes = await this.freeStorageBytes();
             const totalRequestedSize = fileSizes.reduce(
                 (sum, size) => sum + size,
                 0,
             );
-            if (totalRequestedSize > freeBytes) {
+            if (freeBytes !== undefined && totalRequestedSize > freeBytes) {
                 throw new HttpException(
                     'Insufficient storage space on the server',
                     HttpStatus.INSUFFICIENT_STORAGE,
