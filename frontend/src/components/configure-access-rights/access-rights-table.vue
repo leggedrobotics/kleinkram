@@ -212,10 +212,16 @@ const isOwn = (group: AccessRightRow): boolean =>
 const isUser = (group: AccessRightRow): boolean =>
     group.type === AccessGroupType.PRIMARY;
 
-const rows = computed(() => [
-    ...properties.accessRights.filter((group) => isOwn(group)),
-    ...properties.accessRights.filter((group) => !isOwn(group)),
-]);
+/** 0: your own entry, 1: your groups, 2: everyone else */
+const ownRank = (group: AccessRightRow): number => {
+    if (!isOwn(group)) return 2;
+    return isUser(group) ? 0 : 1;
+};
+
+// sort is stable, so the server's name order holds within each rank
+const rows = computed(() =>
+    properties.accessRights.toSorted((a, b) => ownRank(a) - ownRank(b)),
+);
 
 const lastOwnerMessage =
     'Project must keep one group with Delete rights and no end date.';
