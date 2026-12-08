@@ -42,6 +42,20 @@
                     >
                         <template #append>
                             <q-btn
+                                v-if="action.upstreamActionUuid"
+                                flat
+                                round
+                                dense
+                                icon="sym_o_account_tree"
+                                color="grey-7"
+                                aria-label="Open upstream action"
+                                @click.stop="openUpstreamAction"
+                            >
+                                <q-tooltip
+                                    >Open the action it ran after</q-tooltip
+                                >
+                            </q-btn>
+                            <q-btn
                                 flat
                                 round
                                 dense
@@ -457,6 +471,9 @@ const triggerSourceLabel = computed(() => {
         case ActionTriggerSource.FILE_EVENT: {
             return 'File Event';
         }
+        case ActionTriggerSource.ACTION_COMPLETED: {
+            return 'Completion of Another Action';
+        }
         default: {
             return 'Trigger';
         }
@@ -549,6 +566,14 @@ const openArtifact = (): void => {
     if (props.action.artifactUrl) {
         window.open(props.action.artifactUrl, '_blank');
     }
+};
+
+const openUpstreamAction = async (): Promise<void> => {
+    if (!props.action.upstreamActionUuid) return;
+    await $router.push({
+        name: ROUTES.ANALYSIS_DETAILS.routeName,
+        params: { id: props.action.upstreamActionUuid },
+    });
 };
 
 const openMission = async (): Promise<void> => {

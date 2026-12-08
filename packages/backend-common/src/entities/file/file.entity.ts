@@ -25,6 +25,15 @@ import { FileVersionEntity } from './file-version.entity';
     where: '"deletedAt" IS NULL',
     unique: true,
 })
+// Latest file of a mission, for the recent projects
+// (`backend/src/services/recent-projects.ts`).
+@Index('IDX_file_entity_active_mission_updated', ['mission', 'updatedAt'], {
+    where: '"deletedAt" IS NULL',
+})
+// Files newest first, for the same.
+@Index('IDX_file_entity_active_updated', ['updatedAt', 'mission'], {
+    where: '"deletedAt" IS NULL',
+})
 @Entity()
 export class FileEntity extends BaseEntity {
     /**

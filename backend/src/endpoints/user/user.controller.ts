@@ -98,13 +98,18 @@ export class UserController {
 
     @Get('search')
     @LoggedIn()
+    @ApiOperation({
+        summary: 'Search users by name or full email address',
+        description:
+            'Admins find all users by name. Everyone else finds by name only the users they share a custom or affiliation group with or who are granted directly on a project they are on, and other users only by their full email address. Lookups by full email address are limited per user; past the limit the endpoint answers 429.',
+    })
     @OutputDto(UserSearchResultsDto)
     async search(
         @Query() query: PaginatedQueryDto,
         @AddUser() authHeader: AuthHeader,
     ): Promise<UserSearchResultsDto> {
         return this.userService.search(
-            authHeader.user.uuid,
+            authHeader.user,
             query.search ?? '',
             query.skip,
             query.take,

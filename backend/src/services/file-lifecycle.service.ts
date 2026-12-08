@@ -1196,7 +1196,10 @@ export class FileLifecycleService implements OnModuleInit {
                             version = file.activeVersion!;
                         }
 
-                        await this.auditService.log(
+                        // The file row of a new upload is not committed
+                        // yet, so the event has to be written in its savepoint.
+                        await this.auditService.logInTransaction(
+                            nestedManager,
                             FileEventType.UPLOAD_STARTED,
                             {
                                 fileUuid: file.uuid,
@@ -1299,14 +1302,22 @@ export class FileLifecycleService implements OnModuleInit {
         missionUUID: string,
         userUUID: string,
     ): Promise<void> {
-        const canCancelUpload = await this.canCancelUpload(
+        const canCancelUpload = await this.hasMissionRights(
             userUUID,
             missionUUID,
+            AccessGroupRights.CREATE,
         );
         if (!canCancelUpload) {
             logger.debug(`User ${userUUID} can't cancel upload`);
             return;
         }
+        // the right to upload covers one's own uploads; as with deleting a
+        // file, those of others need Delete rights
+        const canCancelOthers = await this.hasMissionRights(
+            userUUID,
+            missionUUID,
+            AccessGroupRights.DELETE,
+        );
 
         await Promise.all(
             uuids.map(async (uuid) => {
@@ -1318,6 +1329,18 @@ export class FileLifecycleService implements OnModuleInit {
                 const file = await findFileOfVersion(manager, versionUuid);
                 const version = file?.activeVersion;
                 if (!version || file.mission?.uuid !== missionUUID) return;
+
+                if (
+                    !canCancelOthers &&
+                    !(await manager.existsBy(FileVersionEntity, {
+                        uuid: version.uuid,
+                        author: { uuid: userUUID },
+                    }))
+                ) {
+                    throw new ForbiddenException(
+                        'Only the uploader or users with Delete rights can cancel this upload',
+                    );
+                }
 
                 // A copy in progress is not an upload. A canceled file can be
                 // reused by a new upload, which the copy would overwrite.
@@ -1343,9 +1366,10 @@ export class FileLifecycleService implements OnModuleInit {
         );
     }
 
-    private async canCancelUpload(
+    private async hasMissionRights(
         userUUID: string,
         missionUUID: string,
+        rights: AccessGroupRights,
     ): Promise<boolean> {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: userUUID },
@@ -1373,7 +1397,7 @@ export class FileLifecycleService implements OnModuleInit {
                 where: {
                     projectUuid: mission.project.uuid,
                     userUuid: userUUID,
-                    rights: MoreThanOrEqual(AccessGroupRights.WRITE),
+                    rights: MoreThanOrEqual(rights),
                 },
             },
         );
@@ -1384,7 +1408,7 @@ export class FileLifecycleService implements OnModuleInit {
             where: {
                 missionUuid: missionUUID,
                 userUuid: userUUID,
-                rights: MoreThanOrEqual(AccessGroupRights.WRITE),
+                rights: MoreThanOrEqual(rights),
             },
         });
     }

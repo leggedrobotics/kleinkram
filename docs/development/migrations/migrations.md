@@ -152,7 +152,7 @@ rejects clients older than 0.67.0.
 `IDX_6d71c0142267fbeaba6cae0e5d` on `mission."projectUuid"`. Despite its name and commit message ("add back missing
 indexes"), that migration was generated from entities that did not declare these indexes, so its `up` drops them.
 Without the index, the file count and size of every mission in the mission list scanned all of `file_entity`.
-`FileEntity` now declares the index, so generated migrations keep it.
+`FileEntity` now declares the index, so generated migrations keep it. The index on `mission."projectUuid"` comes back with `1796800000000` (see below).
 
 Every Kleinkram instance that ran `1767946605375` lacks the index and gets it from this migration. It uses
 `CREATE INDEX IF NOT EXISTS` only because the index was created by hand (`CONCURRENTLY`) on the RSL instance
@@ -172,9 +172,144 @@ drop takes an `ACCESS EXCLUSIVE` lock on the view that is held until the migrati
 for running queries that read the view (every mission permission check and listing does), and new ones wait behind
 it. Run it when no long listing query is running; on an idle instance the lock is held for milliseconds.
 
-### Canceled Action State (`1796800000000`)
+### Recent Projects and Permission Indexes (`1796800000000`)
 
-`1796800000000-rename-cancelled-action-state.ts` renames the value `CANCELLED` to `CANCELED` in `action_state_enum`
+`1796800000000-add-recent-projects-and-permission-indexes.ts` adds five indexes for the recent projects on the dashboard
+(`GET /projects/recent`) and for the permission checks (`GET /users/me/permissions` and every lookup in
+`project_access_view_entity`):
+
+| Index                                    | Columns                                                       |
+| ---------------------------------------- | ------------------------------------------------------------- |
+| `IDX_file_entity_active_mission_updated` | `file_entity ("missionUuid", "updatedAt")`, files not deleted |
+| `IDX_file_entity_active_updated`         | `file_entity ("updatedAt", "missionUuid")`, files not deleted |
+| `IDX_6d71c0142267fbeaba6cae0e5d`         | `mission ("projectUuid")`                                     |
+| `IDX_group_membership_user`              | `group_membership ("userUuid")`                               |
+| `IDX_access_group_type`                  | `access_group ("type")`                                       |
+
+`IDX_6d71c0142267fbeaba6cae0e5d` is the index on `mission."projectUuid"` that `1767946605375-recreate-indexes.ts`
+dropped (see above), under its old name.
+
+Each plain `CREATE INDEX` blocks writes to its table while it builds. On a copy of the RSL instance (28,000 files,
+1,400 missions) each took less than 20 ms, and the two `file_entity` indexes are about 1 MB each. Because
+`file_entity."updatedAt"` is now indexed, updates of a file row can no longer be HOT updates; every index on
+`file_entity` is written on each update.
+
+### Action Trigger Scope (`1796900000000`)
+
+`1796900000000-action-trigger-one-scope.ts` adds `CHK_action_trigger_one_scope`
+(`num_nonnulls("missionUuid", "projectUuid") = 1`): every row of `action_trigger` belongs to exactly one mission or one
+project ([#2737](https://github.com/leggedrobotics/kleinkram/issues/2737)). Mission triggers are created through the API
+with only `missionUuid`; the automatic MCAP recovery trigger of a project has only `projectUuid`. A row with neither has
+no scope that dispatch or the access guards can resolve, and a row with both is ambiguous.
+
+On the RSL instance every row already follows the rule. If an instance has rows that break it (soft-deleted rows
+included), the migration changes nothing and fails with a message that lists each offending trigger UUID and which
+columns are set. Set exactly one of the two columns on each of them, or delete them, then run the migrations again.
+
+The migration locks `action_trigger` (`ACCESS EXCLUSIVE`) and scans it twice, once for the check and once to validate
+the constraint. Reads and writes of triggers wait until the migration transaction commits; the table holds one row per
+trigger, so this takes milliseconds even on a large instance. `down` drops the constraint.
+
+### Partial Unique Access Constraints (`1797000000000`)
+
+`1797000000000-partial-unique-access-constraints.ts` turns three unique constraints into unique indexes that ignore
+soft-deleted rows (`WHERE "deletedAt" IS NULL`), as `unique_access_group_name` already does
+([#2735](https://github.com/leggedrobotics/kleinkram/issues/2735)):
+
+| Table              | Index                                     | Columns                              |
+| ------------------ | ----------------------------------------- | ------------------------------------ |
+| `group_membership` | `no_duplicated_user_in_access_group`      | `("accessGroupUuid", "userUuid")`    |
+| `project_access`   | `no_duplicated_access_groups_per_project` | `("accessGroupUuid", "projectUuid")` |
+| `mission_access`   | `no_duplicated_access_groups_per_mission` | `("accessGroupUuid", "missionUuid")` |
+
+The backend checks for an existing membership or grant through TypeORM, which skips soft-deleted rows. With the full
+constraint, a soft-deleted row passed that check and then made the insert fail, so the user or project could not be
+added again. Soft-deleted rows are kept; the partial index ignores them.
+
+`up` drops each name both as a constraint and as an index (`IF EXISTS`) and creates the partial index, so it ends in
+the same state on every instance, including one where the index was already made partial by hand. Each index is
+rebuilt under an `ACCESS EXCLUSIVE` lock on its table, which blocks permission checks until the migration transaction
+commits. The three tables hold one row per membership or grant, so the rebuild takes milliseconds even on a large
+instance.
+
+`down` restores the full constraints. They would fail on a soft-deleted row that shares its key with another row, so
+`down` hard-deletes those rows first, keeping the live row, or else the most recently deleted one.
+
+::: warning Deploy the backend first
+This migration breaks the project access upsert of older backends: their `ON CONFLICT ("projectUuid",
+"accessGroupUuid")` names no index predicate, so Postgres finds no matching conflict target once the index is partial,
+and `POST /projects/:uuid/access` fails with a 500. The backend that ships with this migration passes
+`WHERE "deletedAt" IS NULL`, which matches both the old full constraint and the new partial index. Deploy that backend
+first, then run the migration, unlike the usual order in the release checklist below.
+:::
+
+### Access Views Ignore Soft-Deleted Rows (`1797100000000`)
+
+`1797100000000-access-views-ignore-soft-deleted.ts` recreates `project_access_view_entity` and
+`mission_access_view_entity` so that they skip soft-deleted rows of `project_access`, `mission_access`,
+`group_membership` and `access_group`. The views are raw SQL and get no soft-delete filter from TypeORM, so they counted
+those rows: a soft-deleted membership still gave its group's rights, and since `1797000000000` a soft-deleted grant kept
+its rights next to a lower grant added later, because the views take `MAX(rights)`. On an instance with soft-deleted
+memberships or grants (the RSL instance has 3 soft-deleted memberships), the affected users lose those rights when the
+migration runs.
+
+Like `1796700000000`, it drops and recreates the views (`DROP VIEW IF EXISTS`), copies no data, and takes an
+`ACCESS EXCLUSIVE` lock on each view until the migration transaction commits; on an idle instance that lasts
+milliseconds. It works with the 0.68.0 backend.
+
+### Access Group Deletion (`1797200000000`)
+
+`1797200000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
+when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/issues/2736)):
+
+| Table                              | Before      | After                                  |
+| ---------------------------------- | ----------- | -------------------------------------- |
+| `project_access`, `mission_access` | `NO ACTION` | `RESTRICT`                             |
+| `group_membership`                 | `CASCADE`   | `CASCADE` (unchanged)                  |
+| `access_group_event`               | `CASCADE`   | no foreign key, new column `groupName` |
+
+It also adds the event type `DELETE_GROUP`.
+
+- `groupName` is backfilled from `access_group`, including soft-deleted groups. Events whose group no longer exists
+  (possible only where the foreign key was dropped by hand) get the group's UUID as name. Events of groups deleted
+  before this migration were removed by the old `CASCADE` and cannot be recovered.
+- `groupName` stays nullable. A backend that does not know the column yet keeps writing events, without a name, when
+  the migration runs before the new backend is deployed. The new backend always sets it.
+- The old backend keeps working against the migrated schema: it deletes a group's grants before the group, as the
+  `RESTRICT` constraints require.
+- Every step uses `IF EXISTS`/`IF NOT EXISTS` or fixed constraint names, so it ends in the same state on an instance
+  where a step was done by hand.
+- `down` restores the old constraints. It has to delete the events of groups that no longer exist and all
+  `DELETE_GROUP` events, since the cascading foreign key cannot point to them.
+
+Cost: the backfill rewrites every row of `access_group_event` (about 0.5 s per 100,000 events on a laptop) and runs
+first, while it locks only that table. Then the constraint changes take `ACCESS EXCLUSIVE` locks on
+`project_access` and `mission_access`, held until the migration transaction commits. Adding the two
+foreign keys scans both grant tables once. Permission checks wait for that time, which on most instances is well
+below a second. The value added with `ALTER TYPE ... ADD VALUE` is not used before the transaction commits.
+
+The `RESTRICT` check on a group delete looks up the group's grants, soft-deleted ones included, so it cannot use the
+partial unique indexes from `1797000000000` and scans `project_access` and `mission_access`. Both hold one row per
+grant, and groups are deleted rarely.
+
+### Action Completed Trigger (`1797300000000`)
+
+`1797300000000-action-completed-trigger.ts` adds the trigger type and action trigger source `ACTION_COMPLETED`
+([#2074](https://github.com/leggedrobotics/kleinkram/issues/2074)), and two columns on `action`: `upstreamActionUuid`
+(foreign key to `action`, `ON DELETE SET NULL`, with the partial index `IDX_action_upstream_action`) and
+`pipelineDepth` (`integer`, default `0`).
+
+- Adding the columns takes an `ACCESS EXCLUSIVE` lock on `action` until the migration commits. The foreign key and the
+  index each scan `action` once under that lock, so no action can be read, submitted or change state during those two
+  scans, which grow with the number of actions.
+- Every step uses `IF NOT EXISTS` or a fixed constraint name.
+- The old backend keeps working against the migrated schema.
+- `down` deletes all `ACTION_COMPLETED` triggers and sets the trigger source of the actions they started to `MANUAL`,
+  since Postgres cannot drop an enum value.
+
+### Canceled Action State (`1797400000000`)
+
+`1797400000000-rename-cancelled-action-state.ts` renames the value `CANCELLED` to `CANCELED` in `action_state_enum`
 and `action_state_transition_state_enum` with `ALTER TYPE ... RENAME VALUE`, and rewrites the cause code
 `CANCELLED_BY_USER` to `CANCELED_BY_USER` in `action.state_cause_code` and `action_state_transition."causeCode"`. `down`
 does the reverse.

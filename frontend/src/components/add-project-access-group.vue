@@ -8,7 +8,6 @@
             <div v-if="index > 0" class="row-grid__separator" />
             <div class="row-grid__name">
                 <div class="row-grid__label">{{ project.name }}</div>
-                <div class="row-grid__type">Project</div>
             </div>
 
             <div class="row-grid__setting">
@@ -27,7 +26,60 @@
                         (right: AccessGroupRights) =>
                             onUpdateRights(project, right)
                     "
-                />
+                >
+                    <template #selected>
+                        <span class="row-grid__selected">
+                            {{ getAccessRightDescription(project.rights) }}
+                            <span
+                                v-if="project.expirationDate"
+                                class="row-grid__until"
+                            >
+                                · until {{ formatDay(project.expirationDate) }}
+                            </span>
+                        </span>
+                    </template>
+                    <template #before-options>
+                        <q-item-label header class="row-grid__menu-header">
+                            Rights
+                        </q-item-label>
+                    </template>
+                    <template #after-options>
+                        <q-separator />
+                        <q-item-label header class="row-grid__menu-header">
+                            Access until
+                        </q-item-label>
+                        <q-item
+                            v-close-popup
+                            clickable
+                            :active="!project.expirationDate"
+                            active-class="row-grid__menu-active"
+                            @click="() => (project.expirationDate = null)"
+                        >
+                            <q-item-section>Never</q-item-section>
+                        </q-item>
+                        <q-item
+                            v-close-popup
+                            clickable
+                            :active="!!project.expirationDate"
+                            active-class="row-grid__menu-active"
+                            @click="() => pickEnd(project)"
+                        >
+                            <q-item-section>
+                                {{
+                                    project.expirationDate
+                                        ? formatDay(project.expirationDate)
+                                        : 'Pick a date'
+                                }}
+                            </q-item-section>
+                            <q-item-section side>
+                                <q-icon
+                                    name="sym_o_edit_calendar"
+                                    size="18px"
+                                />
+                            </q-item-section>
+                        </q-item>
+                    </template>
+                </q-select>
             </div>
 
             <div class="row-grid__action">
@@ -126,9 +178,11 @@ import {
     MAX_ACCESS_GROUP_BATCH_SIZE,
 } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify } from 'quasar';
+import { Notify, useQuasar } from 'quasar';
+import ExpirationDateDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import { accessGroupRightsList } from 'src/enums/access-group-rights-list';
 import { useFilteredProjects } from 'src/hooks/query-hooks';
+import { formatDate } from 'src/services/date-formating';
 import { getAccessRightDescription } from 'src/services/generic';
 import { addAccessGroupToProjects } from 'src/services/mutations/access';
 import { computed, ref, Ref, watch } from 'vue';
@@ -138,11 +192,14 @@ const properties = defineProps<{
 }>();
 
 const queryClient = useQueryClient();
+const $q = useQuasar();
 
 interface SelectedProject {
     uuid: string;
     name: string;
     rights: AccessGroupRights;
+    /** End of the access; null: it does not end */
+    expirationDate: Date | null;
 }
 
 const menuOpen = ref(false);
@@ -193,6 +250,27 @@ const handleAddProject = (project: ProjectDto): void => {
         uuid: project.uuid,
         name: project.name,
         rights: AccessGroupRights.READ,
+        expirationDate: null,
+    });
+};
+
+/** "13.05.2027" */
+const formatDay = (date: Date): string => formatDate(date).split(' ')[0] ?? '';
+
+const pickEnd = (project: SelectedProject): void => {
+    $q.dialog({
+        component: ExpirationDateDialog,
+        componentProps: {
+            expirationDate: project.expirationDate,
+            title: `Access until · ${project.name}`,
+            neverText: 'Access does not end',
+            untilText: 'Access until',
+            okLabel: 'Done',
+            action: (expirationDate: Date | null) => {
+                project.expirationDate = expirationDate;
+                return Promise.resolve();
+            },
+        },
     });
 };
 
@@ -229,6 +307,7 @@ const { mutateAsync } = useMutation({
             selectedProjects.value.map((project) => ({
                 projectUuid: project.uuid,
                 rights: project.rights,
+                expirationDate: project.expirationDate,
             })),
         );
     },
@@ -266,10 +345,10 @@ defineExpose({ mutateAsync });
     font-size: 12px;
 }
 
-/* rows share their columns: name | rights | remove */
+/* rows share their columns: name | rights and end | remove */
 .row-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 112px 32px;
+    grid-template-columns: minmax(0, 1fr) minmax(112px, auto) 32px;
     gap: 8px 16px;
     align-items: center;
 }
@@ -297,15 +376,6 @@ defineExpose({ mutateAsync });
     line-height: 18px;
 }
 
-/* $text-secondary */
-.row-grid__type {
-    color: #525252;
-    font-family: monospace;
-    font-size: 11px;
-    line-height: 16px;
-    text-transform: uppercase;
-}
-
 .row-grid__setting {
     min-width: 0;
 }
@@ -318,6 +388,29 @@ defineExpose({ mutateAsync });
 /* $icon-secondary */
 .row-grid__remove {
     color: #525252;
+}
+
+/* the rights select also shows the end date: "Write · until 13.05.2027" */
+.row-grid__selected {
+    white-space: nowrap;
+}
+
+/* $text-secondary */
+.row-grid__until {
+    color: #525252;
+}
+
+/* $text-secondary */
+.row-grid__menu-header {
+    padding: 8px 16px 4px;
+    color: #525252;
+    font-size: 12px;
+}
+
+/* $layer-selected-01 */
+.row-grid__menu-active {
+    background: #e0e0e0;
+    color: inherit;
 }
 
 .add-button--below {

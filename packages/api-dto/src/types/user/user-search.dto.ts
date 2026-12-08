@@ -16,8 +16,9 @@ import {
 export class UserSearchResultDto extends UserDto {
     @ApiProperty({
         description:
-            'The email address if the requester may see it (exact match or ' +
-            'a shared affiliation group), otherwise a masked form such as ' +
+            'The email address if the requester may see it (exact match, ' +
+            'a shared affiliation group, or a user whose access the requester ' +
+            'manages), otherwise a masked form such as ' +
             '"d•••••@ethz.ch". Null if the user has no email address.',
         nullable: true,
         required: false,

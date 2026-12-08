@@ -191,6 +191,40 @@ describe('OAuth Login CSRF', () => {
             expect(location).toContain(`${CookieNames.AUTH_TOKEN}=`);
         });
 
+        test('should pass the value the CLI chose on to its local port', async () => {
+            const nonce = 'Zm9vYmFyYmF6cXV4LW5vbmNlLXZhbHVl';
+            const login = await startLogin(
+                `cli-port-${String(CLI_PORT)}&cli_nonce=${nonce}`,
+            );
+
+            const response = await openCallback(
+                VICTIM_CODE,
+                login.state,
+                login.cookies,
+            );
+
+            const location = new URL(response.headers.get('location') ?? '');
+            expect(location.port).toBe(String(CLI_PORT));
+            expect(location.searchParams.get('nonce')).toBe(nonce);
+        });
+
+        test('if the value the CLI chose is malformed, should leave it out', async () => {
+            const login = await startLogin(
+                `cli-port-${String(CLI_PORT)}&cli_nonce=${encodeURIComponent('short&x=1')}`,
+            );
+
+            const response = await openCallback(
+                VICTIM_CODE,
+                login.state,
+                login.cookies,
+            );
+
+            const location = new URL(response.headers.get('location') ?? '');
+            expect(location.port).toBe(String(CLI_PORT));
+            expect(location.searchParams.has('nonce')).toBe(false);
+            expect(location.searchParams.has('x')).toBe(false);
+        });
+
         test('should send PKCE and no CLI routing to the provider', async () => {
             const response = await fetch(
                 `${DEFAULT_URL}/auth/fake-oauth?state=cli-port-${String(CLI_PORT)}`,

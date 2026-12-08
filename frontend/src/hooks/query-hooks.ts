@@ -1,15 +1,16 @@
 import type { MissionsDto } from '@kleinkram/api-dto';
+import type { AccessCandidatesDto } from '@kleinkram/api-dto/types/access-control/access-candidate.dto';
 import type { AccessGroupAuditLogsDto } from '@kleinkram/api-dto/types/access-control/access-group-audit-logs.dto';
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
-import type { AccessGroupsDto } from '@kleinkram/api-dto/types/access-control/access-groups.dto';
 import type { DefaultRights } from '@kleinkram/api-dto/types/access-control/default-rights';
+import type { MyAccessDto } from '@kleinkram/api-dto/types/access-control/my-access.dto';
 import type { ProjectAccessListDto } from '@kleinkram/api-dto/types/access-control/project-access.dto';
 import type { ActionWorkersDto } from '@kleinkram/api-dto/types/action-workers.dto';
 import type { CategoriesDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type {
     PermissionsDto,
     ProjectPermissions,
@@ -22,22 +23,20 @@ import type { StorageUploadersDto } from '@kleinkram/api-dto/types/storage-uploa
 import type { ApiKeysDto } from '@kleinkram/api-dto/types/user/api-keys.dto';
 import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-api-user.dto';
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
-import {
-    AccessGroupRights,
-    AccessGroupType,
-    UserRole,
-} from '@kleinkram/shared';
+import { AccessGroupRights, UserRole } from '@kleinkram/shared';
 import {
     ThrowOnError,
     useQuery,
     UseQueryReturnType,
 } from '@tanstack/vue-query';
+import { isAxiosError } from 'axios';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
     getAccessGroupAuditLogs,
+    getMyAccess,
     getProjectAccess,
-    searchAccessGroups,
+    searchAccessCandidates,
 } from 'src/services/queries/access';
 import { getCategories } from 'src/services/queries/categories';
 import {
@@ -394,19 +393,19 @@ export const useProjectQuery = (
 export const useMission = (
     missionUuid: Ref<string | undefined> | string,
     throwOnError?: ThrowOnError<
-        MissionWithFilesDto,
+        FlatMissionDto,
         Error,
-        MissionWithFilesDto,
+        FlatMissionDto,
         readonly unknown[]
     >,
     retryDelay = 1000,
-): UseQueryReturnType<MissionWithFilesDto | undefined, Error> => {
+): UseQueryReturnType<FlatMissionDto | undefined, Error> => {
     if (typeof missionUuid === 'string') {
         missionUuid = ref(missionUuid);
     }
 
     // @ts-ignore
-    return useQuery<MissionWithFilesDto>({
+    return useQuery<FlatMissionDto>({
         queryKey: ['mission', missionUuid],
         queryFn: () => getMission(missionUuid.value ?? ''),
         enabled: computed(
@@ -487,6 +486,29 @@ export const useProjectAccessRights: (
     return useQuery<ProjectAccessListDto>({
         queryKey: ['projectAccess', projectAccessUuid],
         queryFn: () => getProjectAccess(projectAccessUuid),
+    });
+};
+
+/**
+ * The current user's own rights on a mission, or on a project when no mission
+ * is given. Keyed under `projectAccess`, so saving access rights refreshes it.
+ */
+export const useMyAccess = (
+    projectUuid: Ref<string | undefined>,
+    missionUuid?: Ref<string | undefined>,
+): UseQueryReturnType<MyAccessDto, Error> => {
+    return useQuery<MyAccessDto>({
+        queryKey: computed(() => [
+            'projectAccess',
+            'mine',
+            projectUuid.value,
+            missionUuid?.value,
+        ]),
+        queryFn: () =>
+            missionUuid?.value
+                ? getMyAccess('missions', missionUuid.value)
+                : getMyAccess('projects', projectUuid.value ?? ''),
+        enabled: computed(() => !!projectUuid.value || !!missionUuid?.value),
     });
 };
 
@@ -652,19 +674,16 @@ export const useAccessGroup = (
     });
 };
 
-export const useSearchAccessGroup = (
-    search: Ref<string> | string,
-    type?: AccessGroupType,
-): UseQueryReturnType<AccessGroupsDto | undefined, Error> => {
+export const useAccessCandidates = (
+    search: Ref<string>,
+): UseQueryReturnType<AccessCandidatesDto | undefined, Error> => {
     return useQuery({
-        queryKey: ['searchAccessGroup', search],
-        queryFn: () =>
-            searchAccessGroups(
-                typeof search === 'string' ? search : search.value,
-                type,
-                0,
-                10,
-            ),
+        queryKey: ['accessCandidates', search],
+        queryFn: () => searchAccessCandidates(search.value, 10),
+        // a retry would only use up more of the email lookups
+        retry: (failureCount, error) =>
+            !(isAxiosError(error) && error.response?.status === 429) &&
+            failureCount < 3,
     });
 };
 

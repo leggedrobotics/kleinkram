@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import difflib
 import hashlib
 import logging
 import math
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from typing import Collection
 from typing import Dict
+from typing import Iterable
 from typing import List
 from typing import Optional
 from typing import Sequence
@@ -337,3 +339,21 @@ def format_bytes(size_bytes: int | float, speed: bool = False) -> str:
 
     unit_suffix = "/s" if speed else ""
     return f"{value:.2f} {units[unit_index]}{unit_suffix}"
+
+
+def close_matches(name: str, candidates: Iterable[str], limit: int = 3) -> List[str]:
+    """\
+    the candidates closest to a mistyped `name`, ignoring case like the server
+
+    a candidate also counts as close when it starts with something close to
+    `name`, so `robtics` finds `Robotics Manipulation`
+    """
+    scores = {}
+    for candidate in candidates:
+        lower, typed = candidate.lower(), name.lower()
+        score = difflib.SequenceMatcher(None, typed, lower).ratio()
+        if len(typed) >= 3:
+            score = max(score, difflib.SequenceMatcher(None, typed, lower[: len(typed)]).ratio())
+        if score >= 0.75 and score > scores.get(candidate, 0):
+            scores[candidate] = score
+    return sorted(scores, key=lambda candidate: (-scores[candidate], candidate))[:limit]

@@ -11,7 +11,11 @@
         />
 
         <div class="col column items-start">
+            <span v-if="readonly" class="text-weight-medium">
+                {{ current.label }}
+            </span>
             <q-btn-dropdown
+                v-else
                 flat
                 dense
                 no-caps
@@ -47,7 +51,10 @@
             <span class="text-caption text-secondary q-mt-xs">
                 {{ current.description }}
             </span>
-            <span v-if="disable" class="text-caption text-secondary">
+            <span
+                v-if="disable && !readonly"
+                class="text-caption text-secondary"
+            >
                 Only users with delete rights on the project can change general
                 access.
             </span>
@@ -77,7 +84,11 @@ import { computed } from 'vue';
 const isPublic = defineModel<boolean>({ required: true });
 
 /** Changing general access needs delete rights on the project. */
-const { disable } = defineProps<{ disable?: boolean }>();
+const { disable, readonly } = defineProps<{
+    disable?: boolean;
+    /** Shows the setting as text, for users who can only look at it */
+    readonly?: boolean;
+}>();
 
 const options = [
     {

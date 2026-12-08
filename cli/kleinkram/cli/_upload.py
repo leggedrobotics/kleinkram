@@ -268,10 +268,10 @@ def upload(
                     )
                 )
 
-    except MissionNotFound:
-        if create:
-            raise  # dont change the error message
-        raise MissionNotFound("Mission not found. Use `--create` to create it.")
+    except MissionNotFound as e:
+        if not create and e.advice is None:
+            e.advice = "Add `--create` to create it."
+        raise
 
     else:
         if interrupted:

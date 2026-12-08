@@ -20,10 +20,10 @@ dialog stops at 100, so add those first and then the rest.
 Every project keeps at least one access group with <Delete/> rights that do not end. Removing that group from the
 project, or deleting the group, is refused until another group has <Delete/> rights without an end date.
 
-Users with create rights can list all access groups (and all users) under **Access Control** and open each of them. A
-group you are not a member of is marked _View only_: you see its members and projects, but not the members' email
-addresses or the audit log. Projects of the group that you have no access to are shown with a lock and cannot be
-opened. The system group behind public projects cannot be opened.
+Users with create rights can list access groups under **Access Control**: the affiliation groups, the groups they are a
+member of, and the groups with access to a project they have <Delete/> rights on. Admins see every group. A group you
+are not a member of is marked _View only_: you see how many members it has and its projects you can open, but not who
+its members are or the audit log. The system group behind public projects cannot be opened.
 
 ## Group Types
 
@@ -38,8 +38,9 @@ There are four types of access groups:
 
 See [Base Concepts](./base-concepts.md#access-groups) for how affiliation groups, primary groups and public projects work.
 
-When you search for users to add, you see a user's full email address only if you are both active members of the same
-affiliation group, or if you typed their exact address. Otherwise you see a masked hint such as `d•••••@ethz.ch`.
+When you search for users to add, you find by name the users you already work with and anyone else by their full email
+address; see [Finding Users and Groups](./project.md#finding-users-and-groups) for who counts and whose email address
+you see in full. Group editors see the email addresses of their group's members.
 
 ## Membership Expiry
 
@@ -51,9 +52,9 @@ All access through the group ends when the membership expires. Kleinkram removes
 every four hours.
 
 To end one user's or group's access to a single project instead, set [Access until](./project.md#access-until) on the
-project.
+project, or choose it for each project when you add the group to projects.
 
 ## Your Own Groups
 
 Every user, including users outside an affiliation group, can list the access groups they belong to on the
-**Access Groups** page with the **My Groups** filter. Only owners of a group see the email addresses of its members.
+**Access Groups** page with the **My Groups** filter. Only editors of a group see the email addresses of its members.

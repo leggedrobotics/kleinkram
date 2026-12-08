@@ -40,14 +40,13 @@
                         color="white"
                         text-color="grey-7"
                         style="border: 1px solid #e0e0e0; border-radius: 4px"
-                        @update:model-value="updatePrefilter"
                     />
                 </div>
             </button-group>
 
             <button-group class="ag-toolbar__actions">
                 <app-search-bar
-                    v-model="filterOptions.search"
+                    v-model="search"
                     class="ag-toolbar__search"
                     :placeholder="
                         tab === 'groups' ? 'Search Groups' : 'Search Users'
@@ -92,7 +91,6 @@
             flat
             bordered
             wrap-cells
-            :virtual-scroll="!$q.screen.xs"
             :grid="$q.screen.xs"
             separator="none"
             :rows="accessGroupsTable"
@@ -152,7 +150,7 @@
                         bordered
                         class="ag-card"
                         :class="{ 'ag-card--selected': props.selected }"
-                        @click="() => rowClick(undefined, props.row)"
+                        @click="(event) => rowClick(event, props.row)"
                     >
                         <q-card-section class="q-px-md q-py-sm">
                             <div class="row items-center no-wrap">
@@ -295,7 +293,7 @@
                                     text-color="grey-9"
                                     class="q-ma-none"
                                 >
-                                    {{ props.row.memberships.length }} members
+                                    {{ props.row.memberCount }} members
                                 </q-chip>
                                 <q-chip
                                     dense
@@ -461,7 +459,7 @@ import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
+import { useUrlPagination } from 'src/composables/use-url-pagination';
 import {
     canCreateProject,
     usePermissionsQuery,
@@ -490,7 +488,26 @@ interface AccessGroupColumn {
 const $q = useQuasar();
 const $router = useRouter();
 const route = useRoute();
-const tab = ref((route.query.tab as string) || 'groups');
+
+const { pagination, resetPage } = useUrlPagination({
+    tableId: 'access-groups',
+    sortBy: 'name',
+});
+
+// The tab, filter and search live in the URL, so Back restores the list the
+// page number belongs to.
+const tab = computed({
+    get: () => (route.query.tab === 'users' ? 'users' : 'groups'),
+    set: (name: string) => {
+        // the page and sorting belong to the other tab's list
+        const query = Object.fromEntries(
+            Object.entries(route.query).filter(
+                ([key]) => !['page', 'sortBy', 'descending'].includes(key),
+            ),
+        );
+        void $router.replace({ query: { ...query, tab: name } });
+    },
+});
 
 // Listing all groups needs create rights (CanCreate in the backend). Everyone
 // else, e.g. external users, only gets the groups they are a member of.
@@ -517,7 +534,30 @@ const prefilterOptions = computed(() => [
           ]
         : []),
 ]);
-const prefilter = ref<Prefilter>(MINE);
+const PREFILTERS: Prefilter[] = [
+    MINE,
+    AccessGroupType.CUSTOM,
+    AccessGroupType.AFFILIATION,
+];
+// Without create rights only "My Groups" can be listed, whatever the URL says.
+const prefilter = computed<Prefilter>({
+    get: () =>
+        permissions.value !== undefined && !canCreate.value
+            ? MINE
+            : (PREFILTERS.find((value) => value === route.query.filter) ??
+              MINE),
+    set: (value) => {
+        resetPage({ filter: value === MINE ? undefined : value });
+    },
+});
+
+const search = computed({
+    get: () =>
+        typeof route.query.search === 'string' ? route.query.search : '',
+    set: (value: string | null | undefined) => {
+        resetPage({ search: value === '' ? undefined : (value ?? undefined) });
+    },
+});
 
 const selectedAccessGroups: Ref<ProjectWithMissionsDto[]> = ref([]);
 
@@ -527,12 +567,10 @@ function deselectAccessGroups() {
 
 const filterOptions: Ref<{
     type: AccessGroupType | undefined;
-    search: string;
     creator: boolean;
     member: boolean;
 }> = ref({
     type: undefined,
-    search: '',
     creator: false,
     member: true,
 });
@@ -557,7 +595,6 @@ watch(
     () => tab.value,
     (newTab) => {
         selectedAccessGroups.value = [];
-        void $router.replace({ query: { ...route.query, tab: newTab } });
         if (newTab === 'users') {
             filterOptions.value.type = AccessGroupType.PRIMARY;
             filterOptions.value.creator = false;
@@ -606,19 +643,10 @@ function applyPrefilter(value: Prefilter | undefined) {
     }
 }
 
-function updatePrefilter(value: string | string[]) {
-    if (typeof value === 'string') {
-        prefilter.value = value as Prefilter;
-    }
-}
-
-const pagination = ref({
-    sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
-});
-const accessGroupKey = computed(() => ['accessGroups', filterOptions.value]);
+const accessGroupKey = computed(() => [
+    'accessGroups',
+    { ...filterOptions.value, search: search.value },
+]);
 
 // The endpoints cannot sort, so the table sorts and pages on the client and
 // needs every matching group, not just the rows of the current page.
@@ -629,9 +657,9 @@ const { data: foundAccessGroups, refetch } = useQuery<AccessGroupsDto>({
     queryFn: () => {
         const { skip, take } = ALL_ACCESS_GROUPS;
         return isMine.value
-            ? listMyAccessGroups(filterOptions.value.search, skip, take)
+            ? listMyAccessGroups(search.value, skip, take)
             : searchAccessGroups(
-                  filterOptions.value.search,
+                  search.value,
                   filterOptions.value.type,
                   skip,
                   take,
@@ -784,8 +812,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
         align: 'right',
         classes: 'kk-num',
         headerClasses: 'kk-num',
-        field: (row: AccessGroupDto): string =>
-            row.memberships.length.toString(),
+        field: (row: AccessGroupDto): string => row.memberCount.toString(),
         format: (value: string): string => value,
         sortable: true,
         style: 'width:  10%; max-width: 10%; min-width: 5%;',
@@ -858,12 +885,13 @@ const sortLabel = computed(
 );
 
 const setSort = (columnName: string): void => {
-    if (pagination.value.sortBy === columnName) {
-        pagination.value.descending = !pagination.value.descending;
-    } else {
-        pagination.value.sortBy = columnName;
-        pagination.value.descending = false;
-    }
+    pagination.value = {
+        ...pagination.value,
+        sortBy: columnName,
+        descending:
+            pagination.value.sortBy === columnName &&
+            !pagination.value.descending,
+    };
 };
 </script>
 

@@ -24,7 +24,6 @@
         :loading="isLoading"
         binary-state-sort
         wrap-cells
-        :virtual-scroll="!isPhone"
         separator="none"
         selection="multiple"
         @row-click="onRowClick"
@@ -246,6 +245,10 @@
                                             View Files
                                         </q-item-section>
                                     </q-item>
+                                    <copy-menu-items
+                                        :name="props.row.name"
+                                        :uuid="props.row.uuid"
+                                    />
                                     <EditMissionDialogOpener
                                         v-if="!isReadOnlyPublicView"
                                         :mission="props.row"
@@ -316,6 +319,10 @@
                             >
                                 <q-item-section>View Files</q-item-section>
                             </q-item>
+                            <copy-menu-items
+                                :name="props.row.name"
+                                :uuid="props.row.uuid"
+                            />
                             <EditMissionDialogOpener
                                 v-if="!isReadOnlyPublicView"
                                 :mission="props.row"
@@ -362,13 +369,13 @@
 
 <script setup lang="ts">
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import type {
     FlatMissionDto,
     MissionsDto,
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { keepPreviousData, useQuery } from '@tanstack/vue-query';
 import AppTable from 'components/common/app-table.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
@@ -645,7 +652,7 @@ const openMission = async (row: FlatMissionDto): Promise<void> => {
  */
 const { onRowClick } = useRowActivation(selected, openMission);
 
-const missingMetadataTypes = (row: MissionWithFilesDto): MetadataTypeDto[] => {
+const missingMetadataTypes = (row: FlatMissionDto): MetadataTypeDto[] => {
     const mapped = project.value?.requiredMetadataTypes.map((metadataType) => {
         const setTypes = row.metadata.map((metadata) => metadata.type);
 
@@ -657,7 +664,7 @@ const missingMetadataTypes = (row: MissionWithFilesDto): MetadataTypeDto[] => {
     return mapped?.filter((value): value is MetadataTypeDto => !!value) ?? [];
 };
 
-const missingMetadataText = (row: MissionWithFilesDto): string => {
+const missingMetadataText = (row: FlatMissionDto): string => {
     const missing = missingMetadataTypes(row);
     if (missing.length === 1) {
         return `1 Metadata missing`;

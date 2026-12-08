@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+from contextlib import contextmanager
 from datetime import datetime
 from datetime import timezone
 from enum import Enum
@@ -37,14 +38,23 @@ from kleinkram.api.deser import _parse_execution
 from kleinkram.api.deser import _parse_file
 from kleinkram.api.deser import _parse_mission
 from kleinkram.api.deser import _parse_project
+from kleinkram.api.pagination import Listing
+from kleinkram.api.pagination import limited_request
 from kleinkram.api.pagination import paginated_request
 from kleinkram.api.query import ExecutionQuery
 from kleinkram.api.query import FileQuery
 from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
 from kleinkram.api.query import TriggerQuery
+from kleinkram.api.query import describe_file_query
+from kleinkram.api.query import describe_mission_query
+from kleinkram.api.query import describe_project_query
+from kleinkram.api.query import describe_query
+from kleinkram.api.query import file_not_found
 from kleinkram.api.query import file_query_is_unique
+from kleinkram.api.query import mission_not_found
 from kleinkram.api.query import mission_query_is_unique
+from kleinkram.api.query import project_not_found
 from kleinkram.api.query import project_query_is_unique
 from kleinkram.config import get_config
 from kleinkram.errors import AccessDenied
@@ -55,6 +65,7 @@ from kleinkram.errors import InvalidProjectQuery
 from kleinkram.errors import MissionExists
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import MissionValidationError
+from kleinkram.errors import NoMatchingResources
 from kleinkram.errors import NotSupportedByServer
 from kleinkram.errors import ProjectExists
 from kleinkram.errors import ProjectNotFound
@@ -62,6 +73,7 @@ from kleinkram.errors import ProjectValidationError
 from kleinkram.errors import TemplateExists
 from kleinkram.errors import TemplateNotFound
 from kleinkram.errors import TemplateValidationError
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
 from kleinkram.models import Diagnostic
@@ -178,6 +190,37 @@ def _execution_query_to_params(query: ExecutionQuery) -> Dict[str, Any]:
     return params
 
 
+@contextmanager
+def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool) -> Iterator[None]:
+    """\
+    the server answers a listing whose project or mission names match nothing
+    with a 404 naming the kind; raise the `NotFound` for that part of the query
+    """
+    try:
+        yield
+    except NoMatchingResources as e:
+        message = str(e)
+        project_query = mission_query.project_query
+        if message.startswith("The following Project patterns"):
+            missing = _patterns_named_in(message, project_query.patterns)
+            raise project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match) from e
+        if message.startswith("The following Mission patterns"):
+            missing = _patterns_named_in(message, mission_query.patterns)
+            raise mission_not_found(
+                MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match
+            ) from e
+        raise
+
+
+def _patterns_named_in(message: str, patterns: List[str]) -> List[str]:
+    """\
+    the patterns the server lists as matching nothing, out of those sent; the
+    server joins them with ", ", so a name containing one falls back to all
+    """
+    named = message.partition(": ")[2].split(", ")
+    return [pattern for pattern in patterns if pattern in named] or patterns
+
+
 def get_files(
     client: AuthenticatedClient,
     file_query: FileQuery,
@@ -186,7 +229,8 @@ def get_files(
 ) -> Generator[File, None, None]:
     params = _file_query_to_params(file_query)
     response_stream = paginated_request(client, FILE_ENDPOINT, params=params, max_entries=max_entries, exact_match=exact_match)
-    yield from map(lambda f: _parse_file(FileObject(f)), response_stream)
+    with _unmatched_names_as_not_found(file_query.mission_query, exact_match):
+        yield from map(lambda f: _parse_file(FileObject(f)), response_stream)
 
 
 def get_missions(
@@ -199,7 +243,8 @@ def get_missions(
     response_stream = paginated_request(
         client, MISSION_ENDPOINT, params=params, max_entries=max_entries, exact_match=exact_match
     )
-    yield from map(lambda m: _parse_mission(MissionObject(m)), response_stream)
+    with _unmatched_names_as_not_found(mission_query, exact_match):
+        yield from map(lambda m: _parse_mission(MissionObject(m)), response_stream)
 
 
 def get_projects(
@@ -219,6 +264,28 @@ def get_projects(
     yield from map(lambda p: _parse_project(ProjectObject(p)), response_stream)
 
 
+# lists cut to a limit keep the newest entries
+NEWEST_FIRST = {"sortBy": "createdAt", "sortOrder": "desc"}
+
+
+def get_file_listing(client: AuthenticatedClient, file_query: FileQuery, *, limit: Optional[int]) -> Listing[File]:
+    params = {**_file_query_to_params(file_query), **NEWEST_FIRST}
+    listing = limited_request(client, FILE_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_file(FileObject(f)) for f in listing.entries], total=listing.total)
+
+
+def get_mission_listing(client: AuthenticatedClient, mission_query: MissionQuery, *, limit: Optional[int]) -> Listing[Mission]:
+    params = {**_mission_query_to_params(mission_query), **NEWEST_FIRST}
+    listing = limited_request(client, MISSION_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_mission(MissionObject(m)) for m in listing.entries], total=listing.total)
+
+
+def get_project_listing(client: AuthenticatedClient, project_query: ProjectQuery, *, limit: Optional[int]) -> Listing[Project]:
+    params = {**_project_query_to_params(project_query), **NEWEST_FIRST}
+    listing = limited_request(client, PROJECT_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_project(ProjectObject(p)) for p in listing.entries], total=listing.total)
+
+
 LIST_ACTIONS_ENDPOINT = "/actions"
 
 
@@ -231,13 +298,22 @@ def get_executions(
     yield from map(lambda p: _parse_execution(ExecutionObject(p)), response_stream)
 
 
+def get_execution_listing(
+    client: AuthenticatedClient, query: Optional[ExecutionQuery] = None, *, limit: Optional[int]
+) -> Listing[Execution]:
+    # the server lists executions newest first
+    params = _execution_query_to_params(query) if query else None
+    listing = limited_request(client, LIST_ACTIONS_ENDPOINT, params=params, limit=limit)
+    return Listing(entries=[_parse_execution(ExecutionObject(e)) for e in listing.entries], total=listing.total)
+
+
 def get_execution(
     client: AuthenticatedClient,
     execution_id: UUID,
 ) -> Execution:
     resp = client.get(f"{ACTION_ENDPOINT}s/{execution_id}")
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(f"Execution not found: {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
     resp.raise_for_status()
     execution_object = resp.json()
 
@@ -259,7 +335,7 @@ def get_template_revisions(
         response_stream = paginated_request(client, f"/templates/{template_id}/revisions")
         yield from map(lambda p: _parse_action_template(TemplateObject(p)), response_stream)
     except ValueError as e:
-        raise kleinkram.errors.TemplateNotFound(f"Template not found: {template_id}") from e
+        raise kleinkram.errors.TemplateNotFound(name=f"with id {template_id}") from e
     except httpx.HTTPStatusError:
         raise
 
@@ -274,7 +350,7 @@ def get_template(
         if template.uuid == template_id:
             return template
 
-    raise kleinkram.errors.TemplateNotFound(f"Template not found: {template_id}")
+    raise kleinkram.errors.TemplateNotFound(name=f"with id {template_id}")
 
 
 def get_templates(
@@ -285,18 +361,42 @@ def get_templates(
 
 
 LIST_ACTIONTRIGGERS_ENDPOINT = "/triggers"
+# MAX_TAKE of the API
+TRIGGER_MAX_TAKE = 10_000
 
 # every single-trigger operation (get / update / delete) addresses the same route
 TRIGGER_ENDPOINT = "/triggers/{}"
 
 
 def get_triggers(client: AuthenticatedClient, query: Optional[TriggerQuery] = None) -> List[ActionTrigger]:
-    params = {"missionUuid": str(query.mission_uuid)} if query and query.mission_uuid else None
-    # the backend does not support pagination for triggers currently, so we do a single request
-    resp = client.get(LIST_ACTIONTRIGGERS_ENDPOINT, params=params)
-    resp.raise_for_status()
-    payload = resp.json()
-    return list(map(lambda p: _parse_action_trigger(TriggerObject(p)), payload))
+    return get_trigger_listing(client, query, limit=None).entries
+
+
+def get_trigger_listing(
+    client: AuthenticatedClient, query: Optional[TriggerQuery] = None, *, limit: Optional[int]
+) -> Listing[ActionTrigger]:
+    base: Dict[str, Any] = {"missionUuid": str(query.mission_uuid)} if query and query.mission_uuid else {}
+    raw: List[Dict[str, Any]] = []
+    while True:
+        params = dict(base)
+        if limit is not None:
+            params["skip"] = len(raw)
+            params["take"] = min(limit - len(raw), TRIGGER_MAX_TAKE)
+        # each page is one array, with the number of all matching triggers in a header
+        resp = client.get(LIST_ACTIONTRIGGERS_ENDPOINT, params=params)
+        resp.raise_for_status()
+        page = resp.json()
+        total_header = resp.headers.get("X-Total-Count")
+        if total_header is None:
+            # servers without trigger paging ignore `skip` and `take`, return every
+            # trigger in no fixed order and need sorting here
+            page.sort(key=lambda t: t.get("createdAt") or "", reverse=True)
+            entries = page if limit is None else page[:limit]
+            return Listing(entries=[_parse_action_trigger(TriggerObject(p)) for p in entries], total=len(page))
+        raw.extend(page)
+        total = int(total_header)
+        if limit is None or not page or len(raw) >= min(limit, total):
+            return Listing(entries=[_parse_action_trigger(TriggerObject(p)) for p in raw], total=total)
 
 
 def get_trigger(
@@ -305,7 +405,7 @@ def get_trigger(
 ) -> ActionTrigger:
     resp = client.get(TRIGGER_ENDPOINT.format(trigger_uuid))
     if resp.status_code == 404:
-        raise kleinkram.errors.TriggerNotFound(f"Trigger not found: {trigger_uuid}")
+        raise kleinkram.errors.TriggerNotFound(name=f"with id {trigger_uuid}")
     resp.raise_for_status()
     return _parse_action_trigger(TriggerObject(resp.json()))
 
@@ -329,7 +429,7 @@ def _check_strict_names(query: Any, error: Type[Exception]) -> None:
     """
     while query is not None:
         if any(not pattern.strip() for pattern in query.patterns):
-            raise error(f"Blank names do not identify anything: {query}")
+            raise error(f"Blank names do not identify anything: {describe_query(query)}")
         query = getattr(query, "mission_query", None) or getattr(query, "project_query", None)
 
 
@@ -343,18 +443,18 @@ def get_project(
     instead of returning the first of several matches
     """
     if not project_query_is_unique(query):
-        raise InvalidProjectQuery(f"Project query does not uniquely determine project: {query}")
+        raise InvalidProjectQuery(f"{describe_project_query(query)} does not name exactly one project")
     if not strict:
         try:
             return next(get_projects(client, query, exact_match=exact_match))
         except StopIteration:
-            raise ProjectNotFound(f"Project not found: {query}")
+            raise project_not_found(query, exact_match=exact_match)
 
     _check_strict_names(query, InvalidProjectQuery)
     return _only_match(
         get_projects(client, query, exact_match=True),
-        not_found=ProjectNotFound(f"Project not found: {query}"),
-        ambiguous=InvalidProjectQuery(f"Project query matches more than one project: {query}"),
+        not_found=project_not_found(query, exact_match=True),
+        ambiguous=InvalidProjectQuery(f"{describe_project_query(query)} matches more than one project"),
     )
 
 
@@ -366,18 +466,18 @@ def get_mission(client: AuthenticatedClient, query: MissionQuery, *, strict: boo
     of as a substring and fails instead of returning the first of several matches
     """
     if not mission_query_is_unique(query):
-        raise InvalidMissionQuery(f"Mission query does not uniquely determine mission: {query}")
+        raise InvalidMissionQuery(f"{describe_mission_query(query)} does not name exactly one mission")
     if not strict:
         try:
             return next(get_missions(client, query))
         except StopIteration:
-            raise MissionNotFound(f"Mission not found: {query}")
+            raise mission_not_found(query)
 
     _check_strict_names(query, InvalidMissionQuery)
     return _only_match(
         get_missions(client, query, exact_match=True),
-        not_found=MissionNotFound(f"Mission not found: {query}"),
-        ambiguous=InvalidMissionQuery(f"Mission query matches more than one mission: {query}"),
+        not_found=mission_not_found(query, exact_match=True),
+        ambiguous=InvalidMissionQuery(f"{describe_mission_query(query)} matches more than one mission"),
     )
 
 
@@ -387,7 +487,7 @@ def get_file_by_id(client: AuthenticatedClient, file_id: UUID) -> File:
     """
     resp = client.get(FILE_BY_ID_ENDPOINT.format(file_id))
     if resp.status_code == 404:
-        raise kleinkram.errors.FileNotFound(f"File not found: {file_id}")
+        raise kleinkram.errors.FileNotFound(name=f"with id {file_id}")
     resp.raise_for_status()
     return _parse_file(FileObject(resp.json()))
 
@@ -400,24 +500,33 @@ def get_file(client: AuthenticatedClient, query: FileQuery, *, strict: bool = Fa
     of as a substring and fails instead of returning the first of several matches
     """
     if not file_query_is_unique(query):
-        raise InvalidFileQuery(f"File query does not uniquely determine file: {query}")
+        raise InvalidFileQuery(f"{describe_file_query(query)} does not name exactly one file")
     if strict:
         _check_strict_names(query, InvalidFileQuery)
         file = _only_match(
             get_files(client, query, exact_match=True),
-            not_found=kleinkram.errors.FileNotFound(f"File not found: {query}"),
-            ambiguous=InvalidFileQuery(f"File query matches more than one file: {query}"),
+            not_found=file_not_found(query, exact_match=True),
+            ambiguous=InvalidFileQuery(f"{describe_file_query(query)} matches more than one file"),
         )
     else:
         try:
             file = next(get_files(client, query))
         except StopIteration:
-            raise kleinkram.errors.FileNotFound(f"File not found: {query}")
+            raise file_not_found(query)
 
     # listing files does not return topics; the query is resolved against the
     # list route (it is the only one accepting patterns and it reports missing
     # files as "not found" rather than "forbidden"), then completed here
     return get_file_by_id(client, file.id)
+
+
+def _trigger_config_payload(config: TriggerConfig) -> dict[str, Any]:
+    if isinstance(config, ActionCompletedConfig):
+        return {
+            "upstreamTemplateUuid": str(config.upstream_template_uuid),
+            "states": [state.value for state in config.states],
+        }
+    return config.__dict__
 
 
 def _create_trigger(
@@ -435,7 +544,7 @@ def _create_trigger(
         "templateUuid": str(template_uuid),
         "missionUuid": str(mission_uuid),
         "type": type_.value,
-        "config": config.__dict__,
+        "config": _trigger_config_payload(config),
     }
     resp = client.post("/triggers", json=payload)
     resp.raise_for_status()
@@ -629,7 +738,7 @@ def _update_mission(client: AuthenticatedClient, mission_id: UUID, *, metadata: 
     resp = client.post(f"/missions/{mission_id}/metadata", json=payload)
 
     if resp.status_code == 404:
-        raise MissionNotFound(f"Mission not found: {mission_id}")
+        raise MissionNotFound(name=f"with id {mission_id}")
     if resp.status_code == 403:
         raise AccessDenied(f"cannot update mission: {mission_id}")
 
@@ -663,7 +772,7 @@ def _update_file(
     resp = client.put(FILE_BY_ID_ENDPOINT.format(file_id), json=body)
 
     if resp.status_code == 404:
-        raise kleinkram.errors.FileNotFound(f"File not found: {file_id}")
+        raise kleinkram.errors.FileNotFound(name=f"with id {file_id}")
     if resp.status_code == 403:
         raise AccessDenied(f"cannot update file: {file_id}")
 
@@ -716,7 +825,7 @@ def _update_trigger(
     if type_ is not None:
         body["type"] = type_.value
     if config is not None:
-        body["config"] = config.__dict__
+        body["config"] = _trigger_config_payload(config)
 
     resp = client.patch(TRIGGER_ENDPOINT.format(trigger_uuid), json=body)
     resp.raise_for_status()
@@ -814,7 +923,7 @@ def _check_readme_response(resp: httpx.Response, project_id: UUID) -> None:
         # an unknown route is also a 404, with a message of its own
         if resp.text and "Cannot " in resp.text:
             raise NotSupportedByServer("the server does not support project READMEs, it has to be updated first")
-        raise ProjectNotFound(f"Project not found: {project_id}")
+        raise ProjectNotFound(name=f"with id {project_id}")
     if resp.status_code == 403:
         raise AccessDenied(f"cannot access the README of project: {project_id}")
     resp.raise_for_status()
@@ -845,7 +954,7 @@ TEMPLATE_DELETE_ONE = "/templates/{}"
 def _delete_template(client: AuthenticatedClient, template_id: UUID) -> None:
     resp = client.delete(TEMPLATE_DELETE_ONE.format(template_id))
     if resp.status_code == 404:
-        raise TemplateNotFound(f"Template not found: {template_id}")
+        raise TemplateNotFound(name=f"with id {template_id}")
     resp.raise_for_status()
 
 
@@ -855,7 +964,7 @@ EXECUTION_DELETE_ONE = "/actions/{}"
 def _delete_execution(client: AuthenticatedClient, execution_id: UUID) -> None:
     resp = client.delete(EXECUTION_DELETE_ONE.format(execution_id))
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(f"Execution not found: {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
     resp.raise_for_status()
 
 
@@ -869,7 +978,7 @@ def _get_diagnostics(client: AuthenticatedClient, execution_id: UUID) -> Tuple[L
     """
     resp = client.get(REPORT_DIAGNOSTIC_ENDPOINT.format(execution_id))
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(f"Execution not found: {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
     resp.raise_for_status()
 
     payload = resp.json()
@@ -903,19 +1012,19 @@ def _report_diagnostic(
 
     resp = client.post(REPORT_DIAGNOSTIC_ENDPOINT.format(execution_id), json=payload)
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(f"Execution not found: {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
     resp.raise_for_status()
 
 
 def _cancel_execution(client: AuthenticatedClient, execution_id: UUID) -> None:
     resp = client.post(f"/actions/{execution_id}/cancel")
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(f"Execution not found: {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
     resp.raise_for_status()
 
 
 def _delete_trigger(client: AuthenticatedClient, trigger_uuid: UUID) -> None:
     resp = client.delete(TRIGGER_ENDPOINT.format(trigger_uuid))
     if resp.status_code == 404:
-        raise kleinkram.errors.TriggerNotFound(f"Trigger not found: {trigger_uuid}")
+        raise kleinkram.errors.TriggerNotFound(name=f"with id {trigger_uuid}")
     resp.raise_for_status()

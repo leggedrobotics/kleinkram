@@ -200,6 +200,23 @@ async function _createFileAction(
         return;
     }
 
+    // read before reserving versions, which only a cancel releases again
+    let s3Endpoint: string;
+    try {
+        s3Endpoint = ENV.S3_ENDPOINT;
+    } catch (error: unknown) {
+        console.error(error);
+        Notify.create({
+            message:
+                'Uploads are not set up on this server. Contact your admin.',
+            color: 'negative',
+            spinner: false,
+            timeout: 0,
+            closeBtn: true,
+        });
+        return;
+    }
+
     const validFiles = files.filter(
         (file) => isValidFileTypeFilter(file.name) && hasValidFileSize(file),
     );
@@ -481,8 +498,6 @@ async function _createFileAction(
     uploadingFiles.value = fileItems.map(
         (item) => item.virtualName,
     ) as unknown as Record<string, Record<string, string>>;
-
-    const s3Endpoint = ENV.S3_ENDPOINT;
 
     await queryClient.invalidateQueries({
         predicate: (query) => query.queryKey[0] === 'files',

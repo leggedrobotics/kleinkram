@@ -1,5 +1,5 @@
 import { UserEntity } from '@kleinkram/backend-common';
-import { AccessGroupRights, TriggerType } from '@kleinkram/shared';
+import { AccessGroupRights, ActionState, TriggerType } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createActionUsingPost,
@@ -8,6 +8,11 @@ import {
     HeaderCreator,
 } from '../utils/api-calls';
 import { setupDatabaseHooks } from '../utils/test-helpers';
+
+const messageOf = async (response: Response): Promise<string> => {
+    const data = (await response.json()) as { message: string | string[] };
+    return Array.isArray(data.message) ? data.message.join(', ') : data.message;
+};
 
 describe('Trigger Validation Tests', () => {
     setupDatabaseHooks();
@@ -64,6 +69,17 @@ describe('Trigger Validation Tests', () => {
             method: 'POST',
             headers: headersBuilder.getHeaders(),
             body: JSON.stringify(payload),
+        });
+    }
+
+    async function createAfterTrigger(config: Record<string, unknown>) {
+        return createTrigger({
+            name: 'After-Trigger',
+            description: '',
+            type: TriggerType.ACTION_COMPLETED,
+            missionUuid,
+            templateUuid,
+            config,
         });
     }
 
@@ -158,5 +174,56 @@ describe('Trigger Validation Tests', () => {
         expect(message).toContain(
             'all "patterns" entries must be non-empty strings',
         );
+    });
+    describe('Action Completed Triggers', () => {
+        test('should store the states in a fixed order without duplicates', async () => {
+            const response = await createAfterTrigger({
+                upstreamTemplateUuid: templateUuid,
+                states: [
+                    ActionState.FAILED,
+                    ActionState.DONE,
+                    ActionState.FAILED,
+                ],
+            });
+            expect(response.status).toBe(201);
+            const trigger = (await response.json()) as {
+                config: Record<string, unknown>;
+            };
+            expect(trigger.config).toEqual({
+                upstreamTemplateUuid: templateUuid,
+                states: [ActionState.DONE, ActionState.FAILED],
+            });
+        });
+
+        test('if the upstream template is missing, should fail with 400', async () => {
+            const response = await createAfterTrigger({
+                states: [ActionState.DONE],
+            });
+            expect(response.status).toBe(400);
+            expect(await messageOf(response)).toContain(
+                '"upstreamTemplateUuid" must be a UUID',
+            );
+        });
+
+        test('if the upstream template does not exist, should fail with 404', async () => {
+            const response = await createAfterTrigger({
+                upstreamTemplateUuid: '6d1b5a3e-8f0c-4f7a-9a51-2f3e4d5c6b7a',
+                states: [ActionState.DONE],
+            });
+            expect(response.status).toBe(404);
+        });
+
+        test.each([
+            ['no states', []],
+            ['a state that is not final', [ActionState.PROCESSING]],
+            ['canceled', [ActionState.CANCELED]],
+        ])('if the states are %s, should fail with 400', async (_, states) => {
+            const response = await createAfterTrigger({
+                upstreamTemplateUuid: templateUuid,
+                states,
+            });
+            expect(response.status).toBe(400);
+            expect(await messageOf(response)).toContain('"states"');
+        });
     });
 });

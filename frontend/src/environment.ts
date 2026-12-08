@@ -142,6 +142,15 @@ export default {
                 'https://kleinkram.io/docs',
         );
     },
+    /**
+     * @returns the uptime status page linked from the footer and the
+     * "server unreachable" banner, or undefined to hide those links
+     */
+    get STATUS_PAGE_URL(): string | undefined {
+        const url = readEnvironment(import.meta.env.VITE_STATUS_PAGE_URL);
+        if (url === undefined || url === null || url === '') return undefined;
+        return asString(url);
+    },
     get S3_ENDPOINT(): string {
         const endpoint = readEnvironment(import.meta.env.VITE_S3_ENDPOINT);
         if (endpoint !== undefined && endpoint !== null && endpoint !== '') {

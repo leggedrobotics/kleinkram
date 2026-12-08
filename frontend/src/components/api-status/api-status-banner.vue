@@ -6,6 +6,7 @@
         <q-icon name="sym_o_cloud_off" size="18px" />
         <span>Can't reach the Kleinkram server. Retrying…</span>
         <q-btn
+            v-if="STATUS_PAGE_URL"
             flat
             dense
             no-caps

@@ -49,6 +49,22 @@ const createAffiliationGroup = async (
     }
 };
 
+/** Puts the users into a new custom group, none of them its editor */
+const createCustomGroup = async (users: UserEntity[]): Promise<void> => {
+    const group = await database.getRepository(AccessGroupEntity).save({
+        name: `Custom ${crypto.randomUUID()}`,
+        type: AccessGroupType.CUSTOM,
+    });
+    const memberships = database.getRepository(GroupMembershipEntity);
+    for (const user of users) {
+        await memberships.save({
+            accessGroup: group,
+            user,
+            canEditGroup: false,
+        });
+    }
+};
+
 /** The search results and the raw response body */
 const search = async (
     requester: UserEntity,
@@ -88,11 +104,12 @@ describe('User Search Email Visibility', () => {
         assert.equal(result.emailHint, 'peer@search-a.example');
     });
 
-    test('should mask the email of a user without a shared affiliation group', async () => {
+    test('should mask the email of a collaborator without a shared affiliation group', async () => {
         const requester = await createUser('requester@search-a.example');
         const stranger = await createUser('stranger@search-b.example');
         await createAffiliationGroup([{ user: requester }]);
         await createAffiliationGroup([{ user: stranger }]);
+        await createCustomGroup([requester, stranger]);
 
         const response = await search(requester, 'emailhint');
         const result = find(response, stranger);
@@ -128,6 +145,7 @@ describe('User Search Email Visibility', () => {
                 expirationDate: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
             },
         ]);
+        await createCustomGroup([requester, former]);
 
         const response = await search(requester, 'emailhint');
         const result = find(response, former);

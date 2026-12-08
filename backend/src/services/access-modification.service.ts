@@ -57,6 +57,18 @@ const accessGroupNameTaken = (name: string): ConflictException =>
 /** Rolls back a group deletion that has to start over, see `deleteAccessGroup`. */
 class RetryAccessGroupDeletion extends Error {}
 
+/**
+ * A grant that keeps a project manageable: delete rights without an end date,
+ * held by a group that is not soft-deleted (a stale affiliation group keeps its
+ * grants, but no members). The join leaves soft-deleted groups out, so their
+ * grants are the ones without a group.
+ */
+const ownerGrant = {
+    rights: AccessGroupRights.DELETE,
+    expirationDate: IsNull(),
+    accessGroup: { uuid: Not(IsNull()) },
+} as const;
+
 /** Whether a project access entry's end date has passed. */
 const hasEnded = (access: ProjectAccessEntity): boolean =>
     !!access.expirationDate && access.expirationDate.getTime() <= Date.now();
@@ -411,15 +423,22 @@ export class AccessModificationService {
      */
     async addAccessGroupToProjects(
         accessGroupUUID: string,
-        projects: { projectUuid: string; rights: AccessGroupRights }[],
+        projects: {
+            projectUuid: string;
+            rights: AccessGroupRights;
+            expirationDate?: Date | null;
+        }[],
         auth: AuthHeader,
     ): Promise<ProjectDto[]> {
         // PostgreSQL compares uuids case-insensitively, the checks below
         // compare strings
-        const entries = projects.map(({ projectUuid, rights }) => ({
-            projectUuid: projectUuid.toLowerCase(),
-            rights,
-        }));
+        const entries = projects.map(
+            ({ projectUuid, rights, expirationDate }) => ({
+                projectUuid: projectUuid.toLowerCase(),
+                rights,
+                expirationDate: expirationDate ?? null,
+            }),
+        );
         const projectUuids = entries.map((entry) => entry.projectUuid);
         if (entries.length === 0) {
             throw new BadRequestException('No projects to add');
@@ -438,9 +457,21 @@ export class AccessModificationService {
             if (!canWrite) throw new ForbiddenException('Forbidden resource');
         }
 
-        for (const { rights } of entries) {
+        const now = Date.now();
+        for (const { rights, expirationDate } of entries) {
             assertGrantableAccessRights(rights);
             assertValidPublicAccessRights(accessGroupUUID, rights);
+            if (expirationDate === null) continue;
+            if (isPublicAccessGroup(accessGroupUUID)) {
+                throw new BadRequestException(
+                    'Public access cannot have an end date',
+                );
+            }
+            if (expirationDate.getTime() <= now) {
+                throw new BadRequestException(
+                    'The end of access must be in the future',
+                );
+            }
         }
 
         const accessGroup = await this.accessGroupRepository.findOneOrFail({
@@ -453,6 +484,7 @@ export class AccessModificationService {
                     event: AccessGroupEventType;
                     projectUuid: string;
                     rights: AccessGroupRights;
+                    expirationDate: Date | null;
                 }[] = [];
 
                 // lock all projects in one fixed order first, so two requests
@@ -466,27 +498,27 @@ export class AccessModificationService {
                     .setLock('pessimistic_write')
                     .getMany();
 
-                for (const { projectUuid, rights } of entries) {
+                for (const entry of entries) {
                     const event = await this.grantProjectAccess(
                         transaction,
-                        projectUuid,
+                        entry.projectUuid,
                         accessGroup,
-                        rights,
+                        entry.rights,
+                        entry.expirationDate,
                         auth,
                     );
-                    if (event !== undefined)
-                        changes.push({ event, projectUuid, rights });
+                    if (event !== undefined) changes.push({ event, ...entry });
                 }
                 return changes;
             },
         );
 
-        for (const { event, projectUuid, rights } of events) {
+        for (const { event, projectUuid, rights, expirationDate } of events) {
             this.accessGroupAuditService
                 .log(
                     accessGroup.uuid,
                     event,
-                    { projectUuid, rights },
+                    { projectUuid, rights, expirationDate },
                     auth.user,
                 )
                 .catch((error: unknown) =>
@@ -512,8 +544,10 @@ export class AccessModificationService {
     }
 
     /**
-     * Gives `accessGroup` the given rights on a project, inside the caller's
-     * transaction. An entry with the same or higher rights stays as it is.
+     * Gives `accessGroup` the given rights on a project until
+     * `expirationDate` (null: no end), inside the caller's transaction. An
+     * entry with the same or higher rights stays as it is, end included; an
+     * entry that is raised takes the new end, as the grant asked for it.
      *
      * @returns what changed, `undefined` if nothing did
      */
@@ -522,6 +556,7 @@ export class AccessModificationService {
         projectUUID: string,
         accessGroup: AccessGroupEntity,
         rights: AccessGroupRights,
+        expirationDate: Date | null,
         auth: AuthHeader,
     ): Promise<AccessGroupEventType | undefined> {
         const project = await this.lockProjectForAccessChange(
@@ -549,7 +584,7 @@ export class AccessModificationService {
         if (existingAccess && hasEnded(existingAccess)) {
             // a grant that already ended gives nothing: replace it
             existingAccess.rights = rights;
-            existingAccess.expirationDate = null;
+            existingAccess.expirationDate = expirationDate;
             await transaction.save(existingAccess);
             return AccessGroupEventType.ADD_PROJECT;
         }
@@ -557,6 +592,7 @@ export class AccessModificationService {
         if (existingAccess) {
             if (existingAccess.rights >= rights) return undefined;
             existingAccess.rights = rights;
+            existingAccess.expirationDate = expirationDate;
             await transaction.save(existingAccess);
             return AccessGroupEventType.UPDATE_PROJECT_ACCESS;
         }
@@ -566,6 +602,7 @@ export class AccessModificationService {
                 rights,
                 accessGroup,
                 project,
+                expirationDate,
             }),
         );
         return AccessGroupEventType.ADD_PROJECT;
@@ -616,7 +653,7 @@ export class AccessModificationService {
             );
     }
 
-    async deleteAccessGroup(uuid: string): Promise<void> {
+    async deleteAccessGroup(uuid: string, auth: AuthHeader): Promise<void> {
         assertNotPublicAccessGroup(uuid);
 
         // A grant added meanwhile for a project not locked yet makes the
@@ -632,6 +669,7 @@ export class AccessModificationService {
                         transaction,
                         uuid,
                         projectUuids,
+                        auth,
                     ),
                 );
                 return;
@@ -680,6 +718,7 @@ export class AccessModificationService {
         transaction: EntityManager,
         uuid: string,
         projectUuids: string[],
+        auth: AuthHeader,
     ): Promise<void> {
         for (const projectUuid of projectUuids) {
             await this.lockProjectForAccessChange(transaction, projectUuid);
@@ -695,6 +734,8 @@ export class AccessModificationService {
             throw new RetryAccessGroupDeletion();
         }
 
+        const deletedGroup = await this.describeDeletedGroup(transaction, uuid);
+
         await transaction.delete(ProjectAccessEntity, {
             accessGroup: { uuid },
         });
@@ -707,8 +748,7 @@ export class AccessModificationService {
         for (const projectUuid of current) {
             const remaining = await transaction.count(ProjectAccessEntity, {
                 where: {
-                    rights: AccessGroupRights.DELETE,
-                    expirationDate: IsNull(),
+                    ...ownerGrant,
                     project: { uuid: projectUuid },
                 },
             });
@@ -723,7 +763,51 @@ export class AccessModificationService {
             }
         }
 
+        await this.accessGroupAuditService.logWith(
+            transaction,
+            accessGroup,
+            AccessGroupEventType.DELETE_GROUP,
+            deletedGroup,
+            auth.user,
+        );
         await transaction.remove(accessGroup);
+    }
+
+    /** What a group had when it is deleted, for its audit log. */
+    private async describeDeletedGroup(
+        transaction: EntityManager,
+        uuid: string,
+    ): Promise<Record<string, unknown>> {
+        // `withDeleted`: grants on soft-deleted projects and missions are
+        // deleted with the group too
+        const projects = await transaction.find(ProjectAccessEntity, {
+            where: { accessGroup: { uuid } },
+            relations: { project: true },
+            withDeleted: true,
+        });
+        const missions = await transaction.find(MissionAccessEntity, {
+            where: { accessGroup: { uuid } },
+            relations: { mission: true },
+            withDeleted: true,
+        });
+        const memberCount = await transaction.count(GroupMembershipEntity, {
+            where: { accessGroup: { uuid } },
+        });
+        return {
+            projects: projects
+                .filter((grant) => grant.project)
+                .map((grant) => ({
+                    projectUuid: grant.project?.uuid,
+                    rights: grant.rights,
+                })),
+            missions: missions
+                .filter((grant) => grant.mission)
+                .map((grant) => ({
+                    missionUuid: grant.mission?.uuid,
+                    rights: grant.rights,
+                })),
+            memberCount,
+        };
     }
 
     private async uncheckedProjectAccessTransactionalUpdate(
@@ -731,10 +815,18 @@ export class AccessModificationService {
         projectUuid: string,
         newProjectAccess: ProjectAccessDto[],
     ): Promise<void> {
-        // remove all old access rights
-        await transaction.delete(ProjectAccessEntity, {
-            project: { uuid: projectUuid },
-        });
+        // The grants of soft-deleted groups are not listed, so they are not
+        // in `newProjectAccess` either. They stay, so a group that comes back
+        // into the access config gets its access back.
+        await transaction
+            .createQueryBuilder()
+            .delete()
+            .from(ProjectAccessEntity)
+            .where('"projectUuid" = :projectUuid', { projectUuid })
+            .andWhere(
+                '"accessGroupUuid" IN (SELECT "uuid" FROM "access_group" WHERE "deletedAt" IS NULL)',
+            )
+            .execute();
 
         // set the new access rights
         const accessUpdates = newProjectAccess.map((access) =>
@@ -746,7 +838,11 @@ export class AccessModificationService {
                     rights: access.rights,
                     expirationDate: access.expirationDate ?? null,
                 },
-                ['project.uuid', 'accessGroup.uuid'],
+                {
+                    conflictPaths: ['project.uuid', 'accessGroup.uuid'],
+                    // must match the predicate of the partial unique index
+                    indexPredicate: '"deletedAt" IS NULL',
+                },
             ),
         );
 
@@ -925,11 +1021,7 @@ export class AccessModificationService {
         // at least one group with delete rights that do not end, or the
         // project is left without an owner once the date passes
         const deleteAccess = await transaction.find(ProjectAccessEntity, {
-            where: {
-                rights: AccessGroupRights.DELETE,
-                project: { uuid: projectUuid },
-                expirationDate: IsNull(),
-            },
+            where: { ...ownerGrant, project: { uuid: projectUuid } },
         });
 
         if (deleteAccess.length === 0) {
@@ -1017,7 +1109,10 @@ export class AccessModificationService {
                 );
         }
 
-        return await this.accessQueryService.getProjectAccesses(projectUuid);
+        return await this.accessQueryService.getProjectAccesses(
+            projectUuid,
+            authHeader.user,
+        );
     }
 
     async setExpireDate(

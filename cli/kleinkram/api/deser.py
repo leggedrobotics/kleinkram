@@ -15,9 +15,11 @@ from uuid import UUID
 import dateutil.parser
 
 from kleinkram.errors import ParsingError
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
 from kleinkram.models import ArtifactState
+from kleinkram.models import CompletionState
 from kleinkram.models import Diagnostic
 from kleinkram.models import Execution
 from kleinkram.models import File
@@ -476,6 +478,12 @@ def _parse_action_trigger(trigger_object: TriggerObject) -> ActionTrigger:
             config = TimeConfig(**trigger_object[ActionTriggerObjectKeys.CONFIG])
         elif type_ is TriggerType.WEBHOOK:
             config = WebhookConfig(**trigger_object[ActionTriggerObjectKeys.CONFIG])
+        elif type_ is TriggerType.ACTION_COMPLETED:
+            raw_config = trigger_object[ActionTriggerObjectKeys.CONFIG]
+            config = ActionCompletedConfig(
+                upstream_template_uuid=UUID(raw_config["upstreamTemplateUuid"]),
+                states=tuple(CompletionState(s) for s in raw_config["states"]),
+            )
         else:
             raise ParsingError(f"unknown trigger type: {type_}")
 

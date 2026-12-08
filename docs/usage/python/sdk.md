@@ -33,6 +33,12 @@ saved config, for the current process only (see [API keys for scripts and CI](./
 
 If you are not logged in, every call raises `kleinkram.errors.NotAuthenticated`.
 
+A project, mission, file, template, execution or trigger that does not exist, or that you cannot access, raises a
+subclass of `kleinkram.errors.NotFound`: `ProjectNotFound`, `MissionNotFound`, `FileNotFound`, `TemplateNotFound`,
+`ExecutionNotFound` or `TriggerNotFound`. Its message names what was looked up, e.g.
+`No mission 'run 1' in project 'robot'.` Listing files or missions below a project or mission that does not exist
+raises `ProjectNotFound` or `MissionNotFound` for that part.
+
 ### Reusing a Client
 
 Each call creates its own HTTP client unless you pass one. To make many calls, create one client and pass it as
@@ -196,6 +202,9 @@ kleinkram.download(
 )
 ```
 
+`download` fetches each file in parts over `concurrency` parallel connections (8 by default), shared by all files; see
+[Downloading Resources](./cli.md#downloading-resources).
+
 A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
 [new version](../files/files.md#file-versions) if its content changed:
 
@@ -345,7 +354,15 @@ Triggers take a configuration object that matches their type:
 
 ```python
 import kleinkram
-from kleinkram.models import FileConfig, FileTriggerEvent, TimeConfig, TriggerType, WebhookConfig
+from kleinkram.models import (
+    ActionCompletedConfig,
+    CompletionState,
+    FileConfig,
+    FileTriggerEvent,
+    TimeConfig,
+    TriggerType,
+    WebhookConfig,
+)
 
 trigger_id = kleinkram.create_trigger(
     "on-upload",
@@ -354,7 +371,8 @@ trigger_id = kleinkram.create_trigger(
     type_=TriggerType.FILE,
     config=FileConfig(patterns=("*.bag",), event=(FileTriggerEvent.UPLOAD,)),
 )
-# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig()
+# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig(),
+# TriggerType.ACTION_COMPLETED with ActionCompletedConfig(upstream_template_uuid=..., states=(CompletionState.DONE,))
 
 # to change the configuration, pass both type_ and config
 kleinkram.update_trigger(

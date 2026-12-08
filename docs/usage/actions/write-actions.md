@@ -299,21 +299,26 @@ If an action failed with `RUNNER_REPLACED`, simply retry it later. If the issue 
 
 The following environment variables are available within the Docker container during action execution:
 
-| Environment Variable     | Description                                      |
-| ------------------------ | ------------------------------------------------ |
-| `KLEINKRAM_API_KEY`      | API key for Kleinkram API authentication         |
-| `KLEINKRAM_PROJECT_UUID` | UUID of the project the action is running within |
-| `KLEINKRAM_MISSION_UUID` | UUID of the mission the action is                |
-| `KLEINKRAM_ACTION_UUID`  | UUID of the currently running action             |
-| `KLEINKRAM_API_ENDPOINT` | Endpoint of the Kleinkram API                    |
-| `KLEINKRAM_S3_ENDPOINT`  | Endpoint of the Kleinkram S3 storage             |
-| `KLEINKRAM_SCRIPT_URL`   | Download URL of the script, for script actions   |
-| `KLEINKRAM_FILE_UUID`    | UUID of the file the action was started for      |
+| Environment Variable             | Description                                          |
+| -------------------------------- | ---------------------------------------------------- |
+| `KLEINKRAM_API_KEY`              | API key for Kleinkram API authentication             |
+| `KLEINKRAM_PROJECT_UUID`         | UUID of the project the action is running within     |
+| `KLEINKRAM_MISSION_UUID`         | UUID of the mission the action is                    |
+| `KLEINKRAM_ACTION_UUID`          | UUID of the currently running action                 |
+| `KLEINKRAM_API_ENDPOINT`         | Endpoint of the Kleinkram API                        |
+| `KLEINKRAM_S3_ENDPOINT`          | Endpoint of the Kleinkram S3 storage                 |
+| `KLEINKRAM_SCRIPT_URL`           | Download URL of the script, for script actions       |
+| `KLEINKRAM_FILE_UUID`            | UUID of the file the action was started for          |
+| `KLEINKRAM_UPSTREAM_ACTION_UUID` | UUID of the action whose completion started this one |
 
 `KLEINKRAM_FILE_UUID` is only set when the action was started for one file: by a
 [file watcher trigger](triggers.md#file-watcher-triggers), by the
 [MCAP recovery](triggers.md#automatic-mcap-recovery), or through the API with `fileUUID` in `POST /actions`. That file
-must belong to the action's mission.
+must belong to the action's mission. An action started by an [After Another Action](triggers.md#after-another-action)
+trigger inherits it from the action it ran after.
+
+`KLEINKRAM_UPSTREAM_ACTION_UUID` is only set when an
+[After Another Action](triggers.md#after-another-action) trigger started the action.
 
 Kleinkram masks `KLEINKRAM_API_KEY` in the action logs. Do not print `KLEINKRAM_SCRIPT_URL`: it is not masked, and anyone
 with the URL can download the script until it expires after one hour.

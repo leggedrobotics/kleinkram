@@ -62,6 +62,22 @@ const storedRights = async (
     return access?.rights;
 };
 
+/** The stored end date of an entry; undefined without an entry */
+const storedEnd = async (
+    projectUuid: string,
+    groupUuid: string,
+): Promise<Date | null | undefined> => {
+    const access = await database.getRepository(ProjectAccessEntity).findOne({
+        where: {
+            project: { uuid: projectUuid },
+            accessGroup: { uuid: groupUuid },
+        },
+    });
+    return access?.expirationDate;
+};
+
+const DAY = 24 * 60 * 60 * 1000;
+
 const personalGroup = (user: UserEntity): Promise<AccessGroupEntity> =>
     database.getRepository(AccessGroupEntity).findOneOrFail({
         where: { name: user.name, type: AccessGroupType.PRIMARY },
@@ -543,6 +559,120 @@ describe('Batch Access Group Members', () => {
             expect(await storedRights(projectUuids[1], groupUuid)).toBe(
                 AccessGroupRights.READ,
             );
+        });
+
+        test('should store the end date given for each project', async () => {
+            const { owner, groupUuid, projectUuids } = await setupProjects([
+                undefined,
+                undefined,
+            ]);
+            const end = new Date(Date.now() + 30 * DAY);
+
+            const response = await post(
+                owner,
+                `/access-groups/${groupUuid}/projects`,
+                {
+                    projects: [
+                        {
+                            projectUuid: projectUuids[0],
+                            rights: AccessGroupRights.WRITE,
+                            expirationDate: end.toISOString(),
+                        },
+                        {
+                            projectUuid: projectUuids[1],
+                            rights: AccessGroupRights.READ,
+                            expirationDate: null,
+                        },
+                    ],
+                },
+            );
+
+            expect(response.status).toBe(201);
+            expect(await storedEnd(projectUuids[0], groupUuid)).toEqual(end);
+            expect(await storedEnd(projectUuids[1], groupUuid)).toBeNull();
+
+            const events = await waitForEvents(
+                groupUuid,
+                AccessGroupEventType.ADD_PROJECT,
+                2,
+            );
+            const logged = events.find(
+                (event) =>
+                    (event.details as { projectUuid: string }).projectUuid ===
+                    projectUuids[0],
+            );
+            expect(
+                (logged?.details as { expirationDate: string }).expirationDate,
+            ).toBe(end.toISOString());
+        });
+
+        test('should answer 400 and add the group to no project if an end date is in the past or not a date', async () => {
+            const { owner, groupUuid, projectUuids } = await setupProjects([
+                undefined,
+                undefined,
+            ]);
+            const path = `/access-groups/${groupUuid}/projects`;
+
+            for (const expirationDate of [
+                new Date(Date.now() - DAY).toISOString(),
+                'tomorrow',
+            ]) {
+                const response = await post(owner, path, {
+                    projects: [
+                        {
+                            projectUuid: projectUuids[0],
+                            rights: AccessGroupRights.READ,
+                        },
+                        {
+                            projectUuid: projectUuids[1],
+                            rights: AccessGroupRights.READ,
+                            expirationDate,
+                        },
+                    ],
+                });
+                expect(response.status).toBe(400);
+            }
+            expect(
+                await storedRights(projectUuids[0], groupUuid),
+            ).toBeUndefined();
+        });
+
+        test('should give raised rights the new end date and keep an entry with higher rights as it is', async () => {
+            const { owner, groupUuid, projectUuids } = await setupProjects([
+                undefined,
+                undefined,
+            ]);
+            const path = `/access-groups/${groupUuid}/projects`;
+            const end = new Date(Date.now() + 30 * DAY);
+
+            const first = await post(owner, path, {
+                projects: [
+                    {
+                        projectUuid: projectUuids[0],
+                        rights: AccessGroupRights.WRITE,
+                    },
+                    {
+                        projectUuid: projectUuids[1],
+                        rights: AccessGroupRights.READ,
+                    },
+                ],
+            });
+            expect(first.status).toBe(201);
+
+            const second = await post(owner, path, {
+                projects: projectUuids.map((projectUuid) => ({
+                    projectUuid,
+                    rights: AccessGroupRights.WRITE,
+                    expirationDate: end.toISOString(),
+                })),
+            });
+
+            expect(second.status).toBe(201);
+            expect(await storedEnd(projectUuids[0], groupUuid)).toBeNull();
+            expect(await storedRights(projectUuids[1], groupUuid)).toBe(
+                AccessGroupRights.WRITE,
+            );
+            expect(await storedEnd(projectUuids[1], groupUuid)).toEqual(end);
         });
 
         test('should answer 400 for an empty, duplicated or old single-project body', async () => {

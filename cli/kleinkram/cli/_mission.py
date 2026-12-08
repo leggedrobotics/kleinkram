@@ -12,6 +12,7 @@ from kleinkram.api.client import AuthenticatedClient
 from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
 from kleinkram.api.routes import get_mission
+from kleinkram.api.routes import get_mission_listing
 from kleinkram.api.routes import get_missions
 from kleinkram.api.routes import get_project
 from kleinkram.cli._deprecation import CompatCommand
@@ -19,8 +20,11 @@ from kleinkram.cli._deprecation import confirm_deletion
 from kleinkram.cli._deprecation import prefer_new
 from kleinkram.cli._deprecation import require
 from kleinkram.cli._deprecation import warn_deprecated
+from kleinkram.cli._list_limit import limit_option
+from kleinkram.cli._list_limit import resolve_limit
 from kleinkram.config import get_shared_state
 from kleinkram.errors import InvalidMissionQuery
+from kleinkram.printing import print_listing_footer
 from kleinkram.printing import print_mission_info
 from kleinkram.printing import print_missions
 from kleinkram.utils import load_metadata
@@ -165,6 +169,7 @@ def list_missions(
         None, "--project", "-p", help="project name or id. Repeat flag for multiple values"
     ),
     missions: Optional[List[str]] = typer.Argument(None, help="mission names, ids or patterns"),
+    limit: Optional[int] = limit_option(),
 ) -> None:
     mission_ids, mission_patterns = split_args(missions or [])
     project_ids, project_patterns = split_args(projects or [])
@@ -177,5 +182,8 @@ def list_missions(
     )
 
     client = AuthenticatedClient()
-    parsed_missions = list(get_missions(client, mission_query=mission_query))
-    print_missions(parsed_missions, pprint=get_shared_state().verbose)
+    listing = get_mission_listing(client, mission_query, limit=resolve_limit(limit))
+    verbose = get_shared_state().verbose
+    print_missions(listing.entries, pprint=verbose)
+    if verbose:
+        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="missions")

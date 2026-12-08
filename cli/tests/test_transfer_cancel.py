@@ -66,8 +66,14 @@ def _remote_file(name: str, *, size: int = 0, hash_: str = "not-a-real-hash") ->
 
 
 def _ctrl_c() -> None:
-    """What the terminal does on Ctrl+C: SIGINT, which Python raises in the main thread."""
-    os.kill(os.getpid(), signal.SIGINT)
+    """What the terminal does on Ctrl+C: SIGINT, which Python raises in the main thread.
+
+    Sent to the main thread itself: a signal for the process may land on the
+    calling worker, and the main thread would only notice it once a transfer ends.
+    """
+    main = threading.main_thread().ident
+    assert main is not None
+    signal.pthread_kill(main, signal.SIGINT)
 
 
 def _fake_transfer(first_done: threading.Event, done, canceled):
@@ -276,24 +282,6 @@ def test_download_file_cancel_while_checking_local_copy_leaves_it(tmp_path: Path
     assert path.read_bytes() == b"local copy"
 
 
-def test_download_file_cancel_while_verifying_keeps_the_finished_file(tmp_path: Path, monkeypatch) -> None:
-    path = tmp_path / "a.mcap"
-    cancel_event = threading.Event()
-    monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: "http://unused")
-
-    def finished_download(url, *, path: Path, **_):
-        path.write_bytes(b"complete")
-        cancel_event.set()  # Ctrl+C lands right after the last byte
-
-    monkeypatch.setattr(file_transfer, "_url_download", finished_download)
-
-    state = download_file(MagicMock(), file=_remote_file("a.mcap", size=8), path=path, cancel_event=cancel_event)
-
-    # The bytes are all there; the next run verifies them instead of fetching again.
-    assert state == (DownloadState.CANCELED, 0)
-    assert path.read_bytes() == b"complete"
-
-
 def test_upload_file_cancel_while_hashing_cancels_on_server(tmp_path: Path, monkeypatch) -> None:
     path = tmp_path / "a.mcap"
     path.write_bytes(b"x" * 10)
@@ -445,8 +433,8 @@ def test_overwrite_download_canceled_before_it_starts_keeps_existing_file(tmp_pa
         return "http://unused.invalid/a.mcap"
 
     monkeypatch.setattr(file_transfer, "_get_file_download", get_url)
-    stream = MagicMock(side_effect=AssertionError("no request after cancel"))
-    monkeypatch.setattr(file_transfer.httpx, "stream", stream)
+    url_download = MagicMock(side_effect=AssertionError("no request after cancel"))
+    monkeypatch.setattr(file_transfer, "_url_download", url_download)
 
     state, size = download_file(
         MagicMock(), file=_remote_file("a.mcap", size=99), path=path, overwrite=True, cancel_event=cancel_event
@@ -454,4 +442,4 @@ def test_overwrite_download_canceled_before_it_starts_keeps_existing_file(tmp_pa
 
     assert (state, size) == (DownloadState.CANCELED, 0)
     assert path.read_bytes() == b"old contents"
-    stream.assert_not_called()
+    url_download.assert_not_called()

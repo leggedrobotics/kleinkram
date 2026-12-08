@@ -174,6 +174,10 @@ export default withMermaid({
                             text: 'Start Development',
                             link: '/development/getting-started.md',
                         },
+                        {
+                            text: 'Self-Hosting',
+                            link: '/development/self-hosting.md',
+                        },
                     ],
                     collapsed: false,
                 },

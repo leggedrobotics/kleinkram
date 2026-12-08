@@ -3,19 +3,24 @@
         ref="dialogRef"
         v-model:error="errorMessage"
         :busy="isPending"
+        :cancel-label="readonly ? 'Close' : 'Cancel'"
         size="lg"
     >
-        <template #title>Change Access Rights</template>
+        <template #title>
+            {{ project ? `Access to ${project.name}` : 'Access' }}
+        </template>
 
         <template #content>
             <access-rights-manager
                 v-model="modifiableAccessRights"
+                :own-group-uuids="ownGroupUuids"
                 :general-access-disabled="!canChangeGeneralAccess"
+                :readonly="readonly"
                 allow-expiration
             />
         </template>
 
-        <template #actions>
+        <template v-if="!readonly" #actions>
             <q-btn
                 flat
                 no-caps
@@ -48,6 +53,7 @@ import {
     useUser,
 } from 'src/hooks/query-hooks';
 import { useEditablePaginatedResponse } from 'src/hooks/utility-hooks';
+import { isExpired } from 'src/services/date-formating';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { computed, ref } from 'vue';
@@ -62,10 +68,20 @@ const { data: project } = useProjectQuery(projectUuid);
 const { data: projectAccess } = useProjectAccessRights(projectUuid);
 const modifiableAccessRights = useEditablePaginatedResponse(projectAccess);
 
+/** The user's own entry and the groups they belong to */
+const ownGroupUuids = computed(() =>
+    (user.value?.memberships ?? [])
+        .filter((membership) => !isExpired(membership.expirationDate))
+        .map((membership) => membership.accessGroup?.uuid)
+        .filter((uuid): uuid is string => !!uuid),
+);
+
 const { data: permissions } = usePermissionsQuery();
 const canChangeGeneralAccess = computed(() =>
     canDeleteProject(projectUuid, permissions.value),
 );
+/** Managing access takes delete rights; everyone else can only look */
+const readonly = computed(() => !canChangeGeneralAccess.value);
 
 const { mutateAsync: changeAccessRights, isPending } =
     useUpdateAccessRightsMutation(projectUuid, modifiableAccessRights);
@@ -104,11 +120,7 @@ const confirmMakingPublic = (): void => {
 const confirmAccessRightsModification: () => void = () => {
     if (!user.value) return;
 
-    const userAccessGroupUuids = new Set(
-        user.value.memberships
-            .map((m) => m.accessGroup?.uuid)
-            .filter((uuid): uuid is string => !!uuid),
-    );
+    const userAccessGroupUuids = new Set(ownGroupUuids.value);
 
     const hadDelete = (projectAccess.value?.data ?? []).some(
         (access) =>

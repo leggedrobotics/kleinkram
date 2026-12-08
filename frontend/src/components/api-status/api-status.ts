@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { apiReachable, kleinkramVersion } from 'src/api/axios';
 // eslint-disable-next-line @typescript-eslint/naming-convention
 import BUILD_INFO from 'src/build';
+import ENV from 'src/environment';
 
 export type ApiStatus =
     | { kind: 'ok' }
@@ -42,8 +43,7 @@ export const apiStatus = computed<ApiStatus>(() => {
     return { kind: 'ok' };
 });
 
-export const STATUS_PAGE_URL =
-    'https://uptime.leggedrobotics.com/status/kleinkram';
+export const STATUS_PAGE_URL = ENV.STATUS_PAGE_URL;
 
 export const reloadPage = (): void => {
     globalThis.location.reload();

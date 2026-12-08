@@ -1,0 +1,306 @@
+# Kleinkram on a single Docker host. Setup and upgrades: docs/development/self-hosting.md
+#
+#   cp .env.example .env                                # then fill in every value marked CHANGE ME
+#   cp access_config.example.json access_config.json
+#   docker compose --profile migrate run --rm migrate   # creates or updates the database schema
+#   docker compose up -d --build                        # add --profile observability for Prometheus, Tempo, Grafana
+#
+# The published images are pulled at KLEINKRAM_VERSION. The frontend is built from this checkout, because the
+# browser bundle contains BACKEND_URL and S3_ENDPOINT; check out the tag v<KLEINKRAM_VERSION> before building.
+
+name: kleinkram
+
+services:
+    api-server:
+        image: ${DOCKER_NAMESPACE:-rslethz}/kleinkram:api-server-${KLEINKRAM_VERSION:?set KLEINKRAM_VERSION in .env}
+        restart: unless-stopped
+        env_file: .env
+        environment:
+            ACCESS_CONFIG_PATH: /app/config/access_config.json
+            SERVER_PORT: 3000
+            DB_HOST: database
+            DB_PORT: 5432
+            REDIS_HOST: redis
+            DEVBUILD: 'false'
+            SEED: 'false'
+            DEV: 'false'
+            VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT: 'false'
+        volumes:
+            - ${ACCESS_CONFIG_FILE:-./access_config.json}:/app/config/access_config.json:ro
+        ports:
+            - ${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-3000}:3000
+        networks:
+            - public
+            - private
+        depends_on:
+            database:
+                condition: service_healthy
+            redis:
+                condition: service_started
+            seaweedfs:
+                condition: service_healthy
+            loki-ready:
+                condition: service_completed_successfully
+
+    queue-consumer:
+        image: ${DOCKER_NAMESPACE:-rslethz}/kleinkram:queue-consumer-${KLEINKRAM_VERSION:?set KLEINKRAM_VERSION in .env}
+        restart: unless-stopped
+        env_file: .env
+        environment:
+            ARTIFACTS_UPLOADER_IMAGE: ${DOCKER_NAMESPACE:-rslethz}/kleinkram:artifact-uploader-${KLEINKRAM_VERSION}
+            SERVER_PORT: 3000
+            DB_HOST: database
+            DB_PORT: 5432
+            REDIS_HOST: redis
+            REDIS_PORT: 6379
+            DEV: 'false'
+            VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT: 'false'
+        volumes:
+            # starts the action containers on this host
+            - /var/run/docker.sock:/var/run/docker.sock
+        group_add:
+            - ${DOCKER_GID:-999}
+        networks:
+            - private
+        depends_on:
+            database:
+                condition: service_healthy
+            redis:
+                condition: service_started
+            seaweedfs:
+                condition: service_healthy
+            loki-ready:
+                condition: service_completed_successfully
+
+    frontend:
+        image: kleinkram-frontend:${KLEINKRAM_VERSION:?set KLEINKRAM_VERSION in .env}
+        build:
+            context: ..
+            dockerfile: docker/frontend.Dockerfile
+            target: production
+            args:
+                BACKEND_URL: ${BACKEND_URL}
+                VITE_S3_ENDPOINT: ${S3_ENDPOINT}
+                VITE_STATUS_PAGE_URL: ${STATUS_PAGE_URL:-}
+                GIT_BRANCH: v${KLEINKRAM_VERSION}
+                GIT_COMMIT: ${GIT_COMMIT:-}
+        restart: unless-stopped
+        ports:
+            - ${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-8003}:80
+        networks:
+            - public
+
+    documentation:
+        image: ${DOCKER_NAMESPACE:-rslethz}/kleinkram:docs-${KLEINKRAM_VERSION:?set KLEINKRAM_VERSION in .env}
+        restart: unless-stopped
+        ports:
+            - ${BIND_ADDRESS:-127.0.0.1}:${DOCS_PORT:-4000}:80
+        networks:
+            - public
+
+    database:
+        image: postgres:17
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: ${DB_DATABASE}
+            POSTGRES_USER: ${DB_USER}
+            POSTGRES_PASSWORD: ${DB_PASSWORD}
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+            test:
+                [
+                    'CMD-SHELL',
+                    'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"',
+                ]
+            interval: 5s
+            timeout: 5s
+            retries: 30
+        networks:
+            - private
+
+    redis:
+        image: redis:8
+        restart: unless-stopped
+        networks:
+            - private
+
+    seaweedfs:
+        image: chrislusf/seaweedfs:4.17
+        restart: unless-stopped
+        entrypoint: ['/docker-entrypoint.sh']
+        command: server -dir=/data -s3 -s3.port=9000 -metricsPort=9324
+        environment:
+            S3_DATA_BUCKET_NAME: ${S3_DATA_BUCKET_NAME}
+            S3_DB_BUCKET_NAME: ${S3_DB_BUCKET_NAME}
+            S3_ARTIFACTS_BUCKET_NAME: ${S3_ARTIFACTS_BUCKET_NAME}
+            S3_SCRIPTS_BUCKET_NAME: ${S3_SCRIPTS_BUCKET_NAME}
+            S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+            S3_SECRET_KEY: ${S3_SECRET_KEY}
+            SEAWEEDFS_COMPACTION_MBPS: ${SEAWEEDFS_COMPACTION_MBPS:-50}
+        volumes:
+            - ${SEAWEEDFS_DATA:-seaweedfs_data}:/data
+            - ../docker/seaweedfs-entrypoint.sh:/docker-entrypoint.sh:ro
+        ports:
+            # S3 API, which browsers, the CLI and action containers upload to and download from
+            - ${BIND_ADDRESS:-127.0.0.1}:${S3_PORT:-9000}:9000
+        healthcheck:
+            test: ['CMD', 'curl', '-sf', 'http://localhost:9333/cluster/status']
+            interval: 10s
+            timeout: 5s
+            retries: 30
+        networks:
+            - public
+            - private
+
+    # Compacts SeaweedFS volumes once a night, see "Reclaiming Deleted Space" in
+    # docs/development/application-structure/infrastructure.md
+    seaweedfs-vacuum:
+        image: chrislusf/seaweedfs:4.17
+        restart: unless-stopped
+        entrypoint: ['/seaweedfs-vacuum-cron.sh']
+        environment:
+            SEAWEEDFS_MASTER: seaweedfs:9333
+            SEAWEEDFS_VACUUM_SCHEDULE: ${SEAWEEDFS_VACUUM_SCHEDULE:-0 3 * * *}
+            SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD: ${SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD:-0.15}
+            TZ: ${SEAWEEDFS_VACUUM_TZ:-UTC}
+            LOKI_URL: http://loki:3100
+        volumes:
+            - ../docker/seaweedfs-vacuum-cron.sh:/seaweedfs-vacuum-cron.sh:ro
+        networks:
+            - private
+        depends_on:
+            - seaweedfs
+
+    # Stores the logs of the actions; the API rejects new actions while Loki is unreachable.
+    loki:
+        image: grafana/loki:3.7.10
+        restart: unless-stopped
+        # the config keeps its chunks and WAL under /tmp, which only root may write on a fresh volume
+        user: '0:0'
+        command:
+            - --config.file=/etc/loki/loki-config.yml
+            - -log.level=warn
+        volumes:
+            - ../observability/loki/loki-config.yml:/etc/loki/loki-config.yml:ro
+            - loki_data:/tmp
+        networks:
+            - private
+
+    # The Loki image has no shell for a healthcheck of its own, so this one-shot container waits for /ready and
+    # api-server and queue-consumer start after it.
+    loki-ready:
+        image: curlimages/curl:8.23.0
+        restart: 'no'
+        entrypoint:
+            - sh
+            - -c
+            - |
+                for _ in $$(seq 1 120); do
+                    if curl -sf http://loki:3100/ready > /dev/null; then exit 0; fi
+                    sleep 1
+                done
+                echo "Loki did not become ready within 120 s" >&2
+                exit 1
+        networks:
+            - private
+        depends_on:
+            - loki
+
+    # Applies the database migrations of this checkout: docker compose --profile migrate run --rm migrate
+    # Run it before the first start and before starting a new version.
+    migrate:
+        profiles: [migrate]
+        image: kleinkram-migrate:${KLEINKRAM_VERSION:?set KLEINKRAM_VERSION in .env}
+        build:
+            context: ..
+            dockerfile: docker/backend.Dockerfile
+            target: build
+        working_dir: /app/backend
+        command:
+            [
+                'node_modules/.bin/typeorm-ts-node-commonjs',
+                'migration:run',
+                '-d',
+                'migration/prod/migration.config.ts',
+            ]
+        environment:
+            prod_dbhost: database
+            prod_port: 5432
+            prod_ssl: 'false'
+            prod_dbname: ${DB_DATABASE}
+            prod_dbuser: ${DB_USER}
+            prod_dbpassword: ${DB_PASSWORD}
+        networks:
+            - private
+        depends_on:
+            database:
+                condition: service_healthy
+
+    prometheus:
+        profiles: [observability]
+        image: prom/prometheus:v3.16.0
+        restart: unless-stopped
+        command:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --web.enable-remote-write-receiver
+            - --enable-feature=exemplar-storage
+            - --enable-feature=native-histograms
+        volumes:
+            - ../observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+            - prometheus_data:/prometheus
+        networks:
+            - private
+
+    postgres-exporter:
+        profiles: [observability]
+        image: prometheuscommunity/postgres-exporter:v0.21.1
+        restart: unless-stopped
+        environment:
+            DATA_SOURCE_URI: database:5432/${DB_DATABASE}?sslmode=disable
+            DATA_SOURCE_USER: ${DB_USER}
+            DATA_SOURCE_PASS: ${DB_PASSWORD}
+        networks:
+            - private
+
+    tempo:
+        profiles: [observability]
+        # the config in observability/tempo is written for Tempo 2
+        image: grafana/tempo:2.10.8
+        restart: unless-stopped
+        user: '0:0'
+        command: ['-config.file=/etc/tempo/tempo.yml']
+        volumes:
+            - ../observability/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+            - tempo_data:/tmp/tempo
+        networks:
+            - private
+
+    grafana:
+        profiles: [observability]
+        image: grafana/grafana:13.1.1
+        restart: unless-stopped
+        environment:
+            GF_LOG_LEVEL: warn
+            GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+        volumes:
+            - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+            - ../observability/grafana/dashboards:/etc/dashboards:ro
+            - grafana_data:/var/lib/grafana
+        ports:
+            - ${BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-9050}:3000
+        networks:
+            - private
+
+volumes:
+    postgres_data:
+    seaweedfs_data:
+    loki_data:
+    prometheus_data:
+    tempo_data:
+    grafana_data:
+
+networks:
+    public:
+    private:

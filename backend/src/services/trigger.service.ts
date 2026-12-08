@@ -6,6 +6,10 @@ import {
     UpdateActionTriggerDto,
 } from '@kleinkram/api-dto';
 import {
+    ACTION_COMPLETED_STATES,
+    TriggerConfig,
+} from '@kleinkram/api-dto/types/actions/action-trigger.dto';
+import {
     ActionTemplateEntity,
     ActionTriggerEntity,
     ApiKeyEntity,
@@ -35,6 +39,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import Queue from 'bull';
+import { isUUID } from 'class-validator';
 import { EntityManager, Not, Repository } from 'typeorm';
 
 const MAX_WEBHOOK_PAYLOAD_SIZE = 100 * 1024; // 100KB
@@ -60,7 +65,8 @@ export class TriggerService implements OnModuleInit {
         user: UserEntity,
         missionUuid?: string,
         apiKey?: ApiKeyEntity,
-    ): Promise<ActionTriggerDto[]> {
+        page: { skip?: number | undefined; take?: number | undefined } = {},
+    ): Promise<{ triggers: ActionTriggerDto[]; count: number }> {
         if (missionUuid && user.role !== UserRole.ADMIN) {
             const hasAccess = apiKey
                 ? this.missionGuardService.canKeyAccessMission(
@@ -98,8 +104,19 @@ export class TriggerService implements OnModuleInit {
             addAccessConstraintsToTriggerQuery(query, user.uuid);
         }
 
-        const entities = await query.getMany();
-        return entities.map((entity) => this.toDto(entity));
+        // the uuid keeps the order stable between pages for triggers created
+        // in the same instant
+        query
+            .orderBy('trigger.createdAt', 'DESC')
+            .addOrderBy('trigger.uuid', 'ASC');
+        if (page.skip !== undefined) query.skip(page.skip);
+        if (page.take !== undefined) query.take(page.take);
+
+        const [entities, count] = await query.getManyAndCount();
+        return {
+            triggers: entities.map((entity) => this.toDto(entity)),
+            count,
+        };
     }
 
     async findOne(uuid: string): Promise<ActionTriggerDto> {
@@ -119,8 +136,6 @@ export class TriggerService implements OnModuleInit {
         dto: CreateActionTriggerDto,
         creator: UserEntity,
     ): Promise<ActionTriggerDto> {
-        this.validateConfig(dto.type, dto.config as Record<string, unknown>);
-
         const template = await this.templateRepository.findOneBy({
             uuid: dto.templateUuid,
         });
@@ -131,13 +146,18 @@ export class TriggerService implements OnModuleInit {
         return this.triggerRepository.manager.transaction(async (manager) => {
             const mission = await this.lockMission(manager, dto.missionUuid);
             await this.assertNameIsFree(manager, dto.name, mission.uuid);
+            const config = await this.validateConfig(
+                manager,
+                dto.type,
+                dto.config as Record<string, unknown>,
+            );
 
             const saved = await manager.save(
                 manager.create(ActionTriggerEntity, {
                     name: dto.name,
                     description: dto.description,
                     type: dto.type,
-                    config: dto.config,
+                    config,
                     template,
                     mission,
                     creator,
@@ -173,12 +193,11 @@ export class TriggerService implements OnModuleInit {
             }
 
             if (dto.type || dto.config) {
-                const type = dto.type ?? trigger.type;
-                const config = (dto.config ?? trigger.config) as Record<
-                    string,
-                    unknown
-                >;
-                this.validateConfig(type, config);
+                trigger.config = await this.validateConfig(
+                    manager,
+                    dto.type ?? trigger.type,
+                    (dto.config ?? trigger.config) as Record<string, unknown>,
+                );
             }
 
             if (dto.templateUuid) {
@@ -210,7 +229,6 @@ export class TriggerService implements OnModuleInit {
             if (dto.description !== undefined)
                 trigger.description = dto.description;
             if (dto.type !== undefined) trigger.type = dto.type;
-            if (dto.config !== undefined) trigger.config = dto.config;
 
             return this.toDto(await manager.save(trigger));
         });
@@ -354,16 +372,22 @@ export class TriggerService implements OnModuleInit {
         };
     }
 
-    private validateConfig(
+    /** @returns the config to store */
+    private async validateConfig(
+        manager: EntityManager,
         type: TriggerType,
         config: Record<string, unknown>,
-    ): void {
+    ): Promise<TriggerConfig> {
         if (type === TriggerType.TIME) {
             const cron = config.cron;
             if (typeof cron !== 'string' || !isValidCron(cron)) {
                 throw new BadRequestException('Invalid cron expression');
             }
-            return;
+            return config as TriggerConfig;
+        }
+
+        if (type === TriggerType.ACTION_COMPLETED) {
+            return this.validateActionCompletedConfig(manager, config);
         }
 
         if (type === TriggerType.FILE) {
@@ -383,6 +407,51 @@ export class TriggerService implements OnModuleInit {
                 );
             }
         }
+        return config as TriggerConfig;
+    }
+
+    private async validateActionCompletedConfig(
+        manager: EntityManager,
+        config: Record<string, unknown>,
+    ): Promise<TriggerConfig> {
+        const { upstreamTemplateUuid, states } = config;
+        if (
+            typeof upstreamTemplateUuid !== 'string' ||
+            !isUUID(upstreamTemplateUuid)
+        ) {
+            throw new BadRequestException(
+                'Invalid action completed trigger configuration: "upstreamTemplateUuid" must be a UUID',
+            );
+        }
+        const allowed: readonly unknown[] = ACTION_COMPLETED_STATES;
+        if (
+            !Array.isArray(states) ||
+            states.length === 0 ||
+            states.some((state) => !allowed.includes(state))
+        ) {
+            throw new BadRequestException(
+                `Invalid action completed trigger configuration: "states" must be a non-empty array of ${ACTION_COMPLETED_STATES.join(', ')}`,
+            );
+        }
+        // The share lock makes a deletion of the template wait for this
+        // trigger, so the deletion sees it and refuses.
+        const upstreamTemplate = await manager.findOne(ActionTemplateEntity, {
+            where: {
+                uuid: upstreamTemplateUuid.toLowerCase(),
+                isArchived: false,
+            },
+            select: { uuid: true },
+            lock: { mode: 'pessimistic_read' },
+        });
+        if (!upstreamTemplate) {
+            throw new NotFoundException('Upstream template not found');
+        }
+        return {
+            upstreamTemplateUuid: upstreamTemplateUuid.toLowerCase(),
+            states: ACTION_COMPLETED_STATES.filter((state) =>
+                states.includes(state),
+            ),
+        };
     }
 
     async addFileEvent(fileUuid: string, event: TriggerEvent): Promise<void> {

@@ -26,6 +26,7 @@ from typing import TypeVar
 import httpx
 
 from kleinkram.errors import TransferCanceledError
+from kleinkram.redact import redact_urls
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ def describe_error(e: BaseException) -> str:
     """
     if isinstance(e, httpx.HTTPStatusError):
         return f"HTTP {e.response.status_code} {e.response.reason_phrase}"
-    return str(e) or type(e).__name__
+    return redact_urls(str(e)) or type(e).__name__
 
 
 @dataclass(frozen=True)

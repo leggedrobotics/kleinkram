@@ -541,7 +541,7 @@ export class QueueService implements OnModuleInit {
         userUUID: string,
         skip: number,
         take: number,
-    ): Promise<IngestionJobEntity[]> {
+    ): Promise<[IngestionJobEntity[], number]> {
         // @ts-ignore
         const user = await this.userService.findOneByUUID(userUUID);
         const where: FindOptionsWhere<IngestionJobEntity> = {
@@ -552,7 +552,7 @@ export class QueueService implements OnModuleInit {
 
         if (user.role === UserRole.ADMIN) {
             if (states) where.state = In(states);
-            return await this.queueRepository.find({
+            return await this.queueRepository.findAndCount({
                 where,
                 relations: {
                     mission: {
@@ -583,7 +583,7 @@ export class QueueService implements OnModuleInit {
         if (states) {
             query.andWhere('ingestion_job.state IN (:...states)', { states });
         }
-        return (await query.getMany()) as IngestionJobEntity[];
+        return await query.getManyAndCount();
     }
 
     async delete(

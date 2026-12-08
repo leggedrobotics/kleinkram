@@ -71,7 +71,7 @@
                             <q-tooltip v-if="$q.screen.xs">Search</q-tooltip>
                         </q-btn>
                         <create-file-dialog-opener
-                            :mission="missionData as MissionWithFilesDto"
+                            :mission="missionData as FlatMissionDto"
                             class="search-row__upload"
                         >
                             <app-create-button
@@ -134,7 +134,8 @@
                     padding="6px"
                     icon="sym_o_download"
                     color="white"
-                    @click="downloadCallback"
+                    :loading="downloading"
+                    @click="downloadSelected"
                 >
                     Download
                 </q-btn>
@@ -182,7 +183,7 @@
 
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
 import { AccessGroupRights, FileType } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
@@ -197,6 +198,7 @@ import ExplorerPageTableHeader from 'components/explorer-page/explorer-page-tabl
 import { Notify, useQuasar } from 'quasar';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
+import { useDownloadFiles } from 'src/composables/use-download-files';
 import { KEYWORDS, useFilterParser } from 'src/composables/use-filter-parser';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import {
@@ -216,7 +218,6 @@ import {
     useUser,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
-import { _downloadFiles } from 'src/services/generic';
 import { deleteFiles } from 'src/services/mutations/file';
 import { computed, inject, onMounted, Ref, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -261,12 +262,10 @@ const missionFileFilter = useMissionFileFilter();
 const { state } = missionFileFilter;
 const showAdvanced = ref(false);
 
-const files = computed(
-    () => missionData.value?.files as FileWithTopicDto[] | undefined,
-);
+const filterText = ref('');
 
 const { provider, filters, contextData, availableCategories } =
-    useMissionFileSearch(projectUuid, files);
+    useMissionFileSearch(projectUuid, missionUuid, filterText);
 
 function toggleAdvanced() {
     showAdvanced.value = !showAdvanced.value;
@@ -302,8 +301,6 @@ const { filterString, parse, validateSyntax } = useFilterParser(
         defaultEndDate: defaultState.endDates,
     },
 );
-
-const filterText = ref('');
 
 // Watch for internal filter changes
 // (e.g. from Advanced UI) to update text
@@ -475,29 +472,8 @@ const previewCallback = (): void => {
     });
 };
 
-const downloadCallback = async (): Promise<void> => {
-    try {
-        await _downloadFiles(selectedFiles.value);
-        Notify.create({
-            message: 'Files downloaded successfully',
-            color: 'positive',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    } catch (error_: unknown) {
-        let errorMessage = '';
-        if (error_ instanceof Error) {
-            errorMessage = error_.message;
-        }
-
-        Notify.create({
-            message: `Error downloading files: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    }
-};
+const { downloading, download } = useDownloadFiles();
+const downloadSelected = (): Promise<void> => download(selectedFiles.value);
 
 const isDragging = ref(false);
 

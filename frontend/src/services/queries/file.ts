@@ -122,10 +122,12 @@ export const downloadFile = async (
     // eslint-disable-next-line @typescript-eslint/naming-convention
     preview_only = false,
     versionUuid?: string,
+    { signal }: { signal?: AbortSignal } = {},
 ): Promise<string> => {
     const response = await axios.get<DownloadResponseDto>(
         `/files/${uuid}/download`,
         {
+            ...(signal ? { signal } : {}),
             params: {
                 expires,
                 // eslint-disable-next-line @typescript-eslint/naming-convention

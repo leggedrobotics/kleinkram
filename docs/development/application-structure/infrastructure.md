@@ -33,7 +33,7 @@ S3 API: `http://localhost:9000`
 Default Credentials: `seaweed` / `seaweed` (configured via environment)
 
 ::: warning Production Deployment
-The default provided `docker-compose.prod.yml` runs SeaweedFS with a single `server` command that includes all components (master, volume, filer, and S3 gateway) in one process. This setup is convenient for development but may have scalability and reliability implications for production.
+The [self-hosting](../self-hosting.md) setup runs SeaweedFS with a single `server` command that includes all components (master, volume, filer, and S3 gateway) in one process. This setup is convenient for development but may have scalability and reliability implications for production.
 
 In production deployments, you should typically run these components separately instead of using our default configuration. This provides better fault isolation and horizontal scaling. For more information, please see the [official SeaweedFS Components Documentation](https://github.com/seaweedfs/seaweedfs/wiki/Components).
 :::
@@ -43,25 +43,47 @@ In production deployments, you should typically run these components separately 
 Deleting an object in SeaweedFS only marks it as deleted; its bytes stay in the volume file until SeaweedFS compacts
 ("vacuums") that volume. Compaction copies the live data of the volume into a new file and swaps it in at the end, so
 an interrupted compaction leaves the old file in place. While a volume is compacted it keeps serving reads, new uploads
-go to other volumes, and only the final swap pauses it for a moment. It does cost disk I/O, and it needs free space for
-the live data of one volume (at most the 30 GiB volume size) on the same disk.
+go to other volumes, and only the final swap pauses it for a moment. It needs free space for the live data of one
+volume (at most the 30 GiB volume size) on the same disk.
+
+Compaction also costs disk I/O, and `docker/seaweedfs-entrypoint.sh` caps it at `SEAWEEDFS_COMPACTION_MBPS` (default
+`50` MB/s). Without a cap, a compaction on a slow or network disk can keep the disk so busy that the volume server
+misses its heartbeats (`no heartbeat for 15s` in the SeaweedFS log). The master then drops the volume server, and every
+volume is unavailable until it re-registers, which on the RSL instance took 2 s. At 50 MB/s, compacting a volume with
+25 GiB of live data takes about 9 minutes.
 
 Compaction happens in two places:
 
 - The SeaweedFS master compacts every volume above 30% deleted data, about every 15 minutes at any time of day
   (SeaweedFS's default).
-- The `seaweedfs-vacuum` service in `docker-compose.prod.yml` runs `volume.vacuum` once a night, the way the SeaweedFS
+- The `seaweedfs-vacuum` service of the [self-hosting](../self-hosting.md) setup runs `volume.vacuum` once a night, the way the SeaweedFS
   wiki schedules maintenance in Docker Swarm: a separate container with `crond` that calls `weed shell`. It compacts
   every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
   store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
-  `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`.
+  `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`. Because `volume.vacuum` can stop early without an error (for
+  example when the volume server re-registers during the run), the job lists the volumes afterwards and reports
+  `FAILED: N volumes still above threshold` when writable volumes above the threshold are left.
+
+**Monitoring.** The job also pushes its `started`, `ok` and `FAILED` lines to Loki (`{job="seaweedfs-vacuum"}`, with
+`level` `info` or `error`), so a dashboard can show them and alert on a night without `ok`. Alert on the missing `ok`
+line, not on an error line: a job that stopped running logs nothing. The SeaweedFS metrics (`-metricsPort=9324`) cover
+the rest:
+
+| Metric                                                         | Shows                                                                                                         |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `SeaweedFS_volumeServer_total_disk_size{type="deleted_bytes"}` | Deleted data that is not compacted yet                                                                        |
+| `SeaweedFS_master_admin_lock`                                  | `1` while a `weed shell` holds the cluster lock, e.g. the job                                                 |
+| `SeaweedFS_volumeServer_vacuuming_commit_count{success}`       | Compacted volumes (counter)                                                                                   |
+| `SeaweedFS_volumeServer_vacuuming_seconds`                     | Time per compaction (histogram)                                                                               |
+| `SeaweedFS_volumeServer_master_disconnections`                 | Lost connections to the master; an increase outside a restart means every volume was unavailable for a moment |
 
 A lower threshold frees more space but rewrites more: at threshold `t`, every byte freed costs `(1 - t) / t` bytes of
 rewritten live data (2.3 at `0.3`, 5.7 at `0.15`, 9 at `0.1`).
 
 ::: warning The first run can be long
 `volume.vacuum` compacts one volume after the other until all are below the threshold; it does not stop in the morning.
-On a store that has never been compacted below 30%, the first run can take many hours. Check how much is waiting with
+On a store that has never been compacted below 30%, the first run can take many hours (at 50 MB/s about 6 hours per
+TiB of live data in the volumes to compact). The job stops a run after 23 hours. Check how much is waiting with
 `volume.list` (it shows `Size` and `DeletedByteCount` per volume), and step the threshold down over a few nights
 (for example `0.25`, `0.2`, then `0.15`).
 :::
@@ -78,13 +100,13 @@ echo "lock; volume.vacuum -garbageThreshold=0.15; unlock" | weed shell -master=1
 Kleinkram does not back up its own database. The production images are distroless and contain neither a shell nor
 `pg_dump`, so backups are the job of the deployment, not of the API server.
 
-The `docker-compose` files in this repository do not include a backup job. For a production deployment, add one that
+The compose files in this repository contain no backup job. On your own instance, add one that
 runs `pg_dump` with the same major version as the database server and uploads the result to the `dbdumps` bucket
 (`S3_DB_BUCKET_NAME`). SeaweedFS deletes objects in that bucket after 30 days, a TTL that
 `docker/seaweedfs-entrypoint.sh` sets when the container starts. Keep older copies by backing up the SeaweedFS data
 directory or by copying the dumps somewhere else.
 
-The backup job of the RSL deployment, for example, runs two services next to the stack:
+The backup job of the RSL instance, for example, runs two services next to the stack:
 
 - `db-backup` (image `postgres:17`): every 6 h it writes `pg_dump -Fc` to a shared directory as
   `<database>_<UTC timestamp>.dump`, then checks that `pg_restore --list` can read the file.
@@ -130,10 +152,9 @@ such a run would execute with no retrievable logs. The rejection is a `503` with
 nothing about the submitted action itself.
 
 Loki reports `/ready` as `503` for roughly 15 seconds after startup (ring join, WAL replay, `min_ready_duration`). The
-local, development and testing compose files (`docker-compose.yml`, `docker-compose.dev.yml`,
-`docker-compose.testing.yml`) therefore gate `api-server` and `queue-consumer` on a one-shot `loki-ready` container
-rather than on `loki` itself, so a freshly started stack never accepts submissions it is going to reject.
-`docker-compose.prod.yml` has no `loki-ready`: there, a dispatch during Loki's startup is rejected and can be retried.
+compose files (`docker-compose.yml`, `docker-compose.testing.yml` and `self-hosting/docker-compose.yml`) therefore
+gate `api-server` and `queue-consumer` on a one-shot `loki-ready` container rather than on `loki` itself, so a freshly
+started stack never accepts submissions it is going to reject.
 
 `LOKI_URL` points the services at Loki and defaults to `http://loki:3100`, the address inside the compose network. When
 running the API on the host (`pnpm dev`), set `LOKI_URL=http://localhost:3100` in your `.env`.

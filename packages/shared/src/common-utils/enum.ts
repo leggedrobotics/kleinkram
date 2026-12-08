@@ -99,6 +99,7 @@ export enum AccessGroupEventType {
     UPDATE_PROJECT_ACCESS = 'UPDATE_PROJECT_ACCESS',
     PROMOTE_USER = 'PROMOTE_USER',
     DEMOTE_USER = 'DEMOTE_USER',
+    DELETE_GROUP = 'DELETE_GROUP',
 }
 
 export enum ActionState {
@@ -300,6 +301,9 @@ export enum TriggerType {
     TIME = 'TIME',
     FILE = 'FILE',
     CORRUPTED_FILE = 'CORRUPTED_FILE',
+
+    /** Another action in the trigger's mission finished. */
+    ACTION_COMPLETED = 'ACTION_COMPLETED',
 }
 
 export enum TriggerEvent {
@@ -320,4 +324,5 @@ export enum ActionTriggerSource {
     CRON = 'CRON',
     WEBHOOK = 'WEBHOOK',
     FILE_EVENT = 'FILE_EVENT',
+    ACTION_COMPLETED = 'ACTION_COMPLETED',
 }

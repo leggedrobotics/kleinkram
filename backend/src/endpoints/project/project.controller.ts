@@ -450,8 +450,9 @@ export class ProjectController {
     })
     async getProjectAccess(
         @ParameterUuid('uuid') uuid: string,
+        @AddUser() user: AuthHeader,
     ): Promise<ProjectAccessListDto> {
-        return this.accessQueryService.getProjectAccesses(uuid);
+        return this.accessQueryService.getProjectAccesses(uuid, user.user);
     }
 
     @Post(':uuid/access')

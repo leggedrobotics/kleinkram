@@ -2,10 +2,13 @@
     <div
         v-if="accessRights.length > 0"
         class="row-grid"
-        :class="{ 'row-grid--with-end': allowExpiration }"
+        :class="{
+            'row-grid--with-end': allowExpiration,
+            'row-grid--readonly': readonly,
+        }"
     >
         <div
-            v-for="(group, index) in accessRights"
+            v-for="(group, index) in rows"
             :key="group.uuid"
             class="row-grid__row"
         >
@@ -16,12 +19,36 @@
                     :avatar-url="group.avatarUrl"
                 />
                 <div class="row-grid__name">
-                    <div class="row-grid__label">{{ group.name }}</div>
-                    <div class="row-grid__type">{{ typeLine(group) }}</div>
+                    <div class="row-grid__label">
+                        {{ group.name }}
+                        <span
+                            v-if="isOwn(group) && isUser(group)"
+                            class="row-grid__you"
+                        >
+                            (you)
+                        </span>
+                    </div>
+                    <div
+                        class="row-grid__type"
+                        :class="{ 'row-grid__type--email': !!group.email }"
+                    >
+                        {{ typeLine(group) }}
+                    </div>
                 </div>
             </div>
 
-            <div class="row-grid__setting">
+            <div v-if="readonly" class="row-grid__selected">
+                {{ getAccessRightDescription(group.rights) }}
+                <span
+                    v-if="group.expirationDate"
+                    class="row-grid__until"
+                    :class="{ 'row-grid__until--ended': hasEnded(group) }"
+                >
+                    · {{ hasEnded(group) ? 'ended' : 'until' }}
+                    {{ formatDay(group.expirationDate) }}
+                </span>
+            </div>
+            <div v-else class="row-grid__setting">
                 <q-select
                     no-error-icon
                     :model-value="group.rights"
@@ -115,7 +142,7 @@
                 </q-select>
             </div>
 
-            <div class="row-grid__action">
+            <div v-if="!readonly" class="row-grid__action">
                 <q-btn
                     flat
                     round
@@ -157,6 +184,13 @@ const properties = defineProps<{
      * menu. Off while creating a project.
      */
     allowExpiration?: boolean;
+    /** Shows each entry's rights as text, without controls */
+    readonly?: boolean;
+    /**
+     * The current user's own entry, marked "(you)", and the groups they belong
+     * to, marked "including you"; both are listed first
+     */
+    ownGroupUuids?: string[];
 }>();
 
 const emit = defineEmits<{
@@ -174,6 +208,25 @@ const emit = defineEmits<{
 }>();
 
 const $q = useQuasar();
+
+const ownGroups = computed(() => new Set(properties.ownGroupUuids));
+
+const isOwn = (group: AccessRightRow): boolean =>
+    ownGroups.value.has(group.uuid);
+
+const isUser = (group: AccessRightRow): boolean =>
+    group.type === AccessGroupType.PRIMARY;
+
+/** 0: your own entry, 1: your groups, 2: everyone else */
+const ownRank = (group: AccessRightRow): number => {
+    if (!isOwn(group)) return 2;
+    return isUser(group) ? 0 : 1;
+};
+
+// sort is stable, so the server's name order holds within each rank
+const rows = computed(() =>
+    properties.accessRights.toSorted((a, b) => ownRank(a) - ownRank(b)),
+);
 
 const lastOwnerMessage =
     'Project must keep one group with Delete rights and no end date.';
@@ -216,11 +269,17 @@ const pickEnd = (group: AccessRightRow): void => {
     });
 };
 
-/** "USER" for a user's own group, "GROUP · 12" for other groups */
-const typeLine = (group: AccessRightRow): string =>
-    group.type === AccessGroupType.PRIMARY
-        ? 'User'
-        : `Group · ${String(group.memberCount)}`;
+/** The email (or "User") for a user, "12 members, including you" for groups */
+const memberLine = (group: AccessRightRow): string => {
+    const count = group.memberCount;
+    const members = `${String(count)} ${count === 1 ? 'member' : 'members'}`;
+    return isOwn(group) ? `${members}, including you` : members;
+};
+
+const typeLine = (group: AccessRightRow): string => {
+    if (isUser(group)) return group.email ?? 'User';
+    return memberLine(group);
+};
 
 /**
  * There is only one global rule for the access rights of a project:
@@ -308,12 +367,20 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
 }
 
 /* $text-secondary */
+.row-grid__you {
+    color: #525252;
+}
+
+/* $text-secondary */
 .row-grid__type {
     color: #525252;
-    font-family: monospace;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 16px;
-    text-transform: uppercase;
+}
+
+.row-grid__type--email {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .row-grid__setting {
@@ -337,6 +404,12 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
 
 .row-grid__selected {
     white-space: nowrap;
+}
+
+/* name | rights, without the remove column */
+.row-grid--readonly,
+.row-grid--readonly.row-grid--with-end {
+    grid-template-columns: minmax(0, 1fr) auto;
 }
 
 /* $text-secondary */

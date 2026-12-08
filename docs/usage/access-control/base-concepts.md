@@ -48,7 +48,11 @@ Group names are unique: a new group can't take the name of another group, includ
 
 Deleting an access group also removes the access it gives to projects. Its members keep the access they
 have through other groups. The delete dialog lists the affected projects and members and asks you to type the group
-name to confirm.
+name to confirm. A group that is the only one with <Delete/> on a project can't be deleted: give another group
+<Delete/> first.
+
+The audit log of a deleted group is kept in the database, together with an entry that records who deleted it and
+which access it had. It is no longer shown in the web interface.
 
 ## Affiliation Groups
 

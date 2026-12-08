@@ -90,13 +90,19 @@ export class MissionWithCreatorDto extends MissionDto {
 
 @Expose()
 export class FlatMissionDto extends MissionWithCreatorDto {
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Number of files in the mission, listed by GET /files?missionUUID=',
+    })
     @IsNumber()
     @Expose()
     @Transform(({ value, obj }) => obj.fileCount ?? value ?? 0)
     filesCount!: number;
 
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Total size in bytes of the current versions of the files in the mission',
+    })
     @IsInt()
     @Expose()
     @Transform(({ value, obj }) => obj.size ?? value ?? 0)

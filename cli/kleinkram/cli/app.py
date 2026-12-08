@@ -47,6 +47,7 @@ from kleinkram.config import refuse_with_env_override
 from kleinkram.config import save_config
 from kleinkram.config import update_saved_credentials
 from kleinkram.errors import InvalidCLIVersion
+from kleinkram.redact import RedactingFormatter
 from kleinkram.utils import format_traceback
 from kleinkram.utils import get_supported_api_version
 
@@ -259,7 +260,7 @@ def cli(
     max_lines: int = typer.Option(
         MAX_TABLE_SIZE,
         "--max-lines",
-        help="Maximum number of lines when pretty printing tables. -1 for unlimited.",
+        help="Maximum number of rows in the upload plan and topic tables; `list` commands take -n/--limit. -1 for unlimited.",
     ),
 ):
     if not check_config_compatibility():
@@ -282,7 +283,9 @@ def cli(
         log_level = LogLevel.WARNING
 
     LOG_DIR.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=LOG_LEVEL_MAP[log_level], filename=LOG_FILE, format=LOG_FORMAT)
+    log_handler = logging.FileHandler(LOG_FILE, delay=True)
+    log_handler.setFormatter(RedactingFormatter(LOG_FORMAT))
+    logging.basicConfig(level=LOG_LEVEL_MAP[log_level], handlers=[log_handler])
     logger.info(f"CLI version: {__version__}")
 
     try:

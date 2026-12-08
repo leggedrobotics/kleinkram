@@ -124,13 +124,13 @@ expanded. Moves name the missions you can read; others are shown as "another mis
 In the Kleinkram UI the file states are displayed as icons. Hovering over the icon shows the state and, for errors,
 what went wrong.
 
-| Icon                                                                                          | Name             | Description                                                                                                                                                                                                                                                                                                                   |
-| --------------------------------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <span class="material-symbols-outlined" style="color: green">check_circle</span>              | OK               | The file is stored and was processed.                                                                                                                                                                                                                                                                                         |
-| <span class="material-symbols-outlined" style="color: orange">arrow_upload_progress</span>    | Uploading        | The file is being uploaded or processed. It switches to OK when done, and to Error if it is still uploading after 12 hours.                                                                                                                                                                                                   |
-| <span class="material-symbols-outlined" style="color: red">sentiment_very_dissatisfied</span> | Corrupted        | The content does not match the file type, or the file cannot be read (e.g. an `.mcap` without a summary section). Kleinkram tries to [recover](../actions/triggers.md#automatic-mcap-recovery) a corrupted `.mcap` file. Otherwise check the file locally, e.g. with `mcap doctor`, and upload a fixed copy as a new version. |
-| <span class="material-symbols-outlined" style="color: red">conversion_path_off</span>         | Conversion Error | The file was read, but converting it (`.bag` to `.mcap`) or saving the extracted topics failed. If the file is valid locally, contact an admin.                                                                                                                                                                               |
-| <span class="material-symbols-outlined" style="color: red">error</span>                       | Error            | Something else went wrong, e.g. the upload timed out. Contact an admin to find out more.                                                                                                                                                                                                                                      |
+| Icon                                                                                          | Name             | Description                                                                                                                                                                                                                                                                                                                     |
+| --------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <span class="material-symbols-outlined" style="color: green">check_circle</span>              | OK               | The file is stored and was processed.                                                                                                                                                                                                                                                                                           |
+| <span class="material-symbols-outlined" style="color: orange">arrow_upload_progress</span>    | Uploading        | The file is being uploaded or processed. It switches to OK when done, and to Error if it is still uploading after 12 hours. An upload that stopped (e.g. the tab was closed) blocks new uploads of the file until then; whoever started it, or anyone with Delete rights, can end it with **Cancel upload** in the file's menu. |
+| <span class="material-symbols-outlined" style="color: red">sentiment_very_dissatisfied</span> | Corrupted        | The content does not match the file type, or the file cannot be read (e.g. an `.mcap` without a summary section). Kleinkram tries to [recover](../actions/triggers.md#automatic-mcap-recovery) a corrupted `.mcap` file. Otherwise check the file locally, e.g. with `mcap doctor`, and upload a fixed copy as a new version.   |
+| <span class="material-symbols-outlined" style="color: red">conversion_path_off</span>         | Conversion Error | The file was read, but converting it (`.bag` to `.mcap`) or saving the extracted topics failed. If the file is valid locally, contact an admin.                                                                                                                                                                                 |
+| <span class="material-symbols-outlined" style="color: red">error</span>                       | Error            | Something else went wrong, e.g. the upload timed out. Contact an admin to find out more.                                                                                                                                                                                                                                        |
 
 ::: info Checking the content of an upload
 The server does not compare the content of a file with what you uploaded. Use `klein verify` to check that the files
@@ -182,6 +182,19 @@ so the preview shows how far that download is. To decode a `.db3`, the preview u
 rosbag2 stores in the file (Iron and newer). Older files have none; for those, Kleinkram knows a few common types
 (`sensor_msgs/Image`, `CompressedImage`, `PointCloud2` and `grid_map_msgs/GridMap`). Messages of other types show as
 raw bytes.
+
+## Downloading Several Files
+
+Select files in the file table of a mission and click **Download**.
+
+- In Chrome, Edge and other Chromium browsers, Kleinkram asks for a folder and saves the files into it one after the
+  other. A file of the same name in that folder is replaced. A notification shows the progress and can cancel the
+  download; a cancelled file is not left half-written.
+- Other browsers, such as Firefox and Safari, start one download per file into their download folder. For more than 10
+  files, Kleinkram asks first and offers the equivalent `klein download` command.
+
+For large selections or whole missions, use `klein download`: run again, it skips files already downloaded with the
+right hash (see the [CLI reference](../python/cli.md#downloading-resources)).
 
 ## Moving and Copying Files
 

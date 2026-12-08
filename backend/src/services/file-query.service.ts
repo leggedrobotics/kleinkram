@@ -11,6 +11,7 @@ import {
     FileExistsResponseDto,
     FileQueryDto,
     FilesDto,
+    FileVersionDto,
     FileWithTopicDto,
     SortOrder,
 } from '@kleinkram/api-dto';
@@ -40,6 +41,7 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { plainToInstance } from 'class-transformer';
 import { isUUID } from 'class-validator';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
@@ -49,6 +51,7 @@ import {
     addProjectFilters,
     addSort,
     convertGlobToLikePattern,
+    escapeLike,
 } from './utilities';
 
 /** Whether a file query filters by topic name, message type or pattern. */
@@ -289,7 +292,7 @@ export class FileQueryService {
                             qb.andWhere(
                                 `file.filename ILIKE :fileName_${String(index)}`,
                                 {
-                                    [`fileName_${String(index)}`]: `%${token}%`,
+                                    [`fileName_${String(index)}`]: `%${escapeLike(token)}%`,
                                 },
                             );
                         }
@@ -522,6 +525,8 @@ export class FileQueryService {
             where: {
                 uuid: await resolveFileUuid(this.fileRepository.manager, uuid),
             },
+            // keeps the topics of a file, its parent and derived files at one row each
+            relationLoadStrategy: 'query',
             relations: {
                 mission: {
                     project: true,
@@ -548,6 +553,9 @@ export class FileQueryService {
             },
         });
 
+        const pending = file.versions?.find(
+            ({ state }) => state === FileState.UPLOADING,
+        );
         // Newest first. One that is still uploading is not a version of the
         // file yet.
         file.versions = (file.versions ?? []).filter(
@@ -556,7 +564,13 @@ export class FileQueryService {
         );
         file.versions.sort((a, b) => b.versionNumber - a.versionNumber);
 
-        return fileEntityToDtoWithTopic(file);
+        const dto = fileEntityToDtoWithTopic(file);
+        dto.pendingVersion = pending
+            ? plainToInstance(FileVersionDto, pending, {
+                  excludeExtraneousValues: true,
+              })
+            : null;
+        return dto;
     }
 
     async findOneByName(

@@ -32,6 +32,7 @@ import {
     assertGrantableAccessRights,
     assertValidPublicAccessRights,
 } from './public-access';
+import { findRecentProjects } from './recent-projects';
 import { UserService } from './user.service';
 
 import {
@@ -543,140 +544,31 @@ export class ProjectService {
         take: number,
         user: UserEntity,
     ): Promise<RecentProjectDto[]> {
-        let projects;
-        if (user.role === UserRole.ADMIN) {
-            // Get all Projects and add the computed field latestUpdate
-            // LatestUpdate is computed in the subquery by selecting the latest updatedAt of the project, missions and files
-            // This is implemented in SQL as TypeORM does not support sorting by a computed field...
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            projects = await this.projectRepository.query(
-                'SELECT DISTINCT\n' +
-                    '    "project"."uuid" AS "projectUuid",\n' +
-                    '    "project"."createdAt" AS "project_createdAt",\n' +
-                    '    "project"."updatedAt" AS "project_updatedAt",\n' +
-                    '    "project"."name" AS "project_name",\n' +
-                    '    "project"."description" AS "project_description",\n' +
-                    '    "project"."creatorUuid" AS "project_creatorUuid",\n' +
-                    '    (\n' +
-                    '        SELECT\n' +
-                    '            GREATEST(  MAX("project2"."updatedAt"),  MAX("missions2"."updatedAt"),  MAX("files2"."updatedAt")  ) AS "latestUpdate"\n' +
-                    '        FROM\n' +
-                    '            "project" "project2"\n' +
-                    '                LEFT JOIN\n' +
-                    '            "mission" "missions2"\n' +
-                    '            ON "missions2"."projectUuid" = "project2"."uuid"\n' +
-                    '                AND\n' +
-                    '               (\n' +
-                    '                   "missions2"."deletedAt" IS NULL\n' +
-                    '                   )\n' +
-                    '                LEFT JOIN\n' +
-                    '            "file_entity" "files2"\n' +
-                    '            ON "files2"."missionUuid" = "missions2"."uuid"\n' +
-                    '                AND\n' +
-                    '               (\n' +
-                    '                   "files2"."deletedAt" IS NULL\n' +
-                    '                   )\n' +
-                    '        WHERE\n' +
-                    '            (\n' +
-                    '                "project2"."uuid" = "project"."uuid"\n' +
-                    '                )\n' +
-                    '          AND\n' +
-                    '            (\n' +
-                    '                "project2"."deletedAt" IS NULL\n' +
-                    '                )\n' +
-                    '    )\n' +
-                    '        AS "latestUpdate"\n' +
-                    'FROM\n' +
-                    '    "project" "project"\n' +
-                    '        WHERE\n' +
-                    '    (\n' +
-                    '        "project"."deletedAt" IS NULL\n' +
-                    '        )\n' +
-                    'ORDER BY\n' +
-                    '    "latestUpdate" DESC NULLS LAST\n' +
-                    'LIMIT $1',
-                [take],
-            );
-        }
-
+        let readableProjectUuids: string[] | undefined;
         if (user.role !== UserRole.ADMIN) {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-            projects = await this.projectRepository.query(
-                'SELECT DISTINCT\n' +
-                    '   "project"."uuid" AS "projectUuid",\n' +
-                    '   "project"."createdAt" AS "project_createdAt",\n' +
-                    '   "project"."updatedAt" AS "project_updatedAt",\n' +
-                    '   "project"."name" AS "project_name",\n' +
-                    '   "project"."description" AS "project_description",\n' +
-                    '   "project"."creatorUuid" AS "project_creatorUuid",\n' +
-                    '   (\n' +
-                    '      SELECT\n' +
-                    '         GREATEST( MAX("project2"."updatedAt"), MAX("missions2"."updatedAt"), MAX("files2"."updatedAt") ) AS "latestUpdate" \n' +
-                    '      FROM\n' +
-                    '         "project" "project2" \n' +
-                    '         LEFT JOIN\n' +
-                    '            "mission" "missions2" \n' +
-                    '            ON "missions2"."projectUuid" = "project2"."uuid" \n' +
-                    '            AND \n' +
-                    '            (\n' +
-                    '               "missions2"."deletedAt" IS NULL\n' +
-                    '            )\n' +
-                    '         LEFT JOIN\n' +
-                    '            "file_entity" "files2" \n' +
-                    '            ON "files2"."missionUuid" = "missions2"."uuid" \n' +
-                    '            AND \n' +
-                    '            (\n' +
-                    '               "files2"."deletedAt" IS NULL\n' +
-                    '            )\n' +
-                    '      WHERE\n' +
-                    '         (\n' +
-                    '            "project2"."uuid" = "project"."uuid" \n' +
-                    '         )\n' +
-                    '         AND \n' +
-                    '         (\n' +
-                    '            "project2"."deletedAt" IS NULL \n' +
-                    '         )\n' +
-                    '   )\n' +
-                    '   AS "latestUpdate" \n' +
-                    'FROM\n' +
-                    '   "project" "project" \n' +
-                    '   LEFT JOIN\n' +
-                    '      "project_access_view_entity" "projectAccessView" \n' +
-                    '      ON "projectAccessView"."projectuuid" = "project"."uuid" \n' +
-                    'WHERE\n' +
-                    '   (\n' +
-                    '      "projectAccessView"."rights" >= $1 \n' +
-                    '      AND "projectAccessView"."useruuid" = $2 \n' +
-                    '      AND "project"."deletedAt" IS NULL \n' +
-                    '   )\n' +
-                    'ORDER BY\n' +
-                    '   "latestUpdate" DESC NULLS LAST \n' +
-                    'LIMIT $3',
-                [AccessGroupRights.READ, user.uuid, take],
-            );
+            const accesses = await this.dataSource
+                .getRepository(ProjectAccessViewEntity)
+                .find({
+                    // READ is the lowest right, so every row of the view
+                    // grants it
+                    where: { userUuid: user.uuid },
+                    select: { projectUuid: true },
+                });
+            readableProjectUuids = accesses.map((access) => access.projectUuid);
         }
 
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-return
-        return (
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            projects
-
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-explicit-any
-                .map((project: any) => {
-                    return {
-                        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                        name: project.project_name as string,
-                        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                        uuid: project.projectUuid as string,
-                        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                        description: project.project_description as string,
-                        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                        updatedAt: project.latestUpdate as Date,
-                        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-                        createdAt: project.project_createdAt as Date,
-                    };
-                })
+        const projects = await findRecentProjects(
+            this.dataSource.manager,
+            take,
+            readableProjectUuids,
         );
+        return projects.map((project) => ({
+            uuid: project.projectUuid,
+            name: project.name,
+            description: project.description,
+            createdAt: project.createdAt,
+            updatedAt: project.latestUpdate,
+        }));
     }
 
     async create(

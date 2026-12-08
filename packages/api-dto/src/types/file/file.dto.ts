@@ -261,6 +261,18 @@ export class FileDto {
 
 @Expose()
 export class FileWithTopicDto extends FileDto {
+    @ApiPropertyOptional({
+        description:
+            'The version whose upload has not finished yet, also when it is not current. Only one at a time; it blocks new uploads of the file.',
+        type: () => FileVersionDto,
+        nullable: true,
+    })
+    @ValidateNested()
+    @IsOptional()
+    @Type(() => FileVersionDto)
+    @Expose()
+    pendingVersion?: FileVersionDto | null;
+
     @ApiProperty({
         description: 'List of topics',
         type: () => [TopicDto],

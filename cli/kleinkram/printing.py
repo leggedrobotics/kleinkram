@@ -36,6 +36,7 @@ from kleinkram.api.mcap_summary import McapTopic
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
 from kleinkram.core import FileVerificationStatus
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
 from kleinkram.models import Diagnostic
@@ -163,11 +164,8 @@ def projects_to_table(projects: Sequence[Project]) -> Table:
     table.add_column("name")
     table.add_column("description", overflow="fold")
 
-    max_table_size = get_shared_state().max_table_size
-    for project in projects[:max_table_size]:
+    for project in projects:
         table.add_row(str(project.id), project.name, project.description)
-    if len(projects) > max_table_size:
-        _add_placeholder_row(table, skipped=len(projects) - max_table_size)
     return table
 
 
@@ -185,8 +183,7 @@ def missions_to_table(missions: Sequence[Mission]) -> Table:
     if not missions_sorted:
         return table
     last_project: Optional[str] = None
-    max_table_size = get_shared_state().max_table_size
-    for mission in missions_sorted[:max_table_size]:
+    for mission in missions_sorted:
         # add delimiter row if project changes
         if last_project is not None and last_project != mission.project_name:
             table.add_section()
@@ -199,9 +196,6 @@ def missions_to_table(missions: Sequence[Mission]) -> Table:
             str(mission.number_of_files),
             format_bytes(mission.size),
         )
-
-    if len(missions_sorted) > max_table_size:
-        _add_placeholder_row(table, skipped=len(missions_sorted) - max_table_size)
     return table
 
 
@@ -222,8 +216,7 @@ def files_to_table(files: Sequence[File], *, title: str = "files", delimiters: b
         return table
 
     last_mission: Optional[str] = None
-    max_table_size = get_shared_state().max_table_size
-    for file in files_sorted[:max_table_size]:
+    for file in files_sorted:
         if last_mission is not None and last_mission != file.mission_name and delimiters:
             table.add_section()
         last_mission = file.mission_name
@@ -237,9 +230,6 @@ def files_to_table(files: Sequence[File], *, title: str = "files", delimiters: b
             format_bytes(file.size),
             ", ".join(file.categories),
         )
-
-    if len(files_sorted) > max_table_size:
-        _add_placeholder_row(table, skipped=len(files_sorted) - max_table_size)
 
     return table
 
@@ -596,6 +586,19 @@ def print_upload_plan(plan: UploadPlan, *, pprint: bool) -> None:
         print(line, file=sys.stderr, flush=True)
 
 
+def print_listing_footer(*, shown: int, total: int, noun: str) -> None:
+    """\
+    tells on stderr that a list was cut to its newest entries
+    """
+    if shown >= total:
+        return
+    Console(stderr=True).print(
+        f"{shown} of {total:,} {noun}, newest first. Show more with -n/--limit (-n 0 for all).",
+        style="dim",
+        highlight=False,
+    )
+
+
 def print_files(files: Sequence[File], *, pprint: bool) -> None:
     """\
     prints the files to stdout / stderr
@@ -708,8 +711,7 @@ def executions_to_table(executions: Sequence[Execution]) -> Table:
     # order by created_at descending
     executions_sorted = sorted(executions, key=lambda r: r.created_at, reverse=True)
 
-    max_table_size = get_shared_state().max_table_size
-    for execution in executions_sorted[:max_table_size]:
+    for execution in executions_sorted:
         table.add_row(
             execution.project_name,
             execution.mission_name,
@@ -718,9 +720,6 @@ def executions_to_table(executions: Sequence[Execution]) -> Table:
             _execution_status_text(execution),
             execution.created_at.strftime("%Y-%m-%d %H:%M"),
         )
-
-    if len(list(executions)) > max_table_size:
-        _add_placeholder_row(table, skipped=len(executions) - max_table_size)
     return table
 
 
@@ -823,12 +822,8 @@ def triggers_to_table(triggers: Sequence[ActionTrigger]) -> Table:
 
     triggers_sorted = sorted(triggers, key=lambda r: r.name)
 
-    max_table_size = get_shared_state().max_table_size
-    for trigger in triggers_sorted[:max_table_size]:
+    for trigger in triggers_sorted:
         table.add_row(Text(str(trigger.uuid), style="green"), trigger.name, trigger.template_name, trigger.type)
-
-    if len(list(triggers)) > max_table_size:
-        _add_placeholder_row(table, skipped=len(triggers) - max_table_size)
     return table
 
 
@@ -852,6 +847,9 @@ def trigger_info_table(trigger: ActionTrigger) -> Table:
             curr_config = get_config()
             url = curr_config.endpoints[curr_config.selected_endpoint].api + f"/hooks/actions/{trigger.uuid}"
             table.add_row("webhook trigger url", url)
+        case ActionCompletedConfig(upstream_template_uuid=upstream_template_uuid, states=states):
+            table.add_row("runs after template uuid", Text(str(upstream_template_uuid), style="green"))
+            table.add_row("runs after states", ", ".join(state.value for state in states))
     return table
 
 

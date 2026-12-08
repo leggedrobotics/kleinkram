@@ -21,8 +21,8 @@ const CAUSE_CODE_COLUMNS: [table: string, column: string][] = [
  * columns and are rewritten with an `UPDATE` that scans `action` and
  * `action_state_transition` and locks only the canceled rows.
  */
-export class RenameCancelledActionState1796800000000 implements MigrationInterface {
-    name = 'RenameCancelledActionState1796800000000';
+export class RenameCancelledActionState1797400000000 implements MigrationInterface {
+    name = 'RenameCancelledActionState1797400000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await this.rename(queryRunner, 'CANCELLED', 'CANCELED');

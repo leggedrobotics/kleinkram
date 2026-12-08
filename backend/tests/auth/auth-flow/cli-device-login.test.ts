@@ -59,6 +59,7 @@ describe('CLI Device Login', () => {
         expect(config.s3Url).toMatch(/^https?:\/\//);
         expect(config.minCliVersion).toMatch(/^\d+\.\d+\.\d+$/);
         expect(config.deviceFlow).toBe(true);
+        expect(config.callbackNonce).toBe(true);
     });
 
     test('should hand out tokens once after the user approves the code', async () => {
