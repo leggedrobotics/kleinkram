@@ -18,7 +18,7 @@
             <template v-if="mission" #[metadataChipSlot]>
                 <div class="q-shrink row no-wrap items-center" style="gap: 8px">
                     <q-btn
-                        v-if="mission.metadata"
+                        v-if="metadataFieldCount > 0"
                         unelevated
                         no-caps
                         dense
@@ -41,10 +41,10 @@
                                 size="14px"
                                 class="q-mr-xs"
                             />
-                            <span
-                                >{{ mission.metadata.length }} metadata
-                                attributes</span
-                            >
+                            <span>
+                                {{ mission.metadata.length }} of
+                                {{ metadataFieldCount }} metadata fields
+                            </span>
                         </span>
                     </q-btn>
                     <my-access-chip
@@ -386,6 +386,9 @@ const loadError = computed(() =>
 
 // loaded by the breadcrumbs as well; the way back if the mission is gone
 const { data: project } = useProjectQuery(projectUuid);
+const metadataFieldCount = computed(
+    () => project.value?.metadataTypes.length ?? 0,
+);
 const backTo = computed(() =>
     project.value && projectUuid.value
         ? {

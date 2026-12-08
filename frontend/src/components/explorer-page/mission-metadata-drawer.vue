@@ -11,13 +11,17 @@
         >
             <div class="flex column justify-center">
                 <h3 class="text-h5 q-ma-none text-weight-medium">Metadata</h3>
-                <span class="text-subtitle2 text-grey-7 q-mt-xs"
-                    >{{ mission.metadata?.length || 0 }} Metadata</span
+                <span
+                    v-if="hasFields"
+                    class="text-subtitle2 text-grey-7 q-mt-xs"
                 >
+                    {{ valueCount }} of {{ fieldCount }}
+                    {{ fieldCount === 1 ? 'field' : 'fields' }} filled in
+                </span>
             </div>
             <div class="row items-center q-gutter-sm">
                 <q-btn
-                    v-if="canModify"
+                    v-if="canModify && hasFields"
                     class="bg-button-secondary text-on-color"
                     unelevated
                     dense
@@ -108,11 +112,19 @@
                     </div>
                 </div>
 
+                <NoMetadataFields
+                    v-if="project && !hasFields"
+                    :project-uuid="mission.project.uuid"
+                />
                 <div
-                    v-if="!mission.metadata || mission.metadata.length === 0"
-                    class="text-grey text-center q-pa-md"
+                    v-else-if="project && valueCount === 0"
+                    class="text-grey-8 text-center q-pa-lg"
                 >
-                    No metadata available.
+                    No values yet.
+                    <template v-if="canModify">
+                        Use <b>Edit Metadata</b> to fill in the project's
+                        fields.
+                    </template>
                 </div>
             </div>
         </div>
@@ -123,9 +135,14 @@
 import type { MetadataDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { DataType, safeLinkUrl } from '@kleinkram/shared';
+import NoMetadataFields from 'components/no-metadata-fields.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import ModifyMissionMetadataDialog from 'src/dialogs/modify-mission-metadata-dialog.vue';
-import { canModifyMission, usePermissionsQuery } from 'src/hooks/query-hooks';
+import {
+    canModifyMission,
+    usePermissionsQuery,
+    useProjectQuery,
+} from 'src/hooks/query-hooks';
 import { computed, ref } from 'vue';
 
 const props = defineProps<{
@@ -160,6 +177,13 @@ const canModify = computed(() =>
         permissions.value,
     ),
 );
+
+const { data: project } = useProjectQuery(
+    computed(() => props.mission.project.uuid),
+);
+const fieldCount = computed(() => project.value?.metadataTypes.length ?? 0);
+const hasFields = computed(() => fieldCount.value > 0);
+const valueCount = computed(() => props.mission.metadata.length);
 
 const openMetadataDialog = (): void => {
     if (!canModify.value) return;
