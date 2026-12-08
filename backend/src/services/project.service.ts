@@ -31,6 +31,7 @@ import {
 import {
     assertGrantableAccessRights,
     assertValidPublicAccessRights,
+    isPublicAccessGroup,
 } from './public-access';
 import { findRecentProjects } from './recent-projects';
 import { UserService } from './user.service';
@@ -586,12 +587,35 @@ export class ProjectService {
 
         // checked up front: errors of the access group creation below are
         // reported as invalid uuids
-        for (const accessGroup of project.accessGroups ?? []) {
-            assertGrantableAccessRights(accessGroup.rights);
-            if ('accessGroupUUID' in accessGroup) {
-                assertValidPublicAccessRights(
-                    accessGroup.accessGroupUUID,
-                    accessGroup.rights,
+        const now = Date.now();
+        const accessEntries = (project.accessGroups ?? []).map(
+            (accessGroup) => {
+                assertGrantableAccessRights(accessGroup.rights);
+                if ('accessGroupUUID' in accessGroup) {
+                    assertValidPublicAccessRights(
+                        accessGroup.accessGroupUUID,
+                        accessGroup.rights,
+                    );
+                }
+                return {
+                    ...accessGroup,
+                    expirationDate: parseAccessEnd(
+                        accessGroup.expirationDate,
+                        'accessGroupUUID' in accessGroup &&
+                            isPublicAccessGroup(accessGroup.accessGroupUUID),
+                        now,
+                    ),
+                };
+            },
+        );
+        // a default group listed with an end keeps its default rights but
+        // takes the end
+        const defaultGroupEnds = new Map<string, Date>();
+        for (const entry of accessEntries) {
+            if ('accessGroupUUID' in entry && entry.expirationDate) {
+                defaultGroupEnds.set(
+                    entry.accessGroupUUID,
+                    entry.expirationDate,
                 );
             }
         }
@@ -635,17 +659,11 @@ export class ProjectService {
                 .filter((id) => id !== undefined),
         );
 
-        let deduplicatedAccessGroups: (
-            | { accessGroupUUID: string; rights: AccessGroupRights }
-            | { userUuid: string; rights: AccessGroupRights }
-        )[] = [];
-        if (project.accessGroups) {
-            deduplicatedAccessGroups = project.accessGroups.filter((ag) => {
-                return 'accessGroupUUID' in ag
-                    ? !accessGroupsDefaultIds.has(ag.accessGroupUUID)
-                    : ag.userUuid !== auth.user.uuid;
-            });
-        }
+        const deduplicatedAccessGroups = accessEntries.filter((ag) => {
+            return 'accessGroupUUID' in ag
+                ? !accessGroupsDefaultIds.has(ag.accessGroupUUID)
+                : ag.userUuid !== auth.user.uuid;
+        });
 
         const transactedProject = await this.dataSource.transaction(
             async (manager: EntityManager): Promise<ProjectEntity> => {
@@ -662,6 +680,7 @@ export class ProjectService {
                     defaultAccessGroups,
                     savedProject,
                     project.removedDefaultGroups,
+                    defaultGroupEnds,
                 );
 
                 if (savedProject.autoRecoverMcap) {
@@ -917,6 +936,7 @@ export class ProjectService {
         accessGroups: AccessGroupEntity[],
         project: ProjectEntity,
         removedDefaultGroups?: string[],
+        ends = new Map<string, Date>(),
     ): Promise<(ProjectAccessEntity | undefined)[]> {
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         if (!removedDefaultGroups) {
@@ -948,6 +968,7 @@ export class ProjectService {
                     rights,
                     accessGroup,
                     project: project,
+                    expirationDate: ends.get(accessGroup.uuid) ?? null,
                 });
                 return manager.save(ProjectAccessEntity, projectAccess);
             }),
@@ -957,8 +978,16 @@ export class ProjectService {
     async createSpecifiedAccessGroups(
         manager: EntityManager,
         accessGroups: (
-            | { accessGroupUUID: string; rights: AccessGroupRights }
-            | { userUuid: string; rights: AccessGroupRights }
+            | {
+                  accessGroupUUID: string;
+                  rights: AccessGroupRights;
+                  expirationDate?: Date | null;
+              }
+            | {
+                  userUuid: string;
+                  rights: AccessGroupRights;
+                  expirationDate?: Date | null;
+              }
         )[],
         project: ProjectEntity,
     ): Promise<Awaited<ProjectAccessEntity>[]> {
@@ -995,6 +1024,7 @@ export class ProjectService {
                     rights: accessGroup.rights,
                     accessGroup: accessGroupDB,
                     project: project,
+                    expirationDate: accessGroup.expirationDate ?? null,
                 });
                 return manager.save(ProjectAccessEntity, projectAccess);
             }),
@@ -1070,4 +1100,29 @@ export class ProjectService {
             take: defaultRightsFiltered.length,
         };
     }
+}
+
+/**
+ * The end of a new access entry, sent as a date-time string. The entries are
+ * plain objects, so the string is checked here rather than by the DTO.
+ */
+function parseAccessEnd(
+    value: unknown,
+    isPublic: boolean,
+    now: number,
+): Date | null {
+    if (value === undefined || value === null) return null;
+    const end = new Date(value as string);
+    if (typeof value !== 'string' || Number.isNaN(end.getTime())) {
+        throw new BadRequestException('Invalid end of access');
+    }
+    if (isPublic) {
+        throw new BadRequestException('Public access cannot have an end date');
+    }
+    if (end.getTime() <= now) {
+        throw new BadRequestException(
+            'The end of access must be in the future',
+        );
+    }
+    return end;
 }

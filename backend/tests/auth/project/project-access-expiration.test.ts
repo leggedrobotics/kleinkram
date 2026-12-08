@@ -447,4 +447,64 @@ describe('Project Access End Date', () => {
         );
         expect(access?.expirationDate).toBe(end);
     });
+
+    test('should store the end date given when a project is created', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const { user: guest } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const guestGroup = await personalGroup(guest);
+        const end = inDays(30);
+
+        const projectUuid = await createProjectUsingPost(
+            {
+                name: 'access_until_on_create',
+                description: 'Project created with an access end date',
+                accessGroups: [
+                    {
+                        rights: AccessGroupRights.READ,
+                        accessGroupUUID: guestGroup.uuid,
+                        expirationDate: end,
+                    },
+                ],
+            },
+            owner,
+        );
+
+        const stored = await getProjectAccess(owner, projectUuid);
+        const guestEntry = stored.find(
+            (entry) => entry.uuid === guestGroup.uuid,
+        );
+        expect(guestEntry?.expirationDate).toBe(end);
+    });
+
+    test('if an end date given when a project is created is in the past, should reject the project', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const { user: guest } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const guestGroup = await personalGroup(guest);
+
+        const response = await request(owner, 'POST', '/projects', {
+            name: 'access_ended_on_create',
+            description: 'Project created with an ended access',
+            accessGroups: [
+                {
+                    rights: AccessGroupRights.READ,
+                    accessGroupUUID: guestGroup.uuid,
+                    expirationDate: inDays(-1),
+                },
+            ],
+        });
+
+        expect(response.status).toBe(400);
+    });
 });

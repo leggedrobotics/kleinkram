@@ -8,10 +8,12 @@ export const createProject = async (
     name: string,
     description: string,
     metadataFields: MetadataFieldDraft[],
-    accessGroups: (
-        | { accessGroupUUID: string; rights: AccessGroupRights }
-        | { userUUID: string; rights: AccessGroupRights }
-    )[],
+    accessGroups: {
+        accessGroupUUID: string;
+        rights: AccessGroupRights;
+        /** ISO date-time; null: the access does not end */
+        expirationDate: string | null;
+    }[],
     removedDefaultGroups: string[],
     autoRecoverMcap = true,
     foxglovePreviewEnabled = true,

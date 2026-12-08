@@ -38,7 +38,8 @@ every project keeps at least one access group with <Delete/> that does not end.
 
 ### Access Until
 
-Under **Manage access**, the rights menu of each user or group also sets when their access to the project ends: _Never_
+Under **Manage access**, and on the **Access** tab when you create a project, the rights menu of each user or group also
+sets when their access to the project ends: _Never_
 (the default) or a date. The menu shows it next to the rights, for example `Write · until 13.05.2027`. Setting or
 changing the date counts as changing the entry, so the rules above apply.
 

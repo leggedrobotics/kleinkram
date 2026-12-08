@@ -117,7 +117,10 @@
                     }"
                     :inert="tab !== 'manage_access'"
                 >
-                    <access-rights-manager v-model="accessGroups" />
+                    <access-rights-manager
+                        v-model="accessGroups"
+                        allow-expiration
+                    />
                 </div>
             </div>
         </template>
@@ -136,13 +139,13 @@
 <script setup lang="ts">
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 
-import type { DefaultRightDto } from '@kleinkram/api-dto/types/access-control/default-right.dto';
 import { getNameValidationError } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
 import DialogAction from 'components/common/dialog-action.vue';
 import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import SettingToggle from 'components/common/setting-toggle.vue';
+import type { AccessRightRow } from 'components/configure-access-rights/access-right-row';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
 import ConfigureMetadata from 'components/configure-metadata.vue';
 import { QForm, useDialogPluginComponent } from 'quasar';
@@ -183,7 +186,7 @@ const metadataFields: Ref<MetadataFieldDraft[]> = ref([]);
 
 const { data: defaultRights } = useProjectDefaultAccess();
 
-const accessGroups = ref<DefaultRightDto[]>(defaultRights.value?.data ?? []);
+const accessGroups = ref<AccessRightRow[]>(defaultRights.value?.data ?? []);
 watch(defaultRights, () => {
     accessGroups.value = defaultRights.value?.data ?? [];
 });
@@ -263,6 +266,9 @@ const submitNewProject = async (): Promise<void> => {
             accessGroups.value.map((r) => ({
                 accessGroupUUID: r.uuid,
                 rights: r.rights,
+                expirationDate: r.expirationDate
+                    ? new Date(r.expirationDate).toISOString()
+                    : null,
             })),
             // @ts-ignore
             defaultRights.value?.data
