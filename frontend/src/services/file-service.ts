@@ -62,6 +62,58 @@ function isValidationErrorResponse(
     );
 }
 
+const RETRY_DELAY_MS = 2000;
+/** rides out about two minutes without a connection */
+const REQUEST_ATTEMPTS = 60;
+const CONFIRM_ATTEMPTS = 10;
+
+/** A request that did not reach the server or that the server failed on */
+const isTransientError = (error: unknown): boolean => {
+    if (!(error instanceof AxiosError)) return false;
+    const status = error.response?.status;
+    return (
+        status === undefined ||
+        status >= 500 ||
+        status === 408 ||
+        status === 429
+    );
+};
+
+async function withRetries<T>(
+    request: () => Promise<T>,
+    attempts: number,
+    isRetryable: (error: unknown) => boolean = () => true,
+): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await request();
+        } catch (error: unknown) {
+            if (attempt >= attempts || !isRetryable(error)) throw error;
+            console.error(`Attempt ${String(attempt)} failed:`, error);
+            await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+        }
+    }
+}
+
+/**
+ * Ends a reservation the client gave up on. Until then the version stays
+ * UPLOADING and blocks every new upload of the file.
+ */
+async function cancelUpload(
+    uploadUuid: string,
+    missionUuid: string,
+): Promise<void> {
+    try {
+        await withRetries(
+            () => cancelUploads([uploadUuid], missionUuid),
+            CONFIRM_ATTEMPTS,
+            isTransientError,
+        );
+    } catch (error: unknown) {
+        console.error('Cancel of upload failed:', error);
+    }
+}
+
 const confirmDialog = (event: BeforeUnloadEvent): void => {
     event.preventDefault();
     // eslint-disable-next-line @typescript-eslint/no-deprecated
@@ -514,18 +566,6 @@ async function _createFileAction(
                 if (!fileItem) return;
                 const file = fileItem.file;
 
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                if (file === undefined) {
-                    Notify.create({
-                        message: `Upload of File failed`,
-                        color: 'negative',
-                        spinner: false,
-                        timeout: 0,
-                        closeBtn: true,
-                    });
-                    return;
-                }
-
                 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
                 const accessCredentials = accessResp.accessCredentials;
                 if (accessCredentials === null) {
@@ -578,11 +618,21 @@ async function _createFileAction(
                             newFileUploadReference,
                         );
 
-                        return await confirmUpload(
-                            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
-                            accessResp.fileUUID,
-                            md5Hash,
-                        );
+                        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+                        const uploadUuid: string = accessResp.fileUUID;
+                        try {
+                            return await withRetries(
+                                () => confirmUpload(uploadUuid, md5Hash),
+                                CONFIRM_ATTEMPTS,
+                                isTransientError,
+                            );
+                        } catch (error: unknown) {
+                            await cancelUpload(
+                                uploadUuid,
+                                selectedMission.uuid,
+                            );
+                            throw error;
+                        }
                     } catch (error: unknown) {
                         failedUploads++;
                         newFileUploadReference.value.canceled = true;
@@ -708,8 +758,12 @@ async function uploadFileMultipart(
             partNumber++, start += partSize
         ) {
             if ((partNumber - 1) % 20 === 0) {
-                const queueExists = await existsFile(key);
-                if (!queueExists) {
+                const { exists } = await withRetries(
+                    () => existsFile(key),
+                    REQUEST_ATTEMPTS,
+                    isTransientError,
+                );
+                if (!exists) {
                     throw new Error('Upload was canceled');
                 }
             }
@@ -726,25 +780,13 @@ async function uploadFileMultipart(
                 UploadId: uploadId,
                 Body: partBlob,
             });
-            const maxRetries = 60;
-            let retries = 0;
-            while (retries < maxRetries) {
-                try {
-                    const { ETag } = await s3Client.send(uploadPartCommand);
-                    newFileUpload.value.uploaded =
-                        (newFileUpload.value.uploaded ?? 0) + partBlob.size;
-
-                    parts.push({ PartNumber: partNumber, ETag });
-                    break;
-                } catch (error) {
-                    await new Promise((resolve) => setTimeout(resolve, 2000));
-                    console.error('Error uploading part:', error);
-                    retries++;
-                    if (retries === maxRetries) {
-                        throw error;
-                    }
-                }
-            }
+            const { ETag } = await withRetries(
+                () => s3Client.send(uploadPartCommand),
+                REQUEST_ATTEMPTS,
+            );
+            newFileUpload.value.uploaded =
+                (newFileUpload.value.uploaded ?? 0) + partBlob.size;
+            parts.push({ PartNumber: partNumber, ETag });
         }
 
         // Step 3: Complete Multipart Upload
@@ -784,10 +826,10 @@ async function uploadFileMultipart(
             }
         }
 
-        await cancelUploads(
+        await cancelUpload(
             // @ts-ignore
             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-            [newFileUpload.value.fileUUID],
+            newFileUpload.value.fileUUID,
             // @ts-ignore
             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
             newFileUpload.value.missionUuid ?? '',
