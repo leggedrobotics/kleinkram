@@ -50,9 +50,13 @@ plus 10000, `seaweedfs:18888` by default; see `S3_FILER_ENDPOINT`). SeaweedFS co
   larger size limit hold more than that, the capacity reads as full.
 
 The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
-free disk space, so the disk limits the capacity. To give an instance a fixed share of a disk it shares with other
-data, run SeaweedFS with a fixed `-volume.max` and a volume size limit (`SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`) that fit that
-share. The API reads both from SeaweedFS and needs no setting of its own.
+free disk space, so the disk limits the capacity. SeaweedFS grants a new slot only for free space that the unfilled part
+of every writable volume leaves over. The entrypoint therefore uses volumes of 1 GiB (`SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`)
+and creates two at a time (`SEAWEEDFS_VOLUME_GROWTH_COUNT`), so that every bucket gets a volume on a disk of a few GB.
+Volumes written under a larger size limit stay readable and take no further writes.
+
+To give an instance a fixed share of a disk it shares with other data, run SeaweedFS with a fixed `-volume.max` and a
+volume size limit that fit that share. The API reads both from SeaweedFS and needs no setting of its own.
 
 ### Reclaiming Deleted Space (Vacuum)
 

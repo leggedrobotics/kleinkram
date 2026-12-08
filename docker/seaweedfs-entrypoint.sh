@@ -54,9 +54,10 @@ mkdir -p /data
 # Unthrottled compaction can keep the disk so busy that the volume server misses its heartbeats; the master then drops
 # it and every volume is unavailable until it re-registers.
 set -- -volume.compactionMBps="${SEAWEEDFS_COMPACTION_MBPS:-50}"
-if [ -n "$SEAWEEDFS_VOLUME_SIZE_LIMIT_MB" ]; then
-  set -- "$@" -master.volumeSizeLimitMB="$SEAWEEDFS_VOLUME_SIZE_LIMIT_MB"
-fi
+# With -volume.max=0 SeaweedFS grants a new volume only for free space that the unfilled part of every writable volume
+# leaves over. Small volumes, and few of them per bucket, let all four buckets get one on a disk of a few GB.
+set -- "$@" -master.volumeSizeLimitMB="${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB:-1024}"
+export WEED_MASTER_VOLUME_GROWTH_COPY_1="${SEAWEEDFS_VOLUME_GROWTH_COUNT:-2}"
 /usr/bin/weed server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -ip.bind=0.0.0.0 -s3.ip.bind=0.0.0.0 -metricsPort=9324 -volume.max=0 "$@" &
 
 # 3. Wait for the server to be actually ready (Healthcheck Loop)
