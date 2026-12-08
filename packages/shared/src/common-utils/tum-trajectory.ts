@@ -1,7 +1,7 @@
 /**
  * Reading of TUM trajectory files (`.tum`), as defined by the TUM RGB-D
  * benchmark: one pose per line, `timestamp tx ty tz qx qy qz qw`, separated by
- * spaces. The timestamp is in seconds, the position in metres and the
+ * spaces. The timestamp is in seconds, the position in meters and the
  * orientation a unit quaternion. Lines starting with `#` are comments.
  *
  * Shared by the queue consumer, which reads the recording window at upload,
@@ -223,7 +223,7 @@ export interface TumTrajectorySummary {
     longestGap: number;
     /** Steps where the timestamp repeats or goes back */
     unorderedSteps: number;
-    /** Metres travelled along the path */
+    /** Meters traveled along the path */
     pathLength: number;
     meanSpeed: number | undefined;
     /** Highest of {@link tumSpeeds} */

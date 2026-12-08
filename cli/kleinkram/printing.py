@@ -758,6 +758,11 @@ def print_project_info(project: Project, *, pprint: bool) -> None:
         print(json.dumps(project_dict, default=kleinkram_json_default))
 
 
+# older servers spell the state `CANCELLED` (https://github.com/leggedrobotics/kleinkram/issues/2738)
+CANCELED_EXECUTION_STATES = frozenset({"CANCELED", "CANCELLED"})
+TERMINAL_EXECUTION_STATES = frozenset({"DONE", "FAILED", "UNPROCESSABLE"}) | CANCELED_EXECUTION_STATES
+
+
 def _execution_status_text(execution: Execution) -> Text:
     """
     The status as a reader should see it: the lifecycle state, plus the verdict
@@ -1062,6 +1067,10 @@ def generate_live_layout(execution_details: Execution) -> Group:
         status_color = "red"
         icon = Text("[✘]", style="red")
         state_text = f"{execution_details.state}"
+    elif state_upper in CANCELED_EXECUTION_STATES:
+        status_color = "bright_black"
+        icon = Text("[-]", style="bright_black")
+        state_text = f"{execution_details.state}"
     else:
         status_color = "yellow"
         icon = Spinner("dots", style="blue")
@@ -1081,7 +1090,7 @@ def generate_live_layout(execution_details: Execution) -> Group:
     last_logs = execution_details.logs[-20:]
     if not last_logs:
         logs_text.append(" => ", style="blue")
-        if state_upper in {"DONE", "FAILED", "UNPROCESSABLE"}:
+        if state_upper in TERMINAL_EXECUTION_STATES:
             logs_text.append("No logs produced.", style="dim")
         else:
             logs_text.append("Waiting for logs...", style="dim")
@@ -1112,20 +1121,19 @@ def follow_execution_logs(client: AuthenticatedClient, execution_uuid: UUID) -> 
     """
     typer.echo(f"Following logs for execution {execution_uuid}...")
 
-    TERMINAL_STATES = {"DONE", "FAILED", "UNPROCESSABLE"}
     current_execution_state = None
     exit_code = 0  # Assume success
 
     try:
         with Live(refresh_per_second=10) as live:
-            while current_execution_state not in TERMINAL_STATES:
+            while current_execution_state not in TERMINAL_EXECUTION_STATES:
                 try:
                     execution_details: Execution = kleinkram.api.routes.get_execution(client, execution_uuid)
                     current_execution_state = execution_details.state.upper()
 
                     live.update(generate_live_layout(execution_details), refresh=True)
 
-                    if current_execution_state in TERMINAL_STATES:
+                    if current_execution_state in TERMINAL_EXECUTION_STATES:
                         if current_execution_state != "DONE":
                             exit_code = 1  # Set failure exit code
                         break

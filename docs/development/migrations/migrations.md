@@ -51,7 +51,7 @@ Robust pipelines require valid migrations. Our CI runs a check on every PR to `m
 pnpm run migration:check
 ```
 
-Note that some dependency upgrades change the schema TypeORM derives from unchanged entities (for example, TypeORM 1 changed the default `ON DELETE`/`ON UPDATE` behaviour of many-to-many junction tables). In that case the check fails without any entity change; commit the generated migration under a descriptive name.
+Note that some dependency upgrades change the schema TypeORM derives from unchanged entities (for example, TypeORM 1 changed the default `ON DELETE`/`ON UPDATE` behavior of many-to-many junction tables). In that case the check fails without any entity change; commit the generated migration under a descriptive name.
 
 Read every generated migration before you commit it. An index that exists in the database but is not declared with
 `@Index` on the entity shows up as a `DROP INDEX` in `up`. This is how `1767946605375-recreate-indexes.ts` dropped the
@@ -343,6 +343,24 @@ session time zone; the Postgres image defaults to UTC.
 
 `down` reverses each migration: the columns go back to `timestamp` (as UTC), `metadata."DATE"` to `timestamp` at midnight
 UTC, and the new columns and indexes are dropped. Recording dates removed by `1797400000000` are not restored.
+
+### Canceled Action State (`1797800000000`)
+
+`1797800000000-rename-cancelled-action-state.ts` renames the value `CANCELLED` to `CANCELED` in `action_state_enum`
+and `action_state_transition_state_enum` with `ALTER TYPE ... RENAME VALUE`, and rewrites the cause code
+`CANCELLED_BY_USER` to `CANCELED_BY_USER` in `action.state_cause_code` and `action_state_transition."causeCode"`. `down`
+does the reverse.
+
+- `RENAME VALUE` changes only the catalog entry of the value. No table is rewritten and its run time does not depend
+  on the number of actions. Rows, indexes and views keep pointing at the same value.
+- Each rename is skipped when the old value is missing (`RENAME VALUE` fails then), so the migration also runs where
+  the value was renamed by hand.
+- The cause codes are plain `varchar` columns without an index, so each `UPDATE` scans `action` and
+  `action_state_transition` once and takes row locks on the canceled rows only. Reads are not blocked. On an instance
+  with millions of state transitions, expect seconds rather than milliseconds.
+- The rename is not compatible with the backend and queue consumer that are still running: they write `CANCELLED`,
+  which the enum no longer accepts, so canceling an action fails between `migration:run` and the deploy of the new
+  services. Run the migration right before the deploy.
 
 ## Release Checklist
 

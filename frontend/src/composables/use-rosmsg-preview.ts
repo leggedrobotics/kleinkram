@@ -151,7 +151,7 @@ interface MessageBatcher {
  */
 function createMessageBatcher(
     commit: (batch: TimedMessage[]) => void,
-    isCancelled: () => boolean,
+    isCanceled: () => boolean,
 ): MessageBatcher {
     const pending: TimedMessage[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -163,9 +163,9 @@ function createMessageBatcher(
 
     const flush = (): void => {
         clear();
-        // A flush that was scheduled before the topic got cancelled must
+        // A flush that was scheduled before the topic got canceled must
         // not write into the preview of the load that replaced it.
-        if (isCancelled() || pending.length === 0) return;
+        if (isCanceled() || pending.length === 0) return;
         commit(pending.splice(0));
     };
 
@@ -252,7 +252,7 @@ export function useRosmsgPreview(): {
     /** Counts `init` calls, so a slow one cannot replace a newer file. */
     let generation = 0;
     let costModels: Record<string, SampleCostModel | null> = {};
-    /** Whether the open file's reader honours `ReadOptions.window`. */
+    /** Whether the open file's reader honors `ReadOptions.window`. */
     let supportsWindow = false;
     const dbSchema = ref<string | null>(null);
     // Holds bigints and large maps that nothing mutates, so it is not made

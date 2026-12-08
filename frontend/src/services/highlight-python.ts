@@ -6,7 +6,7 @@
  *
  * The one property that matters for correctness is that comments and strings
  * are matched *before* keywords in the alternation below. That is what stops
- * `# not a def` or `"import this"` from being coloured as code, which is the
+ * `# not a def` or `"import this"` from being colored as code, which is the
  * failure mode naive highlighters have.
  */
 
@@ -122,7 +122,7 @@ export function highlightPython(source: string): string {
     let out = '';
     let last = 0;
 
-    // `previousWord` lets `def foo` / `class Foo` colour the declared name,
+    // `previousWord` lets `def foo` / `class Foo` color the declared name,
     // which is the one piece of context a flat tokenizer still needs.
     let previousWord: string | undefined;
 

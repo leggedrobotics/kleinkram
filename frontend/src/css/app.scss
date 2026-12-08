@@ -20,7 +20,7 @@ body {
 // Phones: clip horizontal overflow on the viewport rather than on
 // `.q-page-container`. Clipping on the container would also cut off the
 // full-bleed sections that break out of the gutter with a negative margin
-// (title-section, footer), leaving a grey strip along both edges.
+// (title-section, footer), leaving a gray strip along both edges.
 @media (max-width: 599px) {
     body {
         overflow-x: hidden;
@@ -157,8 +157,8 @@ textarea {
 }
 
 /////////////////////////////////////////////////////////////////
-// Disabled main and danger buttons: solid grey like Carbon,
-// not Quasar's faded colour
+// Disabled main and danger buttons: solid gray like Carbon,
+// not Quasar's faded color
 /////////////////////////////////////////////////////////////////
 
 .bg-button-primary.disabled,
@@ -304,7 +304,7 @@ label {
 
 /*
  * A selected row is tinted, but the tint sits close enough to the hover and
- * stripe colours that scanning a long table for what is selected means
+ * stripe colors that scanning a long table for what is selected means
  * reading each row. The accent bar on the leading edge is the thing the eye
  * can follow down the column, and it does not depend on telling two pale
  * backgrounds apart.
@@ -325,7 +325,7 @@ label {
  * The name cell of a table whose rows drill down a level. The row click
  * already navigates, but a click handler is not a link: it cannot be
  * middle-clicked, opened in a new tab, copied as an address, or announced as
- * a link. This carries the real href while keeping the body text colour —
+ * a link. This carries the real href while keeping the body text color —
  * turning every name blue would repaint the table for an affordance the whole
  * row already advertises.
  */
@@ -455,7 +455,7 @@ body.kk-col-resizing * {
 }
 
 /////////////////////////////////////////////////////////////////
-// Dropdown options of q-select (role="option"): grey hover and
+// Dropdown options of q-select (role="option"): gray hover and
 // keyboard highlight; in single-choice selects the chosen option is
 // a light blue row with blue text instead of Quasar's red tint.
 // Multi-selects mark selection with a checkbox (item class

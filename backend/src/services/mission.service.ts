@@ -664,7 +664,7 @@ export class MissionService {
             // An action counts as running while its state says so, or while
             // its container started and the worker hasn't recorded its exit:
             // a cancellation is written before the worker stops the
-            // container, so CANCELLED alone doesn't prove it stopped. A
+            // container, so CANCELED alone doesn't prove it stopped. A
             // container is only waited for up to its maximum runtime (plus a
             // margin), when the janitor kills it, so a crashed worker can't
             // block the deletion for good.

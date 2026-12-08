@@ -47,7 +47,7 @@ describe('Action Key Validity', () => {
         ActionState.DONE,
         ActionState.FAILED,
         ActionState.UNPROCESSABLE,
-        ActionState.CANCELLED,
+        ActionState.CANCELED,
     ])('should reject a key whose action is %s', (state) => {
         expect(actionKeyRejection(buildKey({ state }), shortlyAfter)).toBe(
             'action key belongs to a finished action',

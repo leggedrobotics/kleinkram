@@ -110,7 +110,7 @@ export enum ActionState {
     DONE = 'DONE',
     FAILED = 'FAILED',
     UNPROCESSABLE = 'UNPROCESSABLE',
-    CANCELLED = 'CANCELLED',
+    CANCELED = 'CANCELED',
 }
 
 /**
@@ -143,7 +143,7 @@ export enum ActionFailureOrigin {
  * The severity of a single diagnostic reported by a running action container.
  *
  * Unlike {@link ActionSeverity} there is no `OK`: a diagnostic always says
- * something. `INFO` records a note without colouring the action's verdict.
+ * something. `INFO` records a note without coloring the action's verdict.
  */
 export enum DiagnosticSeverity {
     INFO = 'INFO',

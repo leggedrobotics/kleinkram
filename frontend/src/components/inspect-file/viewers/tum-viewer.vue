@@ -336,10 +336,10 @@ const plural = (count: number, noun: string): string =>
 const formatRate = (hz: number): string =>
     hz >= 10 ? `${hz.toFixed(0)} Hz` : `${hz.toFixed(1)} Hz`;
 
-const formatDistance = (metres: number): string =>
-    metres >= 1000
-        ? `${(metres / 1000).toFixed(2)} km`
-        : `${metres.toFixed(metres < 10 ? 2 : 1)} m`;
+const formatDistance = (meters: number): string =>
+    meters >= 1000
+        ? `${(meters / 1000).toFixed(2)} km`
+        : `${meters.toFixed(meters < 10 ? 2 : 1)} m`;
 
 const formatSpeed = (speed: number): string => `${speed.toFixed(2)} m/s`;
 

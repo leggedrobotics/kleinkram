@@ -14,7 +14,7 @@ export interface ActionTransition {
     state: ActionState;
     cause: StateCause;
 
-    /** The user who caused the change, e.g. who cancelled the action. */
+    /** The user who caused the change, e.g. who canceled the action. */
     actorUuid?: string | undefined;
 
     /**

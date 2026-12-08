@@ -151,7 +151,7 @@ describe('Log topics', () => {
             '  File "planner.py", line 12, in plan',
             '',
             '2024-12-03 13:12:08.000 INFO  [planner] replanning',
-            '\u001B[33m2024-12-03 13:14:05.000 [WARN] coloured\u001B[0m',
+            '\u001B[33m2024-12-03 13:14:05.000 [WARN] colored\u001B[0m',
             '2024-12-03 13:14:06.000 plain entry without a level',
             '',
         ].join('\r\n');

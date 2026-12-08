@@ -168,7 +168,7 @@ const toInfo = (
 });
 
 /**
- * Device authorization for the CLI, modelled on OAuth 2.0 device
+ * Device authorization for the CLI, modeled on OAuth 2.0 device
  * authorization (RFC 8628).
  *
  * 1. The CLI asks for a device code and a user code.

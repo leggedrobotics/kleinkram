@@ -355,7 +355,7 @@ path = kleinkram.download_artifact(execution_id, output_dir="./artifacts", extra
 kleinkram.delete_execution(execution_id)
 
 # run a single Python file, see "Run a Single Python File"
-execution_id = kleinkram.run_script("./analyse.py", project_name="testProject", mission_name="testMission")
+execution_id = kleinkram.run_script("./analyze.py", project_name="testProject", mission_name="testMission")
 ```
 
 `launch_execution` and `run_script` take the mission as `mission_id=`, or as `mission_name=` together with

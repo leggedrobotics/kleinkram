@@ -79,12 +79,12 @@ klein --no-verbose file list -p testProject -m testMission "*.bag"
 says whether everything you asked for happened, like `cp`, `rsync` or `sha256sum -c`. The exit code is the same with
 and without `--no-verbose`; that option only changes how much is printed.
 
-| Code  | Meaning                                                                                                  |
-| ----- | -------------------------------------------------------------------------------------------------------- |
-| `0`   | Every requested file was handled.                                                                        |
-| `1`   | At least one requested file was not uploaded, downloaded or verified; each one is named on stderr.       |
-| `2`   | The command line is wrong (unknown option, missing argument).                                            |
-| `130` | Interrupted with Ctrl+C. Uploads and downloads that were running are cancelled; finished files are kept. |
+| Code  | Meaning                                                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------- |
+| `0`   | Every requested file was handled.                                                                       |
+| `1`   | At least one requested file was not uploaded, downloaded or verified; each one is named on stderr.      |
+| `2`   | The command line is wrong (unknown option, missing argument).                                           |
+| `130` | Interrupted with Ctrl+C. Uploads and downloads that were running are canceled; finished files are kept. |
 
 What counts as handled:
 
@@ -452,10 +452,10 @@ Use `klein action run-script` to run a single `.py` file on a mission without bu
 logs are streamed and the command exits non-zero if the run did not finish cleanly.
 
 ```bash
-klein action run-script ./analyse.py -p testProject -m testMission
+klein action run-script ./analyze.py -p testProject -m testMission
 
 # lower the runtime budget to 10 minutes; --no-follow returns right after the action was submitted
-klein action run-script ./analyse.py -p testProject -m testMission --timeout 10 --no-follow
+klein action run-script ./analyze.py -p testProject -m testMission --timeout 10 --no-follow
 
 # what the runner image ships; a script may not import anything else
 klein action deps
@@ -504,7 +504,7 @@ klein execution launch my-action --project testProject --mission testMission
 klein execution list --mission testMission --project testProject  # status shows e.g. "DONE (3 warnings)"
 klein execution info <EXECUTION_ID>         # state, cause and number of findings
 klein execution diagnostics <EXECUTION_ID>  # every warning and error the action reported
-klein execution logs <EXECUTION_ID> --follow
+klein execution logs <EXECUTION_ID> --follow  # until DONE (exit 0), FAILED, UNPROCESSABLE or CANCELED (exit 1)
 klein execution download <EXECUTION_ID> --output-dir ./artifacts --extract
 klein execution cancel <EXECUTION_ID>      # stop a pending or running execution
 klein execution delete <EXECUTION_ID>

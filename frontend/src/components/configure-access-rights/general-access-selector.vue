@@ -125,7 +125,7 @@ const current = computed(() => options[isPublic.value ? 1 : 0]!);
     color: #161616;
 }
 
-/* read-only public access: a neutral grey tag ($tag-background-gray) */
+/* read-only public access: a neutral gray tag ($tag-background-gray) */
 .general-access__tag {
     background: #e0e0e0;
 }

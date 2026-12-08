@@ -5,7 +5,7 @@ import { Transform } from 'class-transformer';
  *
  * Query parameters always arrive as strings, so `@Type(() => Boolean)` cannot
  * be used: it calls `Boolean('false')`, which is `true`. This helper only
- * converts values it actually recognises and returns everything else
+ * converts values it actually recognizes and returns everything else
  * unchanged, so `@IsBoolean()` can reject unparseable input and `@IsOptional()`
  * can skip missing values.
  *
@@ -13,7 +13,7 @@ import { Transform } from 'class-transformer';
  * `true`, `false`, `1`, `0` and actual booleans.
  *
  * @param value the raw query parameter value
- * @returns the coerced boolean, or `value` unchanged if it is not recognised
+ * @returns the coerced boolean, or `value` unchanged if it is not recognized
  */
 export const toBoolean = (value: unknown): unknown => {
     if (typeof value === 'boolean') {

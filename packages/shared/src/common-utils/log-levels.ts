@@ -82,7 +82,7 @@ export const detectLineLevels = (lines: string[]): (LogLevel | undefined)[] => {
     return levels;
 };
 
-/** Colour codes terminal loggers write into `.log` files. */
+/** Color codes terminal loggers write into `.log` files. */
 export const ANSI_ESCAPE = /\u001B\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** Topic a text log entry without a level of its own is stored under. */

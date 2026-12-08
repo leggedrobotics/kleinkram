@@ -206,7 +206,7 @@ describe('Storage Insights', () => {
         ]);
     });
 
-    test('should not count uploads that have not finished or were cancelled', async () => {
+    test('should not count uploads that have not finished or were canceled', async () => {
         const { user } = await generateAndFetchDatabaseUser(
             'internal',
             'admin',

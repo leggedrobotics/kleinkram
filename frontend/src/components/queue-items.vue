@@ -732,7 +732,7 @@ function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
         },
     ];
 
-    // Deleting and cancelling need DELETE on the mission
+    // Deleting and canceling need DELETE on the mission
     // (CanDeleteQueueItem in the backend), so hide them otherwise.
     if (
         !canDeleteMission(
@@ -825,7 +825,7 @@ const columns = [
     padding-right: 8px;
 }
 
-/* the selection shows in the checkbox, the label keeps its colour */
+/* the selection shows in the checkbox, the label keeps its color */
 .multi-option__label {
     color: #161616;
 }

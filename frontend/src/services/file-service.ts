@@ -366,7 +366,7 @@ async function _createFileAction(
                     } catch {
                         // the user closed the dialog instead of renaming
                         Notify.create({
-                            message: 'Upload cancelled',
+                            message: 'Upload canceled',
                             color: 'grey',
                             spinner: false,
                             position: 'bottom',
@@ -710,7 +710,7 @@ async function uploadFileMultipart(
             if ((partNumber - 1) % 20 === 0) {
                 const queueExists = await existsFile(key);
                 if (!queueExists) {
-                    throw new Error('Upload was cancelled');
+                    throw new Error('Upload was canceled');
                 }
             }
             const end = Math.min(start + partSize, file.size);

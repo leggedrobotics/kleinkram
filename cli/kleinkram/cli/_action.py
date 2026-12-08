@@ -111,7 +111,7 @@ RUNNER_DEPENDENCIES: Tuple[Tuple[str, str], ...] = (
     ("mcap-ros2-support", "decoding ROS 2 messages inside MCAP files"),
     ("rosbags", "reading ROS 1 and ROS 2 bags without a ROS install"),
     ("numpy", "arrays and numerics"),
-    ("scipy", "signal processing, interpolation, optimisation"),
+    ("scipy", "signal processing, interpolation, optimization"),
     ("pandas", "dataframes and time series"),
     ("matplotlib", "plots written to /out"),
     ("pyyaml", "reading and writing YAML"),

@@ -7,7 +7,7 @@ import {
     ProjectsDto,
     ProjectStarDto,
     ProjectWithRequiredMetadataTypesDto,
-    ResentProjectDto,
+    RecentProjectDto,
     SortOrder,
     UpdateProject,
 } from '@kleinkram/api-dto';
@@ -543,7 +543,7 @@ export class ProjectService {
     async getRecentProjects(
         take: number,
         user: UserEntity,
-    ): Promise<ResentProjectDto[]> {
+    ): Promise<RecentProjectDto[]> {
         let readableProjectUuids: string[] | undefined;
         if (user.role !== UserRole.ADMIN) {
             const accesses = await this.dataSource

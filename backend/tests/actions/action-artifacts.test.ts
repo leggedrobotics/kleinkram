@@ -10,18 +10,18 @@ import {
     setupTestEnvironment,
 } from '../utils/test-helpers';
 
-describe('Action Artefacts Tests', () => {
+describe('Action Artifacts Tests', () => {
     setupDatabaseHooks();
 
     test('should generate a presigned download URL for action artifacts', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
-            'artefact-user@leggedrobotics.com',
-            'Artefact User',
+            'artifact-user@leggedrobotics.com',
+            'Artifact User',
         );
 
         const templateUuid = await createActionUsingPost(
             {
-                name: 'Artefact-Test-Action',
+                name: 'Artifact-Test-Action',
                 description: 'desc',
                 accessRights: AccessGroupRights.READ,
                 dockerImage: 'hello-world',
@@ -34,7 +34,7 @@ describe('Action Artefacts Tests', () => {
         );
 
         // Create Worker to avoid 409 on submission
-        await createMockWorker('test-worker-artefact');
+        await createMockWorker('test-worker-artifact');
 
         // Submit Action
         const submitResponse = await fetch(`${DEFAULT_URL}/actions`, {

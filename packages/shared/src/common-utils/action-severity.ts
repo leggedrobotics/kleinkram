@@ -63,7 +63,7 @@ export const severitiesBelow = (severity: ActionSeverity): ActionSeverity[] =>
  * action as a whole.
  *
  * `INFO` deliberately maps to `OK`: an action that only left notes behind is
- * still a clean run, and colouring it otherwise would train people to ignore
+ * still a clean run, and coloring it otherwise would train people to ignore
  * the badge.
  *
  * @param severity the severity the container reported

@@ -70,7 +70,7 @@ const getJson = async <T>(user: UserEntity, path: string): Promise<T> => {
 describe('Action state history', () => {
     setupDatabaseHooks();
 
-    test('records who submitted and who cancelled an action', async () => {
+    test('records who submitted and who canceled an action', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
             'state-history@leggedrobotics.com',
             'History User',
@@ -106,9 +106,9 @@ describe('Action state history', () => {
             user.uuid,
         ]);
         expect(summary.at(-1)).toEqual([
-            ActionState.CANCELLED,
-            ActionStateCause.CANCELLED_BY_USER,
-            'Cancelled by History User',
+            ActionState.CANCELED,
+            ActionStateCause.CANCELED_BY_USER,
+            'Canceled by History User',
             user.uuid,
         ]);
 
@@ -116,8 +116,8 @@ describe('Action state history', () => {
             user,
             `/actions/${actionUuid}`,
         );
-        expect(action.stateCauseCode).toBe(ActionStateCause.CANCELLED_BY_USER);
-        expect(action.stateCause).toBe('Action cancelled by user');
+        expect(action.stateCauseCode).toBe(ActionStateCause.CANCELED_BY_USER);
+        expect(action.stateCause).toBe('Action canceled by user');
     }, 30_000);
 
     test('describes a lost-access failure with the current names', async () => {

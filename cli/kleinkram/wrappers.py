@@ -470,7 +470,7 @@ def upload(
     With `new_version`, such a file is uploaded as a new version of the file in
     the mission instead. Files with unchanged content are still skipped.
 
-    On Ctrl+C, running uploads stop and are cancelled on the server, and
+    On Ctrl+C, running uploads stop and are canceled on the server, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
     available via `kleinkram.errors.get_transfer_result(exc)`.
     """

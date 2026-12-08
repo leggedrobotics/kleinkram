@@ -180,7 +180,7 @@ function clampByte(value: number): number {
     return Math.round(Math.min(1, Math.max(0, value)) * 255);
 }
 
-/** The colour scale as a CSS gradient, for the legend. */
+/** The color scale as a CSS gradient, for the legend. */
 export const TURBO_GRADIENT = `linear-gradient(90deg, ${Array.from(
     { length: 9 },
     (_, stop) => {

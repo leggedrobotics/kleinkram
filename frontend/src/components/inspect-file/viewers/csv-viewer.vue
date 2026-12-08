@@ -107,7 +107,7 @@ const DELIMITER_LABELS = new Map<Delimiter, string>([
 const mode = ref<'table' | 'source'>('table');
 
 /**
- * Splits CSV text into records of fields, honouring quoted fields (which may
+ * Splits CSV text into records of fields, honoring quoted fields (which may
  * contain the delimiter, newlines, and `""` escapes).
  */
 const isBlankRecord = (record: string[]): boolean =>

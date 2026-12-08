@@ -8,7 +8,7 @@ registering a template for that is a lot of ceremony for twenty lines of Python.
 runner image, streams the logs back, and exits non-zero if the run did not finish cleanly.
 
 ```bash
-klein action run-script ./analyse.py -p my-project -m my-mission
+klein action run-script ./analyze.py -p my-project -m my-mission
 ```
 
 Nothing is built, and nothing is pushed. The script is not baked into an image: it is stored by Kleinkram and fetched
@@ -33,7 +33,7 @@ import kleinkram
 mission = os.environ["KLEINKRAM_MISSION_UUID"]
 kleinkram.download(mission_ids=[mission], dest="/data")
 
-# ... analyse /data ...
+# ... analyze /data ...
 
 with open("/out/report.txt", "w") as report:
     report.write("all good\n")
@@ -50,7 +50,7 @@ A single file cannot bring a `requirements.txt` with it, so the runner image shi
 | `mcap-ros2-support` | Decoding ROS 2 messages inside MCAP files          |
 | `rosbags`           | Reading ROS 1 and ROS 2 bags without a ROS install |
 | `numpy`             | Arrays and numerics                                |
-| `scipy`             | Signal processing, interpolation, optimisation     |
+| `scipy`             | Signal processing, interpolation, optimization     |
 | `pandas`            | Dataframes and time series                         |
 | `matplotlib`        | Plots written to `/out`                            |
 | `pyyaml`            | Reading and writing YAML                           |
@@ -79,10 +79,10 @@ If your script imports anything else, it fails at import time. That is the signa
 
 ```bash
 # fail fast instead of burning the full runtime budget on a hung script
-klein action run-script ./analyse.py -p my-project -m my-mission --timeout 10
+klein action run-script ./analyze.py -p my-project -m my-mission --timeout 10
 
 # submit and walk away; check back with `klein execution logs <id>`
-klein action run-script ./analyse.py -p my-project -m my-mission --no-follow
+klein action run-script ./analyze.py -p my-project -m my-mission --no-follow
 ```
 
 ## When to write a real action instead

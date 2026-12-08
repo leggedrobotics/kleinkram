@@ -62,7 +62,7 @@ def write_mcap(path: Path, *, compression=None, **writer_kwargs) -> None:
 
 
 class _RangeHandler(BaseHTTPRequestHandler):
-    """Serves one file, honouring Range like S3 does.
+    """Serves one file, honoring Range like S3 does.
 
     `fail_after` makes every range request after that many answer 500, to
     simulate storage failing half way through a download.
@@ -70,7 +70,7 @@ class _RangeHandler(BaseHTTPRequestHandler):
 
     served_path: Path
     requests: List[Tuple[int, int]]
-    honour_range = True
+    honor_range = True
     fail_after: Optional[int] = None
     # Headers and body go out as separate writes; with Nagle on, each small
     # response then waits for a delayed ACK and the tests crawl.
@@ -85,7 +85,7 @@ class _RangeHandler(BaseHTTPRequestHandler):
         size = self.served_path.stat().st_size
         header = self.headers.get("Range")
 
-        if header is None or not self.honour_range:
+        if header is None or not self.honor_range:
             data = self.served_path.read_bytes()
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
@@ -117,13 +117,13 @@ class _RangeHandler(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def serve(path: Path, *, honour_range: bool = True, fail_after: Optional[int] = None):
+def serve(path: Path, *, honor_range: bool = True, fail_after: Optional[int] = None):
     """Serve one file over HTTP; yields (url, requests) where requests logs each range."""
     requests: List[Tuple[int, int]] = []
     handler = type(
         "BoundHandler",
         (_RangeHandler,),
-        {"served_path": path, "requests": requests, "honour_range": honour_range, "fail_after": fail_after},
+        {"served_path": path, "requests": requests, "honor_range": honor_range, "fail_after": fail_after},
     )
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
@@ -155,9 +155,9 @@ def remote_file(name: str, *, state: FileState = FileState.OK, size: int = 0) ->
 
 
 def plain(output: str) -> str:
-    """CLI output without colour codes or the error panel's frame and wrapping.
+    """CLI output without color codes or the error panel's frame and wrapping.
 
-    Rich colours its output on CI (and not locally), and wraps error panels.
+    Rich colors its output on CI (and not locally), and wraps error panels.
     """
     output = re.sub(r"\x1b\[[0-9;]*m", "", output)
     output = re.sub(r"[│╭╮╰╯─]", " ", output)

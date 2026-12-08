@@ -99,7 +99,7 @@ def test_wildcards_never_identify_a_single_file(listed, name):
     assert listed.calls == []
 
 
-def test_non_strict_lookups_keep_their_lenient_behaviour(listed):
+def test_non_strict_lookups_keep_their_lenient_behavior(listed):
     listed.results["count"] = 2
 
     kleinkram.api.routes.get_mission(None, MISSION_QUERY)

@@ -226,7 +226,7 @@ describe('ActionDiagnosticService.record', () => {
     test.each([
         ActionState.DONE,
         ActionState.FAILED,
-        ActionState.CANCELLED,
+        ActionState.CANCELED,
         ActionState.UNPROCESSABLE,
     ])('an action already in state %s cannot report', async (state) => {
         const harness = buildHarness({ state });

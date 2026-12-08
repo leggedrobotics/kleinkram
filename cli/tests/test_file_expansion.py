@@ -322,7 +322,7 @@ def argv_from_shell(shell: str, cwd: Path, args: str) -> List[str]:
     """the argument list `shell` hands to a program for the command line `args`"""
     if shutil.which(shell) is None:
         pytest.skip(f"{shell} is not installed")
-    # a clean environment, no rc files: the default behaviour of the shell
+    # a clean environment, no rc files: the default behavior of the shell
     env = {"PATH": os.environ.get("PATH", ""), "HOME": str(cwd)}
     out = subprocess.run([shell, "-c", f"{PRINT_ARGV} {args}"], cwd=cwd, env=env, capture_output=True, text=True, check=True)
     return out.stdout.rstrip("\n").split("\0")
