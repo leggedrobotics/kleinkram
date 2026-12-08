@@ -187,7 +187,9 @@ const { selectedMission, selectedProject } = useScopeSelection(
 watch(
     queryData,
     (newValue) => {
-        if (!newValue) return;
+        // a refetch, e.g. after a category description was saved in the
+        // nested dialog, must not replace what the user is editing
+        if (!newValue || dirty.value) return;
 
         // Initialize ScopeSelector
         projectUuid.value = newValue.mission.project.uuid;

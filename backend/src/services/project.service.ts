@@ -28,6 +28,7 @@ import {
     Repository,
     SelectQueryBuilder,
 } from 'typeorm';
+import { ownerGrant } from './owner-grant';
 import {
     assertGrantableAccessRights,
     assertValidPublicAccessRights,
@@ -704,6 +705,21 @@ export class ProjectService {
                             'Failed to set permissions. One or more user/group UUIDs may be invalid.',
                         );
                     }
+                }
+
+                // the same rule as for later access changes: without a
+                // group whose delete rights do not end, only an admin could
+                // manage the project once the end dates pass
+                const hasOwner = await manager.exists(ProjectAccessEntity, {
+                    where: {
+                        ...ownerGrant,
+                        project: { uuid: savedProject.uuid },
+                    },
+                });
+                if (!hasOwner) {
+                    throw new ConflictException(
+                        'There must be at least one group with delete rights that do not end',
+                    );
                 }
                 return savedProject;
             },

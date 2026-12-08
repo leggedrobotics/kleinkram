@@ -31,17 +31,11 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import {
-    EntityManager,
-    In,
-    IsNull,
-    Not,
-    QueryFailedError,
-    Repository,
-} from 'typeorm';
+import { EntityManager, In, Not, QueryFailedError, Repository } from 'typeorm';
 import logger from '../logger';
 import { AccessQueryService } from './access-query.service';
 import { notExpired } from './membership-filters';
+import { ownerGrant } from './owner-grant';
 import { ProjectGuardService } from './project-guard.service';
 import {
     assertGrantableAccessRights,
@@ -56,18 +50,6 @@ const accessGroupNameTaken = (name: string): ConflictException =>
 
 /** Rolls back a group deletion that has to start over, see `deleteAccessGroup`. */
 class RetryAccessGroupDeletion extends Error {}
-
-/**
- * A grant that keeps a project manageable: delete rights without an end date,
- * held by a group that is not soft-deleted (a stale affiliation group keeps its
- * grants, but no members). The join leaves soft-deleted groups out, so their
- * grants are the ones without a group.
- */
-const ownerGrant = {
-    rights: AccessGroupRights.DELETE,
-    expirationDate: IsNull(),
-    accessGroup: { uuid: Not(IsNull()) },
-} as const;
 
 /** Whether a project access entry's end date has passed. */
 const hasEnded = (access: ProjectAccessEntity): boolean =>

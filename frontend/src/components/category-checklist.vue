@@ -85,6 +85,7 @@
                 no-error-icon
                 class="col"
                 @keydown.esc.stop="closeNew"
+                @keydown.enter.prevent.stop="submitNew"
             />
             <q-btn
                 type="submit"
@@ -245,9 +246,12 @@ const submitNew = (): void => {
         newNameError.value = `At least ${String(MIN_NAME_LENGTH)} characters`;
         return;
     }
-    const existing = allCategories.value.find(
-        (category) => category.name.toLowerCase() === name.toLowerCase(),
-    );
+    // a project can hold names that differ only in case; the exact one wins
+    const existing =
+        allCategories.value.find((category) => category.name === name) ??
+        allCategories.value.find(
+            (category) => category.name.toLowerCase() === name.toLowerCase(),
+        );
     if (existing) {
         if (!isSelected(existing)) toggle(existing);
         closeNew();
