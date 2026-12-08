@@ -2,9 +2,9 @@
     <div class="string-viewer bg-white rounded-borders">
         <div
             class="string-viewer__body"
-            :class="{ 'string-viewer__body--single': messages.length === 1 }"
+            :class="{ 'string-viewer__body--single': !showList }"
         >
-            <div v-if="messages.length > 1" class="string-viewer__list">
+            <div v-if="showList" class="string-viewer__list">
                 <div class="string-viewer__list-header">
                     <span>{{ listCaption }}</span>
                     <q-btn
@@ -450,6 +450,13 @@ async function copyText(text: string): Promise<void> {
     notify.success('Copied to clipboard');
 }
 
+// the list also holds Load more, so it stays while messages are missing
+const showList = computed(
+    () =>
+        properties.messages.length > 1 ||
+        (properties.messages.length === 1 && properties.totalCount > 1),
+);
+
 const loadMore = (): void => {
     emit('load-more');
 };
@@ -581,7 +588,7 @@ const loadMore = (): void => {
         /* Quasar's .block utility is !important */
         display: none !important;
     }
-    .string-viewer__body {
+    .string-viewer__body:not(.string-viewer__body--single) {
         grid-template-columns: 1fr;
         grid-template-rows: 200px 1fr;
         height: 600px;

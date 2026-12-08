@@ -1,7 +1,7 @@
 import { Notify, type QNotifyCreateOptions } from 'quasar';
 
 /**
- * The toasts of the app. Every kind has its own icon and colour and stays
+ * The toasts of the app. Every kind has its own icon and color and stays
  * long enough to read; errors stay until they are dismissed, because they
  * usually ask the reader to do something.
  */
@@ -14,6 +14,9 @@ const dismiss = {
     dense: true,
     attrs: { ['aria-label']: 'Dismiss' },
 };
+
+/** For a toast whose details the reader may need to act on, e.g. which files to retry */
+export const untilDismissed: Options = { timeout: 0, actions: [dismiss] };
 
 function show(
     defaults: QNotifyCreateOptions,

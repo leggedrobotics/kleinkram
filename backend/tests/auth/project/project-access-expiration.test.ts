@@ -1,6 +1,7 @@
 import {
     AccessGroupEntity,
     ProjectAccessEntity,
+    ProjectEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import {
@@ -506,5 +507,30 @@ describe('Project Access End Date', () => {
         });
 
         expect(response.status).toBe(400);
+    });
+    test('if a project would be created without a delete entry that does not end, should reject it', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const ownerGroup = await personalGroup(owner);
+
+        const response = await request(owner, 'POST', '/projects', {
+            name: 'owner_ends_on_create',
+            description: 'Project whose only owner entry ends',
+            accessGroups: [
+                {
+                    rights: AccessGroupRights.DELETE,
+                    accessGroupUUID: ownerGroup.uuid,
+                    expirationDate: inDays(30),
+                },
+            ],
+        });
+
+        expect(response.status).toBe(409);
+        const created = await database
+            .getRepository(ProjectEntity)
+            .exists({ where: { name: 'owner_ends_on_create' } });
+        expect(created).toBe(false);
     });
 });

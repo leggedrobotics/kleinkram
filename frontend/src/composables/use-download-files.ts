@@ -10,7 +10,7 @@ import {
     startBrowserDownloads,
 } from 'src/services/download-files';
 import { formatSize } from 'src/services/general-formatting';
-import { notify } from 'src/services/notify';
+import { notify, untilDismissed } from 'src/services/notify';
 import { Ref, ref } from 'vue';
 
 /** Larger selections ask first when every file becomes a browser download */
@@ -136,6 +136,7 @@ function showResult(
     const show = result.succeeded === 0 ? notify.error : notify.warning;
     show(`${String(result.succeeded)} of ${plural(total, 'file')} ${verb}`, {
         caption: `Failed: ${result.failed.join(', ')}`,
+        ...untilDismissed,
     });
 }
 
