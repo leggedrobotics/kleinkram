@@ -56,7 +56,22 @@ mkdir -p /data
 set -- -volume.compactionMBps="${SEAWEEDFS_COMPACTION_MBPS:-50}"
 # With -volume.max=0 SeaweedFS grants a new volume only for free space that the unfilled part of every writable volume
 # leaves over. Small volumes, and few of them per bucket, let all four buckets get one on a disk of a few GB.
-set -- "$@" -master.volumeSizeLimitMB="${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB:-1024}"
+# Volumes keep the size they were written under, and under a smaller limit SeaweedFS counts each of them as one full
+# slot, which reports too little capacity. So an instance keeps its limit, recorded next to its volumes. Volumes without
+# a record come from an instance that ran with SeaweedFS's default of 30000 MiB.
+volume_size_limit_file=/data/.kleinkram-volume-size-limit
+if [ -n "$SEAWEEDFS_VOLUME_SIZE_LIMIT_MB" ]; then
+  volume_size_limit="$SEAWEEDFS_VOLUME_SIZE_LIMIT_MB"
+elif [ -s "$volume_size_limit_file" ]; then
+  volume_size_limit=$(cat "$volume_size_limit_file")
+elif [ -n "$(find /data -maxdepth 1 -name '*.dat' | head -n 1)" ]; then
+  volume_size_limit=30000
+else
+  volume_size_limit=1024
+fi
+echo "$volume_size_limit" > "$volume_size_limit_file"
+echo "Volume size limit: ${volume_size_limit} MiB"
+set -- "$@" -master.volumeSizeLimitMB="$volume_size_limit"
 export WEED_MASTER_VOLUME_GROWTH_COPY_1="${SEAWEEDFS_VOLUME_GROWTH_COUNT:-2}"
 /usr/bin/weed server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -ip.bind=0.0.0.0 -s3.ip.bind=0.0.0.0 -metricsPort=9324 -volume.max=0 "$@" &
 

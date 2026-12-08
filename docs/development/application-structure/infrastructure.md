@@ -54,9 +54,23 @@ statistics, it lets the upload through, logs a warning and counts it in `backend
 
 The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
 free disk space, so the disk limits the capacity. SeaweedFS grants a new slot only for free space that the unfilled part
-of every writable volume leaves over. The entrypoint therefore uses volumes of 1 GiB (`SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`)
-and creates two at a time (`SEAWEEDFS_VOLUME_GROWTH_COUNT`), so that every bucket gets a volume on a disk of a few GB.
-Volumes written under a larger size limit stay readable and take no further writes.
+of every writable volume leaves over. The entrypoint therefore creates two volumes at a time
+(`SEAWEEDFS_VOLUME_GROWTH_COUNT`), and a new instance uses volumes of 1 GiB, so that every bucket gets a volume on a disk
+of a few GB.
+
+Volumes keep the size they were written under, and under a smaller limit SeaweedFS counts each of them as one full slot,
+so the capacity would read too low. The entrypoint therefore records the volume size limit in
+`/data/.kleinkram-volume-size-limit` and keeps it across restarts:
+
+1. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`, when set, wins and is recorded.
+2. Otherwise the recorded limit applies.
+3. Otherwise, if `/data` already holds volumes, they were written under SeaweedFS's default of 30000 MiB, and that is
+   recorded.
+4. Otherwise (a new instance) 1024 MiB is recorded.
+
+To move an existing instance to smaller volumes, set `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`. The existing volumes stay readable
+and take no further writes. Until the free disk space exceeds what they hold beyond their new slot size, the capacity
+reads too low and uploads are refused with HTTP 507.
 
 To give an instance a fixed share of a disk it shares with other data, run SeaweedFS with a fixed `-volume.max` and a
 volume size limit that fit that share. The API reads both from SeaweedFS and needs no setting of its own.
