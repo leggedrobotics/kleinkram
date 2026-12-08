@@ -10,10 +10,6 @@
             class="missions-toolbar"
             :class="$q.screen.xs ? 'q-my-md' : 'q-my-lg'"
         >
-            <h2 class="text-h4 q-mb-xs missions-toolbar__title">
-                {{ missionsHeading }}
-            </h2>
-
             <div class="missions-toolbar__search">
                 <app-search-bar
                     v-model="search"
@@ -146,7 +142,6 @@ import {
     canDeleteMission,
     useHandler,
     usePermissionsQuery,
-    useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
 import { computed, ref, Ref } from 'vue';
@@ -155,7 +150,6 @@ const queryClient = useQueryClient();
 const handler = useHandler();
 const $q = useQuasar();
 const projectUuid = useProjectUUID();
-const { data: project } = useProjectQuery(projectUuid);
 const createAction = ref(false);
 
 const { data: permissions } = usePermissionsQuery();
@@ -167,17 +161,6 @@ const canDeleteSelectedMissions = computed(() =>
     ),
 );
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
-
-/**
- * Repeating a (potentially long) project name in the section heading wastes
- * the little horizontal space a phone has, the title section right above
- * already shows it.
- */
-const missionsHeading = computed(() =>
-    $q.screen.lt.md
-        ? 'Missions'
-        : `All Missions of ${project.value?.name ?? ''}`,
-);
 
 const onClose = (): void => {
     createAction.value = false;
@@ -243,10 +226,8 @@ function openMultiActions(): void {
     gap: 10px;
 }
 
-.missions-toolbar__title {
+.missions-toolbar__search {
     margin-right: auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
 }
 
 .missions-toolbar__actions {
@@ -267,17 +248,6 @@ function openMultiActions(): void {
     .missions-toolbar {
         flex-wrap: wrap;
         gap: 8px;
-    }
-
-    .missions-toolbar__title {
-        flex: 1 0 100%;
-        margin-right: 0;
-
-        /* `text-h4` is far too large on a phone; fall back to a h6 scale */
-        font-size: 1.25rem;
-        font-weight: 500;
-        line-height: 1.75rem;
-        letter-spacing: 0.0125em;
     }
 
     .missions-toolbar__search {

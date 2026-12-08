@@ -58,6 +58,21 @@ q-page {
     }
 }
 
+// The h1 of every page, one step above section headings (16 px).
+.page-title {
+    font-size: 1.5rem;
+    line-height: 2rem;
+    font-weight: 600;
+    letter-spacing: 0;
+}
+
+@media (max-width: 1023px) {
+    .page-title {
+        font-size: 1.25rem;
+        line-height: 1.75rem;
+    }
+}
+
 .q-page-container {
     margin-left: var(--page-gutter);
     margin-right: var(--page-gutter);

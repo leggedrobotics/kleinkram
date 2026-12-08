@@ -1,7 +1,7 @@
 <template>
     <q-tabs inline-label class="height-xxl">
         <q-route-tab
-            v-show="$q.screen.lt.lg"
+            v-show="$q.screen.lt.xl"
             key="menu"
             no-caps
             class="q-py-none q-px-sm q-mx-sm text-secondary"
@@ -33,7 +33,7 @@
 
         <q-route-tab
             v-for="item in mainMenu"
-            v-show="$q.screen.gt.md"
+            v-show="$q.screen.gt.lg"
             :key="item.title"
             no-caps
             class="q-py-none q-px-sm q-mx-sm text-secondary"

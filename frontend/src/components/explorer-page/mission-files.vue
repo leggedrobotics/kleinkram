@@ -60,16 +60,6 @@
                         />
                     </div>
                     <div class="search-row__actions">
-                        <q-btn
-                            flat
-                            class="bg-button-secondary text-on-color search-row__search"
-                            icon="sym_o_search"
-                            :label="$q.screen.xs ? undefined : 'Search'"
-                            aria-label="Search files"
-                            @click="refresh"
-                        >
-                            <q-tooltip v-if="$q.screen.xs">Search</q-tooltip>
-                        </q-btn>
                         <create-file-dialog-opener
                             :mission="missionData as FlatMissionDto"
                             class="search-row__upload"

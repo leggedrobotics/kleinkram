@@ -1,7 +1,7 @@
 <template>
     <q-btn
         flat
-        class="bg-button-secondary text-on-color app-create-button"
+        class="bg-button-primary text-on-color app-create-button"
         :icon="icon"
         :label="label"
         :disable="disable"

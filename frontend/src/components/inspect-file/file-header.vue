@@ -2,7 +2,7 @@
     <title-section :title="`File: ${file?.filename ?? 'Loading...'}`">
         <template #title>
             <div class="file-header__heading">
-                <h1 class="text-h5 text-md-h3 q-ma-none file-header__title">
+                <h1 class="page-title q-ma-none file-header__title">
                     {{ file?.filename ?? 'Loading...' }}
                     <q-tooltip v-if="file?.filename">
                         {{ file.filename }}

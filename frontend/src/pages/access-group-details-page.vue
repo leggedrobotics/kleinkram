@@ -29,7 +29,7 @@
                     class="col column items-start q-ml-sm"
                     style="min-width: 0"
                 >
-                    <h1 class="text-h5 text-md-h3 q-ma-none ellipsis">
+                    <h1 class="page-title q-ma-none ellipsis">
                         {{ accessGroup?.name ?? 'Loading...' }}
                     </h1>
                     <q-chip
