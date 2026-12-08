@@ -189,7 +189,7 @@ Select files in the file table of a mission and click **Download**.
 
 - In Chrome, Edge and other Chromium browsers, Kleinkram asks for a folder and saves the files into it one after the
   other. A file of the same name in that folder is replaced. A notification shows the progress and can cancel the
-  download; a cancelled file is not left half-written.
+  download; a canceled file is not left half-written.
 - Other browsers, such as Firefox and Safari, start one download per file into their download folder. For more than 10
   files, Kleinkram asks first and offers the equivalent `klein download` command.
 

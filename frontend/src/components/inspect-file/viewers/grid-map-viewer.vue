@@ -303,7 +303,7 @@ function resolutionDigits(resolution: number | undefined): number {
 }
 
 // --- Message fields ---
-// The layers' values are summarised: a 200 × 200 map is 40 000 numbers each.
+// The layers' values are summarized: a 200 × 200 map is 40 000 numbers each.
 const fieldsJson = computed(() => {
     const current = message.value;
     if (!current) return '';

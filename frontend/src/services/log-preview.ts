@@ -320,7 +320,7 @@ const buildTrack = (
 };
 
 /**
- * Summarises a NovAtel log without downloading it: the first 4 MB are read
+ * Summarizes a NovAtel log without downloading it: the first 4 MB are read
  * whole for the message table and receiver details, and a large file is
  * sampled in small windows across its length (the last one at the very end)
  * for the track and the end time.
