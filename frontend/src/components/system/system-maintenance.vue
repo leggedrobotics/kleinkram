@@ -27,7 +27,7 @@
                 :class="
                     job.danger ? 'button-border text-negative' : 'button-border'
                 "
-                :label="job.confirm ? `${job.button}…` : job.button"
+                :label="job.danger ? 'Reset' : 'Run'"
                 :loading="running === job.job"
                 :disable="running !== undefined"
                 @click="() => start(job)"
@@ -51,7 +51,6 @@ interface Job {
     job: MaintenanceJob;
     icon: string;
     description: string;
-    button: string;
     /** Rewrites data for every file, so it is confirmed first. */
     confirm?: string;
     danger?: boolean;
@@ -63,21 +62,18 @@ const JOBS: Job[] = [
         icon: 'sym_o_schedule',
         description:
             'Reads the first and last message time of files that have no recording window yet. Also runs every hour.',
-        button: 'Run',
     },
     {
         job: MaintenanceJob.REEXTRACT_TOPICS,
         icon: 'sym_o_topic',
         description:
             'Reads the topics again for healthy .bag files that have none. Does not convert the files.',
-        button: 'Run',
     },
     {
         job: MaintenanceJob.RECOMPUTE_FILE_SIZES,
         icon: 'sym_o_expand',
         description:
             'Asks storage for the size of every file and writes it to the database.',
-        button: 'Run',
         confirm:
             'Every file size in the database is replaced by the size in storage.',
     },
@@ -86,7 +82,6 @@ const JOBS: Job[] = [
         icon: 'sym_o_fingerprint',
         description:
             'Reads every file from storage to compute its MD5 hash. Puts load on storage for a long time.',
-        button: 'Run',
         confirm:
             'Every file is read from storage once. On a large instance this takes hours.',
     },
@@ -95,7 +90,6 @@ const JOBS: Job[] = [
         icon: 'sym_o_sell',
         description:
             'Deletes the storage tags of all files and writes them again from the database.',
-        button: 'Reset',
         confirm:
             'The tags of every file are deleted and written again. This cannot be undone.',
         danger: true,
