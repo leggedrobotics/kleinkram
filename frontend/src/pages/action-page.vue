@@ -1,5 +1,5 @@
 <template>
-    <title-section title="Kleinkram Actions">
+    <title-section title="Kleinkram actions">
         <template #tabs>
             <q-tabs
                 :model-value="selectedTab"
@@ -91,11 +91,11 @@ import {
 } from 'src/hooks/query-hooks';
 
 import TitleSection from 'components/title-section.vue';
-import { Notify } from 'quasar';
 import { actionKeys } from 'src/api/keys/action-keys';
 import { ActionService } from 'src/api/services/action.service';
 import { ActionDrawerMode } from 'src/router/enums';
 import ROUTES from 'src/router/routes';
+import { notify } from 'src/services/notify';
 
 import { useRoute, useRouter } from 'vue-router';
 
@@ -221,7 +221,7 @@ const closeDrawers = async () => {
 };
 
 /**
- * "Create New Action" opens the template drawer on top of the launch drawer.
+ * "Create new action" opens the template drawer on top of the launch drawer.
  * Closing or saving it then returns to the launch drawer instead of closing
  * both.
  */
@@ -284,10 +284,7 @@ const handleRouteUpdate = async () => {
                 await ActionService.getTemplate(templateId);
         } catch (error) {
             console.error('Failed to load template', error);
-            Notify.create({
-                message: 'Failed to load template',
-                color: 'negative',
-            });
+            notify.error('Failed to load template');
             return;
         }
     }
@@ -313,10 +310,7 @@ const handleRouteUpdate = async () => {
                 });
                 isHistoryOpen.value = true;
             } catch {
-                Notify.create({
-                    message: 'Failed to load version history',
-                    color: 'negative',
-                });
+                notify.error('Failed to load version history');
             }
             break;
         }

@@ -33,7 +33,7 @@ accepted. See [MCAP Chunking and Compression](./compression.md).
 
 `.log` is used by many tools for unrelated formats, so Kleinkram looks at the content of a `.log` file to pick its
 preview. A log's page is laid out like the page of a recording: a **Messages** tab with a short summary and a table,
-and the **Audit Log**.
+and the **Audit log**.
 
 | Content                                     | Messages tab                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -139,7 +139,7 @@ as deleting the file, see [File access](../access-control/file.md).
 
 ## Audit Log
 
-The **Audit Log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
+The **Audit log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
 by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
 expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
 

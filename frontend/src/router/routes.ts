@@ -28,7 +28,7 @@ const ROUTES = {
     DATATABLE: routeWithLayout({
         name: 'DataTablePage',
         path: '/datatable',
-        breadcrumbs: [{ displayName: 'All Data', to: undefined }],
+        breadcrumbs: [{ displayName: 'All data', to: undefined }],
         component: () => import('pages/data-table-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),
@@ -36,7 +36,7 @@ const ROUTES = {
     UPLOAD: routeWithLayout({
         name: 'UploadPage',
         path: '/upload',
-        breadcrumbs: [{ displayName: 'All Uploads', to: undefined }],
+        breadcrumbs: [{ displayName: 'All uploads', to: undefined }],
         component: () => import('pages/upload-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),
@@ -96,7 +96,7 @@ const ROUTES = {
         breadcrumbs: [
             { displayName: 'Actions', to: '/actions' },
             { displayName: 'Executions', to: '/actions/runs' },
-            { displayName: 'Action Details', to: undefined },
+            { displayName: 'Action details', to: undefined },
         ],
         component: () => import('pages/action-details-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
@@ -112,7 +112,7 @@ const ROUTES = {
     PROJECTS: routeWithLayout({
         name: 'ProjectsPage',
         path: '/projects',
-        breadcrumbs: [{ displayName: 'All Projects', to: '/projects' }],
+        breadcrumbs: [{ displayName: 'All projects', to: '/projects' }],
         component: () => import('pages/projects-explorer-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),
@@ -120,7 +120,7 @@ const ROUTES = {
     MISSIONS: routeWithLayout({
         name: 'MissionsPage',
         breadcrumbs: [
-            { displayName: 'All Projects', to: '/projects' },
+            { displayName: 'All projects', to: '/projects' },
             { displayName: ':project_name', to: undefined },
         ],
         // not `tab`: the router hands optional parameters of the same name on
@@ -133,7 +133,7 @@ const ROUTES = {
     FILES: routeWithLayout({
         name: 'FilesPage',
         breadcrumbs: [
-            { displayName: 'All Projects', to: '/projects' },
+            { displayName: 'All projects', to: '/projects' },
             {
                 displayName: ':project_name',
                 to: '/project/:projectUuid/missions',
@@ -148,7 +148,7 @@ const ROUTES = {
     FILE: routeWithLayout({
         name: 'FilePage',
         breadcrumbs: [
-            { displayName: 'All Projects', to: '/projects' },
+            { displayName: 'All projects', to: '/projects' },
             {
                 displayName: ':project_name',
                 to: '/project/:projectUuid/missions',
@@ -195,7 +195,7 @@ const ROUTES = {
 
     ACCESS_GROUPS: routeWithLayout({
         breadcrumbs: [
-            { displayName: 'Access Control', to: '/access-groups' },
+            { displayName: 'Access control', to: '/access-groups' },
             { displayName: ':access_groups_tab', to: undefined },
         ],
         name: 'AccessGroupsPage',
@@ -206,7 +206,7 @@ const ROUTES = {
 
     ACCESS_GROUP: routeWithLayout({
         breadcrumbs: [
-            { displayName: 'Access Control', to: '/access-groups' },
+            { displayName: 'Access control', to: '/access-groups' },
             {
                 displayName: ':group_type',
                 to: '/access-groups?tab=:group_type_tab',

@@ -20,7 +20,7 @@
                 dense
                 no-caps
                 padding="6px"
-                label="Reset Filters"
+                label="Reset filters"
                 class="button-border text-black q-mt-md"
                 icon="sym_o_clear"
                 @click="onReset"

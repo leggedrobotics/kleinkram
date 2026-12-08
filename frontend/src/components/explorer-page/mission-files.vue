@@ -65,7 +65,7 @@
                             class="search-row__upload"
                         >
                             <app-create-button
-                                label="Upload File"
+                                label="Upload file"
                                 icon="sym_o_upload"
                                 class="full-width"
                             />
@@ -185,7 +185,7 @@ import AppCreateButton from 'components/common/app-create-button.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import ExplorerPageFilesTable from 'components/explorer-page/explorer-page-files-table.vue';
 import ExplorerPageTableHeader from 'components/explorer-page/explorer-page-table-header.vue';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
 import { useDownloadFiles } from 'src/composables/use-download-files';
@@ -209,6 +209,7 @@ import {
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { deleteFiles } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { computed, inject, onMounted, Ref, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -405,12 +406,7 @@ const { mutateAsync: _deleteFiles } = useMutation({
     mutationFn: (update: { fileUUIDs: string[]; missionUUID: string }) =>
         deleteFiles(update.fileUUIDs, update.missionUUID),
     onSuccess: async () => {
-        Notify.create({
-            message: 'Files deleted successfully',
-            color: 'positive',
-            timeout: 2000,
-            position: 'bottom',
-        });
+        notify.success('Files deleted successfully');
         refresh();
         selectedFiles.value = [];
         await Promise.resolve();

@@ -7,6 +7,12 @@
             <span v-if="subtitle" class="drawer-header__subtitle">
                 {{ subtitle }}
             </span>
+            <span v-if="$slots.caption" class="drawer-header__caption">
+                <slot name="caption" />
+            </span>
+        </div>
+        <div v-if="$slots.actions" class="drawer-header__actions">
+            <slot name="actions" />
         </div>
         <q-btn
             flat
@@ -59,6 +65,20 @@ const emitClose = (): void => {
     font-family: monospace;
     font-size: 12px;
     line-height: 1rem;
+}
+
+.drawer-header__caption {
+    margin-top: 2px;
+    color: #525252;
+    font-size: 0.875rem;
+}
+
+.drawer-header__actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    align-items: center;
+    margin-left: auto;
 }
 
 .drawer-header__close {

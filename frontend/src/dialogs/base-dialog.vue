@@ -78,8 +78,8 @@
  * the content, and a gray band with Cancel and the dialog's own actions.
  *
  * Put the dialog's action buttons in the `actions` slot, after the Cancel
- * button the frame adds: `bg-button-primary` for the main action,
- * `bg-button-danger` when it deletes or ends something.
+ * button the frame adds: a `dialog-action` for the main action, with
+ * `danger` when it deletes or ends something.
  *
  * When the main action is enabled:
  * - Forms (create, edit, move, …): always enabled, except while saving
@@ -164,9 +164,9 @@ function requestClose(): void {
     Dialog.create({
         component: ConfirmDialog,
         componentProps: {
-            title: 'Discard Changes?',
+            title: 'Discard changes?',
             okLabel: 'Discard',
-            cancelLabel: 'Keep Editing',
+            cancelLabel: 'Keep editing',
             danger: true,
         },
     }).onOk(onDialogCancel);

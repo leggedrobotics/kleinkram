@@ -3,7 +3,7 @@
         <div class="bg-white rounded-borders border-color q-pa-md">
             <div class="row justify-between items-center q-mb-md">
                 <div class="text-subtitle2 text-grey-8">
-                    Processing Statistics
+                    Processing statistics
                 </div>
                 <q-badge color="blue-1" text-color="blue-9">
                     {{ messages.length }} Messages

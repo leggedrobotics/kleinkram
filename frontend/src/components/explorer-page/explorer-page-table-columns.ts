@@ -83,7 +83,7 @@ export const explorerPageTableColumns: ProjectColumnType[] = [
         name: 'name',
         alwaysVisible: true,
         required: true,
-        label: 'Project Name',
+        label: 'Project name',
         align: 'left',
         field: (row: ProjectWithMissionCountDto) => row.name,
         format: (value: string) => value,
@@ -156,7 +156,7 @@ export const projectAccessColumns: ProjectColumnType[] = [
     {
         name: 'name',
         required: true,
-        label: 'Project Name',
+        label: 'Project name',
         align: 'left',
         field: (row: ProjectWithAccessRightsDto) => row.name,
         format: (value: string) => value,
@@ -251,7 +251,7 @@ export const missionColumns: ProjectColumnType[] = [
     {
         name: 'missingMetadata',
         required: true,
-        label: 'Metadata Verification',
+        label: 'Metadata verification',
         align: 'left',
         style: 'min-width: 180px',
         sortable: true,

@@ -16,8 +16,8 @@
                 </tr>
                 <tr>
                     <td class="q-table__cell first-column">UUID</td>
-                    <td class="q-table__cell profile-details__uuid">
-                        {{ user.uuid }}
+                    <td class="q-table__cell">
+                        <copy-value :value="user.uuid" />
                     </td>
                 </tr>
                 <tr>
@@ -58,6 +58,7 @@
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
 import type { GroupMembershipDto } from '@kleinkram/api-dto/types/access-control/group-membership.dto';
 import { AccessGroupType } from '@kleinkram/shared';
+import CopyValue from 'components/common/copy-value.vue';
 import { useUser } from 'src/hooks/query-hooks';
 import { computed, defineComponent, h } from 'vue';
 import { RouterLink } from 'vue-router';
@@ -145,10 +146,6 @@ const primaryGroup = computed(
 .profile-details .first-column {
     width: 160px;
     color: #525252;
-}
-
-.profile-details__uuid {
-    font-family: monospace;
 }
 
 .profile-details__groups {

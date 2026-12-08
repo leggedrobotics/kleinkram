@@ -20,7 +20,7 @@ import {
 import { QueryClient } from '@tanstack/vue-query';
 import { AxiosError } from 'axios';
 import pLimit from 'p-limit';
-import { Dialog, Notify } from 'quasar';
+import { Dialog } from 'quasar';
 import SparkMD5 from 'spark-md5';
 import RenameFilesDialog from 'src/components/rename-files-dialog.vue';
 import ExistingFilesDialog from 'src/dialogs/existing-files-dialog.vue';
@@ -35,6 +35,7 @@ import {
     importFromDrive as createDrive,
     generateTemporaryCredentials,
 } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { existsFile } from 'src/services/queries/file';
 import { ref, Ref } from 'vue';
 import ENV from '../environment';
@@ -129,20 +130,10 @@ export const createFileAction = async (
     injectedFiles: Ref<FileWithTopicDto[]>,
 ): Promise<void> => {
     if (selectedMission === undefined) {
-        Notify.create({
-            message: 'No mission selected',
-            color: 'negative',
-            spinner: false,
-            timeout: 2000,
-        });
+        notify.error('No mission selected');
         return;
     } else if (selectedProject === undefined) {
-        Notify.create({
-            message: 'No project selected',
-            color: 'negative',
-            spinner: false,
-            timeout: 2000,
-        });
+        notify.error('No project selected');
         return;
     }
 
@@ -214,7 +205,7 @@ const askAboutExistingFiles = async (
         Dialog.create({
             component: RenameFilesDialog,
             componentProps: {
-                title: 'Rename Files',
+                title: 'Rename files',
                 message: 'The names are taken in this mission.',
                 invalidFiles: files.map(({ filename }) => ({
                     filename,
@@ -243,12 +234,7 @@ async function _createFileAction(
     injectedFiles: Ref<FileWithTopicDto[]>,
 ): Promise<void> {
     if (files.length === 0) {
-        Notify.create({
-            message: 'No file or URL provided',
-            color: 'negative',
-            spinner: false,
-            timeout: 2000,
-        });
+        notify.error('No file or URL provided');
         return;
     }
 
@@ -258,14 +244,9 @@ async function _createFileAction(
         s3Endpoint = ENV.S3_ENDPOINT;
     } catch (error: unknown) {
         console.error(error);
-        Notify.create({
-            message:
-                'Uploads are not set up on this server. Contact your admin.',
-            color: 'negative',
-            spinner: false,
-            timeout: 0,
-            closeBtn: true,
-        });
+        notify.error(
+            'Uploads are not set up on this server. Contact your admin.',
+        );
         return;
     }
 
@@ -314,28 +295,17 @@ async function _createFileAction(
             return `<b>${file.name}</b>: ${errors.join('; ')}`;
         });
 
-        Notify.create({
+        notify.error(errorMessages.join('<br>'), {
             group: false,
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            caption: `Upload of ${invalidFiles.length} file(s) failed:`,
-            message: errorMessages.join('<br>'),
+            caption: `Upload of ${String(invalidFiles.length)} file(s) failed:`,
             html: true,
-            color: 'negative',
-            spinner: false,
-            position: 'bottom',
-            timeout: 30_000,
-            closeBtn: true,
         });
     }
 
     if (validFiles.length > MAX_FILES_PER_UPLOAD_REQUEST) {
-        Notify.create({
-            message: `Too many files to upload (${validFiles.length.toString()}). Upload at most ${MAX_FILES_PER_UPLOAD_REQUEST.toString()} files at once, or use the CLI.`,
-            color: 'negative',
-            spinner: false,
-            timeout: 10_000,
-            closeBtn: true,
-        });
+        notify.error(
+            `Too many files to upload (${validFiles.length.toString()}). Upload at most ${MAX_FILES_PER_UPLOAD_REQUEST.toString()} files at once, or use the CLI.`,
+        );
         return;
     }
 
@@ -417,13 +387,7 @@ async function _createFileAction(
                         handled = true;
                     } catch {
                         // the user closed the dialog instead of renaming
-                        Notify.create({
-                            message: 'Upload canceled',
-                            color: 'grey',
-                            spinner: false,
-                            position: 'bottom',
-                            timeout: 3000,
-                        });
+                        notify.info('Upload canceled');
                         return;
                     }
                 }
@@ -459,26 +423,16 @@ async function _createFileAction(
                         }
                         continue;
                     }
-                    Notify.create({
-                        message: `Upload failed: ${existing
+                    notify.error(
+                        `Upload failed: ${existing
                             .map((f) => `${f.filename}: ${f.error}`)
                             .join(', ')}`,
-                        color: 'negative',
-                        spinner: false,
-                        position: 'bottom',
-                        timeout: 30_000,
-                        closeBtn: true,
-                    });
+                    );
                     return;
                 } else {
-                    Notify.create({
-                        message: `Upload failed: One or more files already exist in this mission.`,
-                        color: 'negative',
-                        spinner: false,
-                        position: 'bottom',
-                        timeout: 30_000,
-                        closeBtn: true,
-                    });
+                    notify.error(
+                        `Upload failed: One or more files already exist in this mission.`,
+                    );
                     return;
                 }
             }
@@ -517,14 +471,7 @@ async function _createFileAction(
                     }
                 }
 
-                Notify.create({
-                    message: message,
-                    color: 'negative',
-                    spinner: false,
-                    position: 'bottom',
-                    timeout: 30_000,
-                    closeBtn: true,
-                });
+                notify.error(message);
                 return;
             }
         }
@@ -540,12 +487,7 @@ async function _createFileAction(
         queryKey: ['isUploading'],
     });
 
-    Notify.create({
-        message: "Upload started, don't close the tab",
-        color: 'positive',
-        spinner: false,
-        timeout: 2000,
-    });
+    notify.success("Upload started, don't close the tab");
 
     uploadingFiles.value = fileItems.map(
         (item) => item.virtualName,
@@ -569,13 +511,9 @@ async function _createFileAction(
                 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
                 const accessCredentials = accessResp.accessCredentials;
                 if (accessCredentials === null) {
-                    Notify.create({
-                        message: `Upload of File ${file.name} failed: Does the file already exist?`,
-                        color: 'negative',
-                        spinner: false,
-                        timeout: 0,
-                        closeBtn: true,
-                    });
+                    notify.error(
+                        `Upload of file ${file.name} failed: Does the file already exist?`,
+                    );
                     return;
                 }
 
@@ -636,17 +574,13 @@ async function _createFileAction(
                     } catch (error: unknown) {
                         failedUploads++;
                         newFileUploadReference.value.canceled = true;
-                        Notify.create({
-                            message: `Upload of File ${file.name} failed: ${
+                        notify.error(
+                            `Upload of file ${file.name} failed: ${
                                 isClockSkewError(error)
                                     ? CLOCK_OUT_OF_SYNC_MESSAGE
                                     : getErrorMessage(error)
                             }`,
-                            color: 'negative',
-                            spinner: false,
-                            timeout: 0,
-                            closeBtn: true,
-                        });
+                        );
                     } finally {
                         await queryClient.invalidateQueries({
                             queryKey: ['files'],
@@ -664,12 +598,7 @@ async function _createFileAction(
 
     // each failed file already has its own message
     if (failedUploads === 0)
-        Notify.create({
-            message: `Files for Mission ${selectedMission.name} uploaded`,
-            color: 'positive',
-            spinner: false,
-            timeout: 5000,
-        });
+        notify.success(`Files for mission ${selectedMission.name} uploaded`);
     await queryClient.invalidateQueries({
         predicate: (query) =>
             (query.queryKey[0] === 'files' &&
@@ -714,19 +643,12 @@ export async function driveUpload(
                         )
                     ) {
                         errorMessage =
-                            'Uploading from Google Drive Folder requires a service account';
+                            'Uploading from a Google Drive folder requires a service account';
                     }
                 }
             }
 
-            Notify.create({
-                message: `Upload failed: ${errorMessage}`,
-                color: 'negative',
-                spinner: false,
-                timeout: 0,
-                closeBtn: true,
-                html: true,
-            });
+            notify.error(`Upload failed: ${errorMessage}`, { html: true });
             return false;
         });
 }

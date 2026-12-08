@@ -77,10 +77,10 @@
 </template>
 
 <script setup lang="ts">
-import { Notify } from 'quasar';
 import type { RecordingAttachment } from 'src/services/decoding-strategies/recording-insights';
 import { formatSize } from 'src/services/general-formatting';
 import { highlightYaml } from 'src/services/highlight-yaml';
+import { notify } from 'src/services/notify';
 import { reactive } from 'vue';
 
 const properties = defineProps<{
@@ -113,13 +113,11 @@ async function load(
         if (!data) throw new Error('attachment not found in the file');
         return data;
     } catch (error: unknown) {
-        Notify.create({
-            message: `Failed to read attachment: ${
+        notify.error(
+            `Failed to read attachment: ${
                 error instanceof Error ? error.message : String(error)
             }`,
-            color: 'negative',
-            icon: 'sym_o_warning',
-        });
+        );
         return undefined;
     } finally {
         busy[index] = undefined;

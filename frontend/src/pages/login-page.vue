@@ -26,14 +26,14 @@
                 "
             >
                 <div style="font-weight: 500; margin-bottom: 8px">
-                    Backend Unavailable
+                    Backend unavailable
                 </div>
                 <div style="font-size: 14px">
                     The authentication backend is currently unavailable. Please
                     try again later or contact your system administrator.
                 </div>
                 <q-btn
-                    label="Retry Connection"
+                    label="Retry connection"
                     color="warning"
                     flat
                     class="q-mt-sm full-width login-button"
@@ -49,7 +49,7 @@
                         flat
                         outline
                         size="md"
-                        label="Dev Login (Fake OAuth)"
+                        label="Dev login (fake OAuth)"
                         @click="loginWithFakeOAuth"
                     />
                 </template>

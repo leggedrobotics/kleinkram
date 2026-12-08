@@ -1,7 +1,7 @@
 <template>
     <div class="projects-container system-card">
         <q-card class="full-width q-pa-md header-row" flat>
-            <span style="font-size: larger">Running Actions</span>
+            <span style="font-size: larger">Running actions</span>
             <div class="arrow-buttons">
                 <q-btn
                     aria-label="Open"
@@ -166,7 +166,7 @@ const columns = [
     },
     {
         name: 'image',
-        label: 'Docker Image',
+        label: 'Docker image',
         align: 'left',
         sortable: false,
         field: (row: ActionDto): string => row.template.imageName,
@@ -180,7 +180,7 @@ const columns = [
     },
     {
         name: 'name',
-        label: 'Action Name',
+        label: 'Action name',
         align: 'left',
         sortable: false,
         field: (row: ActionDto): string =>
@@ -190,7 +190,7 @@ const columns = [
     },
     {
         name: 'user',
-        label: 'Submitted By',
+        label: 'Submitted by',
         align: 'left',
         field: (row: ActionDto): string => row.creator.name,
         sortable: false,

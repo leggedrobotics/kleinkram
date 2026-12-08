@@ -20,7 +20,7 @@ access ends.
 
 **Show all access** lists every user and group with access to the project. Your own entry comes first, marked _(you)_,
 followed by the groups you belong to, marked _including you_. With
-<Delete/> the link reads **Manage access** and opens the same list as **Manage Access** in the project's menu, where you
+<Delete/> the link reads **Manage access** and opens the same list as **Manage access** in the project's menu, where you
 can change it; everyone else sees it read-only. The same information is available from the
 API at `GET /projects/{uuid}/my-access` and `GET /missions/{uuid}/my-access`.
 
@@ -57,7 +57,8 @@ address are limited to 60 per user every ten minutes.
 
 ### Access Until
 
-Under **Manage access**, the rights menu of each user or group also sets when their access to the project ends: _Never_
+Under **Manage access**, and on the **Access** tab when you create a project, the rights menu of each user or group also
+sets when their access to the project ends: _Never_
 (the default) or a date. The menu shows it next to the rights, for example `Write · until 13.05.2027`. Setting or
 changing the date counts as changing the entry, so the rules above apply.
 

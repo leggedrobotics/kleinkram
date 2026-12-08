@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">ROS Message Topics</label>
+        <label class="text-weight-bold">ROS message topics</label>
         <div class="row items-stretch no-wrap">
             <q-btn-dropdown
                 unelevated

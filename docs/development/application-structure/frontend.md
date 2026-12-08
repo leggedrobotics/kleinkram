@@ -50,6 +50,61 @@ the application
 - `utils` - Small helpers
 - `environment.ts` - Wrapper for the environment variables
 
+## Design language
+
+The UI follows [IBM Carbon](https://carbondesignsystem.com/): its colours (`bg-button-primary`, `bg-button-secondary`,
+`bg-button-danger`, `button-border`) and its writing rules. Use the shared components below instead of styling Quasar
+components in place; they keep dialogs, menus, drawers and toasts the same everywhere.
+
+### Wording
+
+- **Sentence case** for every title, button, tab, menu item, label and toast: "Create access group", "Edit metadata".
+  Keep the capitals of names: Kleinkram, MCAP, ROS, Foxglove, Google Drive, CLI, UUID.
+- Buttons start with a verb. The main button of a dialog repeats the verb of its title ("Delete mission?" →
+  **Delete mission**). A dialog that edits something says **Save**.
+- A menu item and the dialog it opens use the same words ("Edit metadata" opens "Edit metadata").
+- Toasts say what happened, in the past tense, without a full stop: "Mission moved".
+
+### Dialogs
+
+Every dialog is a `base-dialog` (`src/dialogs/base-dialog.vue`): title, optional subtitle and tabs, content, and a
+footer with Cancel and the main button.
+
+| Size | For                                        |
+| ---- | ------------------------------------------ |
+| `sm` | Confirmations, e.g. delete, sign out       |
+| `md` | A short form without tabs                  |
+| `lg` | Dialogs with tabs, tables or several steps |
+
+- Tabs go into the `tabs` slot as `<dialog-tabs v-model="tab">` (`components/common/dialog-tabs.vue`).
+- The main button is `<dialog-action label="Save" />`; add `danger` for destructive actions
+  (`components/common/dialog-action.vue`).
+- A dialog that shows something without changing it has no main button and `cancel-label="Close"`.
+
+### Menus
+
+- The menu behind a ⋮ button is an `<action-menu>` (`components/common/action-menu.vue`) filled with
+  `<menu-item icon="…" label="…" />` (`components/common/menu-item.vue`).
+- Group the items with `<q-separator />`: open, then copy, then change, then the destructive item with `negative`
+  last.
+- Every item has an icon.
+
+### Drawers
+
+Side drawers start with `<drawer-header>` (`components/common/drawer-header.vue`): the title, an optional subtitle or
+`caption` slot, an `actions` slot for buttons, and the close button.
+
+### Copyable values
+
+A value people paste elsewhere, such as a UUID, is a `<copy-value :value="uuid" />`
+(`components/common/copy-value.vue`): a click on the text copies it, and the icon next to it confirms the copy.
+
+### Toasts
+
+Use `notify.success`, `notify.info`, `notify.warning` or `notify.error` from `src/services/notify.ts` instead of
+`Notify.create`. Each kind has its own icon, colour and duration; errors stay until they are dismissed. Call
+`Notify.create` directly only for a toast that updates itself, such as upload progress.
+
 ## Development
 
 Use ESLint and Prettier to format the code. The code should be formatted before committing. The code should be

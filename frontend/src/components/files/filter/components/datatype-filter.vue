@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">ROS Message Datatypes</label>
+        <label class="text-weight-bold">ROS message datatypes</label>
         <q-select
             v-model="selectedDatatypes"
             outlined

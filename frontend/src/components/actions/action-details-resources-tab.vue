@@ -88,7 +88,7 @@
             </div>
 
             <div class="section-heading">
-                <h2 class="text-h5 q-ma-none text-grey-9">Usage Over Time</h2>
+                <h2 class="text-h5 q-ma-none text-grey-9">Usage over time</h2>
                 <span class="help-text">
                     {{ samples.length }} samples over
                     {{ formatDuration(duration) }}
@@ -254,7 +254,7 @@ const stats = computed(() => {
 
     return [
         {
-            label: 'Maximum Memory',
+            label: 'Maximum memory',
             icon: 'sym_o_memory',
             value: maxMemoryValue,
             unit: maxMemoryUnit,

@@ -13,7 +13,7 @@
             <div class="missions-toolbar__search">
                 <app-search-bar
                     v-model="search"
-                    placeholder="Search by Mission Name"
+                    placeholder="Search by mission name"
                 />
             </div>
 
@@ -29,9 +29,9 @@
                         color="icon-secondary"
                         class="button-border"
                         icon="sym_o_drive_folder_upload"
-                        aria-label="Create Mission from Folder"
+                        aria-label="Create mission from folder"
                     >
-                        <q-tooltip>Create Mission from Folder</q-tooltip>
+                        <q-tooltip>Create mission from folder</q-tooltip>
                     </q-btn>
                 </UploadMissionFolder>
                 <create-mission-dialog-opener
@@ -39,8 +39,8 @@
                     :project-uuid="projectUuid"
                 >
                     <app-create-button
-                        :label="$q.screen.xs ? 'Create' : 'Create Mission'"
-                        aria-label="Create Mission"
+                        :label="$q.screen.xs ? 'Create' : 'Create mission'"
+                        aria-label="Create mission"
                     />
                 </create-mission-dialog-opener>
             </div>
@@ -144,6 +144,7 @@ import {
     usePermissionsQuery,
 } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
+import { notify } from 'src/services/notify';
 import { computed, ref, Ref } from 'vue';
 
 const queryClient = useQueryClient();
@@ -170,10 +171,7 @@ const deleteMission = (): void => {
     const mission = selectedMissions.value[0];
 
     if (mission === undefined) {
-        $q.notify({
-            type: 'negative',
-            message: 'Please select a mission to delete',
-        });
+        notify.error('Please select a mission to delete');
         return;
     }
 

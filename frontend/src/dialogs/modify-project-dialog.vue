@@ -4,24 +4,18 @@
         v-model:error="errorMessage"
         :busy="saving"
         fixed-height
+        size="lg"
         :dirty="dirty"
         :submit-disabled="saving"
         @submit="saveProject"
     >
-        <template #title>Edit Project</template>
+        <template #title>Edit project</template>
 
         <template #tabs>
-            <q-tabs
-                v-model="tab"
-                dense
-                align="left"
-                :breakpoint="0"
-                active-color="button-primary"
-                indicator-color="button-primary"
-            >
+            <dialog-tabs v-model="tab">
                 <q-tab name="details" label="Details" />
                 <q-tab name="settings" label="Settings" />
-            </q-tabs>
+            </dialog-tabs>
         </template>
 
         <template #content>
@@ -110,11 +104,8 @@
         </template>
 
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Save Project"
-                class="bg-button-primary"
+            <dialog-action
+                label="Save"
                 :loading="saving"
                 @click="saveProject"
             />
@@ -125,9 +116,11 @@
 <script setup lang="ts">
 import type { ProjectWithRequiredMetadataTypesDto } from '@kleinkram/api-dto/types/project/project-with-required-metadata-types.dto';
 import { useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
+import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import SettingToggle from 'components/common/setting-toggle.vue';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import { useSystemSettings } from 'src/composables/use-foxglove-preview';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
@@ -139,6 +132,7 @@ import {
 } from 'src/services/error-handling';
 import { required } from 'src/services/form-rules';
 import { updateProject } from 'src/services/mutations/project';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, ref, useId, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -241,12 +235,7 @@ async function saveProject(): Promise<void> {
         saving.value = false;
     }
 
-    Notify.create({
-        message: 'Project updated successfully',
-        color: 'positive',
-        position: 'bottom',
-        timeout: 2000,
-    });
+    notify.success('Project updated');
     onDialogOK();
 
     // Missions carry their project, including the Foxglove preview switch

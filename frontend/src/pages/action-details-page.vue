@@ -8,7 +8,7 @@
         :is-retrying="isRefetching"
         :retry="refetch"
     />
-    <title-section v-else title="Action Details">
+    <title-section v-else title="Action details">
         <template #tabs>
             <q-tabs
                 v-model="tab"
@@ -19,12 +19,12 @@
             >
                 <q-tab
                     name="info"
-                    label="Execution Details"
+                    label="Execution details"
                     style="color: #222"
                 />
                 <q-tab
                     name="template"
-                    label="Action Template"
+                    label="Action template"
                     style="color: #222"
                 />
                 <q-tab
@@ -35,7 +35,7 @@
                 />
                 <q-tab
                     name="resources"
-                    label="Resource Consumption"
+                    label="Resource consumption"
                     style="color: #222"
                     :disable="!action?.resourceUsage"
                 >
@@ -55,7 +55,7 @@
                 </q-tab>
                 <q-tab
                     name="auditLogs"
-                    label="Audit Logs"
+                    label="Audit logs"
                     style="color: #222"
                     :disable="
                         !action?.auditLogs || action?.auditLogs.length === 0
@@ -78,10 +78,10 @@
                     class="button-border"
                     flat
                     icon="sym_o_arrow_back"
-                    :label="$q.screen.xs ? 'Back' : 'Back to Actions'"
+                    :label="$q.screen.xs ? 'Back' : 'Back to actions'"
                     @click="navigateBackToActions"
                 >
-                    <q-tooltip>Back to Actions</q-tooltip>
+                    <q-tooltip>Back to actions</q-tooltip>
                 </q-btn>
                 <q-btn
                     class="button-border"
@@ -91,7 +91,7 @@
                     label="Mission"
                     @click="openMission"
                 >
-                    <q-tooltip> Analyze Actions</q-tooltip>
+                    <q-tooltip> Analyze actions</q-tooltip>
                 </q-btn>
                 <q-btn
                     v-if="canCancel && hasCancelPermission"
@@ -113,7 +113,7 @@
                     label="Restart"
                     @click="restartAction"
                 >
-                    <q-tooltip>Restart Action</q-tooltip>
+                    <q-tooltip>Restart action</q-tooltip>
                 </q-btn>
             </button-group>
         </template>
@@ -250,13 +250,13 @@
                     <q-btn
                         v-if="(logs?.count || 0) > (logs?.data.length || 0)"
                         flat
-                        label="Load More"
+                        label="Load more"
                         color="primary"
                         @click="loadMoreLogs"
                     />
                     <q-btn
                         flat
-                        label="Download Logs"
+                        label="Download logs"
                         color="primary"
                         icon="sym_o_download"
                         @click="downloadLogs"
@@ -343,7 +343,7 @@
                 hide-action
             />
 
-            <h2 class="text-h5 q-mb-sm text-grey-9">Called Endpoints</h2>
+            <h2 class="text-h5 q-mb-sm text-grey-9">Called endpoints</h2>
             <q-card
                 :class="$q.screen.xs ? 'q-pa-sm' : 'q-pa-lg'"
                 style="background-color: #f4f4f4"
@@ -399,6 +399,7 @@ import {
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { formatDate } from 'src/services/date-formating';
+import { notify } from 'src/services/notify';
 import { computed, ref, watch } from 'vue';
 import 'vue-json-pretty/lib/styles.css';
 import { useRoute, useRouter } from 'vue-router';
@@ -506,10 +507,7 @@ const downloadLogs = async () => {
         a.click();
         globalThis.URL.revokeObjectURL(url);
     } catch {
-        $q.notify({
-            type: 'negative',
-            message: 'Failed to download logs',
-        });
+        notify.error('Failed to download logs');
     }
 };
 
@@ -587,16 +585,10 @@ const cancelAction = async (): Promise<void> => {
     try {
         await ActionService.cancel(action.value.uuid);
 
-        $q.notify({
-            type: 'positive',
-            message: 'Action cancellation requested',
-        });
+        notify.success('Action cancellation requested');
         void refetch();
     } catch {
-        $q.notify({
-            type: 'negative',
-            message: 'Failed to cancel action',
-        });
+        notify.error('Failed to cancel action');
     }
 };
 
@@ -609,10 +601,7 @@ const restartAction = async (): Promise<void> => {
             templateUUID: action.value.template.uuid,
         });
 
-        $q.notify({
-            type: 'positive',
-            message: 'Action restarted successfully',
-        });
+        notify.success('Action restarted successfully');
 
         const routeData = $router.resolve({
             name: ROUTES.ANALYSIS_DETAILS.name,
@@ -620,10 +609,7 @@ const restartAction = async (): Promise<void> => {
         });
         globalThis.location.assign(routeData.href);
     } catch {
-        $q.notify({
-            type: 'negative',
-            message: 'Failed to restart action',
-        });
+        notify.error('Failed to restart action');
     }
 };
 

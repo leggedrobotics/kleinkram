@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">Date Range</label>
+        <label class="text-weight-bold">Date range</label>
         <div class="row items-center q-gutter-sm">
             <q-btn-toggle
                 v-model="dateField"
@@ -28,7 +28,7 @@
                 <div class="col">
                     <q-input
                         :model-value="startDateProxy"
-                        label="Start Date"
+                        label="Start date"
                         dense
                         outlined
                         readonly
@@ -66,7 +66,7 @@
                 <div class="col">
                     <q-input
                         :model-value="endDateProxy"
-                        label="End Date"
+                        label="End date"
                         dense
                         outlined
                         readonly

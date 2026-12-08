@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">File Categories</label>
+        <label class="text-weight-bold">File categories</label>
         <q-select
             v-model="selectedCategories"
             outlined
@@ -15,7 +15,7 @@
             use-input
             clearable
             bg-color="white"
-            placeholder="Select Categories..."
+            placeholder="Select categories..."
             @filter="filterCategories"
         >
             <template #option="scope">

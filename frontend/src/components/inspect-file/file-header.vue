@@ -49,87 +49,46 @@
                         class="cursor-pointer button-border"
                         @click.stop
                     >
-                        <q-menu v-if="file" auto-close>
-                            <q-list>
-                                <q-item
-                                    v-if="opensInFoxglove"
-                                    v-ripple
-                                    clickable
-                                    :disable="isInvalid"
-                                    @click="handleCopyFoxglove"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_monitor_heart" />
-                                    </q-item-section>
-                                    <q-item-section>
-                                        Copy Foxglove link
-                                    </q-item-section>
-                                </q-item>
-
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    :disable="isInvalid"
-                                    @click="handleCopyLink"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_content_copy" />
-                                    </q-item-section>
-                                    <q-item-section>
-                                        Copy public link
-                                    </q-item-section>
-                                </q-item>
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    :disable="!file?.hash"
-                                    @click="handleCopyHash"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_encrypted" />
-                                    </q-item-section>
-                                    <q-item-section>Copy MD5</q-item-section>
-                                </q-item>
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    @click="handleCopyUuid"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_fingerprint" />
-                                    </q-item-section>
-                                    <q-item-section>Copy UUID</q-item-section>
-                                </q-item>
-                                <q-separator />
-                                <CancelUploadDialogOpener :file="file">
-                                    <q-item v-ripple clickable>
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_cancel" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            Cancel upload
-                                        </q-item-section>
-                                    </q-item>
-                                </CancelUploadDialogOpener>
-                                <DeleteFileDialogOpener
-                                    v-if="file"
-                                    :file="file"
-                                >
-                                    <q-item
-                                        v-ripple
-                                        clickable
-                                        class="text-negative"
-                                    >
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_delete" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            Delete
-                                        </q-item-section>
-                                    </q-item>
-                                </DeleteFileDialogOpener>
-                            </q-list>
-                        </q-menu>
+                        <action-menu v-if="file">
+                            <menu-item
+                                v-if="opensInFoxglove"
+                                icon="sym_o_monitor_heart"
+                                label="Copy Foxglove link"
+                                :disable="isInvalid"
+                                @click="handleCopyFoxglove"
+                            />
+                            <menu-item
+                                icon="sym_o_content_copy"
+                                label="Copy public link"
+                                :disable="isInvalid"
+                                @click="handleCopyLink"
+                            />
+                            <menu-item
+                                icon="sym_o_encrypted"
+                                label="Copy MD5"
+                                :disable="!file?.hash"
+                                @click="handleCopyHash"
+                            />
+                            <menu-item
+                                icon="sym_o_fingerprint"
+                                label="Copy UUID"
+                                @click="handleCopyUuid"
+                            />
+                            <q-separator />
+                            <CancelUploadDialogOpener :file="file">
+                                <menu-item
+                                    icon="sym_o_cancel"
+                                    label="Cancel upload"
+                                />
+                            </CancelUploadDialogOpener>
+                            <DeleteFileDialogOpener v-if="file" :file="file">
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
+                            </DeleteFileDialogOpener>
+                        </action-menu>
                     </q-btn>
                 </button-group>
             </div>
@@ -248,7 +207,9 @@ import CancelUploadDialogOpener from 'components/button-wrapper/cancel-upload-di
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import EditFileButton from 'components/buttons/edit-file-button.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTimestamp from 'components/common/app-timestamp.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import TitleSection from 'components/title-section.vue';
 import { formatDuration } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';

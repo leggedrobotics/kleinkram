@@ -179,8 +179,8 @@
 import type { DeviceAuthorizationInfoDto } from '@kleinkram/api-dto/types/cli/device-authorization.dto';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import AuthFrame from 'components/common/auth-frame.vue';
-import { Notify } from 'quasar';
 import { useUser } from 'src/hooks/query-hooks';
+import { notify } from 'src/services/notify';
 import {
     approveDeviceAuthorization,
     denyDeviceAuthorization,
@@ -297,14 +297,11 @@ const onDecided = (result: DeviceAuthorizationInfoDto): void => {
 };
 
 const onError = (error: unknown): void => {
-    Notify.create({
-        message:
-            error instanceof Error
-                ? `Could not update the login: ${error.message}`
-                : 'Could not update the login',
-        color: 'negative',
-        position: 'bottom',
-    });
+    notify.error(
+        error instanceof Error
+            ? `Could not update the login: ${error.message}`
+            : 'Could not update the login',
+    );
     void queryClient.invalidateQueries({ queryKey: queryKey.value });
 };
 

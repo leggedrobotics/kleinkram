@@ -70,7 +70,6 @@
 <script setup lang="ts">
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify } from 'quasar';
 import {
     canModifyProject,
     useCategories,
@@ -79,6 +78,7 @@ import {
 import { getErrorMessage } from 'src/services/error-handling';
 import { categoryTagStyle } from 'src/services/generic';
 import { updateCategoryDescription } from 'src/services/mutations/categories';
+import { notify } from 'src/services/notify';
 import { computed, ref, Ref } from 'vue';
 
 const { projectUuid } = defineProps<{
@@ -141,18 +141,9 @@ const { mutate } = useMutation({
                     query.queryKey[0] as string,
                 ),
         });
-        Notify.create({
-            message: 'Description updated',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Description updated');
     },
-    onError: (error: Error) =>
-        Notify.create({
-            message: getErrorMessage(error),
-            color: 'negative',
-            position: 'bottom',
-        }),
+    onError: (error: Error) => notify.error(getErrorMessage(error)),
     onSettled: (_data, _error, { uuid }: DescriptionUpdate) => {
         if (savingUuid.value === uuid) savingUuid.value = undefined;
     },

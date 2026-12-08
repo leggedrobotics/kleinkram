@@ -3,24 +3,24 @@
         <ViewerLayout :messages="messages" :total-count="totalCount">
             <div v-if="isLoading" key="loading" class="q-gutter-y-md">
                 <SkeletonTimeChart
-                    title="Linear Velocity (m/s)"
+                    title="Linear velocity (m/s)"
                     :current="messages.length"
                     :total="totalCount"
                 />
                 <SkeletonTimeChart
-                    title="Angular Velocity (rad/s)"
+                    title="Angular velocity (rad/s)"
                     :current="messages.length"
                     :total="totalCount"
                 />
             </div>
             <div v-else key="loaded" class="q-gutter-y-md">
                 <SimpleTimeChart
-                    title="Linear Velocity (m/s)"
+                    title="Linear velocity (m/s)"
                     :series="linearSeries"
                     :start-time="startTime"
                 />
                 <SimpleTimeChart
-                    title="Angular Velocity (rad/s)"
+                    title="Angular velocity (rad/s)"
                     :series="angularSeries"
                     :start-time="startTime"
                 />

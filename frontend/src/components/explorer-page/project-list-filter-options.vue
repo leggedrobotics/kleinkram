@@ -11,7 +11,7 @@
         <div class="project-filter-options__search">
             <app-search-bar
                 v-model="search"
-                placeholder="Search by Project Name"
+                placeholder="Search by project name"
             />
         </div>
 
@@ -20,8 +20,8 @@
 
             <dialog-opener-create-project>
                 <app-create-button
-                    :label="$q.screen.xs ? 'Create' : 'Create Project'"
-                    aria-label="Create Project"
+                    :label="$q.screen.xs ? 'Create' : 'Create project'"
+                    aria-label="Create project"
                 />
             </dialog-opener-create-project>
         </div>

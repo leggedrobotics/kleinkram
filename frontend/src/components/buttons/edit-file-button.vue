@@ -4,12 +4,12 @@
         flat
         color="primary"
         icon="sym_o_edit"
-        :label="$q.screen.xs ? undefined : 'Edit File'"
+        :label="$q.screen.xs ? undefined : 'Edit file'"
         aria-label="Edit file"
         :disable="!isEnabled"
         @click="editFile"
     >
-        <q-tooltip v-if="isEnabled"> Edit File</q-tooltip>
+        <q-tooltip v-if="isEnabled"> Edit file</q-tooltip>
         <q-tooltip v-else>
             You do not have permission to edit this file
         </q-tooltip>

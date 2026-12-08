@@ -7,7 +7,7 @@
         @update:error="setError"
         @submit="onOk"
     >
-        <template #title>Move Mission</template>
+        <template #title>Move mission</template>
         <template #subtitle>{{ mission?.name }}</template>
 
         <template #content>
@@ -75,11 +75,8 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
-                    label="Move Mission"
-                    class="bg-button-primary"
+                <dialog-action
+                    label="Move mission"
                     :disable="alreadyThere || blocked"
                     :loading="moving"
                     @click="onOk"
@@ -100,8 +97,9 @@
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { ProjectWithRequiredMetadataTypesDto } from '@kleinkram/api-dto/types/project/project-with-required-metadata-types.dto';
 import { useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { getDialogErrorMessage } from 'src/services/error-handling';
@@ -112,6 +110,7 @@ import {
     planMetadataMove,
 } from 'src/services/mission-move-metadata';
 import { moveMission } from 'src/services/mutations/mission';
+import { notify } from 'src/services/notify';
 import { getMission } from 'src/services/queries/mission';
 import { getProject } from 'src/services/queries/project';
 import { computed, onMounted, ref, watch } from 'vue';
@@ -248,12 +247,9 @@ async function onOk(): Promise<void> {
         moving.value = false;
     }
 
-    Notify.create({
-        message: `Mission ${properties.mission.name} moved to project ${selectedProject.value.name}`,
-        color: 'positive',
-        timeout: 4000,
-        position: 'bottom',
-    });
+    notify.success(
+        `Mission ${properties.mission.name} moved to project ${selectedProject.value.name}`,
+    );
     onDialogOK(targetProjectUuid);
 
     // refresh the mission and project lists

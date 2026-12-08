@@ -27,7 +27,7 @@
                     ]"
                 />
                 <q-btn
-                    aria-label="Copy Content"
+                    aria-label="Copy content"
                     icon="sym_o_content_copy"
                     flat
                     round
@@ -36,7 +36,7 @@
                     color="grey-7"
                     @click="copyRaw"
                 >
-                    <q-tooltip>Copy Content</q-tooltip>
+                    <q-tooltip>Copy content</q-tooltip>
                 </q-btn>
             </div>
         </div>
@@ -76,7 +76,8 @@
 
 <script setup lang="ts">
 import AppTable from 'components/common/app-table.vue';
-import { Notify, QTableColumn, copyToClipboard } from 'quasar';
+import { QTableColumn, copyToClipboard } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, ref } from 'vue';
 
 const properties = withDefaults(
@@ -266,7 +267,7 @@ const rows = computed(() =>
 
 async function copyRaw(): Promise<void> {
     await copyToClipboard(properties.content);
-    Notify.create({ message: 'Content copied', color: 'positive' });
+    notify.success('Content copied');
 }
 </script>
 

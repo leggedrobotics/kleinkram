@@ -5,7 +5,7 @@
             size="4em"
             class="q-mb-md text-grey-7"
         />
-        <div class="text-h6 q-mb-sm text-grey-7">Preview Not Supported</div>
+        <div class="text-h6 q-mb-sm text-grey-7">Preview not supported</div>
         <div class="text-body2 q-mb-lg text-grey-7">
             Previewing SV02 files in Kleinkram is not yet supported. Please
             download the file to view it using the ZED SDK tools.
@@ -13,7 +13,7 @@
 
         <div class="row justify-center q-gutter-md">
             <q-btn
-                label="Download File"
+                label="Download file"
                 color="primary"
                 icon="sym_o_download"
                 unelevated

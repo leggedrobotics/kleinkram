@@ -7,10 +7,10 @@
 <script setup lang="ts">
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify } from 'quasar';
 import { canDeleteProject, usePermissionsQuery } from 'src/hooks/query-hooks';
 import { getErrorMessage } from 'src/services/error-handling';
 import { removeAccessGroupFromProject } from 'src/services/mutations/access';
+import { notify } from 'src/services/notify';
 import { computed } from 'vue';
 
 const { accessGroup, projectUUID } = defineProps<{
@@ -36,18 +36,12 @@ const { mutate: _removeProject } = useMutation({
         await queryClient.invalidateQueries({
             queryKey: ['AccessGroup', accessGroup.uuid],
         });
-        Notify.create({
-            message: 'Project removed from access group',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Project removed from access group');
     },
     onError: (error: unknown) => {
-        Notify.create({
-            message: `Error removing project from access group: ${getErrorMessage(error)}`,
-            color: 'negative',
-            position: 'bottom',
-        });
+        notify.error(
+            `Error removing project from access group: ${getErrorMessage(error)}`,
+        );
     },
 });
 </script>

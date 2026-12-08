@@ -9,7 +9,7 @@
         >
             <AppSearchBar
                 v-model="searchTerm"
-                placeholder="Search Action Triggers..."
+                placeholder="Search action triggers..."
                 :style="$q.screen.xs ? undefined : 'min-width: 300px'"
             />
             <div
@@ -19,7 +19,7 @@
                 <AppRefreshButton @click="loadTriggers" />
                 <AppCreateButton
                     v-if="canCreateTrigger"
-                    label="New Trigger"
+                    label="New trigger"
                     @click="openCreateDrawer"
                 />
             </div>
@@ -194,7 +194,7 @@
                     v-if="!searchTerm && canCreateTrigger"
                     unelevated
                     color="primary"
-                    label="Create Trigger"
+                    label="Create trigger"
                     class="q-mt-md"
                     @click="openCreateDrawer"
                 />
@@ -227,6 +227,7 @@ import {
     usePermissionsQuery,
 } from 'src/hooks/query-hooks';
 import { getUser } from 'src/services/auth';
+import { notify } from 'src/services/notify';
 import { computed, onMounted, ref } from 'vue';
 import TriggerDefinitionDrawer from './trigger-definition-drawer.vue';
 
@@ -250,11 +251,11 @@ const canCreateTrigger = computed(() =>
 
 // Columns
 const columns: QTableColumn[] = [
-    { name: 'name', label: 'Trigger Name', field: 'name', align: 'left' },
+    { name: 'name', label: 'Trigger name', field: 'name', align: 'left' },
     { name: 'type', label: 'Type', field: 'type', align: 'left' },
     {
         name: 'template',
-        label: 'Target Action Template',
+        label: 'Target action template',
         field: (row: ActionTriggerDto) => row.templateName ?? row.templateUuid,
         align: 'left',
     },
@@ -287,10 +288,7 @@ const loadTriggers = async () => {
             handler.value.missionUuid,
         );
     } catch {
-        $q.notify({
-            type: 'negative',
-            message: 'Failed to load triggers',
-        });
+        notify.error('Failed to load triggers');
     } finally {
         isLoading.value = false;
     }
@@ -343,19 +341,16 @@ const confirmDelete = (trigger: ActionTriggerDto) => {
     $q.dialog({
         component: ConfirmDialog,
         componentProps: {
-            title: 'Delete Trigger',
+            title: 'Delete trigger',
             subtitle: trigger.name,
             message: "This can't be undone.",
-            okLabel: 'Delete Trigger',
+            okLabel: 'Delete trigger',
             danger: true,
             // the dialog deletes it and shows a failure itself
             action: () => ActionService.deleteTrigger(trigger.uuid),
         },
     }).onOk(() => {
-        $q.notify({
-            type: 'positive',
-            message: 'Trigger deleted successfully',
-        });
+        notify.success('Trigger deleted successfully');
         void loadTriggers();
     });
 };

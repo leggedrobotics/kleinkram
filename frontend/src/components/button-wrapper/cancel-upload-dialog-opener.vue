@@ -7,7 +7,7 @@
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { AccessGroupRights, FileState, UserRole } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import {
     getEffectiveMissionRights,
@@ -16,6 +16,7 @@ import {
 } from 'src/hooks/query-hooks';
 import { formatDate } from 'src/services/date-formating';
 import { cancelUploads } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { computed } from 'vue';
 
 const { file } = defineProps<{ file: FileWithTopicDto }>();
@@ -81,12 +82,7 @@ const openCancelDialog = (): void => {
             action: () => cancelUploads([upload.uuid], file.mission.uuid),
         },
     }).onOk(() => {
-        Notify.create({
-            message: 'Upload canceled',
-            color: 'positive',
-            timeout: 2000,
-            position: 'bottom',
-        });
+        notify.success('Upload canceled');
         void client.invalidateQueries({
             predicate: ({ queryKey }) =>
                 queryKey[0] === 'files' ||

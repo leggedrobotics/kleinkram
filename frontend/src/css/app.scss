@@ -576,3 +576,10 @@ body.kk-col-resizing * {
 .q-menu .q-list > .q-separator:not(:has(~ :not(.q-separator))) {
     display: none;
 }
+
+/* the number of selected items next to a tab label, e.g. "Categories 2" */
+.tab-count {
+    margin-left: 4px;
+    color: #6f6f6f;
+    font-weight: 400;
+}

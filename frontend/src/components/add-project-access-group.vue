@@ -178,13 +178,14 @@ import {
     MAX_ACCESS_GROUP_BATCH_SIZE,
 } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import ExpirationDateDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import { accessGroupRightsList } from 'src/enums/access-group-rights-list';
 import { useFilteredProjects } from 'src/hooks/query-hooks';
 import { formatDate } from 'src/services/date-formating';
 import { getAccessRightDescription } from 'src/services/generic';
 import { addAccessGroupToProjects } from 'src/services/mutations/access';
+import { notify } from 'src/services/notify';
 import { computed, ref, Ref, watch } from 'vue';
 
 const properties = defineProps<{
@@ -313,11 +314,7 @@ const { mutateAsync } = useMutation({
     },
     onSuccess: async () => {
         selectedProjects.value = [];
-        Notify.create({
-            message: 'Access group added to project(s)',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Access group added to project(s)');
         await queryClient.invalidateQueries({
             queryKey: ['AccessGroup', properties.accessGroupUuid],
         });

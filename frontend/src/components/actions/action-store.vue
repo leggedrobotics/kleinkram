@@ -4,7 +4,7 @@
             <ButtonGroup>
                 <q-toggle
                     v-model="showArchived"
-                    label="Show Archived"
+                    label="Show archived"
                     color="grey-7"
                     left-label
                     dense
@@ -16,7 +16,7 @@
                 <app-search-bar
                     ref="searchInput"
                     v-model="searchTerm"
-                    placeholder="Search Action Templates..."
+                    placeholder="Search action templates..."
                 >
                     <template #append-start>
                         <div class="row items-center"></div>
@@ -25,7 +25,7 @@
 
                 <app-create-button
                     v-if="canCreateTemplate"
-                    label="New Action"
+                    label="New action"
                     @click="handleCreate"
                 />
             </ButtonGroup>
@@ -104,47 +104,39 @@
                                 aria-label="Action template actions"
                                 @click.stop
                             >
-                                <q-menu auto-close>
-                                    <q-list>
-                                        <q-item
-                                            v-ripple
-                                            clickable
-                                            @click="
-                                                () => handleRevisions(props.row)
-                                            "
-                                        >
-                                            <q-item-section>
-                                                Version history
-                                            </q-item-section>
-                                        </q-item>
-                                        <q-item
-                                            v-if="canCreateTemplate"
-                                            v-ripple
-                                            clickable
+                                <action-menu>
+                                    <menu-item
+                                        icon="sym_o_history"
+                                        label="Version history"
+                                        @click="
+                                            () => handleRevisions(props.row)
+                                        "
+                                    />
+                                    <template v-if="canCreateTemplate">
+                                        <q-separator />
+                                        <menu-item
+                                            icon="sym_o_edit"
+                                            label="Edit"
                                             @click="() => handleEdit(props.row)"
-                                        >
-                                            <q-item-section
-                                                >Edit</q-item-section
-                                            >
-                                        </q-item>
-                                        <q-item
-                                            v-if="
-                                                !props.row.archived &&
-                                                canCreateTemplate
-                                            "
-                                            v-ripple
-                                            clickable
-                                            class="text-negative"
+                                        />
+                                    </template>
+                                    <template
+                                        v-if="
+                                            !props.row.archived &&
+                                            canCreateTemplate
+                                        "
+                                    >
+                                        <q-separator />
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
                                             @click="
                                                 () => confirmDelete(props.row)
                                             "
-                                        >
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
-                                    </q-list>
-                                </q-menu>
+                                        />
+                                    </template>
+                                </action-menu>
                             </q-btn>
                         </div>
                     </q-td>
@@ -181,10 +173,13 @@
 <script setup lang="ts">
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import ButtonGroup from 'components/buttons/button-group.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppTable from 'components/common/app-table.vue';
-import { Dialog, Notify } from 'quasar';
+import { Dialog } from 'quasar';
+import { notify } from 'src/services/notify';
 import { useDeleteTemplate } from 'src/composables/use-action-mutations';
 import { useTemplateList } from 'src/composables/use-actions-queries';
 import DeleteActionTemplateDialog from 'src/dialogs/delete-action-template-dialog.vue';
@@ -348,7 +343,7 @@ const emptyState = computed(() => {
             icon: 'sym_o_search_off',
             title: 'No matches found',
             description: `We couldn't find any actions matching "${searchTerm.value}".`,
-            actionLabel: 'Clear Search',
+            actionLabel: 'Clear search',
             action: clearSearch,
         };
     }
@@ -358,7 +353,7 @@ const emptyState = computed(() => {
             icon: 'sym_o_archive',
             title: 'No archived actions',
             description: 'You do not have any archived action templates.',
-            actionLabel: 'View Active Actions',
+            actionLabel: 'View active actions',
             action: (): boolean => (showArchived.value = false),
         };
     }
@@ -369,7 +364,7 @@ const emptyState = computed(() => {
         description: canCreateTemplate.value
             ? 'Create your first action template to start automating your workflow.'
             : 'No action templates have been created yet.',
-        actionLabel: canCreateTemplate.value ? 'Create New Action' : undefined,
+        actionLabel: canCreateTemplate.value ? 'Create new action' : undefined,
         action: handleCreate,
     };
 });
@@ -385,9 +380,7 @@ const confirmDelete = (template: ActionTemplateDto): void => {
             action: () => removeTemplate(template.uuid),
         },
     }).onOk(() => {
-        Notify.create({
-            message: 'Action template deleted or archived successfully',
-            color: 'positive',
+        notify.success('Action template deleted or archived successfully', {
             icon: 'sym_o_delete',
         });
     });

@@ -5,7 +5,7 @@
         :busy="running"
         size="sm"
     >
-        <template #title>Run Action?</template>
+        <template #title>Run action?</template>
         <template #content>
             <p class="q-ma-none">
                 This action has <b>{{ access }}</b> access:
@@ -17,11 +17,8 @@
             </p>
         </template>
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Run Action"
-                class="bg-button-primary"
+            <dialog-action
+                label="Run action"
                 :loading="running"
                 @click="confirm"
             />
@@ -30,6 +27,7 @@
 </template>
 
 <script setup lang="ts">
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';

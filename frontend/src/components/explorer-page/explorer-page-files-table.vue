@@ -171,7 +171,7 @@
                                 dense
                                 padding="6px"
                                 class="button-border text-black"
-                                label="Upload File"
+                                label="Upload file"
                                 icon="sym_o_upload"
                                 no-caps
                             />
@@ -189,7 +189,7 @@
                         dense
                         no-caps
                         padding="6px"
-                        label="Reset Filters"
+                        label="Reset filters"
                         class="button-border text-black q-mt-md"
                         icon="sym_o_clear"
                         @click="resetFilters"
@@ -215,59 +215,54 @@
                     class="cursor-pointer"
                     @click.stop
                 >
-                    <q-menu auto-close>
-                        <q-list>
+                    <action-menu>
+                        <menu-item
+                            icon="sym_o_open_in_new"
+                            label="Open"
+                            @click="() => openFile(props.row)"
+                        />
+                        <copy-menu-items
+                            :name="props.row.filename"
+                            :uuid="props.row.uuid"
+                        />
+                        <edit-file-dialog-opener :file="props.row">
+                            <menu-item icon="sym_o_edit" label="Edit" />
+                        </edit-file-dialog-opener>
+                        <menu-item
+                            icon="sym_o_download"
+                            label="Download"
+                            @click="
+                                () =>
+                                    _downloadFile(
+                                        props.row.uuid,
+                                        props.row.filename,
+                                    )
+                            "
+                        />
+                        <MoveFileDialogOpener
+                            :files="[props.row]"
+                            :mission="props.row.mission"
+                        >
+                            <menu-item icon="sym_o_move_down" label="Move" />
+                        </MoveFileDialogOpener>
+                        <q-separator />
+                        <CancelUploadDialogOpener :file="props.row">
                             <menu-item
-                                icon="sym_o_open_in_new"
-                                label="Open"
-                                @click="() => openFile(props.row)"
+                                icon="sym_o_cancel"
+                                label="Cancel upload"
                             />
-                            <copy-menu-items
-                                :name="props.row.filename"
-                                :uuid="props.row.uuid"
-                            />
-                            <edit-file-dialog-opener :file="props.row">
-                                <menu-item icon="sym_o_edit" label="Edit" />
-                            </edit-file-dialog-opener>
+                        </CancelUploadDialogOpener>
+                        <DeleteFileDialogOpener
+                            v-if="props.row"
+                            :file="props.row"
+                        >
                             <menu-item
-                                icon="sym_o_download"
-                                label="Download"
-                                @click="
-                                    () =>
-                                        _downloadFile(
-                                            props.row.uuid,
-                                            props.row.filename,
-                                        )
-                                "
+                                icon="sym_o_delete"
+                                label="Delete"
+                                negative
                             />
-                            <MoveFileDialogOpener
-                                :files="[props.row]"
-                                :mission="props.row.mission"
-                            >
-                                <menu-item
-                                    icon="sym_o_move_down"
-                                    label="Move"
-                                />
-                            </MoveFileDialogOpener>
-                            <q-separator />
-                            <CancelUploadDialogOpener :file="props.row">
-                                <menu-item
-                                    icon="sym_o_cancel"
-                                    label="Cancel upload"
-                                />
-                            </CancelUploadDialogOpener>
-                            <DeleteFileDialogOpener
-                                v-if="props.row"
-                                :file="props.row"
-                            >
-                                <menu-item
-                                    icon="sym_o_delete"
-                                    label="Delete"
-                                    negative
-                                />
-                            </DeleteFileDialogOpener>
-                        </q-list>
-                    </q-menu>
+                        </DeleteFileDialogOpener>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -315,65 +310,57 @@
                                 aria-label="File actions"
                                 @click.stop
                             >
-                                <q-menu auto-close>
-                                    <q-list>
+                                <action-menu>
+                                    <menu-item
+                                        icon="sym_o_open_in_new"
+                                        label="Open"
+                                        @click="() => openFile(props.row)"
+                                    />
+                                    <copy-menu-items
+                                        :name="props.row.filename"
+                                        :uuid="props.row.uuid"
+                                    />
+                                    <edit-file-dialog-opener :file="props.row">
                                         <menu-item
-                                            icon="sym_o_open_in_new"
-                                            label="Open"
-                                            @click="() => openFile(props.row)"
+                                            icon="sym_o_edit"
+                                            label="Edit"
                                         />
-                                        <copy-menu-items
-                                            :name="props.row.filename"
-                                            :uuid="props.row.uuid"
-                                        />
-                                        <edit-file-dialog-opener
-                                            :file="props.row"
-                                        >
-                                            <menu-item
-                                                icon="sym_o_edit"
-                                                label="Edit"
-                                            />
-                                        </edit-file-dialog-opener>
+                                    </edit-file-dialog-opener>
+                                    <menu-item
+                                        icon="sym_o_download"
+                                        label="Download"
+                                        @click="
+                                            () =>
+                                                _downloadFile(
+                                                    props.row.uuid,
+                                                    props.row.filename,
+                                                )
+                                        "
+                                    />
+                                    <MoveFileDialogOpener
+                                        :files="[props.row]"
+                                        :mission="props.row.mission"
+                                    >
                                         <menu-item
-                                            icon="sym_o_download"
-                                            label="Download"
-                                            @click="
-                                                () =>
-                                                    _downloadFile(
-                                                        props.row.uuid,
-                                                        props.row.filename,
-                                                    )
-                                            "
+                                            icon="sym_o_move_down"
+                                            label="Move"
                                         />
-                                        <MoveFileDialogOpener
-                                            :files="[props.row]"
-                                            :mission="props.row.mission"
-                                        >
-                                            <menu-item
-                                                icon="sym_o_move_down"
-                                                label="Move"
-                                            />
-                                        </MoveFileDialogOpener>
-                                        <q-separator />
-                                        <CancelUploadDialogOpener
-                                            :file="props.row"
-                                        >
-                                            <menu-item
-                                                icon="sym_o_cancel"
-                                                label="Cancel upload"
-                                            />
-                                        </CancelUploadDialogOpener>
-                                        <DeleteFileDialogOpener
-                                            :file="props.row"
-                                        >
-                                            <menu-item
-                                                icon="sym_o_delete"
-                                                label="Delete"
-                                                negative
-                                            />
-                                        </DeleteFileDialogOpener>
-                                    </q-list>
-                                </q-menu>
+                                    </MoveFileDialogOpener>
+                                    <q-separator />
+                                    <CancelUploadDialogOpener :file="props.row">
+                                        <menu-item
+                                            icon="sym_o_cancel"
+                                            label="Cancel upload"
+                                        />
+                                    </CancelUploadDialogOpener>
+                                    <DeleteFileDialogOpener :file="props.row">
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
+                                        />
+                                    </DeleteFileDialogOpener>
+                                </action-menu>
                             </q-btn>
                         </div>
 
@@ -440,6 +427,7 @@ import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
 import MoveFileDialogOpener from 'components/button-wrapper/move-file-dialog-opener.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
 import AppTimestamp from 'components/common/app-timestamp.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
@@ -448,7 +436,7 @@ import SelectAllMatchingBanner from 'components/common/select-all-matching-banne
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import { fileColumns } from 'components/explorer-page/explorer-page-table-columns';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
 import { useHandler, useMission } from 'src/hooks/query-hooks';
@@ -463,6 +451,7 @@ import {
     getIcon,
     getTooltip,
 } from 'src/services/generic';
+import { notify } from 'src/services/notify';
 import { filesOfMission } from 'src/services/queries/file';
 import { TableRequest } from 'src/services/query-handler';
 import { missingRecordingReason } from 'src/services/recording-time';
@@ -711,14 +700,11 @@ async function selectAllMatching(): Promise<void> {
         selected.value = allMatching.data;
         selectAllMatchingKey.value = requestedFor;
     } catch (error_: unknown) {
-        Notify.create({
-            message: `Could not select all matching files: ${
+        notify.error(
+            `Could not select all matching files: ${
                 error_ instanceof Error ? error_.message : 'unknown error'
             }`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
+        );
     } finally {
         isSelectingAllMatching.value = false;
     }

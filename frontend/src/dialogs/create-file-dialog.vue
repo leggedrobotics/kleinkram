@@ -4,7 +4,7 @@
         size="lg"
         :error="clockBlocksUpload ? CLOCK_OUT_OF_SYNC_MESSAGE : ''"
     >
-        <template #title>Upload Files</template>
+        <template #title>Upload files</template>
 
         <template #content>
             <create-file
@@ -25,11 +25,8 @@
         </template>
 
         <template #actions>
-            <q-btn
-                no-caps
-                flat
+            <dialog-action
                 :label="uploadLabel"
-                class="bg-button-primary"
                 :disable="!ready || clockBlocksUpload"
                 @click="createFileAction"
             />
@@ -40,6 +37,7 @@
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
+import DialogAction from 'components/common/dialog-action.vue';
 import CreateFile from 'components/create-file.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';

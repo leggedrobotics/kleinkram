@@ -10,6 +10,7 @@ import {
     startBrowserDownloads,
 } from 'src/services/download-files';
 import { formatSize } from 'src/services/general-formatting';
+import { notify, untilDismissed } from 'src/services/notify';
 import { Ref, ref } from 'vue';
 
 /** Larger selections ask first when every file becomes a browser download */
@@ -119,34 +120,23 @@ function showResult(
 ): void {
     const verb = toFolder ? 'downloaded' : 'started';
     if (result.canceled) {
-        Notify.create({
-            message: 'Download canceled',
+        notify.info('Download canceled', {
             caption: `${String(result.succeeded)} of ${plural(total, 'file')} ${verb}`,
-            color: 'grey-10',
-            position: 'bottom',
-            timeout: 4000,
         });
         return;
     }
     if (result.failed.length === 0) {
-        Notify.create({
-            message: toFolder
+        notify.success(
+            toFolder
                 ? `${plural(total, 'file')} downloaded`
                 : `${plural(total, 'download')} started`,
-            color: 'positive',
-            position: 'bottom',
-            timeout: 3000,
-        });
+        );
         return;
     }
-    Notify.create({
-        message: `${String(result.succeeded)} of ${plural(total, 'file')} ${verb}`,
+    const show = result.succeeded === 0 ? notify.error : notify.warning;
+    show(`${String(result.succeeded)} of ${plural(total, 'file')} ${verb}`, {
         caption: `Failed: ${result.failed.join(', ')}`,
-        color: result.succeeded === 0 ? 'negative' : 'warning',
-        textColor: result.succeeded === 0 ? 'white' : 'black',
-        position: 'bottom',
-        timeout: 0,
-        actions: [{ icon: 'sym_o_close', color: 'inherit' }],
+        ...untilDismissed,
     });
 }
 
@@ -200,12 +190,9 @@ export function useDownloadFiles(): {
                 showResult(result, files.length, toFolder);
         } catch (error: unknown) {
             toast?.close();
-            Notify.create({
-                message: `Error downloading files: ${error instanceof Error ? error.message : String(error)}`,
-                color: 'negative',
-                position: 'bottom',
-                timeout: 4000,
-            });
+            notify.error(
+                `Error downloading files: ${error instanceof Error ? error.message : String(error)}`,
+            );
         } finally {
             downloading.value = false;
         }

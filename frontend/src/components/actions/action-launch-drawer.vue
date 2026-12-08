@@ -8,7 +8,7 @@
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
         <DrawerHeader
-            title="Run Action"
+            title="Run action"
             :subtitle="
                 template ? `${template.name} (v${template.version})` : ''
             "
@@ -21,12 +21,12 @@
             <InfoBanner
                 v-if="canCreateTemplate"
                 text="Need a different action configuration?"
-                button-label="Create New Action"
+                button-label="Create new action"
                 @click="createAction"
             />
 
             <q-form @submit.prevent="submitAnalysis">
-                <span class="text-h5">Execution Scope</span>
+                <span class="text-h5">Execution scope</span>
                 <div class="q-mt-sm">
                     <ScopeSelector
                         layout="column"
@@ -58,7 +58,7 @@
 
                 <q-separator class="q-my-lg" />
 
-                <span class="text-h5">Action Configuration</span>
+                <span class="text-h5">Action configuration</span>
                 <p class="text-grey-7 q-mb-md">
                     Review the configuration for this run.
                 </p>
@@ -66,7 +66,7 @@
                 <div class="flex column q-gutter-y-md">
                     <AppInput
                         :model-value="template?.imageName ?? null"
-                        label="Docker Image"
+                        label="Docker image"
                         readonly
                     >
                         <template #prepend>
@@ -82,7 +82,7 @@
 
                     <AppInput
                         :model-value="permissionLevel"
-                        label="Permission Level"
+                        label="Permission level"
                         readonly
                     >
                         <template #prepend>
@@ -93,7 +93,7 @@
                     <AppInput
                         v-model="runtimeCommand"
                         label="Command"
-                        placeholder="Use Default"
+                        placeholder="Use default"
                         hint="Leave empty to use the template default"
                     />
                 </div>
@@ -133,7 +133,7 @@
                         <q-btn
                             unelevated
                             class="bg-button-secondary text-on-color"
-                            label="Run Action"
+                            label="Run action"
                             icon="sym_o_play_arrow"
                             type="submit"
                             :loading="isSubmitting"
@@ -150,9 +150,10 @@
 </template>
 
 <script setup lang="ts">
-import { Dialog, Notify } from 'quasar';
+import { Dialog } from 'quasar';
 import ConfirmActionLaunchDialog from 'src/dialogs/confirm-action-launch-dialog.vue';
 import ROUTES from 'src/router/routes';
+import { notify } from 'src/services/notify';
 import { computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -344,10 +345,7 @@ async function submitAnalysis(): Promise<void> {
                 error instanceof Error
                     ? error.message
                     : 'Unknown error occurred';
-            Notify.create({
-                message: message || 'Run failed',
-                color: 'negative',
-            });
+            notify.error(message || 'Run failed');
         }
     }
 }
@@ -370,10 +368,7 @@ async function launch(): Promise<LaunchResult> {
 
 /** After a successful launch: confirm it and open the run(s) */
 async function afterLaunch(result: LaunchResult): Promise<void> {
-    Notify.create({
-        message: 'Action started',
-        color: 'positive',
-    });
+    notify.success('Action started');
 
     await queryClient.invalidateQueries({
         queryKey: actionKeys.templates.all,

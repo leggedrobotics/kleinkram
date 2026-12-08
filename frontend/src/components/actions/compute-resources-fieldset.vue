@@ -1,6 +1,6 @@
 <template>
     <div>
-        <span class="text-h5">Compute Resources</span>
+        <span class="text-h5">Compute resources</span>
         <div class="row q-col-gutter-md q-mt-xs">
             <div class="col-12 col-sm-6">
                 <AppInput
@@ -20,7 +20,7 @@
             <div class="col-12 col-sm-6">
                 <AppInput
                     v-model.number="model.cpuCores"
-                    label="CPU Cores"
+                    label="CPU cores"
                     :readonly="readonly ?? false"
                     :required="!readonly"
                     :rules="[(val) => val != null || 'Cores is required']"
@@ -34,7 +34,7 @@
             <div class="col-12 col-sm-6">
                 <AppInput
                     v-model.number="model.maxRuntime"
-                    label="Max Runtime (h)"
+                    label="Max runtime (h)"
                     :readonly="readonly ?? false"
                     :required="!readonly"
                     :rules="[(val) => val != null || 'Runtime is required']"
@@ -44,14 +44,14 @@
             <div v-if="!readonly" class="col-12 flex items-center q-mt-sm">
                 <q-toggle
                     v-model="gpuEnabled"
-                    label="Enable GPU Acceleration"
+                    label="Enable GPU acceleration"
                 />
             </div>
 
             <div v-if="readonly" class="col-12 col-sm-6">
                 <AppInput
                     :model-value="hasGpu ? 'Enabled' : 'Disabled'"
-                    label="GPU Acceleration"
+                    label="GPU acceleration"
                     readonly
                 />
             </div>
@@ -62,10 +62,10 @@
             >
                 <AppInput
                     v-model.number="model.gpuMemory"
-                    label="GPU Memory (GB)"
+                    label="GPU memory (GB)"
                     type="number"
                     :readonly="readonly ?? false"
-                    :rules="[(val) => val > 0 || 'GPU Memory must be positive']"
+                    :rules="[(val) => val > 0 || 'GPU memory must be positive']"
                 />
             </div>
         </div>

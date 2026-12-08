@@ -241,7 +241,7 @@ klein execution diagnostics <execution-id>
 
 #### State History and Cause Codes
 
-Every change of state is recorded with a timestamp and a reason. The **State History** on the action detail page shows
+Every change of state is recorded with a timestamp and a reason. The **State history** on the action detail page shows
 them in order, for example _Submitted by Jane Doe_, _Pulling the image and starting the container_, _The action
 container is running_, _Canceled by John Doe_. The API returns the same list from `GET /actions/{uuid}/state-history`.
 

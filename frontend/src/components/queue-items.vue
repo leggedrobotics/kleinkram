@@ -233,31 +233,21 @@
                                 class="queue-card__action cursor-pointer"
                                 @click.stop
                             >
-                                <q-menu
-                                    auto-close
-                                    style="
-                                        max-width: 200px;
-                                        min-width: 160px;
-                                        width: 180px;
-                                    "
-                                >
-                                    <q-list>
-                                        <q-item
-                                            v-for="action in rowActions(
-                                                props.row,
-                                            )"
-                                            :key="action.label"
-                                            v-ripple
-                                            clickable
+                                <action-menu>
+                                    <template
+                                        v-for="action in rowActions(props.row)"
+                                        :key="action.label"
+                                    >
+                                        <q-separator v-if="action.separated" />
+                                        <menu-item
+                                            :icon="action.icon"
+                                            :label="action.label"
+                                            :negative="action.negative === true"
                                             :disable="action.disabled"
                                             @click="action.handler"
-                                        >
-                                            <q-item-section>
-                                                {{ action.label }}
-                                            </q-item-section>
-                                        </q-item>
-                                    </q-list>
-                                </q-menu>
+                                        />
+                                    </template>
+                                </action-menu>
                             </q-btn>
                         </div>
 
@@ -312,25 +302,21 @@
                     class="cursor-pointer"
                     @click.stop
                 >
-                    <q-menu
-                        auto-close
-                        style="max-width: 150px; min-width: 140px; width: 145px"
-                    >
-                        <q-list>
-                            <q-item
-                                v-for="action in rowActions(props.row)"
-                                :key="action.label"
-                                v-ripple
-                                clickable
+                    <action-menu>
+                        <template
+                            v-for="action in rowActions(props.row)"
+                            :key="action.label"
+                        >
+                            <q-separator v-if="action.separated" />
+                            <menu-item
+                                :icon="action.icon"
+                                :label="action.label"
+                                :negative="action.negative === true"
                                 :disable="action.disabled"
                                 @click="action.handler"
-                            >
-                                <q-item-section>
-                                    {{ action.label }}
-                                </q-item-section>
-                            </q-item>
-                        </q-list>
-                    </q-menu>
+                            />
+                        </template>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -341,7 +327,9 @@
 import type { FileQueueEntryDto } from '@kleinkram/api-dto/types/file/file-queue-entry.dto';
 import { FileLocation, QueueState } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import { QTable, useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import {
@@ -608,7 +596,7 @@ const openRemoveDialog = (queueEntry: FileQueueEntryDto): void => {
     $q.dialog({
         component: ConfirmDialog,
         componentProps: {
-            title: 'Remove Entry',
+            title: 'Remove entry',
             subtitle: queueEntry.displayName,
             message:
                 'An unfinished upload is canceled. An uploaded file stays.',
@@ -719,14 +707,19 @@ function lastUpdateOf(row: FileQueueEntryDto): string {
 
 interface QueueRowAction {
     label: string;
+    icon: string;
     disabled: boolean;
     handler: () => void;
+    negative?: boolean;
+    /** starts a new group in the menu */
+    separated?: boolean;
 }
 
 function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
     const actions: QueueRowAction[] = [
         {
-            label: 'Download File',
+            label: 'Download file',
+            icon: 'sym_o_download',
             disabled: row.state !== QueueState.COMPLETED,
             handler: (): void => {
                 void downloadFile(row);
@@ -748,20 +741,24 @@ function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
 
     actions.push(
         {
-            label: 'Remove Entry',
-            disabled: !canDelete(row),
-            handler: (): void => {
-                openRemoveDialog(row);
-            },
-        },
-        {
-            label: 'Cancel Processing',
+            label: 'Cancel processing',
+            icon: 'sym_o_cancel',
+            separated: true,
             disabled: row.state !== QueueState.AWAITING_PROCESSING,
             handler: (): void => {
                 _cancelProcessing({
                     missionUUID: row.mission.uuid,
                     queueUUID: row.uuid,
                 });
+            },
+        },
+        {
+            label: 'Remove entry',
+            icon: 'sym_o_delete',
+            negative: true,
+            disabled: !canDelete(row),
+            handler: (): void => {
+                openRemoveDialog(row);
             },
         },
     );
@@ -785,7 +782,7 @@ const columns = [
     { name: 'Status', label: 'Status', align: 'left', field: 'state' },
     {
         name: 'Location',
-        label: 'File Origin',
+        label: 'File origin',
         align: 'left',
         field: 'location',
     },
