@@ -27,6 +27,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { makeCounterProvider } from '@willsoto/nestjs-prometheus';
 import { FoxgloveModule } from '../integrations/foxglove.module';
 import { QueueModule } from '../queue/queue.module';
+import { SystemSettingsModule } from '../system/system-settings.module';
 import { TriggerModule } from '../trigger/trigger.module';
 import { FileController } from './file.controller';
 import { MissionReadmeController } from './mission-readme.controller';
@@ -52,6 +53,7 @@ import { MissionReadmeController } from './mission-readme.controller';
         QueueModule,
         TriggerModule,
         ActionDispatcherModule,
+        SystemSettingsModule,
     ],
     providers: [
         FileQueryService,

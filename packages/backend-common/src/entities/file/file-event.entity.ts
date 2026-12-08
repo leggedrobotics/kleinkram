@@ -14,6 +14,7 @@ export class FileEventEntity {
         type: 'timestamptz',
         default: () => 'CURRENT_TIMESTAMP',
     })
+    @Index()
     createdAt!: Date;
 
     @Column({

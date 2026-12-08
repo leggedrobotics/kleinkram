@@ -157,3 +157,7 @@ behavior per test; clean up in `afterEach`/`afterAll`.
 
 **Spelling**: American English everywhere: identifiers, enum values, API fields, user-facing text, comments, docs and
 test names.
+
+**UI text**: sentence case for every title, button, tab, menu item, breadcrumb, label and toast ("Create access group",
+"Edit metadata"); keep capitals only for proper names and acronyms (Kleinkram, MCAP, ROS, Foxglove, Google Drive, CLI,
+UUID). See `docs/development/application-structure/frontend.md` for dialog, menu, drawer and toast conventions.

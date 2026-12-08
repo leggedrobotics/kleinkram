@@ -362,6 +362,21 @@ does the reverse.
   which the enum no longer accepts, so canceling an action fails between `migration:run` and the deploy of the new
   services. Run the migration right before the deploy.
 
+### System Audit Log (`1797900000000`)
+
+`1797900000000-system-audit-log.ts` adds the table `system_event` (enum `system_event_type_enum`) for the admin changes
+the instance-wide audit log shows next to file and access group events: changed instance settings and started
+maintenance jobs. It also adds an index on `createdAt` to `file_event` and `access_group_event`, so the log reads each
+table newest first.
+
+- `system_event` starts empty; nothing is backfilled. The audit log shows file and access group events from before
+  the migration and admin changes from the deploy on.
+- The two indexes use `IF NOT EXISTS` under the generated names, so the migration also runs where they were created by
+  hand.
+- `CREATE INDEX` blocks writes to the table while it builds: uploads, downloads and other file events wait. Building
+  the index over 1,000,000 rows takes about 0.3 s on a laptop, so on most instances the lock lasts well below a second.
+- The old backend keeps working against the migrated schema; it does not know `system_event` and never writes to it.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.
