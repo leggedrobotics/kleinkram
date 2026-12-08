@@ -126,7 +126,7 @@ services:
             - private
 
     seaweedfs:
-        image: chrislusf/seaweedfs:4.17
+        image: chrislusf/seaweedfs:4.57
         restart: unless-stopped
         entrypoint: ['/docker-entrypoint.sh']
         command: server -dir=/data -s3 -s3.port=9000 -metricsPort=9324
@@ -139,6 +139,7 @@ services:
             S3_SECRET_KEY: ${S3_SECRET_KEY}
             SEAWEEDFS_COMPACTION_MBPS: ${SEAWEEDFS_COMPACTION_MBPS:-50}
             SEAWEEDFS_VOLUME_SIZE_LIMIT_MB: ${SEAWEEDFS_VOLUME_SIZE_LIMIT_MB:-}
+            SEAWEEDFS_VOLUME_GROWTH_COUNT: ${SEAWEEDFS_VOLUME_GROWTH_COUNT:-}
         volumes:
             - ${SEAWEEDFS_DATA:-seaweedfs_data}:/data
             - ../docker/seaweedfs-entrypoint.sh:/docker-entrypoint.sh:ro
@@ -157,7 +158,7 @@ services:
     # Compacts SeaweedFS volumes once a night, see "Reclaiming Deleted Space" in
     # docs/development/application-structure/infrastructure.md
     seaweedfs-vacuum:
-        image: chrislusf/seaweedfs:4.17
+        image: chrislusf/seaweedfs:4.57
         restart: unless-stopped
         entrypoint: ['/seaweedfs-vacuum-cron.sh']
         environment:
