@@ -49,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { DateField } from '@kleinkram/shared';
 import { useQuasar } from 'quasar';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
@@ -181,6 +182,7 @@ watch(
     [
         () => props.useFilter.state.startDates,
         () => props.useFilter.state.endDates,
+        () => props.useFilter.state.dateField,
         () => props.useFilter.state.fileTypeFilter,
         () => props.useFilter.state.selectedTopics,
         () => props.useFilter.state.selectedDatatypes,
@@ -307,6 +309,18 @@ watch(
     { immediate: true },
 );
 
+watch(
+    () => handler.value.searchParams.dateField,
+    (newValue) => {
+        // eslint-disable-next-line vue/no-mutating-props
+        props.useFilter.state.dateField =
+            newValue === DateField.UPLOADED
+                ? DateField.UPLOADED
+                : DateField.RECORDED;
+    },
+    { immediate: true },
+);
+
 // --- Actions ---
 
 function onResetFilter(): void {
@@ -329,7 +343,7 @@ function refresh() {
     handler.value.setMissionUUID(draftMissionUuid.value);
 
     // Merge dates from state (which might be manual custom inputs)
-    const { startDates, endDates } = props.useFilter.state;
+    const { startDates, endDates, dateField } = props.useFilter.state;
 
     // Save the full filterString (includes topics, datatypes, etc) to URL
     // But exclude Project/Mission if they are set via UUID to avoid redundancy in URL
@@ -360,6 +374,7 @@ function refresh() {
         name: nameForUrl,
         startDate: finalStart,
         endDate: finalEnd,
+        dateField: dateField === DateField.RECORDED ? '' : dateField,
     });
 }
 </script>

@@ -17,23 +17,27 @@ import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { ActionState, UserRole } from '@kleinkram/shared';
+import { ActionState, DataType, DateField, UserRole } from '@kleinkram/shared';
 import {
+    BadRequestException,
     ConflictException,
     ForbiddenException,
     Inject,
     Injectable,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, ILike, Not, Repository } from 'typeorm';
+import { isUUID } from 'class-validator';
+import { Brackets, ILike, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
 import { isEmptyMetadataValue } from './metadata-values';
 import { MetadataService } from './metadata.service';
 import { updateStorageTags } from './storage-tags';
 import { UserService } from './user.service';
 import {
+    addInstantRangeFilter,
     addMissionFilters,
     addProjectFilters,
+    addRecordedRangeFilter,
     addSort,
     getMissionFileStats,
 } from './utilities';
@@ -76,6 +80,26 @@ const FIND_MANY_SORT_KEYS = {
     filesCount: MISSION_FILE_COUNT_SQL,
     size: MISSION_SIZE_SQL,
     missingMetadata: MISSION_MISSING_METADATA_SQL,
+    recordingStartDate: 'mission.recordingStartDate',
+    recordingEndDate: 'mission.recordingEndDate',
+};
+
+const NULLABLE_SORT_KEYS: ReadonlySet<string> = new Set([
+    'recordingStartDate',
+    'recordingEndDate',
+]);
+
+/** `sortBy=metadata:<metadataTypeUuid>` sorts by a metadata type's values. */
+const METADATA_SORT_PREFIX = 'metadata:';
+
+/** The column of the `metadata` table a data type keeps its values in. */
+const METADATA_VALUE_COLUMN: Partial<Record<DataType, string>> = {
+    [DataType.STRING]: 'STRING',
+    [DataType.LINK]: 'STRING',
+    [DataType.NUMBER]: 'NUMBER',
+    [DataType.BOOLEAN]: 'BOOLEAN',
+    [DataType.DATE]: 'DATE',
+    [DataType.LOCATION]: 'LOCATION',
 };
 
 /**
@@ -216,6 +240,81 @@ export class MissionService {
             .then((m) => missionEntityToFlatDto(m));
     }
 
+    /**
+     * `startDate`/`endDate` of a mission query: missions whose recording
+     * overlaps the range, or that were created in it.
+     */
+    private addDateRangeFilter<T extends MissionEntity>(
+        query: SelectQueryBuilder<T>,
+        { startDate, endDate, dateField }: MissionQueryDto,
+    ): SelectQueryBuilder<T> {
+        switch (dateField ?? DateField.RECORDED) {
+            case DateField.RECORDED: {
+                return addRecordedRangeFilter(
+                    query,
+                    'mission.recordingStartDate',
+                    'mission.recordingEndDate',
+                    startDate,
+                    endDate,
+                );
+            }
+            case DateField.CREATED: {
+                return addInstantRangeFilter(
+                    query,
+                    'mission.createdAt',
+                    startDate,
+                    endDate,
+                );
+            }
+            default: {
+                throw new BadRequestException(
+                    'Missions can be filtered by the recorded or created date only',
+                );
+            }
+        }
+    }
+
+    /**
+     * The sort expression of `sortBy=metadata:<metadataTypeUuid>`, keyed by
+     * that sort key, or undefined for any other sort key. The metadata type
+     * must belong to the one project the query is filtered by: types are per
+     * project, so a column of them only exists within a project.
+     */
+    private async metadataSortKey(
+        sortField: string,
+        projectUuids: string[],
+    ): Promise<Record<string, string> | undefined> {
+        if (!sortField.startsWith(METADATA_SORT_PREFIX)) return undefined;
+        const typeUuid = sortField
+            .slice(METADATA_SORT_PREFIX.length)
+            .toLowerCase();
+        if (!isUUID(typeUuid)) {
+            throw new BadRequestException(
+                `Invalid sortBy key: ${sortField}, expected metadata:<metadataTypeUuid>`,
+            );
+        }
+        if (projectUuids.length !== 1) {
+            throw new BadRequestException(
+                'Sorting by metadata needs exactly one project (projectUuid)',
+            );
+        }
+        const metadataType = await this.missionRepository.manager.findOne(
+            MetadataTypeEntity,
+            { where: { uuid: typeUuid, project: { uuid: projectUuids[0] } } },
+        );
+        const column =
+            metadataType && METADATA_VALUE_COLUMN[metadataType.datatype];
+        if (!column) {
+            throw new BadRequestException(
+                `Metadata type ${typeUuid} of this project can't be sorted by`,
+            );
+        }
+        // the uuid is validated above and comes from the database
+        return {
+            [sortField]: `(SELECT sortMetadata."${column}" FROM metadata sortMetadata WHERE sortMetadata."missionUuid" = "mission"."uuid" AND sortMetadata."metadataTypeUuid" = '${metadataType.uuid}' AND sortMetadata."deletedAt" IS NULL ORDER BY sortMetadata."createdAt" DESC LIMIT 1)`,
+        };
+    }
+
     async findOne(uuid: string): Promise<FlatMissionDto> {
         const [mission, stats] = await Promise.all([
             this.missionRepository.findOneOrFail({
@@ -310,6 +409,8 @@ export class MissionService {
             }
         }
 
+        idQuery = this.addDateRangeFilter(idQuery, query);
+
         const sortField = query.sortBy ?? 'createdAt';
         let order = query.sortOrder;
         if (query.sortDirection) {
@@ -317,8 +418,24 @@ export class MissionService {
                 query.sortDirection === 'DESC' ? SortOrder.DESC : SortOrder.ASC;
         }
 
-        idQuery = addSort(idQuery, FIND_MANY_SORT_KEYS, sortField, order);
+        const metadataSort = await this.metadataSortKey(
+            sortField,
+            projectUuids,
+        );
+        idQuery = addSort(
+            idQuery,
+            { ...FIND_MANY_SORT_KEYS, ...metadataSort },
+            sortField,
+            order,
+            metadataSort
+                ? new Set([...NULLABLE_SORT_KEYS, sortField])
+                : NULLABLE_SORT_KEYS,
+        );
 
+        // Missions without a value share the last place, newest first.
+        if (metadataSort || NULLABLE_SORT_KEYS.has(sortField)) {
+            idQuery.addOrderBy('mission.createdAt', 'DESC');
+        }
         // Stable tie-breaker: without it, rows that compare equal on the sort
         // column (e.g. missions created in the same instant) can be returned in
         // a different order for every page, which duplicates and drops rows

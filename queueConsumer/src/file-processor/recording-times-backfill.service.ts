@@ -2,6 +2,7 @@ import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { recomputeMissionRecordingRange } from '@kleinkram/backend-common/services/mission-recording-range';
 import { FileType } from '@kleinkram/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -44,6 +45,7 @@ export class RecordingTimesBackfillService {
     async backfillFile(fileUuid: string): Promise<boolean> {
         const file = await this.fileRepo.findOne({
             where: { uuid: fileUuid },
+            relations: { mission: true },
         });
 
         if (!file) {
@@ -75,6 +77,12 @@ export class RecordingTimesBackfillService {
                 ...KEEP_UPDATED_AT,
             },
         );
+
+        if (recordingTimes?.startDate || recordingTimes?.endDate) {
+            await recomputeMissionRecordingRange(this.fileRepo.manager, [
+                file.mission?.uuid,
+            ]);
+        }
 
         if (!recordingTimes?.startDate) {
             logger.debug(
@@ -118,6 +126,9 @@ export class RecordingTimesBackfillService {
             startDate: related.recordingStartDate,
             ...(related.recordingEndDate
                 ? { endDate: related.recordingEndDate }
+                : {}),
+            ...(typeof related.recordingDurationSeconds === 'number'
+                ? { durationSeconds: related.recordingDurationSeconds }
                 : {}),
         };
     }

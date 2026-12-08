@@ -44,12 +44,12 @@ export class FileDto {
     @Expose()
     filename!: string;
 
-    /**
-     * The date the file is sorted and filtered by: the recording start where
-     * it is known, the upload time otherwise. Prefer `recordingStartDate` when
-     * you need to tell the two apart.
-     */
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Deprecated: the recording start where it is known, the upload ' +
+            'time otherwise. Use recordingStartDate and uploadedAt.',
+        deprecated: true,
+    })
     @IsDate()
     @Expose()
     @Transform(({ value, obj }) => obj.activeVersion?.date ?? obj.date ?? value)
@@ -85,33 +85,39 @@ export class FileDto {
     )
     recordingEndDate!: Date | null;
 
-    /**
-     * Wall-clock length of the recording in seconds, derived from the
-     * recording bounds. Null whenever either bound is unknown.
-     */
     @ApiProperty({
         description:
-            'Wall-clock length of the recording in seconds, null while unknown',
+            'Length of the recording in seconds, null while unknown. Known ' +
+            'for recordings in simulation time too, which have no dates.',
         nullable: true,
     })
     @IsNumber()
     @IsOptional()
     @Expose()
-    @Transform(({ obj }) =>
-        durationSeconds(
-            obj.activeVersion?.recordingStartDate ?? obj.recordingStartDate,
-            obj.activeVersion?.recordingEndDate ?? obj.recordingEndDate,
-        ),
+    @Transform(
+        ({ value, obj }) =>
+            obj.activeVersion?.recordingDurationSeconds ??
+            obj.recordingDurationSeconds ??
+            value ??
+            durationSeconds(
+                obj.activeVersion?.recordingStartDate ?? obj.recordingStartDate,
+                obj.activeVersion?.recordingEndDate ?? obj.recordingEndDate,
+            ),
     )
     durationSeconds!: number | null;
 
-    /**
-     * The time the file was uploaded to Kleinkram.
-     */
-    @ApiProperty()
+    @ApiProperty({ description: 'When the first version was uploaded' })
     @IsDate()
     @Expose()
     createdAt!: Date;
+
+    @ApiProperty({ description: 'When the current version was uploaded' })
+    @IsDate()
+    @Expose()
+    @Transform(({ obj }) =>
+        toDateOrNull(obj.activeVersion?.createdAt ?? obj.createdAt),
+    )
+    uploadedAt!: Date;
 
     @ApiProperty()
     @IsDate()

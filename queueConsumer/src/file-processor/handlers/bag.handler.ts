@@ -239,6 +239,8 @@ export class RosBagHandler implements FileHandler {
             primaryFile.date = savedMcapEntity.date;
             primaryFile.recordingStartDate = savedMcapEntity.recordingStartDate;
             primaryFile.recordingEndDate = savedMcapEntity.recordingEndDate;
+            primaryFile.recordingDurationSeconds =
+                savedMcapEntity.recordingDurationSeconds;
             // The topics, and their statistics, live on the converted MCAP.
             primaryFile.topicStatsVersion = TOPIC_STATS_VERSION;
             primaryFile.state = FileState.OK;

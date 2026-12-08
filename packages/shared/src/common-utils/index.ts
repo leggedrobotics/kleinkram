@@ -17,6 +17,7 @@ export * from './novatel-log';
 export * from './public-access';
 export * from './readme';
 export * from './recording-insights';
+export * from './recording-window';
 export * from './recover-mcap';
 export * from './state-cause';
 export * from './text-decoding';

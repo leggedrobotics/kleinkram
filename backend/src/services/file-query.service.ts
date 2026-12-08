@@ -28,6 +28,7 @@ import { ProjectEntity } from '@kleinkram/backend-common/entities/project/projec
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import {
     DataType,
+    DateField,
     FileState,
     FileType,
     HealthStatus,
@@ -41,12 +42,21 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
-import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+    Brackets,
+    In,
+    ObjectLiteral,
+    Repository,
+    SelectQueryBuilder,
+} from 'typeorm';
 import logger from '../logger';
+import { toCalendarDate } from './metadata-values';
 import {
     addFileFilters,
+    addInstantRangeFilter,
     addMissionFilters,
     addProjectFilters,
+    addRecordedRangeFilter,
     addSort,
     convertGlobToLikePattern,
     escapeLike,
@@ -58,31 +68,34 @@ const hasTopicFilter = (query: FileQueryDto): boolean =>
     Boolean(query.messageDatatypes) ||
     (query.topicPatterns?.length ?? 0) > 0;
 
-const FIND_MANY_SORT_KEYS = {
-    name: 'file.filename',
-    filename: 'file.filename',
-    createdAt: 'file.createdAt',
-    updatedAt: 'file.updatedAt',
-    creator: 'creator.name',
-    size: 'activeVersion.size',
-    state: 'activeVersion.state',
-    date: 'activeVersion.date',
+const RECORDING_START = 'activeVersion.recordingStartDate';
+const RECORDING_END = 'activeVersion.recordingEndDate';
+const DURATION_SECONDS = `COALESCE("activeVersion"."recordingDurationSeconds", EXTRACT(EPOCH FROM ("activeVersion"."recordingEndDate" - "activeVersion"."recordingStartDate")))`;
 
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.filename': 'file.filename',
-
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.createdAt': 'file.createdAt',
-
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.updatedAt': 'file.updatedAt',
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.size': 'activeVersion.size',
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.state': 'activeVersion.state',
-    // eslint-disable-next-line @typescript-eslint/naming-convention
-    'file.date': 'activeVersion.date',
-
+/**
+ * Every key is also accepted with the prefix `file.`. `date` and `file.date`
+ * are what older clients sort the recording time by.
+ */
+const FIND_MANY_SORT_KEYS: Record<string, string> = {
+    ...Object.fromEntries(
+        Object.entries({
+            name: 'file.filename',
+            filename: 'file.filename',
+            createdAt: 'file.createdAt',
+            updatedAt: 'file.updatedAt',
+            uploadedAt: 'activeVersion.createdAt',
+            creator: 'creator.name',
+            size: 'activeVersion.size',
+            state: 'activeVersion.state',
+            date: RECORDING_START,
+            recordingStartDate: RECORDING_START,
+            recordingEndDate: RECORDING_END,
+            durationSeconds: DURATION_SECONDS,
+        }).flatMap(([key, column]) => [
+            [key, column],
+            [`file.${key}`, column],
+        ]),
+    ),
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'creator.name': 'creator.name',
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -90,6 +103,16 @@ const FIND_MANY_SORT_KEYS = {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     'project.name': 'project.name',
 };
+
+/** Sort keys of columns files may have no value in. */
+const NULLABLE_SORT_KEYS: ReadonlySet<string> = new Set(
+    [
+        'date',
+        'recordingStartDate',
+        'recordingEndDate',
+        'durationSeconds',
+    ].flatMap((key) => [key, `file.${key}`]),
+);
 
 /**
  * Converts a metadata filter value to what the metadata type's column holds,
@@ -119,13 +142,8 @@ const toMetadataFilterValue = (
             return number;
         }
         case DataType.DATE: {
-            const date =
-                typeof text === 'number' ||
-                (typeof text === 'string' && text !== '')
-                    ? new Date(text)
-                    : new Date(NaN);
-            if (Number.isNaN(date.getTime())) reject('a date');
-            return date;
+            // a date, not an instant: compared with the `date` column as is
+            return toCalendarDate(text) ?? reject('a date like 2024-05-13');
         }
         case DataType.BOOLEAN: {
             if (text === true || text === 'true') return true;
@@ -134,6 +152,61 @@ const toMetadataFilterValue = (
         }
         default: {
             return value;
+        }
+    }
+};
+
+/**
+ * Sorts by a sort key of {@link FIND_MANY_SORT_KEYS}. Files without a value
+ * share the last place, newest first, and the uuid keeps the order stable
+ * across pages.
+ */
+const addFileSort = <T extends ObjectLiteral>(
+    query: SelectQueryBuilder<T>,
+    sortField: string,
+    order: SortOrder,
+): SelectQueryBuilder<T> => {
+    addSort(query, FIND_MANY_SORT_KEYS, sortField, order, NULLABLE_SORT_KEYS);
+    if (NULLABLE_SORT_KEYS.has(sortField)) {
+        query.addOrderBy('file.createdAt', 'DESC');
+    }
+    return query.addOrderBy('file.uuid', 'ASC');
+};
+
+/**
+ * `startDate`/`endDate` of a file query: files whose recording overlaps the
+ * range, or whose current version was uploaded, or whose first version was
+ * created, in it.
+ */
+const addFileDateRangeFilter = <T extends ObjectLiteral>(
+    query: SelectQueryBuilder<T>,
+    { startDate, endDate, dateField }: FileQueryDto,
+): SelectQueryBuilder<T> => {
+    switch (dateField ?? DateField.RECORDED) {
+        case DateField.RECORDED: {
+            return addRecordedRangeFilter(
+                query,
+                RECORDING_START,
+                RECORDING_END,
+                startDate,
+                endDate,
+            );
+        }
+        case DateField.UPLOADED: {
+            return addInstantRangeFilter(
+                query,
+                'activeVersion.createdAt',
+                startDate,
+                endDate,
+            );
+        }
+        case DateField.CREATED: {
+            return addInstantRangeFilter(
+                query,
+                'file.createdAt',
+                startDate,
+                endDate,
+            );
         }
     }
 };
@@ -324,23 +397,7 @@ export class FileQueryService {
             );
         }
 
-        if (query.startDate) {
-            logger.debug(
-                `Filtering files by start date: ${query.startDate.toString()}`,
-            );
-            idQuery.andWhere('activeVersion.date >= :startDate', {
-                startDate: query.startDate,
-            });
-        }
-
-        if (query.endDate) {
-            logger.debug(
-                `Filtering files by end date: ${query.endDate.toString()}`,
-            );
-            idQuery.andWhere('activeVersion.date <= :endDate', {
-                endDate: query.endDate,
-            });
-        }
+        idQuery = addFileDateRangeFilter(idQuery, query);
 
         // Apply complex filters via helper methods
         this._applyFileTypeFilter(idQuery, query.fileTypes);
@@ -463,18 +520,19 @@ export class FileQueryService {
                 query.sortDirection === 'DESC' ? SortOrder.DESC : SortOrder.ASC;
         }
 
-        idQuery = addSort(idQuery, FIND_MANY_SORT_KEYS, sortField, order);
+        idQuery = addFileSort(idQuery, sortField, order);
 
         // The id query groups by file.uuid, which only makes the file's own
         // columns available to ORDER BY. Sorting by a joined relation therefore
-        // has to add that column to the GROUP BY; all of the joined relations
-        // used for sorting are many-to-one, so this does not change the number
-        // of groups (and thus neither the page nor the count).
+        // has to add it to the GROUP BY; all of the joined relations used for
+        // sorting are many-to-one, so this does not change the number of
+        // groups (and thus neither the page nor the count). The primary key of
+        // the version makes all of its columns available.
         // `addSort` already rejected anything that is not a known sort key
-        const sortColumn = (FIND_MANY_SORT_KEYS as Record<string, string>)[
-            sortField
-        ];
-        if (!sortColumn.startsWith('file.')) {
+        const sortColumn = FIND_MANY_SORT_KEYS[sortField];
+        if (sortColumn.includes('activeVersion')) {
+            idQuery.addGroupBy('activeVersion.uuid');
+        } else if (!sortColumn.startsWith('file.')) {
             idQuery.addGroupBy(sortColumn);
         }
 
@@ -506,7 +564,7 @@ export class FileQueryService {
             .leftJoinAndSelect('file.categories', 'category')
             .where('file.uuid IN (:...fileIds)', { fileIds });
 
-        filesQuery = addSort(filesQuery, FIND_MANY_SORT_KEYS, sortField, order);
+        filesQuery = addFileSort(filesQuery, sortField, order);
 
         const files = await filesQuery.getMany();
 
