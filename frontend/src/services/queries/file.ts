@@ -234,18 +234,11 @@ export const getIsUploading = async (): Promise<boolean> => {
 
 export const existsFile = async (
     uuid: string,
-): Promise<FileExistsResponseDto | false> => {
-    try {
-        const response = await axios.get<FileExistsResponseDto>(
-            '/files/exists',
-            {
-                params: { uuid },
-            },
-        );
-        return response.data;
-    } catch {
-        return false;
-    }
+): Promise<FileExistsResponseDto> => {
+    const response = await axios.get<FileExistsResponseDto>('/files/exists', {
+        params: { uuid },
+    });
+    return response.data;
 };
 
 export const getFileEvents = async (
