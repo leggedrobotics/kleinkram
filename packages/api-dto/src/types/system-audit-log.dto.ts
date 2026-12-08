@@ -1,4 +1,5 @@
 import { AuditArea } from '@kleinkram/shared';
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -79,6 +80,7 @@ export class SystemAuditLogQueryDto {
     @ApiProperty({ required: false, description: 'Only events by this user' })
     @IsOptional()
     @IsUUID()
+    @NormalizeUuid()
     actorUuid?: string;
 
     @ApiProperty({
