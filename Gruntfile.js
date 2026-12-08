@@ -81,6 +81,28 @@ module.exports = function (grunt) {
         },
     );
 
+    // The example pins the images of the release it ships with.
+    grunt.registerTask(
+        'self-hosting-bump',
+        'Bump KLEINKRAM_VERSION in self-hosting/.env.example',
+        function () {
+            const filePath = 'self-hosting/.env.example';
+            const { version } = grunt.file.readJSON('package.json');
+            const data = fs.readFileSync(filePath, 'utf8');
+            const pattern = /^KLEINKRAM_VERSION=.*$/m;
+            if (!pattern.test(data)) {
+                grunt.fail.warn(`No KLEINKRAM_VERSION found in ${filePath}`);
+                return;
+            }
+            fs.writeFileSync(
+                filePath,
+                data.replace(pattern, `KLEINKRAM_VERSION=${version}`),
+                'utf8',
+            );
+            grunt.log.writeln(`Version bumped to ${version} in ${filePath}`);
+        },
+    );
+
     // Register a new composite task that runs 'bump' and then 'pyproject'
     grunt.registerTask('bumpVersion', function (target) {
         if (!target) {
@@ -88,6 +110,7 @@ module.exports = function (grunt) {
         }
         grunt.task.run(`bump:${target}`);
         grunt.task.run('python-bump');
+        grunt.task.run('self-hosting-bump');
     });
 
     grunt.registerTask('validateVersions', function () {
@@ -142,6 +165,19 @@ module.exports = function (grunt) {
             );
         } else {
             console.log(`Version in ${filePath} matches ${version}`);
+        }
+
+        const envExample = 'self-hosting/.env.example';
+        const pinned = fs
+            .readFileSync(envExample, 'utf8')
+            .match(/^KLEINKRAM_VERSION=(.*)$/m)?.[1]
+            ?.trim();
+        if (pinned !== version) {
+            grunt.fail.warn(
+                `Version mismatch: ${envExample} has KLEINKRAM_VERSION ${pinned} instead of ${version}`,
+            );
+        } else {
+            console.log(`Version in ${envExample} matches ${version}`);
         }
     });
 };
