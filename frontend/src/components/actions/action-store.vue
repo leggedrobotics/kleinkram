@@ -53,7 +53,11 @@
                     class="cursor-pointer"
                     @click="() => handleRowClick(props.row)"
                 >
-                    <q-td key="template" :props="props">
+                    <q-td
+                        key="template"
+                        :props="props"
+                        class="template-row__cell"
+                    >
                         <div class="template-row__name text-weight-medium">
                             {{ props.row.name }}
                             <q-badge
@@ -393,6 +397,12 @@ const confirmDelete = (template: ActionTemplateDto): void => {
 <style scoped>
 /* On phones only the template and its row actions stay; the stats columns hide. */
 @media (max-width: 599px) {
+    /* takes the width left by the row actions, so long names end in an ellipsis */
+    .template-row__cell {
+        width: 100%;
+        max-width: 0;
+    }
+
     .template-row__name {
         overflow: hidden;
         text-overflow: ellipsis;
