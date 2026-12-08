@@ -5,12 +5,12 @@
 </template>
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import { AccessGroupRights, FileState } from '@kleinkram/shared';
+import { AccessGroupRights, FileState, UserRole } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
 import { Notify, useQuasar } from 'quasar';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import {
-    canModifyFiles,
+    getEffectiveMissionRights,
     usePermissionsQuery,
     useUser,
 } from 'src/hooks/query-hooks';
@@ -26,40 +26,41 @@ const { data: permissions } = usePermissionsQuery();
 const { data: user } = useUser();
 
 /**
- * The version still waiting for its content. The file list carries no
- * versions, but there only a first version can be uploading, and that one
- * was started by the creator of the file.
+ * The version still waiting for its content. Rows of the file list carry no
+ * `pendingVersion`, but there only a first version can be uploading, and
+ * that one was started by the creator of the file. A copy in progress also
+ * waits for its content; it ends by deleting the file.
  */
 const pending = computed(() => {
-    const version = file.versions?.find(
-        ({ state }) => state === FileState.UPLOADING,
-    );
-    if (version)
-        return {
-            uuid: version.uuid,
-            uploader: version.author ?? undefined,
-            startedAt: version.createdAt,
-        };
-    if (file.state !== FileState.UPLOADING) return;
+    const version =
+        file.pendingVersion ??
+        (file.state === FileState.UPLOADING ? file.activeVersion : undefined);
+    if (!version || version.copying) return;
     return {
-        uuid: file.versionUuid ?? file.uuid,
-        uploader: file.creator,
-        startedAt: file.createdAt,
+        uuid: version.uuid,
+        uploader:
+            version.author ??
+            (version.versionNumber === 1 ? file.creator : undefined),
+        startedAt: version.createdAt,
     };
 });
 
-const canCancel = computed(
-    () =>
-        pending.value !== undefined &&
-        canModifyFiles(
-            [{ creator: pending.value.uploader }],
-            file.mission.uuid,
-            file.mission.project.uuid,
-            AccessGroupRights.DELETE,
-            user.value?.uuid,
-            permissions.value,
-        ),
-);
+/** The same rule as the server: one's own upload needs CREATE, others DELETE */
+const canCancel = computed(() => {
+    if (pending.value === undefined || !permissions.value) return false;
+    if (permissions.value.role === UserRole.ADMIN) return true;
+    const rights = getEffectiveMissionRights(
+        file.mission.uuid,
+        file.mission.project.uuid,
+        permissions.value,
+    );
+    if (rights >= AccessGroupRights.DELETE) return true;
+    return (
+        rights >= AccessGroupRights.CREATE &&
+        pending.value.uploader !== undefined &&
+        pending.value.uploader.uuid === user.value?.uuid
+    );
+});
 
 const openCancelDialog = (): void => {
     const upload = pending.value;

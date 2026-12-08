@@ -367,6 +367,55 @@ describe('File versions', () => {
         expect(await newVersionStatus(user, missionUuid)).toBe(201);
     });
 
+    test('should name the pending version of the file, so that it can be canceled', async () => {
+        const { user, missionUuid } = await setupTestEnvironment(
+            'file-versions-pending-dto@kleinkram.dev',
+            'File Versions Pending DTO User',
+        );
+        await uploadFile(user, 'test.bag', missionUuid);
+        await reserveNewVersion(user, missionUuid);
+        const file = await getFile();
+        const read = async (): Promise<{
+            pendingVersion: {
+                uuid: string;
+                versionNumber: number;
+                copying: boolean;
+            } | null;
+        }> => {
+            const response = await fetch(`${DEFAULT_URL}/files/${file.uuid}`, {
+                headers: getAuthHeaders(user),
+            });
+            return (await response.json()) as {
+                pendingVersion: {
+                    uuid: string;
+                    versionNumber: number;
+                    copying: boolean;
+                } | null;
+            };
+        };
+
+        const { pendingVersion } = await read();
+        expect(pendingVersion?.versionNumber).toBe(2);
+        expect(pendingVersion?.copying).toBe(false);
+
+        const canceled = await fetch(`${DEFAULT_URL}/files/uploads`, {
+            method: 'DELETE',
+            headers: {
+                ...getAuthHeaders(user),
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                uuids: [pendingVersion?.uuid],
+                missionUuid,
+            }),
+        });
+        expect(canceled.status).toBe(200);
+        const afterCancel = await read();
+        expect(afterCancel.pendingVersion).toBeNull();
+        expect(await newVersionStatus(user, missionUuid)).toBe(201);
+    });
+
     test('should keep every version when the queue entry of the newest is deleted', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
             'file-versions-queue@kleinkram.dev',

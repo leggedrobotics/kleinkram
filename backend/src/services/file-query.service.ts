@@ -11,6 +11,7 @@ import {
     FileExistsResponseDto,
     FileQueryDto,
     FilesDto,
+    FileVersionDto,
     FileWithTopicDto,
     SortOrder,
 } from '@kleinkram/api-dto';
@@ -40,6 +41,7 @@ import {
     NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { plainToInstance } from 'class-transformer';
 import { isUUID } from 'class-validator';
 import { Brackets, In, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
@@ -551,6 +553,9 @@ export class FileQueryService {
             },
         });
 
+        const pending = file.versions?.find(
+            ({ state }) => state === FileState.UPLOADING,
+        );
         // Newest first. One that is still uploading is not a version of the
         // file yet.
         file.versions = (file.versions ?? []).filter(
@@ -559,7 +564,13 @@ export class FileQueryService {
         );
         file.versions.sort((a, b) => b.versionNumber - a.versionNumber);
 
-        return fileEntityToDtoWithTopic(file);
+        const dto = fileEntityToDtoWithTopic(file);
+        dto.pendingVersion = pending
+            ? plainToInstance(FileVersionDto, pending, {
+                  excludeExtraneousValues: true,
+              })
+            : null;
+        return dto;
     }
 
     async findOneByName(
