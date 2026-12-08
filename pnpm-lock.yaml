@@ -285,6 +285,9 @@ importers:
         specifier: ^6.1.7
         version: 6.1.7
     devDependencies:
+      '@grpc/grpc-js':
+        specifier: 1.14.7
+        version: 1.14.7
       '@jest/globals':
         specifier: ^30.5.2
         version: 30.5.2
@@ -639,6 +642,12 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: 3.1185.0
         version: 3.1185.0
+      '@grpc/grpc-js':
+        specifier: 1.14.7
+        version: 1.14.7
+      '@grpc/proto-loader':
+        specifier: 0.8.1
+        version: 0.8.1
       '@kleinkram/api-dto':
         specifier: workspace:*
         version: link:../api-dto

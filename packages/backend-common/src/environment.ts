@@ -169,28 +169,11 @@ export default {
 
     /**
      * SeaweedFS filer, used to move uploads to their final key without copying
-     * them. Optional, see `filerEndpoint`.
+     * them and, over gRPC, to read the storage capacity. Optional, see
+     * `filerEndpoint` and `filerGrpcAddress`.
      */
     get S3_FILER_ENDPOINT(): string | undefined {
         return asOptionalString('S3_FILER_ENDPOINT');
-    },
-
-    /**
-     * Size in MiB at which SeaweedFS stops writing to a volume
-     * (`-master.volumeSizeLimitMB`). The master reports it in no metric, so
-     * the storage capacity needs it from here. Unset, the capacity is limited
-     * by the disk only, which is what a volume server with `-volume.max=0`
-     * allows anyway.
-     */
-    get SEAWEEDFS_VOLUME_SIZE_LIMIT_MB(): number | undefined {
-        const value = asOptionalString('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB');
-        if (value === undefined) return undefined;
-        if (!/^[1-9]\d*$/.test(value.trim())) {
-            throw new Error(
-                `The environment variable "SEAWEEDFS_VOLUME_SIZE_LIMIT_MB" has to be a positive whole number of MiB - not ${value}`,
-            );
-        }
-        return Number.parseInt(value, 10);
     },
 
     get GOOGLE_CLIENT_ID(): string | undefined {

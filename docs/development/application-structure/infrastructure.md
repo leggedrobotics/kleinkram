@@ -41,20 +41,18 @@ In production deployments, you should typically run these components separately 
 ### Storage Capacity
 
 The storage figures on the System page, and the check that refuses an upload larger than the free space (HTTP 507),
-come from the metrics of the SeaweedFS volume server (`seaweedfs:9324/metrics`):
+come from SeaweedFS itself: the API asks the filer for its statistics over gRPC (`Statistics`, on the filer's HTTP port
+plus 10000, `seaweedfs:18888` by default; see `S3_FILER_ENDPOINT`). SeaweedFS computes them from its own settings:
 
-- **Used** is the size of this SeaweedFS's own volumes, so other data on the same disk does not count.
-- **Capacity** is the used space plus the free space on the disk. When `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` is set, it is
-  also limited by the volume slots (`-volume.max` × `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`), whichever is smaller. Volumes
-  written under a larger size limit keep their size; the slots still free count on top of them.
+- **Used** is the size of this SeaweedFS's volumes, so other data on the same disk does not count.
+- **Capacity** is the smaller of two limits: the volume slots (`-volume.max` × `-master.volumeSizeLimitMB`) and the
+  used space plus the free space on the disk, less what `-volume.minFreeSpace` keeps free. If volumes written under a
+  larger size limit hold more than that, the capacity reads as full.
 
 The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
-free disk space, so the disk alone limits the capacity. To give an instance a fixed share of a disk it shares with
-other data, run SeaweedFS with a fixed `-volume.max` and set `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` so that both fit that
-share. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` sets SeaweedFS's `-master.volumeSizeLimitMB` and tells the API the same value;
-set it for both the `seaweedfs` and the `api-server` service. Without it, the API does not know the size of a slot and
-counts the disk only, even with a fixed `-volume.max`. It takes a positive whole number; with any other value the API
-answers storage requests and uploads with an error.
+free disk space, so the disk limits the capacity. To give an instance a fixed share of a disk it shares with other
+data, run SeaweedFS with a fixed `-volume.max` and a volume size limit (`SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`) that fit that
+share. The API reads both from SeaweedFS and needs no setting of its own.
 
 ### Reclaiming Deleted Space (Vacuum)
 
