@@ -85,7 +85,7 @@ import axios from 'src/api/axios';
 const $q = useQuasar();
 
 async function resetS3Tagging(): Promise<void> {
-    await axios.post('file/resetS3Tags');
+    await axios.post('files/resetS3Tags');
 
     $q.notify({
         message: 'Resetting S3 tagging started',
@@ -96,7 +96,7 @@ async function resetS3Tagging(): Promise<void> {
 }
 
 async function resetFileSizes(): Promise<void> {
-    await axios.post('file/recomputeFileSizes');
+    await axios.post('files/recomputeFileSizes');
 
     $q.notify({
         message: 'Recomputing file sizes started',

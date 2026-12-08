@@ -80,6 +80,7 @@ import {
     Put,
     Query,
 } from '@nestjs/common';
+import { ApiCreatedResponse as SwaggerApiCreatedResponse } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
 import logger from '../../logger';
 import { ParameterUuid } from '../../validation/parameter-decorators';
@@ -466,7 +467,8 @@ export class FileController {
 
     @Post('resetS3Tags')
     @AdminOnly()
-    @ApiCreatedResponse({
+    @OutputDto(null)
+    @SwaggerApiCreatedResponse({
         description: 'Resetting S3 tags completed',
     })
     async resetS3Tags(): Promise<void> {
@@ -477,7 +479,8 @@ export class FileController {
 
     @Post('recomputeFileSizes')
     @AdminOnly()
-    @ApiCreatedResponse({
+    @OutputDto(null)
+    @SwaggerApiCreatedResponse({
         description: 'Recomputing file sizes completed',
     })
     async recomputeFileSizes(): Promise<void> {
