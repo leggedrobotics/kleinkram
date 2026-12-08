@@ -11,6 +11,12 @@
         <template v-for="(_, name) in $slots" #[name]="scope">
             <slot :name="name" v-bind="scope ?? {}" />
         </template>
+        <template v-if="!$slots['no-data']" #no-data="{ message }">
+            <div class="app-table__empty">
+                <q-icon name="sym_o_inbox" size="32px" />
+                <span>{{ message }}</span>
+            </div>
+        </template>
     </q-table>
 </template>
 
@@ -145,3 +151,17 @@ function paginationLabel(
 
 defineExpose({ table });
 </script>
+
+<style scoped>
+/* Quasar's default empty row shows a warning icon; an empty list is no error. */
+.app-table__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 32px 16px;
+    color: #525252;
+    font-size: 14px;
+}
+</style>

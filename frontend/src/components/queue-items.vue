@@ -196,6 +196,7 @@
         binary-state-sort
         :selection="$q.screen.lt.md ? 'none' : 'multiple'"
         class="queue-table"
+        no-data-label="No uploads processing"
         @row-click="rowClick"
         @request="onRequest"
     >

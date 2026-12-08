@@ -20,16 +20,6 @@
                     @toggle-advanced="toggleAdvanced"
                 />
             </div>
-            <div :class="isPhone ? 'col-12' : 'col-auto'">
-                <q-btn
-                    flat
-                    class="bg-button-secondary text-on-color"
-                    :class="{ 'full-width': isPhone }"
-                    icon="sym_o_search"
-                    label="Search"
-                    @click="refresh"
-                />
-            </div>
         </div>
 
         <q-slide-transition>

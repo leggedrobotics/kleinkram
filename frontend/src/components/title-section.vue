@@ -5,7 +5,7 @@
                 <div class="col-12 col-md column" style="min-width: 0">
                     <slot name="title">
                         <div class="row no-wrap items-center" style="gap: 16px">
-                            <h1 class="text-h5 text-md-h3 q-ma-none ellipsis">
+                            <h1 class="page-title q-ma-none ellipsis">
                                 {{ title ?? '' }}
                                 <q-tooltip v-if="title">
                                     {{ title }}
