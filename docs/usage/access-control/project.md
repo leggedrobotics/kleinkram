@@ -19,7 +19,8 @@ access group with its rights, `public project` for public access, and an end dat
 access ends.
 
 **Show all access** lists every user and group with access to the project, with your own rights pinned on top. With
-<Delete/> you can change the list there; everyone else sees it read-only. The same information is available from the
+<Delete/> the link reads **Manage access** and opens the same list as **Manage Access** in the project's menu, where you
+can change it; everyone else sees it read-only. The same information is available from the
 API at `GET /projects/{uuid}/my-access` and `GET /missions/{uuid}/my-access`.
 
 ## Managing Project Access

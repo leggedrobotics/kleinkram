@@ -7,7 +7,7 @@
         size="lg"
     >
         <template #title>
-            {{ readonly ? 'Access' : 'Change Access Rights' }}
+            {{ project ? `Access to ${project.name}` : 'Access' }}
         </template>
 
         <template #content>
