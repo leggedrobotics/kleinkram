@@ -677,19 +677,23 @@ export class AccessQueryService {
             requester,
             users,
         );
-        const shownUuids = users
-            .map((user) => user.uuid)
-            .filter((uuid) => visibleEmails.has(uuid));
-        const shownUsers =
-            shownUuids.length === 0
+        const userUuids = users.map((user) => user.uuid);
+        const usersWithEmail =
+            userUuids.length === 0
                 ? []
                 : await this.userRepository
                       .createQueryBuilder('user')
                       .select(['user.uuid', 'user.email'])
-                      .where('user.uuid IN (:...shownUuids)', { shownUuids })
+                      .where('user.uuid IN (:...userUuids)', { userUuids })
                       .getMany();
+        // masked like in the picker, so people with the same name stay apart
         const emails = new Map(
-            shownUsers.map((user) => [user.uuid, user.email ?? null]),
+            usersWithEmail.map((user) => [
+                user.uuid,
+                visibleEmails.has(user.uuid)
+                    ? (user.email ?? null)
+                    : maskEmail(user.email ?? null),
+            ]),
         );
 
         return {

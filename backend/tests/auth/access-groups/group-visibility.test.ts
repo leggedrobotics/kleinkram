@@ -1,3 +1,4 @@
+import { maskEmail } from '@/services/user.service';
 import type {
     AccessGroupDto,
     AccessGroupsDto,
@@ -198,7 +199,7 @@ describe('Access Group Visibility', () => {
         // Write rights manage nobody; the guest shares no affiliation group
         expect(
             asWriter.data.find((grant) => grant.uuid === guestGroup)?.email,
-        ).toBeNull();
+        ).toBe(maskEmail(guest.email ?? null));
     });
 
     test('should show a group editor the email of its members in the user search', async () => {
@@ -263,15 +264,13 @@ describe('Access Group Visibility', () => {
             leaving,
             [leaving, staying],
         );
-        await database
-            .getRepository(GroupMembershipEntity)
-            .update(
-                {
-                    accessGroup: { uuid: groupUuid },
-                    user: { uuid: staying.uuid },
-                },
-                { canEditGroup: true },
-            );
+        await database.getRepository(GroupMembershipEntity).update(
+            {
+                accessGroup: { uuid: groupUuid },
+                user: { uuid: staying.uuid },
+            },
+            { canEditGroup: true },
+        );
 
         const headers = new HeaderCreator(leaving);
         const response = await fetch(
