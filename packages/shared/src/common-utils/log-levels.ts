@@ -1,3 +1,5 @@
+import { isWallClockRecordingMs } from './recording-window';
+
 /** Severity of a line in a text log, most severe first. */
 export type LogLevel = 'FATAL' | 'ERROR' | 'WARN' | 'INFO' | 'DEBUG';
 
@@ -80,7 +82,7 @@ export const detectLineLevels = (lines: string[]): (LogLevel | undefined)[] => {
     return levels;
 };
 
-/** Colour codes terminal loggers write into `.log` files. */
+/** Color codes terminal loggers write into `.log` files. */
 export const ANSI_ESCAPE = /\u001B\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** Topic a text log entry without a level of its own is stored under. */
@@ -146,9 +148,6 @@ const DATE_TIME =
 /** ROS: `[1733231525.123456789]` or `[ INFO] [1733231525.123]` */
 const UNIX_SECONDS = /\[(\d{10})(?:\.(\d{1,9}))?\]/;
 
-const MIN_LOG_TIME = Date.UTC(2000, 0, 1);
-const MAX_LOG_TIME = Date.UTC(2100, 0, 1);
-
 const fraction = (digits: string | undefined): number =>
     digits === undefined ? 0 : Number(`0.${digits}`) * 1000;
 
@@ -191,6 +190,6 @@ export const parseLogTimestamp = (line: string): number | undefined => {
         if (unix) time = Number(unix[1]) * 1000 + fraction(unix[2]);
     }
     if (time === undefined || !Number.isFinite(time)) return undefined;
-    if (time < MIN_LOG_TIME || time > MAX_LOG_TIME) return undefined;
+    if (!isWallClockRecordingMs(time)) return undefined;
     return Math.floor(time);
 };

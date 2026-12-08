@@ -175,7 +175,7 @@
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
-import { AccessGroupRights, FileType } from '@kleinkram/shared';
+import { AccessGroupRights, DateField, FileType } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import OpenMultCategoryAdd from 'components/buttons/open-mult-category-add-dialog-button.vue';
@@ -327,6 +327,7 @@ function refresh(): void {
     const {
         startDates,
         endDates,
+        dateField,
         filter,
         health,
         categories,
@@ -343,6 +344,7 @@ function refresh(): void {
         health: health ?? '',
         startDate: finalStart,
         endDate: finalEnd,
+        dateField: dateField === DateField.RECORDED ? '' : dateField,
         topics: selectedTopics.length > 0 ? selectedTopics.join(',') : '',
         messageDatatypes:
             selectedDatatypes.length > 0 ? selectedDatatypes.join(',') : '',
@@ -365,6 +367,7 @@ watch(
         () => state.categories,
         () => state.startDates,
         () => state.endDates,
+        () => state.dateField,
         () => state.fileTypeFilter,
         () => state.selectedTopics,
         () => state.selectedDatatypes,

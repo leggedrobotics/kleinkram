@@ -30,7 +30,7 @@ export interface OpenedFile {
     schema: string | null;
     /** Per topic, the input to `sampleCostOf`; see `sampleCostModels`. */
     sampleCostModels: Record<string, SampleCostModel | null>;
-    /** Whether reads honour `ReadOptions.window` (playback windows). */
+    /** Whether reads honor `ReadOptions.window` (playback windows). */
     supportsWindow: boolean;
 }
 

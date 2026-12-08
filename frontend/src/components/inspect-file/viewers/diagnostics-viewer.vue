@@ -710,7 +710,7 @@ const emit = defineEmits(['load-required', 'load-more']);
 /**
  * A status that has not been refreshed for this long (in recording time,
  * relative to the message currently selected in the playback) is shown as
- * STALE, mirroring the behaviour of the ROS diagnostic aggregator.
+ * STALE, mirroring the behavior of the ROS diagnostic aggregator.
  */
 const STALE_THRESHOLD_NANOS = 5_000_000_000n;
 const MAX_HISTORY_PER_NODE = 50;
@@ -948,7 +948,7 @@ const overallHealth = computed(() => {
     };
 });
 
-// Active issues (WARN or ERROR), honouring the shared search / level filters
+// Active issues (WARN or ERROR), honoring the shared search / level filters
 const activeIssues = computed(() => {
     return aggregatedNodes.value
         .map((node) => ({

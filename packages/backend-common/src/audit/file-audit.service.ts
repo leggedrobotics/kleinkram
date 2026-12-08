@@ -83,7 +83,10 @@ export class FileAuditService {
         }
 
         if (file === undefined) {
-            return; // abort logging if file not found
+            this.logger.warn(
+                `Dropped audit event ${action}: file ${String(context.fileUuid)} not found`,
+            );
+            return;
         }
 
         // Construct the Event

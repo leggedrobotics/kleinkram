@@ -477,11 +477,14 @@ describe('Comprehensive API Query Parameters Tests', () => {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         expect(json4.data.length).toBe(2);
 
-        // 5. Filter by startDate / endDate
+        // 5. Filter by startDate / endDate; the fixtures are sim time and
+        // have no recording date, so the range applies to the upload time
+        const yesterday = new Date();
+        yesterday.setDate(yesterday.getDate() - 1);
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
         const response5 = await fetch(
-            `${DEFAULT_URL}/files?startDate=1969-01-01T00:00:00.000Z&endDate=${tomorrow.toISOString()}`,
+            `${DEFAULT_URL}/files?dateField=uploaded&startDate=${yesterday.toISOString()}&endDate=${tomorrow.toISOString()}`,
             {
                 method: 'GET',
                 headers: getAuthHeaders(user),

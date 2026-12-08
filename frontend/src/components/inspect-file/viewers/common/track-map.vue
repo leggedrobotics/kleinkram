@@ -216,7 +216,7 @@ const MAX_ZOOM = 19;
 const container = ref<HTMLDivElement>();
 const size = ref({ width: 800, height: properties.height });
 
-// View state: zoom level and the world pixel coordinate at the view centre
+// View state: zoom level and the world pixel coordinate at the view center
 const zoom = ref(MIN_ZOOM);
 const center = ref({ x: 0, y: 0 });
 
@@ -479,7 +479,7 @@ const formatPoint = (p: { x: number; y: number }): string =>
     `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
 
 // Runs of consecutive fixed positions (drawn as the track) and the
-// segments that bridge dropped samples (drawn grey and dashed).
+// segments that bridge dropped samples (drawn gray and dashed).
 const trackRuns = computed(() => {
     const runs: string[] = [];
     let current: string[] = [];

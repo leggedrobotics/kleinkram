@@ -1,5 +1,6 @@
 import { FileState } from '@kleinkram/shared';
 import { DeepPartial, EntityManager, IsNull, Not } from 'typeorm';
+import { recomputeRecordingRangeOfFiles } from '../../services/mission-recording-range';
 import { FileVersionEntity } from './file-version.entity';
 import { FileEntity } from './file.entity';
 
@@ -84,8 +85,20 @@ export const saveVersionContent = async (
             ...(version.recordingEndDate === undefined
                 ? {}
                 : { recordingEndDate: version.recordingEndDate }),
+            ...(version.recordingDurationSeconds === undefined
+                ? {}
+                : {
+                      recordingDurationSeconds:
+                          version.recordingDurationSeconds,
+                  }),
         },
     );
+    if (
+        version.recordingStartDate !== undefined ||
+        version.recordingEndDate !== undefined
+    ) {
+        await recomputeRecordingRangeOfFiles(manager, [file.uuid]);
+    }
 };
 
 /**

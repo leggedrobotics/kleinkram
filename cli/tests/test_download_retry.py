@@ -140,7 +140,7 @@ def test_final_error_on_the_last_attempt_keeps_its_own_message(
     assert "attempts" not in str(exc.value)
 
 
-def test_retry_after_is_honoured_and_capped(tmp_path: Path, monkeypatch, sleeps) -> None:
+def test_retry_after_is_honored_and_capped(tmp_path: Path, monkeypatch, sleeps) -> None:
     responses = iter(
         [
             httpx.Response(429, headers={"Retry-After": "30"}),

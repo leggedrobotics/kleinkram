@@ -517,7 +517,7 @@ const artifactStateText = computed(() => {
         return 'Action was unprocessable. No artifacts were generated.';
     }
 
-    // Ended before a container ran (lost access, cancelled while pending, a
+    // Ended before a container ran (lost access, canceled while pending, a
     // failed image pull): there was never anything to upload.
     const neverRan =
         isTerminalActionState(props.action.state) &&

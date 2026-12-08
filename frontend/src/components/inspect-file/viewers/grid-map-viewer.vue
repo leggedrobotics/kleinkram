@@ -243,7 +243,7 @@ watch(
 );
 
 // --- Facts ---
-const metres = (value: number | undefined, digits = 2): string =>
+const meters = (value: number | undefined, digits = 2): string =>
     value === undefined ? '–' : `${value.toFixed(digits)} m`;
 
 const orDash = (value: string | undefined): string =>
@@ -277,7 +277,7 @@ const facts = computed(() => {
         { label: 'Frame', value: orDash(current?.header?.frame_id) },
         {
             label: 'Resolution',
-            value: metres(info?.resolution, resolutionDigits(info?.resolution)),
+            value: meters(info?.resolution, resolutionDigits(info?.resolution)),
         },
         { label: 'Size', value: orDash(sizeOf(info)) },
         { label: 'Cells', value: orDash(cellsOf(current)) },
@@ -303,7 +303,7 @@ function resolutionDigits(resolution: number | undefined): number {
 }
 
 // --- Message fields ---
-// The layers' values are summarised: a 200 × 200 map is 40 000 numbers each.
+// The layers' values are summarized: a 200 × 200 map is 40 000 numbers each.
 const fieldsJson = computed(() => {
     const current = message.value;
     if (!current) return '';

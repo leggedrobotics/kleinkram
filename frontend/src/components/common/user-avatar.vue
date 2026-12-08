@@ -20,7 +20,7 @@ import { computed, ref, watch } from 'vue';
 
 /**
  * A user's profile picture (from GitHub or Google). Without one, or when it
- * cannot be loaded, it shows `icon` in a grey circle of the same size.
+ * cannot be loaded, it shows `icon` in a gray circle of the same size.
  */
 const properties = withDefaults(
     defineProps<{

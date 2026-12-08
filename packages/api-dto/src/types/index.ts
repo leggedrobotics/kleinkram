@@ -1,3 +1,4 @@
+export * from '@api-dto/access-control/access-candidate.dto';
 export * from '@api-dto/access-control/access-group-audit-log.dto';
 export * from '@api-dto/access-control/access-group-audit-logs.dto';
 export * from '@api-dto/access-control/access-group.dto';

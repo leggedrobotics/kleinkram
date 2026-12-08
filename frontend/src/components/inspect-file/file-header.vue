@@ -100,6 +100,16 @@
                                     </q-item-section>
                                     <q-item-section>Copy UUID</q-item-section>
                                 </q-item>
+                                <CancelUploadDialogOpener :file="file">
+                                    <q-item v-ripple clickable>
+                                        <q-item-section avatar>
+                                            <q-icon name="sym_o_cancel" />
+                                        </q-item-section>
+                                        <q-item-section>
+                                            Cancel upload
+                                        </q-item-section>
+                                    </q-item>
+                                </CancelUploadDialogOpener>
                                 <DeleteFileDialogOpener
                                     v-if="file"
                                     :file="file"
@@ -159,19 +169,15 @@
                     </dd>
                 </div>
                 <div class="file-header__fact">
-                    <dt>Recording</dt>
-                    <dd v-if="recordingStart">
-                        {{ formatDate(recordingStart) }}
+                    <dt>Recorded</dt>
+                    <dd>
+                        <app-timestamp
+                            :value="file.recordingStartDate"
+                            :unknown-reason="missingRecordingReason(file)"
+                        />
                         <span v-if="duration" class="file-header__secondary">
                             · {{ duration }}
                         </span>
-                    </dd>
-                    <dd v-else class="file-header__muted">
-                        Not recorded
-                        <q-tooltip>
-                            The recording start is only known once the messages
-                            of this file have been indexed.
-                        </q-tooltip>
                     </dd>
                 </div>
                 <div class="file-header__fact">
@@ -190,7 +196,7 @@
                 <div class="file-header__fact">
                     <dt>Uploaded</dt>
                     <dd>
-                        {{ formatDate(uploaded.at) }}
+                        <app-timestamp :value="uploaded.at" />
                         <span v-if="uploaded.by" class="file-header__secondary">
                             by {{ uploaded.by.name }}
                         </span>
@@ -199,12 +205,9 @@
                 <div v-if="versionCount > 1" class="file-header__fact">
                     <dt>Created</dt>
                     <dd>
-                        {{ formatDate(file.createdAt) }}
+                        <app-timestamp :value="file.createdAt" />
                         <span
-                            v-if="
-                                file.creator &&
-                                file.creator.uuid !== uploaded.by?.uuid
-                            "
+                            v-if="file.creator"
                             class="file-header__secondary"
                         >
                             by {{ file.creator.name }}
@@ -240,13 +243,16 @@
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { FileState, FileType } from '@kleinkram/shared';
+import CancelUploadDialogOpener from 'components/button-wrapper/cancel-upload-dialog-opener.vue';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import EditFileButton from 'components/buttons/edit-file-button.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
 import TitleSection from 'components/title-section.vue';
-import { formatDate, formatDuration } from 'src/services/date-formating';
+import { formatDuration } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import { categoryTagStyle, getIcon, getTooltip } from 'src/services/generic';
+import { missingRecordingReason } from 'src/services/recording-time';
 import { computed, ref } from 'vue';
 
 const properties = defineProps<{ file: FileWithTopicDto }>();
@@ -257,18 +263,6 @@ const emit = defineEmits([
     'copy-hash',
     'copy-uuid',
 ]);
-
-/**
- * `date` falls back to the upload time for files we could not read a recording
- * start from, so the header only ever shows `recordingStartDate`.
- */
-const recordingStart = computed(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    const start = properties.file?.recordingStartDate ?? undefined;
-    // a start at the Unix epoch is a placeholder, not a recording time
-    if (start === undefined || new Date(start).getTime() <= 0) return;
-    return start;
-});
 
 const duration = computed(() => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -346,7 +340,7 @@ const STATE_LABELS: Record<FileState, string> = {
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 const stateLabel = computed(() => STATE_LABELS[properties.file?.state] ?? '');
 
-/** colour family of the state pill: done, running, failed or neutral */
+/** color family of the state pill: done, running, failed or neutral */
 const stateTone = computed(() => {
     switch (properties.file.state) {
         case FileState.OK:
@@ -492,10 +486,6 @@ const handleCopyFoxglove = (): void => {
 
 .file-header__secondary {
     color: #525252; /* $text-secondary */
-}
-
-.file-header__muted {
-    color: #6f6f6f;
 }
 
 .file-header__cli {

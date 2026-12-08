@@ -39,7 +39,7 @@ export class ActionStateTransitionDto {
     @ApiProperty({
         nullable: true,
         type: () => UserDto,
-        description: 'The user who caused the change, e.g. who cancelled.',
+        description: 'The user who caused the change, e.g. who canceled.',
     })
     @IsOptional()
     @ValidateNested()

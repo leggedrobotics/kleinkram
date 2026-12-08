@@ -51,25 +51,35 @@ const parseBoolean = (name: string, value: unknown): ParsedMetadataValue => {
 const ISO_DATE =
     /^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?$/;
 
-const parseDate = (name: string, value: unknown): ParsedMetadataValue => {
+/**
+ * The calendar date of a DATE metadata value as `YYYY-MM-DD`, or undefined if
+ * it is no date. A value with a time keeps the date as written: the time and
+ * the zone are what older clients added to a date, not part of it.
+ */
+export const toCalendarDate = (value: unknown): string | undefined => {
     const text = typeof value === 'string' ? value.trim() : '';
     // rules out formats `new Date` would also read, like `05/13/2024`
     const match = ISO_DATE.exec(text);
-    if (!match) return fail(name, 'a date like 2024-05-13');
+    if (!match) return undefined;
 
-    // `new Date` rolls `2024-02-30` over into March: the calendar date must
+    // `Date.UTC` rolls `2024-02-30` over into March: the calendar date must
     // come back unchanged
     const [year, month, day] = [match[1], match[2], match[3]].map(Number);
     const calendar = new Date(Date.UTC(year, month - 1, day));
-    const date = new Date(text);
     if (
-        Number.isNaN(date.getTime()) ||
+        Number.isNaN(new Date(text).getTime()) ||
         calendar.getUTCFullYear() !== year ||
         calendar.getUTCMonth() !== month - 1 ||
         calendar.getUTCDate() !== day
     ) {
-        return fail(name, 'a date like 2024-05-13');
+        return undefined;
     }
+    return `${match[1]}-${match[2]}-${match[3]}`;
+};
+
+const parseDate = (name: string, value: unknown): ParsedMetadataValue => {
+    const date = toCalendarDate(value);
+    if (date === undefined) return fail(name, 'a date like 2024-05-13');
     // eslint-disable-next-line @typescript-eslint/naming-convention
     return { ok: true, columns: { value_date: date } };
 };

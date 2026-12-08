@@ -1,7 +1,21 @@
 <template>
     <div class="column q-gutter-y-xs">
         <label class="text-weight-bold">Date Range</label>
-        <div class="row q-gutter-x-sm">
+        <div class="row items-center q-gutter-sm">
+            <q-btn-toggle
+                v-model="dateField"
+                :options="dateFieldOptions"
+                unelevated
+                dense
+                no-caps
+                size="sm"
+                padding="2px 8px"
+                class="date-field-toggle"
+                toggle-color="white"
+                toggle-text-color="grey-10"
+                color="grey-2"
+                text-color="grey-8"
+            />
             <SelectionButtonGroup
                 :options="options"
                 :model-value="dateShortcutState"
@@ -93,10 +107,11 @@
 </template>
 
 <script setup lang="ts">
+import { DateField } from '@kleinkram/shared';
 import SelectionButtonGroup from 'components/common/selection-button-group.vue';
 import { DEFAULT_STATE, FilterState } from 'src/composables/use-file-filter';
 import { FileSearchContextData } from 'src/composables/use-file-search';
-import { formatDate } from 'src/services/date-formating';
+import { formatDay } from 'src/services/date-formating';
 import { computed, PropType, ref, toRef } from 'vue';
 
 const props = defineProps({
@@ -112,8 +127,14 @@ const props = defineProps({
 
 const startDatesReference = toRef(props.state, 'startDates');
 const endDatesReference = toRef(props.state, 'endDates');
+const dateField = toRef(props.state, 'dateField');
 
 const dateMaskDateOnly = 'DD.MM.YYYY';
+
+const dateFieldOptions = [
+    { label: 'Recorded', value: DateField.RECORDED },
+    { label: 'Uploaded', value: DateField.UPLOADED },
+];
 
 const options = [
     {
@@ -123,17 +144,17 @@ const options = [
     },
     { label: 'Today', value: 'today' },
     {
-        label: 'Last 7 Days',
+        label: 'Last 7 days',
         value: '7days',
     },
     {
-        label: 'Last Month',
+        label: 'Last month',
         value: 'lastmonth',
     },
     {
         label: 'YTD',
         value: 'ytd',
-        tooltip: 'Year To Date',
+        tooltip: 'Year to date',
     },
     {
         label: 'Custom',
@@ -142,62 +163,15 @@ const options = [
     },
 ];
 
-const dateShortcutState = computed(() => {
-    const startDates = startDatesReference.value;
-    const endDates = endDatesReference.value;
-    if (!startDates && !endDates) return 'all';
+type Shortcut = 'today' | '7days' | 'lastmonth' | 'ytd';
 
-    const getFormatted = (d: Date) => formatDate(d);
-    const today = new Date();
-    const todayEnd = new Date(today);
-    todayEnd.setHours(23, 59, 59, 999);
-    const todayEndString = getFormatted(todayEnd);
-    const todayStart = new Date(today);
-    todayStart.setHours(0, 0, 0, 0);
-    const todayStartString = getFormatted(todayStart);
-    const epoch = new Date(0);
-    const epochString = getFormatted(epoch);
-
-    if (startDates === epochString && endDates === todayEndString) return 'all';
-    if (startDates === todayStartString && endDates === todayEndString)
-        return 'today';
-
-    const last7 = new Date(today);
-    last7.setDate(today.getDate() - 7);
-    last7.setHours(0, 0, 0, 0);
-    if (startDates === getFormatted(last7) && endDates === todayEndString)
-        return '7days';
-
-    const lastMonth = new Date(today);
-    lastMonth.setMonth(today.getMonth() - 1);
-    lastMonth.setHours(0, 0, 0, 0);
-    if (startDates === getFormatted(lastMonth) && endDates === todayEndString)
-        return 'lastmonth';
-
-    const startOfYear = new Date(today.getFullYear(), 0, 1);
-    startOfYear.setHours(0, 0, 0, 0);
-    if (startDates === getFormatted(startOfYear) && endDates === todayEndString)
-        return 'ytd';
-
-    return 'custom';
-});
-
-const showDateInputs = ref(false);
-
-function applyShortcut(type: 'today' | '7days' | 'lastmonth' | 'ytd' | 'all') {
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
+/** The first day of a shortcut range; every shortcut ends today */
+function shortcutStart(type: Shortcut): Date {
     const start = new Date();
-    start.setHours(0, 0, 0, 0);
-
-    if (type === 'all') {
-        const defaultState = DEFAULT_STATE();
-        startDatesReference.value = defaultState.startDates;
-        endDatesReference.value = defaultState.endDates;
-        return;
-    }
-
     switch (type) {
+        case 'today': {
+            break;
+        }
         case '7days': {
             start.setDate(start.getDate() - 7);
             break;
@@ -211,9 +185,36 @@ function applyShortcut(type: 'today' | '7days' | 'lastmonth' | 'ytd' | 'all') {
             break;
         }
     }
+    return start;
+}
 
-    startDatesReference.value = formatDate(start);
-    endDatesReference.value = formatDate(end);
+/** The day part, as older links also carry a time */
+const dayOf = (value: string): string => value.split(' ')[0] ?? '';
+
+const dateShortcutState = computed(() => {
+    const startDay = dayOf(startDatesReference.value);
+    const endDay = dayOf(endDatesReference.value);
+    if (!startDay && !endDay) return 'all';
+    if (endDay !== formatDay(new Date())) return 'custom';
+
+    const shortcuts: Shortcut[] = ['today', '7days', 'lastmonth', 'ytd'];
+    return (
+        shortcuts.find((type) => formatDay(shortcutStart(type)) === startDay) ??
+        'custom'
+    );
+});
+
+const showDateInputs = ref(false);
+
+function applyShortcut(type: Shortcut | 'all') {
+    if (type === 'all') {
+        const defaultState = DEFAULT_STATE();
+        startDatesReference.value = defaultState.startDates;
+        endDatesReference.value = defaultState.endDates;
+        return;
+    }
+    startDatesReference.value = formatDay(shortcutStart(type));
+    endDatesReference.value = formatDay(new Date());
 }
 
 function onDateSelectionUpdate(
@@ -224,21 +225,23 @@ function onDateSelectionUpdate(
     if (value === 'custom') {
         showDateInputs.value = !showDateInputs.value;
     } else {
-        applyShortcut(value as 'today' | '7days' | 'lastmonth' | 'ytd' | 'all');
+        applyShortcut(value as Shortcut | 'all');
         showDateInputs.value = false;
     }
 }
 
+// The fields hold whole local days; the query turns them into the first and
+// the last millisecond of those days.
 const startDateProxy = computed({
-    get: () => startDatesReference.value.split(' ')[0] ?? '',
+    get: () => dayOf(startDatesReference.value),
     set: (v) => {
-        if (v) startDatesReference.value = `${v} 00:00`;
+        if (v) startDatesReference.value = v;
     },
 });
 const endDateProxy = computed({
-    get: () => endDatesReference.value.split(' ')[0] ?? '',
+    get: () => dayOf(endDatesReference.value),
     set: (v) => {
-        if (v) endDatesReference.value = `${v} 23:59`;
+        if (v) endDatesReference.value = v;
     },
 });
 
@@ -256,6 +259,10 @@ function updateEndDateProxy(v: unknown) {
 </script>
 
 <style scoped>
+.date-field-toggle {
+    border: 1px solid #e0e0e0;
+}
+
 /*
  * Two 150px-wide date fields next to each other are unusable on a phone,
  * so they are stacked. The gutter's negative margin is reset as well.

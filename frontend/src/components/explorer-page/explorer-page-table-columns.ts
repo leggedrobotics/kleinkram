@@ -5,7 +5,13 @@ import type {
 } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { DataType, safeLinkUrl } from '@kleinkram/shared';
-import { formatDate } from 'src/services/date-formating';
+import {
+    formatCalendarDate,
+    formatDate,
+    formatRecordedRange,
+    toCalendarDate,
+    toValidDate,
+} from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 
 import type { ProjectWithAccessRightsDto } from '@kleinkram/api-dto/types/project/project-access.dto';
@@ -24,7 +30,11 @@ export interface ProjectColumnType extends ConfigurableColumn {
         | ((row: FlatMissionDto) => any)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         | ((row: FileWithTopicDto) => any);
-    format?: ((value: string) => string) | ((value: number) => string);
+    format?:
+        | ((value: string) => string)
+        | ((value: number) => string)
+        | ((value: Date | string | null) => string)
+        | ((row: FlatMissionDto) => string);
     /** Set on the per-metadata-type columns of the missions table. */
     metadataType?: MetadataTypeDto;
     sortable?: boolean;
@@ -34,6 +44,30 @@ export interface ProjectColumnType extends ConfigurableColumn {
         a: FileWithTopicDto,
         b: FileWithTopicDto,
     ) => number;
+}
+
+const formatOptionalDate = (value: Date | string | null): string => {
+    const date = toValidDate(value);
+    return date ? formatDate(date) : '';
+};
+
+const METADATA_COLUMN_PREFIX = 'metadata:';
+
+/**
+ * The sort key `GET /missions` takes for a column of the missions table.
+ * Metadata columns are keyed by type name, the API sorts by the uuid of the
+ * project's type of that name.
+ */
+export function missionSortKey(
+    column: string,
+    projectMetadataTypes: MetadataTypeDto[],
+): string {
+    if (!column.startsWith(METADATA_COLUMN_PREFIX)) return column;
+    const name = column.slice(METADATA_COLUMN_PREFIX.length);
+    const type = projectMetadataTypes.find(
+        (candidate) => candidate.name === name,
+    );
+    return type ? `${METADATA_COLUMN_PREFIX}${type.uuid}` : 'name';
 }
 
 export const explorerPageTableColumns: ProjectColumnType[] = [
@@ -169,6 +203,21 @@ export const missionColumns: ProjectColumnType[] = [
         sortable: true,
     },
     {
+        name: 'recordingStartDate',
+        classes: 'kk-nowrap',
+        required: true,
+        label: 'Recorded',
+        align: 'left',
+        field: (row: FlatMissionDto) => row,
+        format: (row: FlatMissionDto) => {
+            const start = toValidDate(row.recordingStartDate);
+            return start
+                ? formatRecordedRange(start, toValidDate(row.recordingEndDate))
+                : '';
+        },
+        sortable: true,
+    },
+    {
         name: 'filesCount',
         required: true,
         label: '# Files',
@@ -193,7 +242,7 @@ export const missionColumns: ProjectColumnType[] = [
         name: 'createdAt',
         classes: 'kk-nowrap',
         required: true,
-        label: 'Creation Date',
+        label: 'Created',
         align: 'left',
         field: (row: FlatMissionDto) => row.createdAt,
         format: (value: string) => formatDate(new Date(value)),
@@ -238,8 +287,8 @@ function formatMetadataValue(
     if (value === null || value === undefined || value === '') return '';
     switch (datatype) {
         case DataType.DATE: {
-            const date = new Date(value as string);
-            return Number.isNaN(date.getTime()) ? '' : formatDate(date);
+            const calendarDate = toCalendarDate(value);
+            return calendarDate ? formatCalendarDate(calendarDate) : '';
         }
         case DataType.BOOLEAN: {
             return value ? 'Yes' : 'No';
@@ -255,6 +304,19 @@ const findMetadata = (
     name: string,
 ): MetadataDto | undefined =>
     row.metadata.find((candidate) => candidate.type.name === name);
+
+/**
+ * The calendar day of a mission's metadata value if it is a DATE, decided per
+ * value like `metadataHref`.
+ */
+export function metadataCalendarDate(
+    row: FlatMissionDto,
+    name: string,
+): string | undefined {
+    const metadata = findMetadata(row, name);
+    if (metadata?.type.datatype !== DataType.DATE) return undefined;
+    return toCalendarDate(metadata.value);
+}
 
 /**
  * The URL to link a mission's metadata value to, if it is a LINK and safe to
@@ -276,20 +338,21 @@ export function metadataHref(
  *
  * Keyed by the type's name rather than its uuid: several types can share a
  * name, and a column like "location" should mean the same thing in every
- * project. Not sortable, as missions are paged on the server, which cannot
- * order by metadata values yet.
+ * project. Sorted on the server, by the type of that name in the project
+ * (see `missionSortKey`).
  */
 export function missionMetadataColumn(
     metadataType: MetadataTypeDto,
 ): ProjectColumnType {
     const isNumber = metadataType.datatype === DataType.NUMBER;
     return {
-        name: `metadata:${metadataType.name}`,
+        name: `${METADATA_COLUMN_PREFIX}${metadataType.name}`,
         label: metadataType.name,
         align: isNumber ? 'right' : 'left',
         ...(isNumber ? { classes: 'kk-num', headerClasses: 'kk-num' } : {}),
         group: 'Metadata',
         defaultHidden: true,
+        sortable: true,
         metadataType,
         field: (row: FlatMissionDto) => {
             const metadata = findMetadata(row, metadataType.name);
@@ -326,13 +389,23 @@ export const fileColumns: ProjectColumnType[] = [
         align: 'right',
     },
     {
-        name: 'createdAt',
+        name: 'recordingStartDate',
         classes: 'kk-nowrap',
         required: true,
-        label: 'Created',
+        label: 'Recorded',
         align: 'left',
-        field: (row: FileWithTopicDto) => row.date,
-        format: (value: string) => formatDate(new Date(value)),
+        field: (row: FileWithTopicDto) => row.recordingStartDate,
+        format: formatOptionalDate,
+        sortable: true,
+    },
+    {
+        name: 'uploadedAt',
+        classes: 'kk-nowrap',
+        required: true,
+        label: 'Uploaded',
+        align: 'left',
+        field: (row: FileWithTopicDto) => row.uploadedAt,
+        format: formatOptionalDate,
         sortable: true,
     },
     {

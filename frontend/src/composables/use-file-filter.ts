@@ -1,15 +1,19 @@
-import { FileType, HealthStatus } from '@kleinkram/shared';
+import { DateField, FileType, HealthStatus } from '@kleinkram/shared';
 import { useQuery } from '@tanstack/vue-query';
 import { useHandler } from 'src/hooks/query-hooks';
-import { formatDate, parseDate } from 'src/services/date-formating';
+import { parseFilterDay } from 'src/services/date-formating';
 import { allTopicsNames, allTopicTypes } from 'src/services/queries/topic';
 import { FileTypeOption } from 'src/types/file-type-option';
 import { computed, reactive, ref, watch } from 'vue';
 
 export interface FilterState {
     filter: string;
+    /** Local day `dd.mm.yyyy` the date range starts on, empty for none */
     startDates: string;
+    /** Local day the date range ends on, empty for none */
     endDates: string;
+    /** The time the date range applies to */
+    dateField: DateField;
     selectedTopics: string[];
     selectedDatatypes: string[];
     matchAllTopics: boolean;
@@ -19,10 +23,6 @@ export interface FilterState {
 }
 
 export const DEFAULT_STATE = (): FilterState => {
-    const start = new Date(0);
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
-
     const allFileTypes = Object.values(FileType)
         .filter((t) => t !== FileType.ALL)
         .map((name) => ({
@@ -32,8 +32,10 @@ export const DEFAULT_STATE = (): FilterState => {
 
     return {
         filter: '',
-        startDates: formatDate(start),
-        endDates: formatDate(end),
+        // no bounds: a range would leave out files without a recording time
+        startDates: '',
+        endDates: '',
+        dateField: DateField.RECORDED,
         selectedTopics: [],
         selectedDatatypes: [],
         matchAllTopics: false,
@@ -57,6 +59,9 @@ export function useFileFilter() {
     }
     if (handler.value.searchParams.endDate) {
         defaultState.endDates = handler.value.searchParams.endDate;
+    }
+    if (handler.value.searchParams.dateField === DateField.UPLOADED) {
+        defaultState.dateField = DateField.UPLOADED;
     }
 
     // Sync FileTypes
@@ -83,8 +88,8 @@ export function useFileFilter() {
     });
 
     // -- Computed --
-    const startDate = computed(() => parseDate(state.startDates));
-    const endDate = computed(() => parseDate(state.endDates));
+    const startDate = computed(() => parseFilterDay(state.startDates));
+    const endDate = computed(() => parseFilterDay(state.endDates, true));
 
     const selectedFileTypesFilter = computed<FileType[]>(() => {
         const list = state.fileTypeFilter ?? [];
@@ -141,67 +146,6 @@ export function useFileFilter() {
         state.matchAllTopics = false;
     }
 
-    function applyDateShortcut(
-        type: 'today' | '7days' | 'lastmonth' | 'ytd' | 'all',
-    ): void {
-        if (type === 'all') {
-            resetStartDate();
-            resetEndDate();
-            // Clear from Search params
-            const newParameters = { ...handler.value.searchParams };
-            delete newParameters.startDate;
-            delete newParameters.endDate;
-
-            handler.value.setSearch({
-                ...newParameters,
-                startDate: undefined as unknown as string,
-                endDate: undefined as unknown as string,
-            });
-            return;
-        }
-
-        const end = new Date();
-        // End of day today
-        end.setHours(23, 59, 59, 999);
-
-        const start = new Date();
-        start.setHours(0, 0, 0, 0);
-
-        switch (type) {
-            case 'today': {
-                // start is already beginning of today
-                break;
-            }
-            case '7days': {
-                start.setDate(start.getDate() - 7);
-                break;
-            }
-            case 'lastmonth': {
-                // 1 month ago
-                start.setMonth(start.getMonth() - 1);
-                break;
-            }
-            case 'ytd': {
-                // Jan 1st
-                start.setMonth(0, 1);
-                break;
-            }
-            // No default
-        }
-
-        const s = formatDate(start);
-        const dateEnd = formatDate(end);
-        state.startDates = s;
-        state.endDates = dateEnd;
-
-        // Immediately apply to handler (Search)
-        handler.value.setSearch({
-            ...handler.value.searchParams,
-            startDate: s,
-            endDate: dateEnd,
-        });
-    }
-
     // -- Debounce Logic --
     const debouncedFilter = ref(state.filter);
     let timeout: ReturnType<typeof setTimeout>;
@@ -230,6 +174,5 @@ export function useFileFilter() {
         resetFilter,
         useAndTopicFilter,
         useOrTopicFilter,
-        applyDateShortcut,
     };
 }

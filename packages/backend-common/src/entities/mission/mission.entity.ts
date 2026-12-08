@@ -16,6 +16,14 @@ import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
 // Missions of a project. Named like TypeORM's generated name, which the index
 // had before migration 1767946605375 dropped it.
 @Index('IDX_6d71c0142267fbeaba6cae0e5d', ['project'])
+// Missions of a project by recording time, for sorting and filtering by it.
+@Index(
+    'IDX_mission_project_recording_start',
+    ['project', 'recordingStartDate'],
+    {
+        where: '"deletedAt" IS NULL',
+    },
+)
 @Entity({ name: 'mission' })
 export class MissionEntity extends BaseEntity {
     @Column()
@@ -65,6 +73,19 @@ export class MissionEntity extends BaseEntity {
         (metadata: MetadataEntity) => metadata.mission,
     )
     metadata?: MetadataEntity[];
+
+    /**
+     * First message timestamp over the current versions of the files of the
+     * mission, null when none of them has one. Derived data, written only by
+     * `recomputeMissionRecordingRange`, so that the mission list can sort and
+     * filter by it without reading every file.
+     */
+    @Column({ type: 'timestamptz', nullable: true })
+    recordingStartDate?: Date | null;
+
+    /** Last message timestamp, see {@link recordingStartDate}. */
+    @Column({ type: 'timestamptz', nullable: true })
+    recordingEndDate?: Date | null;
 
     fileCount?: number;
     size?: number;

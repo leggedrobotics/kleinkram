@@ -340,11 +340,11 @@ export class ActionManagerService implements OnModuleInit {
             throw error;
         }
 
-        if (this.cancellationService.isCancelled(action.uuid)) {
-            logger.info(`Action ${action.uuid} was cancelled before starting`);
+        if (this.cancellationService.isCanceled(action.uuid)) {
+            logger.info(`Action ${action.uuid} was canceled before starting`);
             await transitionAction(this.actionRepository.manager, action.uuid, {
-                state: ActionState.CANCELLED,
-                cause: { code: ActionStateCause.CANCELLED_BY_USER },
+                state: ActionState.CANCELED,
+                cause: { code: ActionStateCause.CANCELED_BY_USER },
             });
             this.cancellationService.cleanup(action.uuid);
             return true;
@@ -369,7 +369,7 @@ export class ActionManagerService implements OnModuleInit {
         }
 
         const apikey = await this.createLiveKey(action);
-        // the container once it exists, so a failed or cancelled run can
+        // the container once it exists, so a failed or canceled run can
         // still stop it and record its exit (see `recordContainerExit`)
         let startedContainer: Dockerode.Container | undefined;
         try {
@@ -403,9 +403,9 @@ export class ActionManagerService implements OnModuleInit {
             startedContainer = container;
             this.cancellationService.registerContainer(action.uuid, container);
 
-            if (this.cancellationService.isCancelled(action.uuid)) {
+            if (this.cancellationService.isCanceled(action.uuid)) {
                 logger.info(
-                    `Action ${action.uuid} was cancelled during container start. Killing container...`,
+                    `Action ${action.uuid} was canceled during container start. Killing container...`,
                 );
                 try {
                     await container.kill();
@@ -528,7 +528,7 @@ export class ActionManagerService implements OnModuleInit {
                 },
             });
 
-            if (!this.cancellationService.isCancelled(action.uuid)) {
+            if (!this.cancellationService.isCanceled(action.uuid)) {
                 // Conditional, because the janitor may have already failed this
                 // action - it is what killed the container we just stopped
                 // waiting on. Writing STOPPING unconditionally would erase that
@@ -590,9 +590,9 @@ export class ActionManagerService implements OnModuleInit {
                 throw new Error('Template is undefined');
             }
 
-            if (this.cancellationService.isCancelled(action.uuid)) {
+            if (this.cancellationService.isCanceled(action.uuid)) {
                 logger.info(
-                    `Action ${action.uuid} was cancelled, skipping artifact upload and cleaning volume`,
+                    `Action ${action.uuid} was canceled, skipping artifact upload and cleaning volume`,
                 );
                 await this.dockerDaemon
                     .removeArtifactVolume(this.currentInstanceId, action.uuid)
@@ -638,13 +638,13 @@ export class ActionManagerService implements OnModuleInit {
                 await this.recordContainerExit(action.uuid, startedContainer);
             }
 
-            if (this.cancellationService.isCancelled(action.uuid)) {
+            if (this.cancellationService.isCanceled(action.uuid)) {
                 await transitionAction(
                     this.actionRepository.manager,
                     action.uuid,
                     {
-                        state: ActionState.CANCELLED,
-                        cause: { code: ActionStateCause.CANCELLED_BY_USER },
+                        state: ActionState.CANCELED,
+                        cause: { code: ActionStateCause.CANCELED_BY_USER },
                     },
                 );
                 this.cancellationService.cleanup(action.uuid);
@@ -673,7 +673,7 @@ export class ActionManagerService implements OnModuleInit {
     }
 
     /**
-     * Stops the container of a run that failed or was cancelled and records
+     * Stops the container of a run that failed or was canceled and records
      * its exit, as the normal path does after `container.wait()`. Deleting a
      * mission waits for `actionContainerExitedAt` of every started container
      * (a cancellation is written before the container is stopped), so it
@@ -794,13 +794,13 @@ export class ActionManagerService implements OnModuleInit {
         const containerDetailsAfter = await container.inspect();
         const exitCode = containerDetailsAfter.State.ExitCode;
 
-        const outcome: ActionOutcome = this.cancellationService.isCancelled(
+        const outcome: ActionOutcome = this.cancellationService.isCanceled(
             action.uuid,
         )
             ? {
-                  state: ActionState.CANCELLED,
+                  state: ActionState.CANCELED,
                   severity: ActionSeverity.OK,
-                  cause: { code: ActionStateCause.CANCELLED_BY_USER },
+                  cause: { code: ActionStateCause.CANCELED_BY_USER },
               }
             : resolveActionOutcome({
                   exitCode,

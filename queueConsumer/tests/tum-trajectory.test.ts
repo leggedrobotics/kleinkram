@@ -140,6 +140,14 @@ describe('TUM recording window', () => {
         ).toEqual({});
     });
 
+    test('if the timestamps are relative, should keep the length without dates', () => {
+        const text = straightLine(201, 3);
+        const times = tumRecordingTimes(text, text, true);
+        expect(times.startDate).toBeUndefined();
+        expect(times.endDate).toBeUndefined();
+        expect(times.durationSeconds).toBeCloseTo(2, 6);
+    });
+
     test('should read both ends of a file larger than the probe', async () => {
         const text = `# header\n${straightLine(4000)}\n# trailing comment\n`;
         expect(text.length).toBeGreaterThan(TUM_PROBE_BYTES * 2);

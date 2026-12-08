@@ -51,7 +51,7 @@
                         flat
                         dense
                         no-caps
-                        label="Show all access"
+                        :label="accessListLabel"
                         class="text-link-primary q-px-xs my-access__link"
                         @click="showAllAccess"
                     />
@@ -70,7 +70,11 @@ import {
 } from 'components/my-access/my-access-labels';
 import { useQuasar } from 'quasar';
 import ModifyAccessRightsDialog from 'src/dialogs/modify-access-rights-dialog.vue';
-import { useMyAccess } from 'src/hooks/query-hooks';
+import {
+    canDeleteProject,
+    useMyAccess,
+    usePermissionsQuery,
+} from 'src/hooks/query-hooks';
 import { computed, toRef } from 'vue';
 
 const props = defineProps<{
@@ -107,6 +111,15 @@ const canReadProjectAccess = computed(
         access.value?.isAdmin === true ||
         access.value?.sources.some((source) => source.scope === 'project') ===
             true,
+);
+
+const { data: permissions } = usePermissionsQuery();
+
+/** Named like the project menu entry for those who can change the list */
+const accessListLabel = computed(() =>
+    canDeleteProject(props.projectUuid, permissions.value)
+        ? 'Manage access'
+        : 'Show all access',
 );
 
 const showAllAccess = (): void => {

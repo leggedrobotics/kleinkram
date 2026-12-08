@@ -5,7 +5,7 @@
  * literals `true`, `false` and `null` as well as anything that parses as a
  * numeric literal are injected untouched, everything else as a string. v2 (via
  * Vite's own `envPrefix` handling) always injected strings, hence the helpers
- * below normalise to a string first.
+ * below normalize to a string first.
  */
 type RawEnvironmentValue = string | number | boolean | null | undefined;
 

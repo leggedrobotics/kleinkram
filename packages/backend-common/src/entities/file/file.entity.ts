@@ -305,6 +305,14 @@ export class FileEntity extends BaseEntity {
         this.ensureActiveVersion().recordingEndDate = value;
     }
 
+    get recordingDurationSeconds(): number | null | undefined {
+        return this.currentVersion.recordingDurationSeconds;
+    }
+
+    set recordingDurationSeconds(value: number | null | undefined) {
+        this.ensureActiveVersion().recordingDurationSeconds = value;
+    }
+
     get recordingTimesCheckedAt(): Date | null | undefined {
         return this.currentVersion.recordingTimesCheckedAt;
     }

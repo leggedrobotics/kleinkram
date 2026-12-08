@@ -19,7 +19,7 @@ distributor:
                 http:
                     endpoint: '0.0.0.0:4318' # Listen to OTLP HTTP on port 4318, on all interfaces.
                 grpc:
-                    endpoint: '0.0.0.0:4317' # This example repository only utilises the OTLP gRPC receiver on port 4317, on all interfaces.
+                    endpoint: '0.0.0.0:4317' # This example repository only utilizes the OTLP gRPC receiver on port 4317, on all interfaces.
 
 # Configuration block to determine where to store TSDB blocks.
 storage:
