@@ -19,7 +19,7 @@ access group with its rights, `public project` for public access, and an end dat
 access ends.
 
 **Show all access** lists every user and group with access to the project. Your own entry comes first, marked _(you)_,
-followed by the groups you belong to, marked _includes you_. With
+followed by the groups you belong to, marked _including you_. With
 <Delete/> the link reads **Manage access** and opens the same list as **Manage Access** in the project's menu, where you
 can change it; everyone else sees it read-only. The same information is available from the
 API at `GET /projects/{uuid}/my-access` and `GET /missions/{uuid}/my-access`.

@@ -183,7 +183,7 @@ const properties = defineProps<{
     readonly?: boolean;
     /**
      * The current user's own entry, marked "(you)", and the groups they belong
-     * to, marked "includes you"; both are listed first
+     * to, marked "including you"; both are listed first
      */
     ownGroupUuids?: string[];
 }>();
@@ -258,11 +258,16 @@ const pickEnd = (group: AccessRightRow): void => {
     });
 };
 
-/** "USER" for a user's own group, "GROUP · 12 · INCLUDES YOU" for groups */
+/** "User" for a user's own group, "12 members, including you" for groups */
+const memberLine = (group: AccessRightRow): string => {
+    const count = group.memberCount;
+    const members = `${String(count)} ${count === 1 ? 'member' : 'members'}`;
+    return isOwn(group) ? `${members}, including you` : members;
+};
+
 const typeLine = (group: AccessRightRow): string => {
     if (isUser(group)) return 'User';
-    const members = `Group · ${String(group.memberCount)}`;
-    return isOwn(group) ? `${members} · includes you` : members;
+    return memberLine(group);
 };
 
 /**
@@ -355,14 +360,11 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
     color: #525252;
 }
 
-
 /* $text-secondary */
 .row-grid__type {
     color: #525252;
-    font-family: monospace;
-    font-size: 11px;
+    font-size: 12px;
     line-height: 16px;
-    text-transform: uppercase;
 }
 
 .row-grid__setting {
