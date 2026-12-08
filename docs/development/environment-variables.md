@@ -81,6 +81,7 @@ The `seaweedfs-vacuum` service in `self-hosting/docker-compose.yml` (see
 | :----------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------- |
 | `SEAWEEDFS_VACUUM_SCHEDULE`          | Optional. Cron schedule of the nightly compaction.                                                                                                          | `0 3 * * *`        |
 | `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` | Optional. Share of deleted data above which the nightly run compacts a volume.                                                                              | `0.15`             |
+| `SEAWEEDFS_VACUUM_MAX_ATTEMPTS`      | Optional. Maximum `volume.vacuum` sweeps per nightly run when writable volumes remain above the threshold after an early stop.                              | `5`                |
 | `SEAWEEDFS_VACUUM_TZ`                | Optional. Time zone of the schedule, as a POSIX TZ rule (the image has no time zone database), e.g. `CET-1CEST,M3.5.0,M10.5.0/3` for Central European time. | `UTC`              |
 | `LOKI_URL`                           | Optional. Loki to push each run's result line to (`job="seaweedfs-vacuum"`); empty turns the push off.                                                      | `http://loki:3100` |
 
