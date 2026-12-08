@@ -98,7 +98,7 @@ export function getSimpleFileStateName(state: QueueState) {
             return 'Canceled';
         }
         case QueueState.AWAITING_PROCESSING: {
-            return 'Awaiting Processing';
+            return 'Awaiting processing';
         }
         case QueueState.CONVERTING_AND_EXTRACTING_TOPICS:
         case QueueState.UPLOADING:
@@ -107,7 +107,7 @@ export function getSimpleFileStateName(state: QueueState) {
             return 'Processing';
         }
         case QueueState.AWAITING_UPLOAD: {
-            return 'Awaiting Upload';
+            return 'Awaiting upload';
         }
         case QueueState.CORRUPTED: {
             return 'Corrupted';

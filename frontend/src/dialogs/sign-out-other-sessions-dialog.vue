@@ -5,7 +5,7 @@
         :busy="running"
         size="sm"
     >
-        <template #title>Sign Out All Other Sessions</template>
+        <template #title>Sign out all other sessions</template>
         <template #content>
             <p class="q-ma-none">
                 This ends
@@ -18,11 +18,9 @@
             </p>
         </template>
         <template #actions>
-            <q-btn
-                label="Sign Out"
-                flat
-                no-caps
-                class="bg-button-danger"
+            <dialog-action
+                label="Sign out"
+                danger
                 :loading="running"
                 @click="confirm"
             />
@@ -31,6 +29,7 @@
 </template>
 
 <script setup lang="ts">
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';

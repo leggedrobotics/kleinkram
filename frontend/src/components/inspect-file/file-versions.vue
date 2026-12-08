@@ -130,43 +130,35 @@
                                 icon="sym_o_more_vert"
                                 :aria-label="`More for version ${version.versionNumber}`"
                             >
-                                <q-menu
-                                    auto-close
-                                    anchor="bottom right"
-                                    self="top right"
-                                >
-                                    <q-list style="min-width: 160px">
-                                        <q-item
-                                            clickable
-                                            @click="
-                                                () => void toggleKeep(version)
-                                            "
-                                        >
-                                            <q-item-section>
-                                                {{
-                                                    version.keepForever
-                                                        ? "Don't keep forever"
-                                                        : 'Keep forever'
-                                                }}
-                                            </q-item-section>
-                                        </q-item>
-                                        <q-item
-                                            v-if="
-                                                canDelete && !isCurrent(version)
-                                            "
-                                            clickable
+                                <action-menu>
+                                    <menu-item
+                                        :icon="
+                                            version.keepForever
+                                                ? 'sym_o_keep_off'
+                                                : 'sym_o_keep'
+                                        "
+                                        :label="
+                                            version.keepForever
+                                                ? `Don't keep forever`
+                                                : 'Keep forever'
+                                        "
+                                        @click="() => void toggleKeep(version)"
+                                    />
+                                    <template
+                                        v-if="canDelete && !isCurrent(version)"
+                                    >
+                                        <q-separator />
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
                                             :disable="version.keepForever"
-                                            class="text-negative"
                                             @click="
                                                 () => openDeleteDialog(version)
                                             "
-                                        >
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
-                                    </q-list>
-                                </q-menu>
+                                        />
+                                    </template>
+                                </action-menu>
                             </q-btn>
                         </div>
                     </div>
@@ -189,7 +181,9 @@ import {
     VERSION_RETENTION_DAYS,
 } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
-import { Notify, useQuasar } from 'quasar';
+import ActionMenu from 'components/common/action-menu.vue';
+import MenuItem from 'components/common/menu-item.vue';
+import { useQuasar } from 'quasar';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import {
     canModifyFiles,
@@ -210,6 +204,7 @@ import {
     keepFileVersion,
     restoreFileVersion,
 } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { computed } from 'vue';
 
 const properties = defineProps<{ file: FileWithTopicDto }>();
@@ -331,11 +326,7 @@ const toggleKeep = async (version: FileVersionDto): Promise<void> => {
             !version.keepForever,
         );
     } catch (error) {
-        Notify.create({
-            message: getErrorMessage(error),
-            color: 'negative',
-            icon: 'sym_o_warning',
-        });
+        notify.error(getErrorMessage(error));
     }
     await refresh();
 };
@@ -354,11 +345,9 @@ const download = async (version: FileVersionDto): Promise<void> => {
         );
     } catch (error) {
         console.error(error);
-        Notify.create({
-            message: `Failed to download version ${version.versionNumber.toString()}`,
-            color: 'negative',
-            icon: 'sym_o_warning',
-        });
+        notify.error(
+            `Failed to download version ${version.versionNumber.toString()}`,
+        );
     }
 };
 </script>

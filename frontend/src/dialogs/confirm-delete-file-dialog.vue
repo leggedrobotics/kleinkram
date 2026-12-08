@@ -7,7 +7,7 @@
         :submit-disabled="!confirmed || running"
         @submit="confirm"
     >
-        <template #title>Delete File</template>
+        <template #title>Delete file</template>
         <template #content>
             <p v-if="versionSizes.length > 1" class="q-mt-none q-mb-sm">
                 Deletes all {{ versionSizes.length }} versions ({{
@@ -30,12 +30,10 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :disable="!confirmed"
-                    label="Delete File"
-                    class="bg-button-danger"
+                    label="Delete file"
+                    danger
                     :loading="running"
                     @click="confirm"
                 />
@@ -47,6 +45,7 @@
     </base-dialog>
 </template>
 <script setup lang="ts">
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';

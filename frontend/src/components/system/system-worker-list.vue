@@ -2,7 +2,7 @@
     <div class="system-card" style="background-color: white">
         <!-- Top row with Device Availability -->
         <q-card class="full-width q-pa-md" flat>
-            <span style="font-size: larger">Device Availability</span>
+            <span style="font-size: larger">Device availability</span>
         </q-card>
 
         <q-separator />
@@ -10,12 +10,12 @@
         <!-- Flexbox row with two columns (online and offline) -->
         <div class="row-container q-mt-xs">
             <q-card flat class="flex-card q-my-lg">
-                <div class="q-pa-md">{{ online.length }} Online</div>
+                <div class="q-pa-md">{{ online.length }} online</div>
             </q-card>
             <q-separator vertical />
 
             <q-card flat class="flex-card q-my-lg">
-                <div class="q-pa-md">{{ offline.length }} Offline</div>
+                <div class="q-pa-md">{{ offline.length }} offline</div>
             </q-card>
         </div>
 
@@ -102,7 +102,7 @@
                             <div class="q-mt-md col-12 col-md-3">
                                 <q-icon name="sym_o_hub" size="20px" />
                                 <span class="worker-name"
-                                    >{{ singleWorker.cpuCores }} Cores</span
+                                    >{{ singleWorker.cpuCores }} cores</span
                                 >
                             </div>
                             <div class="q-mt-md col-12 col-md-3">

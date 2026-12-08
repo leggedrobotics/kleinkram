@@ -22,13 +22,7 @@
             </div>
         </template>
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Download"
-                class="bg-button-primary"
-                @click="onDialogOK"
-            />
+            <dialog-action label="Download" @click="onDialogOK" />
         </template>
     </base-dialog>
 </template>
@@ -38,6 +32,7 @@
  * Asked before a browser without a folder picker starts one download per
  * file for a large selection.
  */
+import DialogAction from 'components/common/dialog-action.vue';
 import { copyToClipboard, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { ref } from 'vue';

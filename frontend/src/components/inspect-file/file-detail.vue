@@ -14,6 +14,7 @@
                 align="left"
                 active-color="primary"
                 dense
+                no-caps
                 class="text-grey"
                 @update:model-value="selectTab"
             >
@@ -96,7 +97,7 @@
                         />
                     </div>
                 </q-tab>
-                <q-tab name="audit-log" label="Audit Log" style="color: #222" />
+                <q-tab name="audit-log" label="Audit log" style="color: #222" />
             </q-tabs>
         </template>
     </FileHeader>
@@ -106,7 +107,7 @@
     <div v-if="file" v-show="activeTab === 'content'" class="q-my-lg">
         <!-- YAML/Text Preview -->
         <div v-if="isYaml" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Content Preview</h2>
+            <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
             <div
                 v-if="yamlContent"
                 class="bg-grey-1 q-pa-md rounded-borders border-solid code-block"
@@ -141,7 +142,7 @@
 
         <!-- Markdown Preview -->
         <div v-else-if="isMarkdown" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Content Preview</h2>
+            <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
             <div v-if="textContent">
                 <MarkdownViewer
                     :content="textContent"
@@ -155,7 +156,7 @@
 
         <!-- CSV Preview -->
         <div v-else-if="isCsv" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Table Preview</h2>
+            <h2 class="text-h5 text-md-h4 q-mb-md">Table preview</h2>
             <div v-if="textContent">
                 <CsvViewer :content="textContent" :truncated="textTruncated" />
             </div>
@@ -297,7 +298,7 @@
                 "
                 class="q-mt-lg"
             >
-                <h3 class="text-h6 text-md-h5 q-mb-md">SQL Schema</h3>
+                <h3 class="text-h6 text-md-h5 q-mb-md">SQL schema</h3>
                 <div
                     v-if="isLoading"
                     class="row justify-center q-pa-md bg-grey-1 rounded-borders"
@@ -413,7 +414,7 @@ import {
     rebaseSpans,
     storedFileTopicStats,
 } from '@kleinkram/shared';
-import { copyToClipboard, Notify } from 'quasar';
+import { copyToClipboard } from 'quasar';
 import PageErrorState from 'src/components/common/page-error-state.vue';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
@@ -431,6 +432,7 @@ import {
 import { getErrorMessage } from 'src/services/error-handling';
 import { _downloadFile } from 'src/services/generic';
 import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
+import { notify } from 'src/services/notify';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
 import type { TumPreview } from 'src/services/tum-preview';
@@ -805,33 +807,24 @@ async function copyFoxgloveLink(): Promise<void> {
         await copyToClipboard(link);
 
         // 3. Notify user
-        Notify.create({
-            message:
-                'Foxglove link copied! Paste this URL via "Open remote file" in Foxglove.',
-            color: 'positive',
-            icon: 'sym_o_check',
-            timeout: 4000,
-        });
+        notify.success(
+            'Foxglove link copied! Paste this URL via "Open remote file" in Foxglove.',
+        );
     } catch (foxgloveLinkError: unknown) {
         console.error(foxgloveLinkError);
-        Notify.create({
-            message: getErrorMessage(
+        notify.error(
+            getErrorMessage(
                 foxgloveLinkError,
                 'Failed to generate Foxglove link',
             ),
-            color: 'negative',
-            icon: 'sym_o_warning',
-        });
+        );
     }
 }
 async function copyPublicLink(): Promise<void> {
     if (!fileUuid.value) return;
     const link = await downloadFile(fileUuid.value, false);
     await copyToClipboard(link);
-    Notify.create({
-        message: 'Copied: Link valid for 7 days',
-        color: 'positive',
-    });
+    notify.success('Copied: Link valid for 7 days');
 }
 
 function handleResumePreview(t: string, limit: number) {

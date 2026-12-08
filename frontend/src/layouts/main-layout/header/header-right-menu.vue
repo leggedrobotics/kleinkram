@@ -21,7 +21,7 @@
                     icon="sym_o_export_notes"
                     aria-label="Uploads"
                 >
-                    <q-tooltip>Processing Uploads</q-tooltip>
+                    <q-tooltip>Processing uploads</q-tooltip>
                     <q-linear-progress
                         v-if="isUploading"
                         indeterminate
@@ -114,7 +114,7 @@
                                                         )
                                                     }}%
                                                 </p>
-                                                <i v-else> Upload Canceled </i>
+                                                <i v-else> Upload canceled </i>
                                             </q-item-section>
                                         </div>
                                     </q-item>
@@ -160,7 +160,7 @@
                                     style="margin: 8px auto; width: 200px"
                                     class="button-border"
                                     color="black"
-                                    label="Open Pending Uploads"
+                                    label="Open pending uploads"
                                     :to="ROUTES.UPLOAD.path"
                                     @click="hideOverlay"
                                 />

@@ -216,10 +216,10 @@ import {
 } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
 import ScopeSelector from 'components/common/scope-selector.vue';
-import { useQuasar } from 'quasar';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import { createFileAction, driveUpload } from 'src/services/file-service';
 import { formatSize } from 'src/services/general-formatting';
+import { notify } from 'src/services/notify';
 import { computed, Ref, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -295,7 +295,7 @@ const source = ref<'device' | 'drive'>('device');
 const driveUrlRules = computed(() => [
     (value: string) =>
         isValidGoogleDriveUrl(value) ||
-        'Invalid Google Drive Link (must be a file/folder link or ID)',
+        'Invalid Google Drive link (must be a file/folder link or ID)',
 ]);
 
 const hasValidExtension = (extension: string): boolean =>
@@ -407,7 +407,6 @@ const fixableCount = computed(
 const uploadingFiles = ref<Record<string, Record<string, string>>>({});
 const queryClient = useQueryClient();
 const router = useRouter();
-const quasar = useQuasar();
 
 const selectedProjectUuid = ref<string | undefined>(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -520,14 +519,13 @@ const createFile = async (): Promise<void> => {
     if (source.value === 'drive') {
         const success = await driveUpload(selectedMission.value, driveUrl);
         if (success) {
-            quasar.notify({
-                message:
-                    'Google Drive upload started. check the progress in the Upload page.',
-                color: 'positive',
+            notify.success('Google Drive upload started', {
+                caption: 'Check the progress on the Uploads page',
+                // stays until it is dismissed, so the link can be followed
                 timeout: 0,
                 actions: [
                     {
-                        label: 'Go to Uploads',
+                        label: 'Go to uploads',
                         color: 'white',
                         handler: () => {
                             void router.push('/upload');
@@ -632,11 +630,9 @@ const addFiles = (fileList: FileList) => {
     }
     rawEntries.value = [...rawEntries.value, ...newEntries];
     if (skipped > 0) {
-        quasar.notify({
-            message: `${String(skipped)} file${skipped === 1 ? ' was' : 's were'} already selected and ${skipped === 1 ? 'was' : 'were'} skipped.`,
-            color: 'warning',
-            timeout: 3000,
-        });
+        notify.warning(
+            `${String(skipped)} file${skipped === 1 ? ' was' : 's were'} already selected and ${skipped === 1 ? 'was' : 'were'} skipped`,
+        );
     }
 };
 

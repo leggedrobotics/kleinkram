@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { AccessGroupRights } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import ConfirmDeleteFileDialog from 'src/dialogs/confirm-delete-file-dialog.vue';
 import {
     canModifyFiles,
@@ -15,6 +15,7 @@ import {
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { deleteFile } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -43,12 +44,7 @@ const canModify = computed(() =>
 async function afterDelete(): Promise<void> {
     // Confirm the deletion before touching the query cache: invalidating the
     // queries first delays the feedback by the (retried) refetches it triggers.
-    Notify.create({
-        message: 'File deleted',
-        color: 'positive',
-        timeout: 2000,
-        position: 'bottom',
-    });
+    notify.success('File deleted');
 
     // Leave the file page before its file query is dropped, otherwise the page
     // refetches the file we just deleted and reports it as unloadable.

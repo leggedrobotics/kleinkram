@@ -12,7 +12,7 @@ export class FileTypeFilter extends BaseFilter<
     constructor() {
         super(
             KEYWORDS.FILETYPE,
-            'File Type',
+            'File type',
             'sym_o_description',
             FileTypeFilterComponent,
         );

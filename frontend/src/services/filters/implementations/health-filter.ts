@@ -10,7 +10,7 @@ export class HealthFilter extends BaseFilter<MissionFilterState, unknown> {
     constructor() {
         super(
             KEYWORDS.HEALTH,
-            'File Health',
+            'File health',
             'sym_o_health_and_safety',
             HealthFilterComponent,
         );

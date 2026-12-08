@@ -6,10 +6,10 @@
         padding="6px"
         color="white"
         icon="sym_o_category"
-        label="Add Categories"
+        label="Add categories"
         @click="addCategories"
     >
-        <q-tooltip> Add Categories</q-tooltip>
+        <q-tooltip> Add categories</q-tooltip>
     </q-btn>
 </template>
 

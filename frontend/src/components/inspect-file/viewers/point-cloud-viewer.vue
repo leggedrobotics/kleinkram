@@ -196,7 +196,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import {
     computed,
     onBeforeUnmount,
@@ -520,11 +521,7 @@ async function copyRaw(): Promise<void> {
         data: '[Binary Blob Omitted]',
     };
     await quasarCopy(JSON.stringify(meta, null, 2));
-    Notify.create({
-        message: 'Metadata copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Metadata copied');
 }
 </script>
 

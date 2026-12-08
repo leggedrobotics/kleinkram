@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">Date Range</label>
+        <label class="text-weight-bold">Date range</label>
         <div class="row q-gutter-x-sm">
             <SelectionButtonGroup
                 :options="options"
@@ -14,7 +14,7 @@
                 <div class="col">
                     <q-input
                         :model-value="startDateProxy"
-                        label="Start Date"
+                        label="Start date"
                         dense
                         outlined
                         readonly
@@ -52,7 +52,7 @@
                 <div class="col">
                     <q-input
                         :model-value="endDateProxy"
-                        label="End Date"
+                        label="End date"
                         dense
                         outlined
                         readonly
@@ -123,17 +123,17 @@ const options = [
     },
     { label: 'Today', value: 'today' },
     {
-        label: 'Last 7 Days',
+        label: 'Last 7 days',
         value: '7days',
     },
     {
-        label: 'Last Month',
+        label: 'Last month',
         value: 'lastmonth',
     },
     {
         label: 'YTD',
         value: 'ytd',
-        tooltip: 'Year To Date',
+        tooltip: 'Year to date',
     },
     {
         label: 'Custom',

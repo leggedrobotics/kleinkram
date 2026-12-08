@@ -10,10 +10,10 @@
         <DrawerHeader
             :title="
                 mode === ActionDrawerMode.ACTION_RESTORE
-                    ? 'Restore Action Template Version'
+                    ? 'Restore action template version'
                     : isEditing
-                      ? 'Edit Action Template'
-                      : 'Create Action Template'
+                      ? 'Edit action template'
+                      : 'Create action template'
             "
             @close="closeDrawer"
         />
@@ -31,12 +31,12 @@
                 class="flex column q-mt-md"
                 @submit.prevent="saveTemplate"
             >
-                <span class="text-h5">Template Details</span>
+                <span class="text-h5">Template details</span>
 
                 <div class="flex column q-gutter-y-md q-mt-sm">
                     <div>
                         <label class="text-weight-bold">
-                            Action Name <span class="text-negative">*</span>
+                            Action name <span class="text-negative">*</span>
                         </label>
                         <q-input
                             v-model="localTemplate.name"
@@ -120,7 +120,7 @@
 
                     <div>
                         <label class="text-weight-bold">
-                            Docker Image <span class="text-negative">*</span>
+                            Docker image <span class="text-negative">*</span>
                         </label>
                         <q-input
                             v-model="localTemplate.imageName"
@@ -137,7 +137,7 @@
                         />
                     </div>
                     <div>
-                        <label class="text-weight-bold">Default Command</label>
+                        <label class="text-weight-bold">Default command</label>
                         <q-input
                             v-model="localTemplate.command"
                             outlined
@@ -151,12 +151,12 @@
                             v-model="localTemplate.entrypoint"
                             outlined
                             dense
-                            placeholder="Overwrite Entrypoint"
+                            placeholder="Overwrite entrypoint"
                         />
                     </div>
                     <div>
                         <label class="text-weight-bold">
-                            File Access Rights
+                            File access rights
                         </label>
                         <q-select
                             v-model="selectedAccessRights"
@@ -169,7 +169,7 @@
                     </div>
                 </div>
 
-                <span class="text-h5 q-mt-lg">Compute Resources</span>
+                <span class="text-h5 q-mt-lg">Compute resources</span>
                 <ComputeResourcesSelector
                     :cpu-cores="localTemplate.cpuCores ?? 1"
                     :cpu-memory="localTemplate.cpuMemory ?? 2"
@@ -195,10 +195,10 @@
                         class="bg-button-secondary text-on-color"
                         :label="
                             mode === ActionDrawerMode.ACTION_RESTORE
-                                ? 'Restore Version'
+                                ? 'Restore version'
                                 : isEditing
-                                  ? 'Save New Version'
-                                  : 'Create Template'
+                                  ? 'Save new version'
+                                  : 'Create template'
                         "
                         type="submit"
                         :loading="isSaving"
@@ -222,7 +222,7 @@ import {
 } from '@kleinkram/validation/frontend';
 import ComputeResourcesSelector from 'components/actions/compute-resources-selector.vue';
 import DrawerHeader from 'components/common/drawer-header.vue';
-import { debounce, Notify, QForm } from 'quasar';
+import { debounce, QForm } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import {
     useCreateTemplate,
@@ -232,6 +232,7 @@ import { useDockerHubNamespace } from 'src/composables/use-docker-hub-namespace'
 import { ActionDrawerMode } from 'src/router/enums';
 import { getErrorMessage } from 'src/services/error-handling';
 import { accessGroupRightsMap } from 'src/services/generic';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -414,28 +415,20 @@ async function saveTemplate(): Promise<void> {
                 uuid: props.initialTemplate.uuid,
             };
             await updateTemplate(updatePayload);
-            Notify.create({
-                message:
-                    props.mode === ActionDrawerMode.ACTION_RESTORE
-                        ? 'Version restored as a new version'
-                        : 'New version created',
-                color: 'positive',
-            });
+            notify.success(
+                props.mode === ActionDrawerMode.ACTION_RESTORE
+                    ? 'Version restored as a new version'
+                    : 'New version created',
+            );
         } else {
             await createTemplate(basePayload);
-            Notify.create({
-                message: 'Action Template Created',
-                color: 'positive',
-            });
+            notify.success('Action template created');
         }
 
         emits('saved');
         closeDrawer();
     } catch (error: unknown) {
-        Notify.create({
-            message: getErrorMessage(error, 'Error saving template'),
-            color: 'negative',
-        });
+        notify.error(getErrorMessage(error, 'Error saving template'));
     } finally {
         isSaving.value = false;
     }

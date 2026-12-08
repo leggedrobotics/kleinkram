@@ -29,9 +29,9 @@ and search), by name otherwise. The keys `K` and `J` do the same.
 
 Describe your data where others look for it. Both READMEs are written in Markdown:
 
-- **Project**: shown on its **Project Info** tab. Edit it there, or set it with `klein project readme set` (see the
+- **Project**: shown on its **Project info** tab. Edit it there, or set it with `klein project readme set` (see the
   [CLI reference](./python/cli.md#project-readme)).
-- **Mission**: the file called `README.md`, shown on the **Mission Info** tab. Edit it there, or upload the file. Every
+- **Mission**: the file called `README.md`, shown on the **Mission info** tab. Edit it there, or upload the file. Every
   change is a new [version](./files/files.md#file-versions) of the file.
 
 A project or mission with a README opens on that tab. Editing needs <Write/> rights. If someone else saves while you
@@ -91,7 +91,7 @@ Kleinkram allows you to organize and search your data using metadata on missions
 
 You can add key-value pairs as metadata to missions. Each key is a **metadata field** (in the API: metadata type), which defines the name and datatype (e.g. string, number, boolean, date, location, link) of a value; the value set on a mission is its **metadata**. This allows for powerful filtering and organization.
 
-Metadata fields belong to a project. Manage them with **Metadata Fields** on the project page (or the **Metadata** tab when
+Metadata fields belong to a project. Manage them with **Metadata fields** on the project page (or the **Metadata** tab when
 you create a project): add a field with a name and a type, mark it as required, delete it, or copy the fields of another
 project you can read. Names are unique within a project, ignoring case (`Robot` and `robot` are the same field). Other
 projects can have a field with the same name, even with another datatype. Changing the type of a field is only possible
@@ -103,7 +103,7 @@ Leaving an optional field empty removes its value.
 
 Moving a mission to another project moves its metadata to the target project's fields of the same name (ignoring case).
 A field the target project doesn't have is created there as an optional field. If the target project has the name with
-another datatype, the mission is not moved (`409`). The **Move Mission** dialog shows this for the selected project
+another datatype, the mission is not moved (`409`). The **Move mission** dialog shows this for the selected project
 before you move: which values fit, which fields will be added, which required fields of the target will have no value
 (the mission is still moved and shows as _Metadata missing_), and a datatype clash, which disables the button.
 
@@ -155,7 +155,7 @@ project can use them, and a file can have several.
 
 - **Usage**: Label files as `Raw Data`, `Processed`, `Calibration`, or `Validated`. This helps in distinguishing between different types of data within the same mission.
 - **Names**: Category names are unique within a project and case-sensitive. Creating a category whose name is already taken in the project is rejected (HTTP `409 Conflict`), so pick the existing category instead.
-- **Description**: Each category can carry an optional description explaining which files belong into it. Descriptions are shown when selecting categories and as a tooltip on the category chips, and can be edited at any time in the _Manage Categories_ tab of the category dialog.
+- **Description**: Each category can carry an optional description explaining which files belong into it. Descriptions are shown when selecting categories and as a tooltip on the category chips, and can be edited at any time in the _Manage categories_ tab of the category dialog.
 
 ## Next Steps: Uploading Data
 

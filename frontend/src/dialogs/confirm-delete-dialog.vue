@@ -37,12 +37,10 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :disable="!confirmed"
                     :label="actionLabel"
-                    class="bg-button-danger"
+                    danger
                     :loading="running"
                     @click="confirm"
                 />
@@ -55,6 +53,7 @@
 </template>
 
 <script setup lang="ts">
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
@@ -80,8 +79,8 @@ const confirmed = computed(
 );
 const actionLabel = computed(() =>
     filenames.length === 1
-        ? 'Delete File'
-        : `Delete ${String(filenames.length)} Files`,
+        ? 'Delete file'
+        : `Delete ${String(filenames.length)} files`,
 );
 </script>
 

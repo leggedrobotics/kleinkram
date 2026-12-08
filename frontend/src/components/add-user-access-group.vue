@@ -63,7 +63,7 @@
 
         <div v-if="selected.length > 0" class="full-width">
             <label for="addUserRole" class="text-subtitle2 block q-mb-sm">
-                Select Role
+                Select role
             </label>
             <q-select
                 v-model="selectedRole"
@@ -80,7 +80,7 @@
             />
 
             <div id="addUserExpirationLabel" class="text-subtitle2 q-mb-sm">
-                Expiration Date (Optional)
+                Expiration date (optional)
             </div>
             <div
                 class="row q-gutter-sm q-mb-md"
@@ -136,11 +136,11 @@
 import type { UserDto } from '@kleinkram/api-dto/types/user/user.dto';
 import { MAX_ACCESS_GROUP_BATCH_SIZE } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify } from 'quasar';
 import { useUserSearch } from 'src/hooks/query-hooks';
 import { formatDate, parseDate } from 'src/services/date-formating';
 import { icon } from 'src/services/generic';
 import { addUsersToAccessGroup } from 'src/services/mutations/access';
+import { notify } from 'src/services/notify';
 import { computed, Ref, ref, watch } from 'vue';
 
 const properties = defineProps<{
@@ -178,10 +178,10 @@ const customExpirationDate = ref<string | undefined>(undefined);
 
 const expirationOptions = [
     { label: 'Never', value: 'never' },
-    { label: '1 Week', value: '1week' },
-    { label: '1 Month', value: '1month' },
-    { label: '6 Months', value: '6months' },
-    { label: '1 Year', value: '1year' },
+    { label: '1 week', value: '1week' },
+    { label: '1 month', value: '1month' },
+    { label: '6 months', value: '6months' },
+    { label: '1 year', value: '1year' },
     { label: 'Custom', value: 'custom', icon: 'sym_o_date_range' },
 ];
 
@@ -226,11 +226,7 @@ const { mutateAsync } = useMutation({
         );
     },
     onSuccess: async () => {
-        Notify.create({
-            message: 'Users added to access group',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Users added to access group');
         await queryClient.invalidateQueries({
             queryKey: ['AccessGroup', properties.accessGroupUuid],
         });

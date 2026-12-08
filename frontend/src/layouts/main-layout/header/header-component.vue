@@ -77,7 +77,7 @@ const baseMenu: MainMenu[] = [
         subpageNames: [ROUTES.ANALYSIS_DETAILS.name, ROUTES.ACTION.name],
     },
     {
-        title: 'Access Control',
+        title: 'Access control',
         icon: 'sym_o_lock',
         to: ROUTES.ACCESS_GROUPS.path,
         subpageNames: [ROUTES.ACCESS_GROUP.name],

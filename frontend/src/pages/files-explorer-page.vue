@@ -76,92 +76,35 @@
                         style="height: 100%"
                         color="primary"
                     >
-                        <q-tooltip> More Actions</q-tooltip>
+                        <q-tooltip> More actions</q-tooltip>
 
-                        <q-menu v-if="mission" auto-close style="width: 320px">
-                            <q-list>
-                                <klein-download-mission
-                                    v-if="mission"
-                                    :mission="mission"
+                        <action-menu v-if="mission">
+                            <klein-download-mission :mission="mission" />
+                            <q-separator />
+                            <menu-item
+                                icon="sym_o_fingerprint"
+                                label="Copy UUID"
+                                @click="copyMissionUuidToClipboard"
+                            />
+                            <q-separator />
+                            <EditMissionDialogOpener :mission="mission">
+                                <menu-item icon="sym_o_edit" label="Edit" />
+                            </EditMissionDialogOpener>
+                            <MoveMissionDialogOpener :mission="mission">
+                                <menu-item
+                                    icon="sym_o_move_down"
+                                    label="Move"
                                 />
-                                <q-separator class="q-ma-sm" />
-                                <MoveMissionDialogOpener
-                                    v-if="mission"
-                                    :mission="mission"
-                                >
-                                    <q-item v-close-popup clickable>
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_move_down" />
-                                        </q-item-section>
-                                        <q-item-section> Move </q-item-section>
-                                    </q-item>
-                                </MoveMissionDialogOpener>
-
-                                <q-item v-close-popup clickable disable>
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_lock" />
-                                    </q-item-section>
-                                    <q-item-section>
-                                        <q-item-section>
-                                            Manage access
-                                        </q-item-section>
-                                    </q-item-section>
-                                    <q-tooltip>
-                                        Manage Access on Mission Level is not
-                                        supported yet
-                                    </q-tooltip>
-                                </q-item>
-
-                                <EditMissionDialogOpener
-                                    v-if="mission"
-                                    :mission="mission"
-                                >
-                                    <q-item v-close-popup clickable>
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_edit" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            <q-item-section>
-                                                Edit
-                                            </q-item-section>
-                                        </q-item-section>
-                                    </q-item>
-                                </EditMissionDialogOpener>
-
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    @click="copyMissionUuidToClipboard"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_fingerprint" />
-                                    </q-item-section>
-                                    <q-item-section> Copy UUID</q-item-section>
-                                </q-item>
-
-                                <q-separator />
-
-                                <delete-mission-dialog-opener
-                                    v-if="mission"
-                                    :mission="mission"
-                                >
-                                    <q-item
-                                        v-close-popup
-                                        clickable
-                                        style="color: red"
-                                    >
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_delete" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item-section>
-                                    </q-item>
-                                </delete-mission-dialog-opener>
-                            </q-list>
-                        </q-menu>
+                            </MoveMissionDialogOpener>
+                            <q-separator />
+                            <delete-mission-dialog-opener :mission="mission">
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
+                            </delete-mission-dialog-opener>
+                        </action-menu>
                     </q-btn>
                 </button-group>
             </template>
@@ -176,7 +119,7 @@
                 >
                     <q-tab
                         name="info"
-                        label="Mission Info"
+                        label="Mission info"
                         :disable="!isInfoAvailable"
                         :style="isInfoAvailable ? 'color: #222' : undefined"
                     >
@@ -189,7 +132,7 @@
                     <q-tab name="files" label="Files" style="color: #222" />
                     <q-tab
                         name="actions"
-                        label="Action Executions"
+                        label="Action executions"
                         style="color: #222"
                     />
                     <q-tab
@@ -257,6 +200,8 @@ import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dial
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import KleinDownloadMission from 'components/cli-links/klein-download-mission.vue';
+import ActionMenu from 'components/common/action-menu.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import PageErrorState from 'components/common/page-error-state.vue';
 import MissionActions from 'components/explorer-page/mission-actions.vue';
 import MissionFiles from 'components/explorer-page/mission-files.vue';
@@ -326,7 +271,7 @@ const canEditReadme = computed(() =>
 /** Without a README, the tab is where those who may can add one. */
 const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
 /**
- * An open editor keeps Mission Info on screen, even if the README is deleted
+ * An open editor keeps Mission info on screen, even if the README is deleted
  * meanwhile: a refresh must never take away unsaved text.
  */
 const isEditingReadme = ref(false);
@@ -346,7 +291,7 @@ const activeTab = computed({
         if (isEditingReadme.value) return 'info';
         // Query parameters only come from the file list (filters, paging,
         // sorting). A link carrying them is a saved file view, so it opens
-        // on Files; showing Mission Info first would drop them on the way.
+        // on Files; showing Mission info first would drop them on the way.
         if (!requested && Object.keys($route.query).length > 0) return 'files';
         if (isReadmeLookupPending.value) return '';
         const showInfo = requested ? isInfoAvailable.value : !!readme.value;

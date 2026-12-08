@@ -7,7 +7,7 @@
         :submit-disabled="!confirmed || deleting"
         @submit="deleteActionAction"
     >
-        <template #title>Delete Action</template>
+        <template #title>Delete action</template>
         <template #content>
             <label :for="inputId" class="confirm-label">
                 Type <b>{{ action.template.name }}</b> to confirm. This can't be
@@ -26,13 +26,11 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :disable="!confirmed"
                     :loading="deleting"
-                    label="Delete Action"
-                    class="bg-button-danger"
+                    label="Delete action"
+                    danger
                     @click="deleteActionAction"
                 />
                 <q-tooltip v-if="!confirmed"
@@ -45,10 +43,12 @@
 
 <script setup lang="ts">
 import type { ActionDto } from '@kleinkram/api-dto/types/actions/action.dto';
-import { Notify, useDialogPluginComponent } from 'quasar';
+import DialogAction from 'components/common/dialog-action.vue';
+import { useDialogPluginComponent } from 'quasar';
 import { useDeleteAction } from 'src/composables/use-action-mutations';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { getDialogErrorMessage } from 'src/services/error-handling';
+import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -79,12 +79,7 @@ async function deleteActionAction(): Promise<void> {
     } finally {
         deleting.value = false;
     }
-    Notify.create({
-        message: 'Action deleted',
-        color: 'positive',
-        timeout: 2000,
-        position: 'bottom',
-    });
+    notify.success('Action deleted');
     onDialogOK();
 }
 </script>

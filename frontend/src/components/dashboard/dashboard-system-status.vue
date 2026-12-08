@@ -26,7 +26,7 @@
             dense
             no-caps
             color="primary"
-            label="Open System"
+            label="Open system"
             icon-right="sym_o_arrow_forward"
             class="system-status__link"
             :to="ROUTES.SYSTEM.path"

@@ -7,16 +7,17 @@
 
 <script setup lang="ts">
 import MenuItem from 'components/common/menu-item.vue';
-import { copyToClipboard, Notify } from 'quasar';
+import { copyToClipboard } from 'quasar';
+import { notify } from 'src/services/notify';
 
 const properties = defineProps<{ name: string; uuid: string }>();
 
 async function copy(value: string): Promise<void> {
     try {
         await copyToClipboard(value);
-        Notify.create({ message: 'Copied', color: 'positive', timeout: 1000 });
+        notify.success('Copied');
     } catch {
-        Notify.create({ message: 'Copy failed', color: 'negative' });
+        notify.error('Copy failed');
     }
 }
 

@@ -5,7 +5,7 @@
         :busy="isPending"
         size="lg"
     >
-        <template #title>Add Projects to Access Group</template>
+        <template #title>Add projects to access group</template>
 
         <template #content>
             <AddProjectToAccessGroup
@@ -17,11 +17,8 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :label="addLabel"
-                    class="bg-button-primary"
                     :disable="count === 0 || isPending"
                     :loading="isPending"
                     @click="add"
@@ -35,6 +32,7 @@
 </template>
 <script setup lang="ts">
 import AddProjectToAccessGroup from 'components/add-project-access-group.vue';
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { getDialogErrorMessage } from 'src/services/error-handling';
@@ -54,11 +52,11 @@ const error = ref('');
 const count = ref(0);
 const isPending = ref(false);
 
-// "Add Project" for one, "Add 3 Projects" for several
+// "Add project" for one, "Add 3 projects" for several
 const addLabel = computed(() => {
-    if (count.value === 0) return 'Add Projects';
-    if (count.value === 1) return 'Add Project';
-    return `Add ${String(count.value)} Projects`;
+    if (count.value === 0) return 'Add projects';
+    if (count.value === 1) return 'Add project';
+    return `Add ${String(count.value)} projects`;
 });
 
 const add = async (): Promise<void> => {

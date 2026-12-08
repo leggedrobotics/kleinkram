@@ -7,7 +7,7 @@
         :submit-disabled="!confirmed || deleting"
         @submit="deleteProjectAction"
     >
-        <template #title>Delete Project</template>
+        <template #title>Delete project</template>
         <template #content>
             <template v-if="project">
                 <label :for="inputId" class="confirm-label">
@@ -29,13 +29,11 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :disable="!confirmed"
                     :loading="deleting"
-                    label="Delete Project"
-                    class="bg-button-danger"
+                    label="Delete project"
+                    danger
                     @click="deleteProjectAction"
                 />
                 <q-tooltip v-if="!confirmed"
@@ -48,11 +46,13 @@
 
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
-import { Notify, useDialogPluginComponent } from 'quasar';
+import DialogAction from 'components/common/dialog-action.vue';
+import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useHandler, useProjectQuery } from 'src/hooks/query-hooks';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { deleteProject } from 'src/services/mutations/project';
+import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -86,12 +86,7 @@ async function deleteProjectAction(): Promise<void> {
         deleting.value = false;
     }
 
-    Notify.create({
-        message: 'Project deleted',
-        color: 'positive',
-        timeout: 2000,
-        position: 'bottom',
-    });
+    notify.success('Project deleted');
     onDialogOK();
     handler.value.setProjectUUID('');
 

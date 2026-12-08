@@ -20,7 +20,7 @@ dialog stops at 100, so add those first and then the rest.
 Every project keeps at least one access group with <Delete/> rights that do not end. Removing that group from the
 project, or deleting the group, is refused until another group has <Delete/> rights without an end date.
 
-Users with create rights can list all access groups (and all users) under **Access Control** and open each of them. A
+Users with create rights can list all access groups (and all users) under **Access control** and open each of them. A
 group you are not a member of is marked _View only_: you see its members and projects, but not the members' email
 addresses or the audit log. Projects of the group that you have no access to are shown with a lock and cannot be
 opened. The system group behind public projects cannot be opened.
@@ -56,4 +56,4 @@ project, or choose it for each project when you add the group to projects.
 ## Your Own Groups
 
 Every user, including users outside an affiliation group, can list the access groups they belong to on the
-**Access Groups** page with the **My Groups** filter. Only owners of a group see the email addresses of its members.
+**Access Groups** page with the **My groups** filter. Only owners of a group see the email addresses of its members.

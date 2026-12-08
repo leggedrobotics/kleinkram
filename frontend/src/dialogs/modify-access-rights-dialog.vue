@@ -7,7 +7,7 @@
         size="lg"
     >
         <template #title>
-            {{ readonly ? 'Access' : 'Change Access Rights' }}
+            {{ readonly ? 'Access' : 'Change access rights' }}
         </template>
 
         <template #content>
@@ -21,11 +21,8 @@
         </template>
 
         <template v-if="!readonly" #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Save Changes"
-                class="bg-button-primary"
+            <dialog-action
+                label="Save"
                 :loading="isPending"
                 @click="confirmMakingPublic"
             />
@@ -40,6 +37,7 @@ import {
     AccessGroupType,
     UserRole,
 } from '@kleinkram/shared';
+import DialogAction from 'components/common/dialog-action.vue';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
 import MyAccessRow from 'components/my-access/my-access-row.vue';
 import { useDialogPluginComponent, useQuasar } from 'quasar';
@@ -99,12 +97,12 @@ const confirmMakingPublic = (): void => {
     $q.dialog({
         component: ConfirmDialog,
         componentProps: {
-            title: 'Make Project Public',
+            title: 'Make project public',
             subtitle: project.value?.name,
             message:
                 `Every Kleinkram user will be able to view and download ` +
                 `its ${missions} (${size}). Downloaded files can't be taken back.`,
-            okLabel: 'Make Public',
+            okLabel: 'Make public',
         },
     }).onOk(confirmAccessRightsModification);
 };
@@ -134,10 +132,10 @@ const confirmAccessRightsModification: () => void = () => {
         $q.dialog({
             component: ConfirmDialog,
             componentProps: {
-                title: 'Give Up Delete Rights?',
+                title: 'Give up delete rights?',
                 message:
                     'You will no longer be able to delete this project or manage its access rights.',
-                okLabel: 'Transfer Rights',
+                okLabel: 'Transfer rights',
                 danger: true,
                 // saved while this question stays open; a failure shows here
                 action: () => changeAccessRights(),

@@ -4,9 +4,9 @@ import { onBeforeUnmount, onMounted, Ref } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 
 const CONFIRM_PROPS = {
-    title: 'Discard Changes?',
+    title: 'Discard changes?',
     okLabel: 'Discard',
-    cancelLabel: 'Keep Editing',
+    cancelLabel: 'Keep editing',
     danger: true,
 };
 

@@ -9,16 +9,10 @@
         :submit-disabled="creating"
         @submit="onSubmit"
     >
-        <template #title>New Project</template>
+        <template #title>Create project</template>
 
         <template #tabs>
-            <q-tabs
-                v-model="tab"
-                dense
-                align="left"
-                active-color="button-primary"
-                indicator-color="button-primary"
-            >
+            <dialog-tabs v-model="tab">
                 <q-tab name="details" label="Details" />
                 <q-tab
                     name="metadata"
@@ -35,7 +29,7 @@
                     label="Access"
                     :disable="!formIsValid"
                 />
-            </q-tabs>
+            </dialog-tabs>
         </template>
 
         <template #content>
@@ -128,23 +122,13 @@
             </div>
         </template>
         <template #actions>
-            <q-btn
+            <dialog-action
                 v-if="tab === 'manage_access'"
-                flat
-                no-caps
-                label="Create Project"
-                class="bg-button-primary"
+                label="Create project"
                 :loading="creating"
                 @click="submitNewProject"
             />
-            <q-btn
-                v-else
-                flat
-                no-caps
-                label="Next"
-                class="bg-button-primary"
-                @click="nextTab"
-            />
+            <dialog-action v-else label="Next" @click="nextTab" />
         </template>
     </BaseDialog>
 </template>
@@ -155,11 +139,13 @@ import BaseDialog from 'src/dialogs/base-dialog.vue';
 import type { DefaultRightDto } from '@kleinkram/api-dto/types/access-control/default-right.dto';
 import { getNameValidationError } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
+import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import SettingToggle from 'components/common/setting-toggle.vue';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
 import ConfigureMetadata from 'components/configure-metadata.vue';
-import { QForm, useDialogPluginComponent, useQuasar } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import { useSystemSettings } from 'src/composables/use-foxglove-preview';
 import { useProjectDefaultAccess } from 'src/hooks/query-hooks';
 import {
@@ -171,11 +157,11 @@ import {
 import { required } from 'src/services/form-rules';
 import type { MetadataFieldDraft } from 'src/services/mutations/metadata';
 import { createProject } from 'src/services/mutations/project';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, Ref, ref, useId, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 const queryClient = useQueryClient();
-const $q = useQuasar();
 
 const nameId = `new-project-name-${useId()}`;
 const descriptionId = `new-project-description-${useId()}`;
@@ -301,12 +287,7 @@ const submitNewProject = async (): Promise<void> => {
         creating.value = false;
     }
 
-    $q.notify({
-        message: 'Project created successfully',
-        color: 'positive',
-        position: 'bottom',
-        timeout: 2000,
-    });
+    notify.success('Project created');
     onDialogOK();
 
     await queryClient.invalidateQueries({ queryKey: ['projects'] });

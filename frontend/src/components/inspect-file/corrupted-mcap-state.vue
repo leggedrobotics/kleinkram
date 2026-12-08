@@ -75,15 +75,15 @@
 <script setup lang="ts">
 import type { FileDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { FileEventType } from '@kleinkram/shared';
-import { copyToClipboard, useQuasar } from 'quasar';
+import { copyToClipboard } from 'quasar';
 import { diagnoseMcapError } from 'src/services/mcap-diagnosis';
 import { recoverMcapFile } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { getFileEvents } from 'src/services/queries/file';
 import { computed, onMounted, ref } from 'vue';
 
 const properties = defineProps<{ file: FileDto }>();
 
-const $q = useQuasar();
 const recovering = ref(false);
 const recoveryActionUuid = ref<string | undefined>(undefined);
 
@@ -115,9 +115,9 @@ onMounted(async () => {
 const copyError = async (): Promise<void> => {
     try {
         await copyToClipboard(properties.file.stateComment ?? '');
-        $q.notify({ message: 'Copied', color: 'positive', timeout: 1000 });
+        notify.success('Copied');
     } catch {
-        $q.notify({ message: 'Copy failed', color: 'negative' });
+        notify.error('Copy failed');
     }
 };
 
@@ -126,22 +126,12 @@ const recoverFile = async (): Promise<void> => {
     try {
         const result = await recoverMcapFile(properties.file.uuid);
         recoveryActionUuid.value = result.actionUUID;
-        $q.notify({
-            message: 'Recovery started for this file',
-            color: 'positive',
-            position: 'bottom',
-            timeout: 3000,
-        });
+        notify.success('Recovery started for this file');
     } catch (error_: unknown) {
         const error = error_ as { response?: { data?: { message?: string } } };
-        $q.notify({
-            message:
-                error.response?.data?.message ?? 'Could not start recovery',
-            color: 'negative',
-            icon: 'sym_o_warning',
-            position: 'bottom',
-            timeout: 3000,
-        });
+        notify.error(
+            error.response?.data?.message ?? 'Could not start recovery',
+        );
     } finally {
         recovering.value = false;
     }

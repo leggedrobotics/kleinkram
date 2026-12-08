@@ -9,7 +9,7 @@
     >
         <div class="column full-height">
             <DrawerHeader
-                :title="isEditing ? 'Edit Trigger' : 'Create Trigger'"
+                :title="isEditing ? 'Edit trigger' : 'Create trigger'"
                 @close="closeDrawer"
             />
             <q-separator />
@@ -60,7 +60,7 @@
 
                     <div>
                         <div class="text-weight-bold q-mb-xs">
-                            Action Scope <span class="text-negative">*</span>
+                            Action scope <span class="text-negative">*</span>
                         </div>
                         <ScopeSelector
                             v-model:project-uuid="localProjectUuid"
@@ -75,7 +75,7 @@
 
                     <div>
                         <div class="text-weight-bold q-mb-xs">
-                            Action Template <span class="text-negative">*</span>
+                            Action template <span class="text-negative">*</span>
                         </div>
                         <q-select
                             v-model="localTrigger.templateUuid"
@@ -89,10 +89,10 @@
                             :placeholder="
                                 localTrigger.templateUuid
                                     ? undefined
-                                    : 'Select Action Template'
+                                    : 'Select action template'
                             "
                             :rules="[
-                                (val) => !!val || 'Action Template is required',
+                                (val) => !!val || 'Action template is required',
                             ]"
                             :loading="isLoadingTemplates"
                             use-input
@@ -117,7 +117,7 @@
 
                     <div>
                         <div class="text-weight-bold q-mb-xs">
-                            Trigger Type <span class="text-negative">*</span>
+                            Trigger type <span class="text-negative">*</span>
                         </div>
                         <q-select
                             v-model="localTrigger.type"
@@ -197,7 +197,7 @@
                         <div v-else-if="localTrigger.type === TriggerType.TIME">
                             <div>
                                 <div class="text-weight-bold q-mb-xs">
-                                    Cron Schedule
+                                    Cron schedule
                                     <span class="text-negative">*</span>
                                 </div>
                                 <q-input
@@ -250,7 +250,7 @@
                         <div v-else-if="localTrigger.type === TriggerType.FILE">
                             <div>
                                 <div class="text-weight-bold q-mb-xs">
-                                    File Patterns
+                                    File patterns
                                     <span class="text-negative">*</span>
                                 </div>
                                 <q-select
@@ -291,7 +291,7 @@
                         >
                             <div>
                                 <div class="text-weight-bold q-mb-xs">
-                                    After Template
+                                    After template
                                     <span class="text-negative">*</span>
                                 </div>
                                 <q-select
@@ -321,7 +321,7 @@
                             </div>
                             <div>
                                 <div class="text-weight-bold q-mb-xs">
-                                    When It Ends As
+                                    When it ends as
                                     <span class="text-negative">*</span>
                                 </div>
                                 <q-option-group
@@ -360,7 +360,7 @@
                 <q-btn
                     unelevated
                     color="primary"
-                    :label="isEditing ? 'Save Changes' : 'Create Trigger'"
+                    :label="isEditing ? 'Save' : 'Create trigger'"
                     :loading="isSaving"
                     @click="saveTrigger"
                 />
@@ -388,6 +388,7 @@ import { ActionService } from 'src/api/services/action.service';
 import ENV from 'src/environment';
 import { useHandler } from 'src/hooks/query-hooks';
 import { getErrorMessage } from 'src/services/error-handling';
+import { notify } from 'src/services/notify';
 import { getMission } from 'src/services/queries/mission';
 import { computed, ref, toRaw, watch } from 'vue';
 
@@ -422,9 +423,9 @@ const localProjectUuid = ref<string | undefined>(undefined);
 
 const triggerTypeOptions = [
     { label: 'Webhook', value: TriggerType.WEBHOOK },
-    { label: 'Time Schedule (Cron)', value: TriggerType.TIME },
-    { label: 'File Watcher', value: TriggerType.FILE },
-    { label: 'After Another Action', value: TriggerType.ACTION_COMPLETED },
+    { label: 'Time schedule (cron)', value: TriggerType.TIME },
+    { label: 'File watcher', value: TriggerType.FILE },
+    { label: 'After another action', value: TriggerType.ACTION_COMPLETED },
 ];
 
 const upstreamStateOptions = [
@@ -664,20 +665,17 @@ const saveTrigger = async () => {
                 props.triggerToEdit.uuid,
                 payload,
             );
-            $q.notify({ type: 'positive', message: 'Trigger updated' });
+            notify.success('Trigger updated');
         } else {
             await ActionService.createTrigger(
                 localTrigger.value as CreateActionTriggerDto,
             );
-            $q.notify({ type: 'positive', message: 'Trigger created' });
+            notify.success('Trigger created');
         }
         emit('saved');
         closeDrawer();
     } catch (error: unknown) {
-        $q.notify({
-            type: 'negative',
-            message: getErrorMessage(error, 'Failed to save trigger'),
-        });
+        notify.error(getErrorMessage(error, 'Failed to save trigger'));
     } finally {
         isSaving.value = false;
     }
@@ -687,7 +685,7 @@ const copyWebhookUrl = async () => {
     if (!localTrigger.value.uuid) return;
     const url = `${ENV.BACKEND_URL}/hooks/actions/${localTrigger.value.uuid}`;
     await navigator.clipboard.writeText(url);
-    $q.notify({ type: 'positive', message: 'Webhook URL copied to clipboard' });
+    notify.success('Webhook URL copied to clipboard');
 };
 </script>
 

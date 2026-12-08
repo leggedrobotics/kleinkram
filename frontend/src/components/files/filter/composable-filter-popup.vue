@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-md filter-popup">
-        <div class="text-h6">Advanced Filters</div>
+        <div class="text-h6">Advanced filters</div>
 
         <!-- Render each filter's advanced component -->
         <template v-for="filter in filters" :key="filter.key">
@@ -17,7 +17,7 @@
         <div class="row justify-end q-mt-sm">
             <q-btn
                 outline
-                label="Reset All"
+                label="Reset all"
                 class="text-black"
                 @click="onReset"
             />

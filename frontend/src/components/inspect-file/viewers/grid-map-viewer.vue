@@ -133,7 +133,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import type { GridMapLayer } from './grid-map';
 import {
@@ -326,7 +327,7 @@ const fieldsJson = computed(() => {
 
 async function copyFields(): Promise<void> {
     await quasarCopy(fieldsJson.value);
-    Notify.create({ message: 'Copied', color: 'positive', timeout: 1000 });
+    notify.success('Copied');
 }
 
 // --- Playback controls ---

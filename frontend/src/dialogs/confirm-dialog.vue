@@ -12,11 +12,9 @@
             <p class="q-ma-none">{{ message }}</p>
         </template>
         <template #actions>
-            <q-btn
-                flat
-                no-caps
+            <dialog-action
                 :label="okLabel"
-                :class="danger ? 'bg-button-danger' : 'bg-button-primary'"
+                :danger="danger"
                 :loading="running"
                 @click="confirm"
             />
@@ -29,6 +27,7 @@
  * A yes/no question on the standard dialog frame. Use it instead of Quasar's
  * built-in dialog (`Dialog.create({ title, message })`).
  */
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';

@@ -4,22 +4,17 @@
         v-model:error="errorMessage"
         :busy="isPending"
         fixed-height
+        size="lg"
         :dirty="dirty"
         :submit-disabled="isPending || creatingCategory"
         @submit="saveFile"
     >
-        <template #title>Edit File</template>
+        <template #title>Edit file</template>
         <template #tabs>
-            <q-tabs
-                v-model="tab"
-                dense
-                align="left"
-                active-color="button-primary"
-                indicator-color="button-primary"
-            >
-                <q-tab name="name" label="Name & Location" />
+            <dialog-tabs v-model="tab">
+                <q-tab name="name" label="Name & location" />
                 <q-tab name="categories" label="Categories" />
-            </q-tabs>
+            </dialog-tabs>
         </template>
         <template #content>
             <div class="dialog-tab-panels">
@@ -73,11 +68,8 @@
             </div>
         </template>
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Save File"
-                class="bg-button-primary"
+            <dialog-action
+                label="Save"
                 :loading="isPending || creatingCategory"
                 @click="saveFile"
             />
@@ -89,7 +81,7 @@
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import { formatDate, parseDate } from 'src/services/date-formating';
 import {
     focusField,
@@ -98,9 +90,12 @@ import {
     isNameError,
 } from 'src/services/error-handling';
 import { updateFile } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, ref, useId, watch } from 'vue';
 
 // Components & Hooks
+import DialogAction from 'components/common/dialog-action.vue';
+import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import ConfigureCategories from 'components/configure-categories.vue';
@@ -212,14 +207,7 @@ const { mutateAsync: updateFileMutation, isPending } = useMutation({
     mutationFn: (payload: { file: FileWithTopicDto; missionUuid: string }) =>
         updateFile(payload),
     onSuccess: async () => {
-        Notify.create({
-            group: false,
-            message: 'File updated',
-            color: 'positive',
-            spinner: false,
-            position: 'bottom',
-            timeout: 3000,
-        });
+        notify.success('File updated', { group: false });
         onDialogOK();
         const cache = queryClient.getQueryCache();
         const filtered = cache.getAll().filter(

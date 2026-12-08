@@ -12,7 +12,7 @@ export class StartDateFilter extends BaseFilter<
     constructor() {
         super(
             KEYWORDS.START,
-            'Start Date',
+            'Start date',
             'sym_o_calendar_today',
             DateFilterComponent,
         );
@@ -33,7 +33,7 @@ export class EndDateFilter extends BaseFilter<
     FileSearchContextData
 > {
     constructor() {
-        super(KEYWORDS.END, 'End Date', 'sym_o_calendar_today');
+        super(KEYWORDS.END, 'End date', 'sym_o_calendar_today');
         // No UI, handled by StartDateFilter
     }
     parse(tokenValue: string, state: FilterState): void {

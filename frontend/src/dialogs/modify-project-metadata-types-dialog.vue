@@ -6,7 +6,7 @@
         size="lg"
         :dirty="dirty"
     >
-        <template #title>Metadata Fields</template>
+        <template #title>Metadata fields</template>
 
         <template #content>
             <ConfigureMetadata
@@ -18,11 +18,8 @@
         </template>
 
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Save Changes"
-                class="bg-button-primary"
+            <dialog-action
+                label="Save"
                 :loading="isPending"
                 :disable="!valid"
                 @click="saveAction"
@@ -34,8 +31,9 @@
 <script setup lang="ts">
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
 import ConfigureMetadata from 'components/configure-metadata.vue';
-import { Notify, useDialogPluginComponent } from 'quasar';
+import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
 import { getDialogErrorMessage } from 'src/services/error-handling';
@@ -44,6 +42,7 @@ import {
     MetadataFieldDraft,
     saveProjectMetadataFields,
 } from 'src/services/mutations/metadata';
+import { notify } from 'src/services/notify';
 import { computed, ref, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -86,11 +85,7 @@ const { mutate, isPending } = useMutation({
             fields.value.map((f) => ({ ...f, name: f.name.trim() })),
         ),
     onSuccess() {
-        Notify.create({
-            message: 'Metadata fields saved',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Metadata fields saved');
         onDialogOK();
     },
     onError(error) {

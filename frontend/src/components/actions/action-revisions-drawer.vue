@@ -7,7 +7,7 @@
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
         overlay
     >
-        <DrawerHeader :title="'Version History'" @close="closeDrawer" />
+        <DrawerHeader title="Version history" @close="closeDrawer" />
 
         <q-separator />
 
@@ -65,7 +65,7 @@
                         class="text-caption text-weight-bold"
                         :class="ver.archived ? 'text-grey' : 'text-positive'"
                     >
-                        {{ ver.archived ? 'Archived' : 'Current Latest' }}
+                        {{ ver.archived ? 'Archived' : 'Current latest' }}
                     </div>
 
                     <div
@@ -138,7 +138,7 @@ const currentVersion = computed(() => sortedVersions.value[0]?.version);
 const currentName = computed(() => sortedVersions.value[0]?.name);
 
 const formatDate = (dateString?: string | Date): string => {
-    if (!dateString) return 'Unknown Date';
+    if (!dateString) return 'Unknown date';
     return new Date(dateString).toLocaleDateString();
 };
 

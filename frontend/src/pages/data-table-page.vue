@@ -137,32 +137,30 @@
                     class="cursor-pointer"
                     @click.stop
                 >
-                    <q-menu auto-close>
-                        <q-list>
+                    <action-menu>
+                        <menu-item
+                            icon="sym_o_open_in_new"
+                            label="Open"
+                            @click="() => openFile(props.row)"
+                        />
+                        <edit-file-dialog-opener :file="props.row">
+                            <menu-item icon="sym_o_edit" label="Edit" />
+                        </edit-file-dialog-opener>
+                        <copy-menu-items
+                            :name="props.row.filename"
+                            :uuid="props.row.uuid"
+                        />
+                        <DeleteFileDialogOpener
+                            v-if="props.row"
+                            :file="props.row"
+                        >
                             <menu-item
-                                icon="sym_o_open_in_new"
-                                label="Open"
-                                @click="() => openFile(props.row)"
+                                icon="sym_o_delete"
+                                label="Delete"
+                                negative
                             />
-                            <edit-file-dialog-opener :file="props.row">
-                                <menu-item icon="sym_o_edit" label="Edit" />
-                            </edit-file-dialog-opener>
-                            <copy-menu-items
-                                :name="props.row.filename"
-                                :uuid="props.row.uuid"
-                            />
-                            <DeleteFileDialogOpener
-                                v-if="props.row"
-                                :file="props.row"
-                            >
-                                <menu-item
-                                    icon="sym_o_delete"
-                                    label="Delete"
-                                    negative
-                                />
-                            </DeleteFileDialogOpener>
-                        </q-list>
-                    </q-menu>
+                        </DeleteFileDialogOpener>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -210,36 +208,30 @@
                                 aria-label="File actions"
                                 @click.stop
                             >
-                                <q-menu auto-close>
-                                    <q-list>
+                                <action-menu>
+                                    <menu-item
+                                        icon="sym_o_open_in_new"
+                                        label="Open"
+                                        @click="() => openFile(props.row)"
+                                    />
+                                    <edit-file-dialog-opener :file="props.row">
                                         <menu-item
-                                            icon="sym_o_open_in_new"
-                                            label="Open"
-                                            @click="() => openFile(props.row)"
+                                            icon="sym_o_edit"
+                                            label="Edit"
                                         />
-                                        <edit-file-dialog-opener
-                                            :file="props.row"
-                                        >
-                                            <menu-item
-                                                icon="sym_o_edit"
-                                                label="Edit"
-                                            />
-                                        </edit-file-dialog-opener>
-                                        <copy-menu-items
-                                            :name="props.row.filename"
-                                            :uuid="props.row.uuid"
+                                    </edit-file-dialog-opener>
+                                    <copy-menu-items
+                                        :name="props.row.filename"
+                                        :uuid="props.row.uuid"
+                                    />
+                                    <DeleteFileDialogOpener :file="props.row">
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
                                         />
-                                        <DeleteFileDialogOpener
-                                            :file="props.row"
-                                        >
-                                            <menu-item
-                                                icon="sym_o_delete"
-                                                label="Delete"
-                                                negative
-                                            />
-                                        </DeleteFileDialogOpener>
-                                    </q-list>
-                                </q-menu>
+                                    </DeleteFileDialogOpener>
+                                </action-menu>
                             </q-btn>
                         </div>
 
@@ -289,6 +281,7 @@ import {
 } from '@tanstack/vue-query';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import MenuItem from 'components/common/menu-item.vue';
@@ -506,7 +499,7 @@ const columns = [
         name: 'file.date',
         required: true,
         classes: 'kk-nowrap',
-        label: 'Recording Date',
+        label: 'Recording date',
         align: 'left',
         field: (row: FileWithTopicDto): Date => row.date,
         format: (value: string): string => formatDate(new Date(value)),
@@ -516,7 +509,7 @@ const columns = [
         name: 'file.createdAt',
         required: true,
         classes: 'kk-nowrap',
-        label: 'Creation Date',
+        label: 'Creation date',
         align: 'left',
         field: (row: FileWithTopicDto): Date => row.createdAt,
         format: (value: string): string => formatDate(new Date(value)),
@@ -571,7 +564,7 @@ const columns = [
     },
     {
         name: 'recordingStart',
-        label: 'Recording Start',
+        label: 'Recording start',
         align: 'left',
         classes: 'kk-nowrap',
         defaultHidden: true,
@@ -581,7 +574,7 @@ const columns = [
     },
     {
         name: 'recordingEnd',
-        label: 'Recording End',
+        label: 'Recording end',
         align: 'left',
         classes: 'kk-nowrap',
         defaultHidden: true,

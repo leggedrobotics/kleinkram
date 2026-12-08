@@ -382,7 +382,7 @@ site: Zurich
 ```
 
 Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
-defined on the project page in the web UI (**Metadata Fields**). A name the project does not have fails before
+defined on the project page in the web UI (**Metadata fields**). A name the project does not have fails before
 anything is changed:
 
 ```text
@@ -391,7 +391,7 @@ not a metadata field of this project: robto (fields: robot, site)
 
 #### Project README
 
-The README of a project is shown on its **Project Info** tab. It is written in Markdown and can have up to 262,144 characters.
+The README of a project is shown on its **Project info** tab. It is written in Markdown and can have up to 262,144 characters.
 
 ```bash
 klein project readme set testProject README.md         # replaces the current one

@@ -29,7 +29,7 @@
                     </q-badge>
                 </div>
                 <q-btn
-                    aria-label="Copy Messages (JSON)"
+                    aria-label="Copy messages (JSON)"
                     icon="sym_o_content_copy"
                     flat
                     round
@@ -38,7 +38,7 @@
                     color="grey-7"
                     @click="copyRaw"
                 >
-                    <q-tooltip>Copy Messages (JSON)</q-tooltip>
+                    <q-tooltip>Copy messages (JSON)</q-tooltip>
                 </q-btn>
             </div>
 
@@ -131,7 +131,7 @@
                     message="Showing {current} / {total} messages."
                 />
                 <q-btn
-                    label="Load More"
+                    label="Load more"
                     icon="sym_o_download"
                     size="sm"
                     flat
@@ -144,7 +144,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, onMounted } from 'vue';
 import type { UrdfSummary } from '../../../utils/urdf';
 import { parseUrdf } from '../../../utils/urdf';
@@ -327,11 +328,11 @@ const formatTime = (nano: bigint): string => {
     const date = new Date(ms);
 
     if (Number.isNaN(date.getTime())) {
-        return 'Invalid Time';
+        return 'Invalid time';
     }
 
     const timePart = date.toISOString().split('T')[1];
-    return timePart?.replace('Z', '') ?? 'Invalid Time';
+    return timePart?.replace('Z', '') ?? 'Invalid time';
 };
 
 async function copyRaw(): Promise<void> {
@@ -344,19 +345,11 @@ async function copyRaw(): Promise<void> {
             2,
         ),
     );
-    Notify.create({
-        message: 'Data copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Data copied');
 }
 async function copyText(text: string): Promise<void> {
     await quasarCopy(text);
-    Notify.create({
-        message: 'Copied to clipboard',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Copied to clipboard');
 }
 
 const loadMore = (): void => {

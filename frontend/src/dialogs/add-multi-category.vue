@@ -9,18 +9,12 @@
         :submit-disabled="selected.length === 0 || creating || isPending"
         @submit="addCategories"
     >
-        <template #title>Add Categories</template>
+        <template #title>Add categories</template>
         <template #tabs>
-            <q-tabs
-                v-model="tab"
-                dense
-                align="left"
-                active-color="button-primary"
-                indicator-color="button-primary"
-            >
+            <dialog-tabs v-model="tab">
                 <q-tab name="add" label="Add" />
-                <q-tab name="create" label="Manage Categories" />
-            </q-tabs>
+                <q-tab name="create" label="Manage categories" />
+            </dialog-tabs>
         </template>
         <template #content>
             <div class="dialog-tab-panels">
@@ -49,11 +43,8 @@
         </template>
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
-                    label="Add Categories"
-                    class="bg-button-primary"
+                <dialog-action
+                    label="Add categories"
                     :disable="selected.length === 0"
                     :loading="isPending || creating"
                     @click="addCategories"
@@ -68,10 +59,13 @@
 <script setup lang="ts">
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify, useDialogPluginComponent } from 'quasar';
+import DialogAction from 'components/common/dialog-action.vue';
+import DialogTabs from 'components/common/dialog-tabs.vue';
+import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { addManyCategories } from 'src/services/mutations/categories';
+import { notify } from 'src/services/notify';
 import { Ref, ref } from 'vue';
 
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
@@ -110,11 +104,7 @@ const { mutate, isPending } = useMutation({
             selected.value.map((c) => c.uuid),
         ),
     onSuccess: async () => {
-        Notify.create({
-            message: 'Categories added',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Categories added');
         onDialogOK();
         await queryClient.invalidateQueries({
             queryKey: ['files'],

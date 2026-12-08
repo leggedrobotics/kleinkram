@@ -52,14 +52,14 @@
                 />
                 <slot name="append-actions">
                     <q-btn
-                        aria-label="Advanced Filters"
+                        aria-label="Advanced filters"
                         flat
                         dense
                         icon="sym_o_tune"
                         class="advanced-filter-btn"
                         @click="toggleAdvanced"
                     >
-                        <q-tooltip>Advanced Filters</q-tooltip>
+                        <q-tooltip>Advanced filters</q-tooltip>
                     </q-btn>
                 </slot>
             </template>

@@ -212,10 +212,11 @@ import type { FileDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { FileState, FileType } from '@kleinkram/shared';
 import { useQuery } from '@tanstack/vue-query';
 import FoxgloveEmbed from 'components/foxglove/foxglove-embed.vue';
-import { exportFile, Notify } from 'quasar';
+import { exportFile } from 'quasar';
 import ENV from 'src/environment';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { formatSize } from 'src/services/general-formatting';
+import { notify } from 'src/services/notify';
 import {
     downloadFile,
     filesOfMission,
@@ -395,11 +396,7 @@ async function load(): Promise<void> {
     } catch (error: unknown) {
         if (generation !== loadGeneration) return;
         console.error(error);
-        Notify.create({
-            message: 'Failed to prepare the files for Foxglove',
-            color: 'negative',
-            position: 'bottom',
-        });
+        notify.error('Failed to prepare the files for Foxglove');
     } finally {
         if (generation === loadGeneration) isLoadingLinks.value = false;
     }
@@ -447,11 +444,9 @@ watch(
             }
             const skipped = requested.size - selected.value.length;
             if (skipped > 0) {
-                Notify.create({
-                    message: `${String(skipped)} of the selected files cannot be previewed together (other format, or not in state OK)`,
-                    color: 'warning',
-                    position: 'bottom',
-                });
+                notify.warning(
+                    `${String(skipped)} of the selected files cannot be previewed together (other format, or not in state OK)`,
+                );
             }
         } else {
             format.value =

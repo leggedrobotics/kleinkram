@@ -29,7 +29,7 @@ const ERROR_HINTS: ErrorHint[] = [
     {
         id: 'docker-404',
         text: 'The Docker image could not be found. Please check the image name.',
-        buttonLabel: 'Edit Action Settings',
+        buttonLabel: 'Edit action settings',
         check: (act) =>
             act.errorHint === ActionErrorHint.DOCKER_IMAGE_NOT_FOUND ||
             // Fallback for actions processed before update
@@ -47,7 +47,7 @@ const ERROR_HINTS: ErrorHint[] = [
     {
         id: 'cli-outdated',
         text: 'This action likely failed due to an outdated Kleinkram CLI. Please rebuild it with a newer CLI version',
-        buttonLabel: 'View Logs',
+        buttonLabel: 'View logs',
         check: (act, logsData) => {
             if (act.errorHint === ActionErrorHint.CLI_OUTDATED) return true;
             // Fallback
@@ -87,7 +87,7 @@ const ERROR_HINTS: ErrorHint[] = [
     {
         id: 'memory-limit-exceeded',
         text: 'The action was killed because it exceeded the memory limit. This is often caused by downloading large files to the container memory. Please try using /tmp_disk for downloads.',
-        buttonLabel: 'View Documentation',
+        buttonLabel: 'View documentation',
         check: (act) => act.errorHint === ActionErrorHint.MEMORY_LIMIT_EXCEEDED,
         onClick: () => {
             window.open(`${environment.DOCS_URL}/advanced/tmp_disk`, '_blank');
@@ -96,7 +96,7 @@ const ERROR_HINTS: ErrorHint[] = [
     {
         id: 'system-interruption',
         text: 'The action was interrupted by the scheduler. Please try again later or contact your administrator.',
-        buttonLabel: 'View Documentation',
+        buttonLabel: 'View documentation',
         check: (act) => act.stateCauseCode === ActionStateCause.RUNNER_REPLACED,
         onClick: () => {
             window.open(

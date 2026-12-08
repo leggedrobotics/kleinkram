@@ -8,7 +8,7 @@
         :cancel-label="hasFields ? 'Cancel' : 'Close'"
         @submit="saveMetadata"
     >
-        <template #title>Edit Metadata</template>
+        <template #title>Edit metadata</template>
         <template #content>
             <NoMetadataFields
                 v-if="project && !hasFields && mission"
@@ -26,12 +26,9 @@
             </q-form>
         </template>
         <template #actions>
-            <q-btn
+            <dialog-action
                 v-if="hasFields"
-                flat
-                no-caps
-                class="bg-button-primary"
-                label="Save Metadata"
+                label="Save"
                 :loading="isPending"
                 @click="saveMetadata"
             />
@@ -43,9 +40,10 @@
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { DataType } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
 import NoMetadataFields from 'components/no-metadata-fields.vue';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
 import {
@@ -54,6 +52,7 @@ import {
 } from 'src/services/error-handling';
 import { toMetadataFormValue } from 'src/services/metadata-form-value';
 import { updateMissionMetadata } from 'src/services/mutations/mission';
+import { notify } from 'src/services/notify';
 import { computed, ref, Ref, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -137,11 +136,7 @@ const { mutate: mutateMissionMetadata, isPending } = useMutation({
         );
     },
     onSuccess: async () => {
-        Notify.create({
-            message: 'Metadata updated',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Metadata updated');
         await queryClient.invalidateQueries({
             queryKey: ['mission', properties.mission?.uuid],
         });

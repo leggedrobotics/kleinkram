@@ -1,5 +1,5 @@
 <template>
-    <title-section title="Access Control">
+    <title-section title="Access control">
         <template #tabs>
             <q-tabs
                 v-model="tab"
@@ -16,7 +16,7 @@
                 />
                 <q-tab
                     name="groups"
-                    :label="canCreate ? 'Groups' : 'My Groups'"
+                    :label="canCreate ? 'Groups' : 'My groups'"
                     style="color: #222"
                 />
             </q-tabs>
@@ -49,7 +49,7 @@
                     v-model="search"
                     class="ag-toolbar__search"
                     :placeholder="
-                        tab === 'groups' ? 'Search Groups' : 'Search Users'
+                        tab === 'groups' ? 'Search groups' : 'Search users'
                     "
                 />
 
@@ -206,34 +206,32 @@
                                     aria-label="Access group actions"
                                     @click.stop
                                 >
-                                    <q-menu auto-close>
-                                        <q-list>
+                                    <action-menu>
+                                        <menu-item
+                                            icon="sym_o_open_in_new"
+                                            label="Open"
+                                            @click="
+                                                () =>
+                                                    rowClick(
+                                                        undefined,
+                                                        props.row,
+                                                    )
+                                            "
+                                        />
+                                        <copy-menu-items
+                                            :name="props.row.name"
+                                            :uuid="props.row.uuid"
+                                        />
+                                        <DeleteAccessGroup
+                                            :access-group="props.row"
+                                        >
                                             <menu-item
-                                                icon="sym_o_open_in_new"
-                                                label="Open"
-                                                @click="
-                                                    () =>
-                                                        rowClick(
-                                                            undefined,
-                                                            props.row,
-                                                        )
-                                                "
+                                                icon="sym_o_delete"
+                                                label="Delete"
+                                                negative
                                             />
-                                            <copy-menu-items
-                                                :name="props.row.name"
-                                                :uuid="props.row.uuid"
-                                            />
-                                            <DeleteAccessGroup
-                                                :access-group="props.row"
-                                            >
-                                                <menu-item
-                                                    icon="sym_o_delete"
-                                                    label="Delete"
-                                                    negative
-                                                />
-                                            </DeleteAccessGroup>
-                                        </q-list>
-                                    </q-menu>
+                                        </DeleteAccessGroup>
+                                    </action-menu>
                                 </q-btn>
                             </div>
                             <div class="row items-center q-gutter-x-sm q-mt-sm">
@@ -389,31 +387,27 @@
                         class="cursor-pointer"
                         @click.stop
                     >
-                        <q-menu auto-close>
-                            <q-list>
+                        <action-menu>
+                            <menu-item
+                                icon="sym_o_open_in_new"
+                                label="Open"
+                                @click="() => rowClick(undefined, props.row)"
+                            />
+                            <copy-menu-items
+                                :name="props.row.name"
+                                :uuid="props.row.uuid"
+                            />
+                            <DeleteAccessGroup
+                                v-if="!isMine"
+                                :access-group="props.row"
+                            >
                                 <menu-item
-                                    icon="sym_o_open_in_new"
-                                    label="Open"
-                                    @click="
-                                        () => rowClick(undefined, props.row)
-                                    "
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
                                 />
-                                <copy-menu-items
-                                    :name="props.row.name"
-                                    :uuid="props.row.uuid"
-                                />
-                                <DeleteAccessGroup
-                                    v-if="!isMine"
-                                    :access-group="props.row"
-                                >
-                                    <menu-item
-                                        icon="sym_o_delete"
-                                        label="Delete"
-                                        negative
-                                    />
-                                </DeleteAccessGroup>
-                            </q-list>
-                        </q-menu>
+                            </DeleteAccessGroup>
+                        </action-menu>
                     </q-btn>
                 </q-td>
             </template>
@@ -422,6 +416,7 @@
 </template>
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
 
 import { formatDate, isExpired } from 'src/services/date-formating';
@@ -504,15 +499,15 @@ type Prefilter = AccessGroupType | typeof MINE;
 
 // the long labels do not fit next to each other on a phone
 const prefilterOptions = computed(() => [
-    { label: 'My Groups', value: MINE },
+    { label: 'My groups', value: MINE },
     ...(canCreate.value
         ? [
               {
-                  label: $q.screen.xs ? 'Custom' : 'Custom Groups',
+                  label: $q.screen.xs ? 'Custom' : 'Custom groups',
                   value: AccessGroupType.CUSTOM,
               },
               {
-                  label: $q.screen.xs ? 'Affiliation' : 'Affiliation Groups',
+                  label: $q.screen.xs ? 'Affiliation' : 'Affiliation groups',
                   value: AccessGroupType.AFFILIATION,
               },
           ]
@@ -523,7 +518,7 @@ const PREFILTERS: Prefilter[] = [
     AccessGroupType.CUSTOM,
     AccessGroupType.AFFILIATION,
 ];
-// Without create rights only "My Groups" can be listed, whatever the URL says.
+// Without create rights only "My groups" can be listed, whatever the URL says.
 const prefilter = computed<Prefilter>({
     get: () =>
         permissions.value !== undefined && !canCreate.value
@@ -762,7 +757,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
     {
         name: 'Access Group',
         required: true,
-        label: 'Group Name',
+        label: 'Group name',
         align: 'left',
         field: (row: AccessGroupDto): string => row.name,
         format: (value: string): string => value,
@@ -772,7 +767,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
     {
         name: 'Creator',
         required: false,
-        label: 'Created By',
+        label: 'Created by',
         align: 'center',
         field: (row: AccessGroupDto): string => row.creator?.name ?? '-',
         format: (value: string): string => value,
@@ -781,7 +776,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
     {
         name: 'createdAt',
         required: true,
-        label: 'Creation Date',
+        label: 'Creation date',
         align: 'center',
         field: (row: AccessGroupDto): string =>
             row.createdAt.toLocaleDateString(),
@@ -832,7 +827,7 @@ const myGroupsColumns: AccessGroupColumn[] = [
         field: (row: AccessGroupDto): string => row.type,
         sortable: true,
     },
-    { name: 'YourRole', label: 'Your Role', align: 'left' },
+    { name: 'YourRole', label: 'Your role', align: 'left' },
     { name: 'Membership', label: 'Membership', align: 'left' },
     ...accessGroupsColumns.slice(3),
 ];

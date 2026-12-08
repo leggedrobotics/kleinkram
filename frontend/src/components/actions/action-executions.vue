@@ -22,8 +22,8 @@
                     :layout="$q.screen.lt.md ? 'column' : 'row'"
                     mode="filter"
                     :show-labels="false"
-                    project-placeholder="All Projects"
-                    mission-placeholder="All Missions"
+                    project-placeholder="All projects"
+                    mission-placeholder="All missions"
                     :select-width="$q.screen.lt.md ? undefined : '220px'"
                     bg-color="transparent"
                 />

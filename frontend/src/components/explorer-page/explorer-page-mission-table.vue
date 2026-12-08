@@ -134,7 +134,7 @@
                     class="q-pa-md flex flex-center column q-gutter-md"
                     style="min-height: 200px"
                 >
-                    <span class="text-subtitle1"> No Mission Found </span>
+                    <span class="text-subtitle1"> No missions found </span>
 
                     <create-mission-dialog-opener
                         v-if="!isReadOnlyPublicView"
@@ -145,7 +145,7 @@
                             dense
                             padding="6px"
                             class="button-border"
-                            label="Create Mission"
+                            label="Create mission"
                             icon="sym_o_add"
                         />
                     </create-mission-dialog-opener>
@@ -234,57 +234,52 @@
                             aria-label="Mission actions"
                             @click.stop
                         >
-                            <q-menu auto-close>
-                                <q-list>
+                            <action-menu>
+                                <menu-item
+                                    icon="sym_o_folder_open"
+                                    label="Open"
+                                    @click="() => openMission(props.row)"
+                                />
+                                <copy-menu-items
+                                    :name="props.row.name"
+                                    :uuid="props.row.uuid"
+                                />
+                                <EditMissionDialogOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
+                                    <menu-item icon="sym_o_edit" label="Edit" />
+                                </EditMissionDialogOpener>
+                                <MissionMetadataOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
                                     <menu-item
-                                        icon="sym_o_folder_open"
-                                        label="Open"
-                                        @click="() => openMission(props.row)"
+                                        icon="sym_o_sell"
+                                        label="Edit metadata"
                                     />
-                                    <copy-menu-items
-                                        :name="props.row.name"
-                                        :uuid="props.row.uuid"
+                                </MissionMetadataOpener>
+                                <MoveMissionDialogOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
+                                    <menu-item
+                                        icon="sym_o_move_down"
+                                        label="Move"
                                     />
-                                    <EditMissionDialogOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <menu-item
-                                            icon="sym_o_edit"
-                                            label="Edit"
-                                        />
-                                    </EditMissionDialogOpener>
-                                    <MissionMetadataOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <menu-item
-                                            icon="sym_o_sell"
-                                            label="Edit metadata"
-                                        />
-                                    </MissionMetadataOpener>
-                                    <MoveMissionDialogOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <menu-item
-                                            icon="sym_o_move_down"
-                                            label="Move"
-                                        />
-                                    </MoveMissionDialogOpener>
-                                    <q-separator />
-                                    <DeleteMissionDialogOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <menu-item
-                                            icon="sym_o_delete"
-                                            label="Delete"
-                                            negative
-                                        />
-                                    </DeleteMissionDialogOpener>
-                                </q-list>
-                            </q-menu>
+                                </MoveMissionDialogOpener>
+                                <q-separator />
+                                <DeleteMissionDialogOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
+                                    <menu-item
+                                        icon="sym_o_delete"
+                                        label="Delete"
+                                        negative
+                                    />
+                                </DeleteMissionDialogOpener>
+                            </action-menu>
                         </q-btn>
                     </div>
                 </q-card>
@@ -304,54 +299,49 @@
                     aria-label="Mission actions"
                     @click.stop
                 >
-                    <q-menu auto-close>
-                        <q-list>
+                    <action-menu>
+                        <menu-item
+                            icon="sym_o_folder_open"
+                            label="Open"
+                            @click="() => openMission(props.row)"
+                        />
+                        <copy-menu-items
+                            :name="props.row.name"
+                            :uuid="props.row.uuid"
+                        />
+                        <EditMissionDialogOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
+                            <menu-item icon="sym_o_edit" label="Edit" />
+                        </EditMissionDialogOpener>
+                        <MissionMetadataOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
                             <menu-item
-                                icon="sym_o_folder_open"
-                                label="Open"
-                                @click="() => openMission(props.row)"
+                                icon="sym_o_sell"
+                                label="Edit metadata"
                             />
-                            <copy-menu-items
-                                :name="props.row.name"
-                                :uuid="props.row.uuid"
+                        </MissionMetadataOpener>
+                        <MoveMissionDialogOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
+                            <menu-item icon="sym_o_move_down" label="Move" />
+                        </MoveMissionDialogOpener>
+                        <q-separator />
+                        <DeleteMissionDialogOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
+                            <menu-item
+                                icon="sym_o_delete"
+                                label="Delete"
+                                negative
                             />
-                            <EditMissionDialogOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <menu-item icon="sym_o_edit" label="Edit" />
-                            </EditMissionDialogOpener>
-                            <MissionMetadataOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <menu-item
-                                    icon="sym_o_sell"
-                                    label="Edit metadata"
-                                />
-                            </MissionMetadataOpener>
-                            <MoveMissionDialogOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <menu-item
-                                    icon="sym_o_move_down"
-                                    label="Move"
-                                />
-                            </MoveMissionDialogOpener>
-                            <q-separator />
-                            <DeleteMissionDialogOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <menu-item
-                                    icon="sym_o_delete"
-                                    label="Delete"
-                                    negative
-                                />
-                            </DeleteMissionDialogOpener>
-                        </q-list>
-                    </q-menu>
+                        </DeleteMissionDialogOpener>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -365,6 +355,7 @@ import type {
     MissionsDto,
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { keepPreviousData, useQuery } from '@tanstack/vue-query';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import MenuItem from 'components/common/menu-item.vue';
@@ -376,7 +367,7 @@ import {
     missionColumns,
     missionMetadataColumn,
 } from 'components/explorer-page/explorer-page-table-columns';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
@@ -388,6 +379,7 @@ import {
 import ROUTES from 'src/router/routes';
 import { formatDate } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
+import { notify } from 'src/services/notify';
 import { missionsOfProject } from 'src/services/queries/mission';
 import { TableRequest } from 'src/services/query-handler';
 import { computed, ref, watch } from 'vue';
@@ -601,14 +593,11 @@ async function selectAllMatching(): Promise<void> {
         selected.value = allMatching.data;
         selectAllMatchingKey.value = requestedFor;
     } catch (error_: unknown) {
-        Notify.create({
-            message: `Could not select all matching missions: ${
+        notify.error(
+            `Could not select all matching missions: ${
                 error_ instanceof Error ? error_.message : 'unknown error'
             }`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
+        );
     } finally {
         isSelectingAllMatching.value = false;
     }

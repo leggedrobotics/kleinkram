@@ -5,34 +5,13 @@
         <q-menu auto-close style="width: 280px">
             <q-list>
                 <create-project-dialog-opener>
-                    <q-item clickable>
-                        <q-item-section avatar>
-                            <q-icon name="sym_o_box" />
-                        </q-item-section>
-                        <q-item-section>
-                            <q-item-label>Create Project</q-item-label>
-                        </q-item-section>
-                    </q-item>
+                    <menu-item icon="sym_o_box" label="Create project" />
                 </create-project-dialog-opener>
                 <create-mission-dialog-opener>
-                    <q-item clickable>
-                        <q-item-section avatar>
-                            <q-icon name="sym_o_explore" />
-                        </q-item-section>
-                        <q-item-section>
-                            <q-item-label>Create Mission</q-item-label>
-                        </q-item-section>
-                    </q-item>
+                    <menu-item icon="sym_o_explore" label="Create mission" />
                 </create-mission-dialog-opener>
                 <create-file-dialog-opener>
-                    <q-item clickable>
-                        <q-item-section avatar>
-                            <q-icon name="sym_o_note_add" />
-                        </q-item-section>
-                        <q-item-section>
-                            <q-item-label>Upload File</q-item-label>
-                        </q-item-section>
-                    </q-item>
+                    <menu-item icon="sym_o_note_add" label="Upload file" />
                 </create-file-dialog-opener>
             </q-list>
         </q-menu>
@@ -44,6 +23,7 @@ import { AccessGroupRights } from '@kleinkram/shared';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import CreateMissionDialogOpener from 'components/button-wrapper/dialog-opener-create-mission.vue';
 import CreateProjectDialogOpener from 'components/button-wrapper/dialog-opener-create-project.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import {
     canCreateProject,
     hasRightsAnywhere,

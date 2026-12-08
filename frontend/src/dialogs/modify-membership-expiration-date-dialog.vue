@@ -89,11 +89,8 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :label="okLabel"
-                    class="bg-button-primary"
                     :disable="!canSave"
                     :loading="running"
                     @click="saveExpiration"
@@ -105,6 +102,7 @@
 </template>
 
 <script setup lang="ts">
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
@@ -129,7 +127,7 @@ const properties = withDefaults(
     }>(),
     {
         expirationDate: null,
-        title: 'Membership Expiration',
+        title: 'Membership expiration',
         neverText: 'Never expires',
         untilText: 'Expires',
         okLabel: 'Save',
@@ -186,10 +184,10 @@ const canSave = computed(
 
 const options = [
     { label: 'Never', value: 'never' },
-    { label: '1 Week', value: '1week' },
-    { label: '1 Month', value: '1month' },
-    { label: '6 Months', value: '6months' },
-    { label: '1 Year', value: '1year' },
+    { label: '1 week', value: '1week' },
+    { label: '1 month', value: '1month' },
+    { label: '6 months', value: '6months' },
+    { label: '1 year', value: '1year' },
     { label: 'Custom', value: 'custom', icon: 'sym_o_date_range' },
 ];
 

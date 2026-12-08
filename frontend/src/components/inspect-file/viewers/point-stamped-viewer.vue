@@ -61,7 +61,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed } from 'vue';
 
 const properties = defineProps<{
@@ -104,11 +105,7 @@ const latestMessage = computed(() => {
 async function copyRaw(): Promise<void> {
     if (!latestMessage.value) return;
     await quasarCopy(JSON.stringify(latestMessage.value, null, 2));
-    Notify.create({
-        message: 'Latest message copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Latest message copied');
 }
 </script>
 

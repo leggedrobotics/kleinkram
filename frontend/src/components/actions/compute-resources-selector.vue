@@ -108,7 +108,7 @@
                 />
             </div>
             <div class="col-12 col-sm-6">
-                <label> CPU Cores <span class="text-negative">*</span> </label>
+                <label> CPU cores <span class="text-negative">*</span> </label>
                 <q-input
                     :model-value="cpuCores"
                     type="number"
@@ -118,14 +118,14 @@
                     :rules="[
                         (val) =>
                             (val !== null && val !== '') ||
-                            'CPU Cores is required',
+                            'CPU cores is required',
                     ]"
                     @update:model-value="updateCpuCores"
                 />
             </div>
             <div class="col-12 col-sm-6">
                 <label>
-                    Max Runtime (h) <span class="text-negative">*</span>
+                    Max runtime (h) <span class="text-negative">*</span>
                 </label>
                 <q-input
                     :model-value="maxRuntime"
@@ -145,14 +145,14 @@
             <div class="col-12 flex items-center q-mt-sm">
                 <q-toggle
                     :model-value="isGpuEnabled"
-                    label="Enable GPU Acceleration"
+                    label="Enable GPU acceleration"
                     @update:model-value="toggleGpu"
                 />
             </div>
 
             <div v-if="isGpuEnabled" class="col-12 col-sm-6">
                 <label>
-                    GPU Memory (GB) <span class="text-negative">*</span>
+                    GPU memory (GB) <span class="text-negative">*</span>
                 </label>
                 <q-input
                     :model-value="gpuMemory > 0 ? gpuMemory : 6"
@@ -160,7 +160,7 @@
                     outlined
                     dense
                     lazy-rules
-                    :rules="[(val) => val > 0 || 'GPU Memory must be positive']"
+                    :rules="[(val) => val > 0 || 'GPU memory must be positive']"
                     @update:model-value="updateGpuMemory"
                 />
             </div>
