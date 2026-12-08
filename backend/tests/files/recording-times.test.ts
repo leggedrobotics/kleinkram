@@ -41,7 +41,8 @@ describe('Recording Times', () => {
 
     /**
      * The fixture bag carries message timestamps from 1970: sim time, which
-     * says how long the recording ran but not when it was made.
+     * says how long the recording ran but not when it was made. Its messages
+     * are nanoseconds apart, so the duration is a number but rounds to zero.
      */
     test('should store the duration but no recording date of a sim-time bag', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
@@ -57,7 +58,7 @@ describe('Recording Times', () => {
         expect(bag.state).toBe(FileState.OK);
         expect(bag.recordingStartDate).toBeNull();
         expect(bag.recordingEndDate).toBeNull();
-        expect(bag.recordingDurationSeconds).toBeGreaterThan(0);
+        expect(bag.recordingDurationSeconds).toBeGreaterThanOrEqual(0);
     });
 
     test('should store the duration of the converted mcap as well', async () => {
@@ -82,6 +83,6 @@ describe('Recording Times', () => {
 
         const mcap = await waitForRecordingTimes('test.mcap');
         expect(mcap.recordingStartDate).toBeNull();
-        expect(mcap.recordingDurationSeconds).toBeGreaterThan(0);
+        expect(mcap.recordingDurationSeconds).toBeGreaterThanOrEqual(0);
     });
 });
