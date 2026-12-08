@@ -30,7 +30,16 @@ def files(
     warn_deprecated("`klein list files`", "`klein file list`")
 
     list_files(
-        files=files, projects=projects, missions=missions, include_canceled=False, include_states=None, exclude_states=None
+        files=files,
+        projects=projects,
+        missions=missions,
+        include_canceled=False,
+        include_states=None,
+        exclude_states=None,
+        limit=None,
+        sort=None,
+        recorded_after=None,
+        recorded_before=None,
     )
 
 
@@ -43,7 +52,7 @@ def missions(
 
     warn_deprecated("`klein list missions`", "`klein mission list`")
 
-    list_missions(projects=projects, missions=missions)
+    list_missions(projects=projects, missions=missions, limit=None, sort=None, recorded_after=None, recorded_before=None)
 
 
 @list_typer.command()
@@ -54,4 +63,4 @@ def projects(
 
     warn_deprecated("`klein list projects`", "`klein project list`")
 
-    list_projects(projects=projects)
+    list_projects(projects=projects, limit=None)

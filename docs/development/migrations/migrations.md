@@ -51,7 +51,7 @@ Robust pipelines require valid migrations. Our CI runs a check on every PR to `m
 pnpm run migration:check
 ```
 
-Note that some dependency upgrades change the schema TypeORM derives from unchanged entities (for example, TypeORM 1 changed the default `ON DELETE`/`ON UPDATE` behaviour of many-to-many junction tables). In that case the check fails without any entity change; commit the generated migration under a descriptive name.
+Note that some dependency upgrades change the schema TypeORM derives from unchanged entities (for example, TypeORM 1 changed the default `ON DELETE`/`ON UPDATE` behavior of many-to-many junction tables). In that case the check fails without any entity change; commit the generated migration under a descriptive name.
 
 Read every generated migration before you commit it. An index that exists in the database but is not declared with
 `@Index` on the entity shows up as a `DROP INDEX` in `up`. This is how `1767946605375-recreate-indexes.ts` dropped the
@@ -256,6 +256,111 @@ migration runs.
 Like `1796700000000`, it drops and recreates the views (`DROP VIEW IF EXISTS`), copies no data, and takes an
 `ACCESS EXCLUSIVE` lock on each view until the migration transaction commits; on an idle instance that lasts
 milliseconds. It works with the 0.68.0 backend.
+
+### Access Group Deletion (`1797200000000`)
+
+`1797200000000-group-grants-restrict-keep-audit-log.ts` settles what happens to the rows that point to an access group
+when the group is deleted ([#2736](https://github.com/leggedrobotics/kleinkram/issues/2736)):
+
+| Table                              | Before      | After                                  |
+| ---------------------------------- | ----------- | -------------------------------------- |
+| `project_access`, `mission_access` | `NO ACTION` | `RESTRICT`                             |
+| `group_membership`                 | `CASCADE`   | `CASCADE` (unchanged)                  |
+| `access_group_event`               | `CASCADE`   | no foreign key, new column `groupName` |
+
+It also adds the event type `DELETE_GROUP`.
+
+- `groupName` is backfilled from `access_group`, including soft-deleted groups. Events whose group no longer exists
+  (possible only where the foreign key was dropped by hand) get the group's UUID as name. Events of groups deleted
+  before this migration were removed by the old `CASCADE` and cannot be recovered.
+- `groupName` stays nullable. A backend that does not know the column yet keeps writing events, without a name, when
+  the migration runs before the new backend is deployed. The new backend always sets it.
+- The old backend keeps working against the migrated schema: it deletes a group's grants before the group, as the
+  `RESTRICT` constraints require.
+- Every step uses `IF EXISTS`/`IF NOT EXISTS` or fixed constraint names, so it ends in the same state on an instance
+  where a step was done by hand.
+- `down` restores the old constraints. It has to delete the events of groups that no longer exist and all
+  `DELETE_GROUP` events, since the cascading foreign key cannot point to them.
+
+Cost: the backfill rewrites every row of `access_group_event` (about 0.5 s per 100,000 events on a laptop) and runs
+first, while it locks only that table. Then the constraint changes take `ACCESS EXCLUSIVE` locks on
+`project_access` and `mission_access`, held until the migration transaction commits. Adding the two
+foreign keys scans both grant tables once. Permission checks wait for that time, which on most instances is well
+below a second. The value added with `ALTER TYPE ... ADD VALUE` is not used before the transaction commits.
+
+The `RESTRICT` check on a group delete looks up the group's grants, soft-deleted ones included, so it cannot use the
+partial unique indexes from `1797000000000` and scans `project_access` and `mission_access`. Both hold one row per
+grant, and groups are deleted rarely.
+
+### Action Completed Trigger (`1797300000000`)
+
+`1797300000000-action-completed-trigger.ts` adds the trigger type and action trigger source `ACTION_COMPLETED`
+([#2074](https://github.com/leggedrobotics/kleinkram/issues/2074)), and two columns on `action`: `upstreamActionUuid`
+(foreign key to `action`, `ON DELETE SET NULL`, with the partial index `IDX_action_upstream_action`) and
+`pipelineDepth` (`integer`, default `0`).
+
+- Adding the columns takes an `ACCESS EXCLUSIVE` lock on `action` until the migration commits. The foreign key and the
+  index each scan `action` once under that lock, so no action can be read, submitted or change state during those two
+  scans, which grow with the number of actions.
+- Every step uses `IF NOT EXISTS` or a fixed constraint name.
+- The old backend keeps working against the migrated schema.
+- `down` deletes all `ACTION_COMPLETED` triggers and sets the trigger source of the actions they started to `MANUAL`,
+  since Postgres cannot drop an enum value.
+
+### Recording Dates (`1797400000000` to `1797700000000`)
+
+Four migrations change how recording, upload and metadata dates are stored
+([#849](https://github.com/leggedrobotics/kleinkram/issues/849)). Each one checks the current state first (`IF NOT EXISTS`,
+or the type a column has), so it ends in the same state on an instance where a step was done by hand. Each one sets the
+session time zone to UTC for its statements, because the `timestamp` columns hold UTC.
+
+| Migration                                       | What it does                                                                                                                                                                                                                                                                     |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `1797400000000-clean-sim-time-and-add-duration` | Adds `file_version_entity."recordingDurationSeconds"`. Removes recording dates outside [2000, 2100) UTC (simulation time, clocks counting from boot); `date` falls back to the upload time. A version whose start and end both lie before 2000 keeps its length as the duration. |
+| `1797500000000-add-mission-recording-range`     | Adds `mission."recordingStartDate"` and `"recordingEndDate"` and fills them from the current versions of the files that are not deleted or canceled. Adds `IDX_mission_project_recording_start` and `IDX_file_version_recording_start`.                                          |
+| `1797600000000-metadata-date-column-to-date`    | Turns `metadata."DATE"` into `date`. Every client stored a date as midnight UTC, so the UTC date is the date that was entered.                                                                                                                                                   |
+| `1797700000000-timestamps-to-timestamptz`       | Turns `createdAt`, `updatedAt` and `deletedAt` of every table, and the timestamps of `file_version_entity`, into `timestamptz`.                                                                                                                                                  |
+
+Cost on a large instance:
+
+- `1797400000000` scans `file_version_entity` once and updates only the versions with dates outside the window.
+- `1797500000000` fills the range in chunks of 5,000 missions, each one statement over the files of those missions, and
+  locks the updated `mission` rows until the migration transaction commits. The two indexes are built with a plain
+  `CREATE INDEX`, which blocks writes to `mission` and `file_version_entity` while it builds: TypeORM runs all pending
+  migrations in one transaction, which rules out `CONCURRENTLY`.
+- `1797600000000` rewrites `metadata` under an `ACCESS EXCLUSIVE` lock. Reads of mission metadata, and with them the
+  mission list, wait until the transaction commits; this is well below a second for 100,000 values.
+- `1797700000000` takes an `ACCESS EXCLUSIVE` lock on every table until the transaction commits. With the session in
+  UTC and no `USING` clause, Postgres does not rewrite the tables, but it rebuilds every index that contains one of the
+  changed columns or names it in its predicate, such as the partial indexes on `"deletedAt" IS NULL`
+  (`IDX_file_entity_active_updated`, `unique_file_version_number` and others). The access views and the
+  `check_current_version` triggers depend on `deletedAt`, so the migration drops them and recreates them from their own
+  definitions; permission checks wait until the transaction commits.
+
+The columns of the previous `file_entity` layout (`date`, `recordingStartDate`, ...) stay `timestamp`. An older backend
+that still writes them reaches `file_version_entity` through the `sync_legacy_file` trigger, which casts with the
+session time zone; the Postgres image defaults to UTC.
+
+`down` reverses each migration: the columns go back to `timestamp` (as UTC), `metadata."DATE"` to `timestamp` at midnight
+UTC, and the new columns and indexes are dropped. Recording dates removed by `1797400000000` are not restored.
+
+### Canceled Action State (`1797800000000`)
+
+`1797800000000-rename-cancelled-action-state.ts` renames the value `CANCELLED` to `CANCELED` in `action_state_enum`
+and `action_state_transition_state_enum` with `ALTER TYPE ... RENAME VALUE`, and rewrites the cause code
+`CANCELLED_BY_USER` to `CANCELED_BY_USER` in `action.state_cause_code` and `action_state_transition."causeCode"`. `down`
+does the reverse.
+
+- `RENAME VALUE` changes only the catalog entry of the value. No table is rewritten and its run time does not depend
+  on the number of actions. Rows, indexes and views keep pointing at the same value.
+- Each rename is skipped when the old value is missing (`RENAME VALUE` fails then), so the migration also runs where
+  the value was renamed by hand.
+- The cause codes are plain `varchar` columns without an index, so each `UPDATE` scans `action` and
+  `action_state_transition` once and takes row locks on the canceled rows only. Reads are not blocked. On an instance
+  with millions of state transitions, expect seconds rather than milliseconds.
+- The rename is not compatible with the backend and queue consumer that are still running: they write `CANCELLED`,
+  which the enum no longer accepts, so canceling an action fails between `migration:run` and the deploy of the new
+  services. Run the migration right before the deploy.
 
 ## Release Checklist
 

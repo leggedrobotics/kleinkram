@@ -40,7 +40,7 @@ export abstract class DecodingStrategy {
     }
 
     /**
-     * Whether `getMessages` honours `ReadOptions.window`. A strategy that
+     * Whether `getMessages` honors `ReadOptions.window`. A strategy that
      * ignores it would read the whole topic for every playback window.
      */
     readonly supportsWindow: boolean = false;

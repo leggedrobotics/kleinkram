@@ -14,6 +14,7 @@
                 ]"
             />
             <q-btn
+                aria-label="Copy content"
                 icon="sym_o_content_copy"
                 flat
                 round
@@ -23,7 +24,7 @@
                 class="q-ml-sm"
                 @click="copyRaw"
             >
-                <q-tooltip>Copy Content</q-tooltip>
+                <q-tooltip>Copy content</q-tooltip>
             </q-btn>
         </div>
 
@@ -58,7 +59,8 @@
 <script setup lang="ts">
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
-import { Notify, copyToClipboard } from 'quasar';
+import { copyToClipboard } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, ref } from 'vue';
 
 const properties = withDefaults(
@@ -75,7 +77,7 @@ const properties = withDefaults(
 const mode = ref<'rendered' | 'source'>('rendered');
 
 // `html: false` drops raw HTML blocks in the source, so untrusted markup never
-// reaches the renderer; DOMPurify is the second line of defence.
+// reaches the renderer; DOMPurify is the second line of defense.
 const markdown = new MarkdownIt({
     html: false,
     linkify: true,
@@ -105,7 +107,7 @@ const renderedHtml = computed(() =>
 
 async function copyRaw(): Promise<void> {
     await copyToClipboard(properties.content);
-    Notify.create({ message: 'Content copied', color: 'positive' });
+    notify.success('Content copied');
 }
 </script>
 

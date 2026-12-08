@@ -19,6 +19,7 @@ from typer.testing import CliRunner
 
 import kleinkram.cli.app
 from kleinkram.api.file_transfer import UploadResult
+from kleinkram.api.pagination import Listing
 from kleinkram.cli._deprecation import REMOVED_IN
 from kleinkram.cli._deprecation import prefer_new
 from kleinkram.cli.app import app
@@ -202,10 +203,10 @@ def test_execution_launch_takes_mission_as_option(runner, monkeypatch):
 
 def test_execution_list_accepts_names_and_legacy_uuid_flags(runner, monkeypatch):
     project = SimpleNamespace(id=uuid4())
-    get_executions = MagicMock(return_value=[])
+    get_executions = MagicMock(return_value=Listing(entries=[], total=0))
     monkeypatch.setattr("kleinkram.cli._executions.AuthenticatedClient", MagicMock)
     monkeypatch.setattr("kleinkram.api.routes.get_project", lambda *_, **__: project)
-    monkeypatch.setattr("kleinkram.api.routes.get_executions", get_executions)
+    monkeypatch.setattr("kleinkram.api.routes.get_execution_listing", get_executions)
 
     new = invoke(runner, ["execution", "list", "-p", "p1", "-t", "tmpl"])
     old = invoke(runner, ["execution", "list", "--project-uuid", str(project.id), "--template-name", "tmpl"])
@@ -260,7 +261,7 @@ def test_trigger_create_resolves_names_and_keeps_legacy_flags(runner, monkeypatc
 
 def test_legacy_list_group_warns(runner, monkeypatch):
     monkeypatch.setattr("kleinkram.cli._project.AuthenticatedClient", MagicMock)
-    monkeypatch.setattr("kleinkram.cli._project.get_projects", lambda *_, **__: iter([]))
+    monkeypatch.setattr("kleinkram.cli._project.get_project_listing", lambda *_, **__: Listing(entries=[], total=0))
     monkeypatch.setattr("kleinkram.cli._project.print_projects", MagicMock())
 
     result = invoke(runner, ["list", "projects"])

@@ -6,20 +6,14 @@
         fixed-height
         size="lg"
         :dirty="dirty"
-        :cancel-label="tab_selection === 'upload' ? 'Skip Upload' : 'Cancel'"
+        :cancel-label="tab_selection === 'upload' ? 'Skip upload' : 'Cancel'"
         :submit-disabled="submitDisabled"
         @submit="onSubmit"
     >
-        <template #title>New Mission</template>
+        <template #title>Create mission</template>
 
         <template #tabs>
-            <q-tabs
-                v-model="tab_selection"
-                dense
-                align="left"
-                active-color="button-primary"
-                indicator-color="button-primary"
-            >
+            <dialog-tabs v-model="tab_selection">
                 <q-tab
                     name="details"
                     label="Details"
@@ -37,7 +31,7 @@
                     label="Upload"
                     :disable="!missionCreated"
                 />
-            </q-tabs>
+            </dialog-tabs>
         </template>
         <template #content>
             <div class="dialog-tab-panels">
@@ -129,6 +123,7 @@
                         <CreateFile
                             ref="createFileReference"
                             v-model:has-errors="uploadHasErrors"
+                            v-model:upload-label="uploadLabel"
                             :mission="newMission"
                             :uploads="uploads"
                             :disable-scope="true"
@@ -139,29 +134,20 @@
         </template>
 
         <template #actions>
-            <q-btn
+            <dialog-action
                 v-if="tab_selection === 'details'"
-                flat
-                no-caps
                 label="Next"
-                class="bg-button-primary"
                 @click="navigateToMetadataTab"
             />
-            <q-btn
+            <dialog-action
                 v-if="tab_selection === 'metadata'"
-                flat
-                no-caps
-                label="Create Mission"
-                class="bg-button-primary"
+                label="Create mission"
                 :loading="creating"
                 @click="submitNewMission"
             />
             <span v-if="tab_selection === 'upload'" class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
-                    label="Upload & Close"
-                    class="bg-button-primary"
+                <dialog-action
+                    :label="uploadLabel"
                     :disable="uploadHasErrors"
                     @click="uploadEventHandler"
                 />
@@ -179,11 +165,13 @@ import type { ProjectsDto } from '@kleinkram/api-dto/types/project/projects.dto'
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
 import { isValidName } from '@kleinkram/validation/frontend';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
+import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import CreateFile from 'components/create-file.vue';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { canCreateMission, usePermissionsQuery } from 'src/hooks/query-hooks';
@@ -195,6 +183,7 @@ import {
     isNameError,
 } from 'src/services/error-handling';
 import { createMission } from 'src/services/mutations/mission';
+import { notify } from 'src/services/notify';
 import { filteredProjects } from 'src/services/queries/project';
 import { computed, nextTick, ref, Ref, useId } from 'vue';
 
@@ -206,6 +195,8 @@ const createFileReference = ref<InstanceType<typeof CreateFile> | undefined>(
     undefined,
 );
 const uploadHasErrors = ref(false);
+// counts only the files that will upload, so a mixed selection is visible
+const uploadLabel = ref('Upload');
 
 const props = defineProps<{
     projectUuid: string | undefined;
@@ -318,13 +309,7 @@ const submitNewMission = async (): Promise<void> => {
     newMission.value = resp;
     // @ts-ignore
     newMission.value.project = project.value;
-    Notify.create({
-        message: `Mission ${missionName.value} created`,
-        color: 'positive',
-        spinner: false,
-        timeout: 4000,
-        position: 'bottom',
-    });
+    notify.success(`Mission ${missionName.value} created`);
     missionName.value = '';
     metadataValues.value = {};
     tab_selection.value = 'upload';

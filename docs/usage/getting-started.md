@@ -29,9 +29,9 @@ and search), by name otherwise. The keys `K` and `J` do the same.
 
 Describe your data where others look for it. Both READMEs are written in Markdown:
 
-- **Project**: shown on its **Project Info** tab. Edit it there, or set it with `klein project readme set` (see the
+- **Project**: shown on its **Project info** tab. Edit it there, or set it with `klein project readme set` (see the
   [CLI reference](./python/cli.md#project-readme)).
-- **Mission**: the file called `README.md`, shown on the **Mission Info** tab. Edit it there, or upload the file. Every
+- **Mission**: the file called `README.md`, shown on the **Mission info** tab. Edit it there, or upload the file. Every
   change is a new [version](./files/files.md#file-versions) of the file.
 
 A project or mission with a README opens on that tab. Editing needs <Write/> rights. If someone else saves while you
@@ -56,8 +56,10 @@ Names of projects, missions, files, access groups, action templates and triggers
 | Action template | 3 to 100 characters                       | the instance  |
 | Trigger         | 3 to 100 characters                       | its mission   |
 
-The extension of a file must be one of the [supported file types](./files/files.md), in lowercase. The web interface
-lowercases the extension for you, and `klein upload --fix-filenames` turns any file name into a valid one.
+The extension of a file must be one of the [supported file types](./files/files.md), in lowercase. The upload dialog of
+the web interface lowercases the extension for you and offers a valid name for any other file name that breaks the rules
+(**Rename to …**, or **Fix all** for several files); it uploads only the files whose names are valid.
+`klein upload --fix-filenames` turns any file name into a valid one.
 
 Valid names:
 
@@ -89,7 +91,7 @@ Kleinkram allows you to organize and search your data using metadata on missions
 
 You can add key-value pairs as metadata to missions. Each key is a **metadata field** (in the API: metadata type), which defines the name and datatype (e.g. string, number, boolean, date, location, link) of a value; the value set on a mission is its **metadata**. This allows for powerful filtering and organization.
 
-Metadata fields belong to a project. Manage them with **Metadata Fields** on the project page (or the **Metadata** tab when
+Metadata fields belong to a project. Manage them with **Metadata fields** on the project page (or the **Metadata** tab when
 you create a project): add a field with a name and a type, mark it as required, delete it, or copy the fields of another
 project you can read. Names are unique within a project, ignoring case (`Robot` and `robot` are the same field). Other
 projects can have a field with the same name, even with another datatype. Changing the type of a field is only possible
@@ -101,21 +103,21 @@ Leaving an optional field empty removes its value.
 
 Moving a mission to another project moves its metadata to the target project's fields of the same name (ignoring case).
 A field the target project doesn't have is created there as an optional field. If the target project has the name with
-another datatype, the mission is not moved (`409`). The **Move Mission** dialog shows this for the selected project
+another datatype, the mission is not moved (`409`). The **Move mission** dialog shows this for the selected project
 before you move: which values fit, which fields will be added, which required fields of the target will have no value
 (the mission is still moved and shows as _Metadata missing_), and a datatype clash, which disables the button.
 
-Values have to match their datatype. This matters most in metadata files for the CLI (`--metadata`), since the web UI
-uses a matching input for each type:
+Values have to match their datatype. This matters most in the CLI (`--metadata` files and `--meta key=value`), since
+the web UI uses a matching input for each type:
 
-| Datatype | Accepted values                                             | Example               |
-| -------- | ----------------------------------------------------------- | --------------------- |
-| string   | Any text                                                    | `anymal-d`            |
-| number   | A number, decimals with a dot                               | `1.5`                 |
-| boolean  | `true` or `false`, in any case (`True` from Python is fine) | `true`                |
-| date     | An ISO 8601 date or date and time (`T` or a space between)  | `2024-05-13`          |
-| location | Any text                                                    | `Zurich`              |
-| link     | An absolute `http://` or `https://` URL                     | `https://example.com` |
+| Datatype | Accepted values                                               | Example               |
+| -------- | ------------------------------------------------------------- | --------------------- |
+| string   | Any text                                                      | `anymal-d`            |
+| number   | A number, decimals with a dot                                 | `1.5`                 |
+| boolean  | `true` or `false`, in any case (`True` from Python is fine)   | `true`                |
+| date     | A date, `YYYY-MM-DD`; of a date and time only the date counts | `2024-05-13`          |
+| location | Any text                                                      | `Zurich`              |
+| link     | An absolute `http://` or `https://` URL                       | `https://example.com` |
 
 A request with values that don't match is rejected as a whole with `422` and lists every invalid value, e.g.
 `Metadata "recorded" must be a date like 2024-05-13`; nothing is created or changed. Besides the `message`, the
@@ -153,7 +155,7 @@ project can use them, and a file can have several.
 
 - **Usage**: Label files as `Raw Data`, `Processed`, `Calibration`, or `Validated`. This helps in distinguishing between different types of data within the same mission.
 - **Names**: Category names are unique within a project and case-sensitive. Creating a category whose name is already taken in the project is rejected (HTTP `409 Conflict`), so pick the existing category instead.
-- **Description**: Each category can carry an optional description explaining which files belong into it. Descriptions are shown when selecting categories and as a tooltip on the category chips, and can be edited at any time in the _Manage Categories_ tab of the category dialog.
+- **Description**: Each category can carry an optional description explaining which files belong into it. Descriptions are shown when selecting categories and as a tooltip on the category chips, and can be edited at any time in the _Manage categories_ tab of the category dialog.
 
 ## Next Steps: Uploading Data
 

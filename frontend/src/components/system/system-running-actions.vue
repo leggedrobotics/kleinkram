@@ -1,9 +1,10 @@
 <template>
     <div class="projects-container system-card">
         <q-card class="full-width q-pa-md header-row" flat>
-            <span style="font-size: larger">Running Actions</span>
+            <span style="font-size: larger">Running actions</span>
             <div class="arrow-buttons">
                 <q-btn
+                    aria-label="Open"
                     flat
                     icon="sym_o_arrow_outward"
                     class="scroll-button"
@@ -41,7 +42,9 @@
                             flat
                             bordered
                             class="cursor-pointer"
-                            @click="() => openAction(itemProps.row.uuid)"
+                            @click="
+                                (event) => handleRowClick(event, itemProps.row)
+                            "
                         >
                             <q-card-section
                                 class="row items-center no-wrap q-py-sm"
@@ -143,6 +146,7 @@ import { useQuasar } from 'quasar';
 import { useRunningActions } from 'src/composables/use-actions-queries';
 import ROUTES from 'src/router/routes';
 import { getActionColor } from 'src/services/generic';
+import { endsTextSelection } from 'src/utils/text-selection';
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 
@@ -162,7 +166,7 @@ const columns = [
     },
     {
         name: 'image',
-        label: 'Docker Image',
+        label: 'Docker image',
         align: 'left',
         sortable: false,
         field: (row: ActionDto): string => row.template.imageName,
@@ -176,7 +180,7 @@ const columns = [
     },
     {
         name: 'name',
-        label: 'Action Name',
+        label: 'Action name',
         align: 'left',
         sortable: false,
         field: (row: ActionDto): string =>
@@ -186,7 +190,7 @@ const columns = [
     },
     {
         name: 'user',
-        label: 'Submitted By',
+        label: 'Submitted by',
         align: 'left',
         field: (row: ActionDto): string => row.creator.name,
         sortable: false,
@@ -220,7 +224,8 @@ const openAction = async (uuid: string): Promise<void> => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const handleRowClick = async (_: Event, row: any): Promise<void> => {
+const handleRowClick = async (event: Event, row: any): Promise<void> => {
+    if (endsTextSelection(event)) return;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
     await openAction(row.uuid);
 };

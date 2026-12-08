@@ -70,6 +70,7 @@
                             </q-tooltip>
                         </q-toggle>
                         <q-btn
+                            aria-label="Copy shown logs"
                             icon="sym_o_content_copy"
                             flat
                             round
@@ -82,6 +83,7 @@
                             <q-tooltip>Copy shown logs</q-tooltip>
                         </q-btn>
                         <q-btn
+                            aria-label="Download shown logs"
                             icon="sym_o_download"
                             flat
                             round
@@ -234,7 +236,7 @@
                     message="Showing {current} / {total} logs."
                 />
                 <q-btn
-                    label="Load More"
+                    label="Load more"
                     icon="sym_o_download"
                     size="sm"
                     flat
@@ -249,12 +251,12 @@
 <script setup lang="ts">
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import {
-    Notify,
     QVirtualScroll,
     copyToClipboard as quasarCopy,
     useQuasar,
 } from 'quasar';
 import { formatDate } from 'src/services/date-formating';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import SmoothLoading from '../../common/smooth-loading.vue';
 
@@ -554,7 +556,7 @@ const toDate = (nano: bigint): Date => new Date(Number(nano / 1_000_000n));
 /** Time of day, which is what a reader follows down a single recording. */
 const formatTime = (nano: bigint): string => {
     const date = toDate(nano);
-    if (Number.isNaN(date.getTime())) return 'Invalid Time';
+    if (Number.isNaN(date.getTime())) return 'Invalid time';
 
     const hours = String(date.getHours()).padStart(2, '0');
     const minutes = String(date.getMinutes()).padStart(2, '0');
@@ -571,7 +573,7 @@ const asPlainText = (): string =>
         .map(({ logTime, data }) => {
             const date = toDate(logTime);
             const when = Number.isNaN(date.getTime())
-                ? 'Invalid Time'
+                ? 'Invalid time'
                 : formatDate(date, true);
             const line = `[${when}] [${levelLabel(data.level)}] [${data.name}] ${data.msg}`;
             const where = showSource.value ? originPath(data) : '';
@@ -581,11 +583,7 @@ const asPlainText = (): string =>
 
 async function copyLogs(): Promise<void> {
     await quasarCopy(asPlainText());
-    Notify.create({
-        message: 'Logs copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Logs copied');
 }
 
 const downloadLogs = (): void => {

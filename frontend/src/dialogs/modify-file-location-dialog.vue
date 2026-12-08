@@ -10,8 +10,8 @@
         <template #title>
             {{
                 files.length === 1
-                    ? 'Move or Copy File'
-                    : `Move or Copy ${files.length} Files`
+                    ? 'Move or copy file'
+                    : `Move or copy ${files.length} files`
             }}
         </template>
         <template v-if="files.length === 1" #subtitle>
@@ -67,7 +67,7 @@
                             :loading="isProjectsLoading"
                             option-label="name"
                             option-value="uuid"
-                            placeholder="Select Project"
+                            placeholder="Select project"
                             searchable
                             @update:model-value="onProjectChange"
                         />
@@ -82,7 +82,7 @@
                             :loading="isMissionsLoading"
                             option-label="name"
                             option-value="uuid"
-                            placeholder="Select Mission"
+                            placeholder="Select mission"
                             searchable
                         >
                             <template #option="scope">
@@ -248,6 +248,7 @@
                     <div class="row no-wrap items-start">
                         <code class="col cli-hint__code">{{ cliCommand }}</code>
                         <q-btn
+                            aria-label="Copy command"
                             flat
                             dense
                             size="sm"
@@ -276,11 +277,8 @@
             </span>
         </template>
         <template #actions>
-            <q-btn
-                flat
-                no-caps
+            <dialog-action
                 :label="submitLabel"
-                class="bg-button-primary"
                 :loading="isPending"
                 :disable="!canSubmit"
                 @click="submit"
@@ -291,7 +289,7 @@
 
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import {
     getNameValidationError,
     isValidFileName,
@@ -304,8 +302,9 @@ import {
     useQueryClient,
 } from '@tanstack/vue-query';
 import AppSelect from 'components/common/app-select.vue';
+import DialogAction from 'components/common/dialog-action.vue';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
-import { Notify, useDialogPluginComponent } from 'quasar';
+import { useDialogPluginComponent } from 'quasar';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { canCreateMission, usePermissionsQuery } from 'src/hooks/query-hooks';
@@ -313,6 +312,7 @@ import { getDialogErrorMessage } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { copyFiles, moveFiles } from 'src/services/mutations/file';
 import { createMission } from 'src/services/mutations/mission';
+import { notify } from 'src/services/notify';
 import { existingFilenames } from 'src/services/queries/file';
 import { computed, reactive, ref, watch } from 'vue';
 
@@ -343,7 +343,7 @@ interface TransferRequest {
 const NEW_MISSION = '__new_mission__';
 
 const props = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
     files: FileWithTopicDto[];
 }>();
 
@@ -692,18 +692,11 @@ const { mutate: submitMutation, isPending } = useMutation({
     onSuccess: async (_data, request) => {
         const count = request.fileUuids.length;
         const files = `${String(count)} ${count === 1 ? 'file' : 'files'}`;
-        Notify.create({
-            group: false,
+        notify.success(
             // the data is copied in the background
-            message:
-                request.mode === 'move'
-                    ? `Moved ${files}`
-                    : `Copying ${files}…`,
-            color: 'positive',
-            spinner: false,
-            position: 'bottom',
-            timeout: 3000,
-        });
+            request.mode === 'move' ? `Moved ${files}` : `Copying ${files}…`,
+            { group: false },
+        );
         await queryClient.invalidateQueries({
             predicate: (query) =>
                 query.queryKey[0] === 'files' ||

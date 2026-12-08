@@ -39,8 +39,8 @@ import {
 /**
  * Per-run values that are not derivable from the template.
  *
- * Only single-file script actions use these today; an ordinary action leaves
- * them unset and inherits everything from its template.
+ * An ordinary action leaves them unset and inherits everything from its
+ * template.
  */
 export interface ActionDispatchOverrides {
     /** Object key of the script to run, see {@link ActionEntity.scriptObject}. */
@@ -49,6 +49,13 @@ export interface ActionDispatchOverrides {
     maxRuntimeHours?: number;
     /** File the action works on, handed to the container as `KLEINKRAM_FILE_UUID`. */
     fileUuid?: string;
+    /**
+     * Action whose completion started this one, handed to the container as
+     * `KLEINKRAM_UPSTREAM_ACTION_UUID`.
+     */
+    upstreamActionUuid?: string;
+    /** See {@link ActionEntity.pipelineDepth}. */
+    pipelineDepth?: number;
 }
 
 @Injectable()
@@ -190,6 +197,13 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                         ...(overrides.fileUuid
                             ? { fileUuid: overrides.fileUuid }
                             : {}),
+                        ...(overrides.upstreamActionUuid
+                            ? {
+                                  upstreamActionUuid:
+                                      overrides.upstreamActionUuid,
+                              }
+                            : {}),
+                        pipelineDepth: overrides.pipelineDepth ?? 0,
                     }),
                 );
                 await transitionAction(manager, saved.uuid, {
@@ -260,7 +274,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
     /**
      * Stops a running action by removing it from the specific worker queue
      *
-     * @param actorUuid the user who cancelled it, recorded in its history
+     * @param actorUuid the user who canceled it, recorded in its history
      */
     async stopAction(actionRunId: string, actorUuid?: string): Promise<void> {
         let actionIdentifier: string | undefined;
@@ -278,8 +292,8 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                     throw new Error('No worker found for this action');
 
                 await transitionAction(manager, action.uuid, {
-                    state: ActionState.CANCELLED,
-                    cause: { code: ActionStateCause.CANCELLED_BY_USER },
+                    state: ActionState.CANCELED,
+                    cause: { code: ActionStateCause.CANCELED_BY_USER },
                     actorUuid,
                 });
                 actionIdentifier = action.worker.identifier;

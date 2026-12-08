@@ -7,7 +7,7 @@
         :submit-disabled="!confirmed || isPending"
         @submit="confirm"
     >
-        <template #title>Delete Access Group</template>
+        <template #title>Delete access group</template>
         <template #subtitle>{{ accessGroup.name }}</template>
 
         <template #content>
@@ -54,11 +54,9 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
-                    label="Delete Group"
-                    class="bg-button-danger"
+                <dialog-action
+                    label="Delete access group"
+                    danger
                     :disable="!confirmed"
                     :loading="isPending"
                     @click="confirm"
@@ -74,10 +72,12 @@
 <script setup lang="ts">
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify, useDialogPluginComponent } from 'quasar';
+import DialogAction from 'components/common/dialog-action.vue';
+import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { deleteAccessGroup } from 'src/services/mutations/access';
+import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
 
 const { accessGroup } = defineProps<{ accessGroup: AccessGroupDto }>();
@@ -106,12 +106,7 @@ const { mutate, isPending } = useMutation({
                     query.queryKey[0] as string,
                 ),
         });
-        Notify.create({
-            message: 'Access Group Deleted',
-            color: 'positive',
-            position: 'bottom',
-            timeout: 2000,
-        });
+        notify.success('Access group deleted');
         onDialogOK();
     },
     onError: (error: Error) => {

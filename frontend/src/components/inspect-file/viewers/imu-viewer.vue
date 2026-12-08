@@ -23,6 +23,7 @@
                     />
                 </div>
                 <q-btn
+                    aria-label="Copy JSON"
                     icon="sym_o_content_copy"
                     flat
                     round
@@ -56,14 +57,14 @@
             <div v-if="isLoading" class="row q-col-gutter-md">
                 <div class="col-12">
                     <SkeletonTimeChart
-                        title="Linear Acceleration (m/s²)"
+                        title="Linear acceleration (m/s²)"
                         :current="messages.length"
                         :total="totalCount"
                     />
                 </div>
                 <div class="col-12">
                     <SkeletonTimeChart
-                        title="Angular Velocity (rad/s)"
+                        title="Angular velocity (rad/s)"
                         :current="messages.length"
                         :total="totalCount"
                     />
@@ -74,7 +75,7 @@
                 <!-- Linear Acceleration -->
                 <div class="col-12">
                     <SimpleTimeChart
-                        title="Linear Acceleration (m/s²)"
+                        title="Linear acceleration (m/s²)"
                         :series="accelSeries"
                         y-axis-label="m/s²"
                         :height="200"
@@ -85,7 +86,7 @@
                 <!-- Angular Velocity -->
                 <div class="col-12">
                     <SimpleTimeChart
-                        title="Angular Velocity (rad/s)"
+                        title="Angular velocity (rad/s)"
                         :series="gyroSeries"
                         y-axis-label="rad/s"
                         :height="200"
@@ -98,7 +99,8 @@
 </template>
 
 <script setup lang="ts">
-import { debounce, Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { debounce, copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, markRaw, shallowRef, watch } from 'vue';
 import SmoothLoading from '../../common/smooth-loading.vue';
 import SimpleTimeChart, { ChartSeries } from './simple-time-chart.vue';
@@ -222,11 +224,7 @@ async function copyRaw(): Promise<void> {
     const last = properties.messages.at(-1);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     await quasarCopy(JSON.stringify(last.data, null, 2));
-    Notify.create({
-        message: 'Latest message copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Latest message copied');
 }
 </script>
 

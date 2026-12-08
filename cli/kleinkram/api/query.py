@@ -15,8 +15,11 @@ from typing import List
 from typing import Optional
 from uuid import UUID
 
+from kleinkram.errors import FileNotFound
 from kleinkram.errors import InvalidMissionQuery
 from kleinkram.errors import InvalidProjectQuery
+from kleinkram.errors import MissionNotFound
+from kleinkram.errors import ProjectNotFound
 
 MAX_PARALLEL_REQUESTS = 32
 SPECIAL_PATTERN_CHARS = ["*", "?", "[", "]"]
@@ -68,25 +71,86 @@ class TriggerQuery:
     mission_uuid: Optional[UUID] = None
 
 
+def _is_empty(query: ProjectQuery | MissionQuery | FileQuery) -> bool:
+    return not query.patterns and not query.ids
+
+
+def describe_names(patterns: List[str], ids: List[UUID]) -> str:
+    """\
+    the names and ids of a query as the user typed them: `'m1'`, `with id ...`
+    """
+    if ids and not patterns and len(ids) == 1:
+        return f"with id {ids[0]}"
+    return ", ".join([f"'{pattern}'" for pattern in patterns] + [str(id_) for id_ in ids])
+
+
+def describe_project_query(query: ProjectQuery) -> str:
+    return f"project {describe_names(query.patterns, query.ids)}"
+
+
+def describe_mission_query(query: MissionQuery) -> str:
+    text = f"mission {describe_names(query.patterns, query.ids)}"
+    if not _is_empty(query.project_query):
+        text += f" in {describe_project_query(query.project_query)}"
+    return text
+
+
+def describe_file_query(query: FileQuery) -> str:
+    text = f"file {describe_names(query.patterns, query.ids)}"
+    if not _is_empty(query.mission_query):
+        text += f" in {describe_mission_query(query.mission_query)}"
+    elif not _is_empty(query.mission_query.project_query):
+        text += f" in {describe_project_query(query.mission_query.project_query)}"
+    return text
+
+
+def describe_query(query: ProjectQuery | MissionQuery | FileQuery) -> str:
+    if isinstance(query, FileQuery):
+        return describe_file_query(query)
+    if isinstance(query, MissionQuery):
+        return describe_mission_query(query)
+    return describe_project_query(query)
+
+
+def project_not_found(query: ProjectQuery, *, exact_match: bool = False) -> ProjectNotFound:
+    return ProjectNotFound(name=describe_names(query.patterns, query.ids), query=query, exact_match=exact_match)
+
+
+def mission_not_found(query: MissionQuery, *, exact_match: bool = False) -> MissionNotFound:
+    parent = None
+    if not _is_empty(query.project_query):
+        parent = f"in {describe_project_query(query.project_query)}"
+    return MissionNotFound(name=describe_names(query.patterns, query.ids), parent=parent, query=query, exact_match=exact_match)
+
+
+def file_not_found(query: FileQuery, *, exact_match: bool = False) -> FileNotFound:
+    parent = None
+    if not _is_empty(query.mission_query):
+        parent = f"in {describe_mission_query(query.mission_query)}"
+    elif not _is_empty(query.mission_query.project_query):
+        parent = f"in {describe_project_query(query.mission_query.project_query)}"
+    return FileNotFound(name=describe_names(query.patterns, query.ids), parent=parent, query=query, exact_match=exact_match)
+
+
 def check_mission_query_is_creatable(query: MissionQuery) -> str:
     """\
     check if a query is unique and can be used to create a mission
     returns: the mission name
     """
     if not mission_query_is_unique(query):
-        raise InvalidMissionQuery(f"Mission query is not unique: {query}")
+        raise InvalidMissionQuery(f"{describe_mission_query(query)} does not name exactly one mission")
     # cant create a missing by id
     if query.ids:
-        raise InvalidMissionQuery(f"cant create mission by id: {query}")
+        raise InvalidMissionQuery(f"cannot create {describe_mission_query(query)}: a new mission needs a name, not an id")
     return query.patterns[0]
 
 
 def check_project_query_is_creatable(query: ProjectQuery) -> str:
     if not project_query_is_unique(query):
-        raise InvalidProjectQuery(f"Project query is not unique: {query}")
+        raise InvalidProjectQuery(f"{describe_project_query(query)} does not name exactly one project")
     # cant create a missing by id
     if query.ids:
-        raise InvalidProjectQuery(f"cant create project by id: {query}")
+        raise InvalidProjectQuery(f"cannot create {describe_project_query(query)}: a new project needs a name, not an id")
     return query.patterns[0]
 
 

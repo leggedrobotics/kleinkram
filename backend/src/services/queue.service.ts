@@ -106,6 +106,14 @@ export const parseQueueStateFilter = (
     return states;
 };
 
+const ingestionJobId = (jobUuid: string): string => `processS3File:${jobUuid}`;
+const QUEUED_STATES = new Set<string>([
+    'waiting',
+    'active',
+    'delayed',
+    'paused',
+]);
+
 /**
  * How long an upload may take. Its credentials expire after four hours, so
  * nothing can be written to its key anymore long before that.
@@ -423,6 +431,14 @@ export class QueueService implements OnModuleInit {
             } as IngestionJobEntity),
         );
 
+        // a confirm whose answer the client never received is sent again
+        if (
+            job.state === QueueState.AWAITING_PROCESSING &&
+            (await this.isIngestionQueued(job.uuid))
+        ) {
+            return;
+        }
+
         if (
             job.state !== QueueState.AWAITING_UPLOAD &&
             job.state !== QueueState.ERROR
@@ -443,10 +459,7 @@ export class QueueService implements OnModuleInit {
         job.state = QueueState.AWAITING_PROCESSING;
         await this.queueRepository.save(job);
 
-        await this.fileQueue.add('processS3File', {
-            queueUuid: job.uuid,
-            md5,
-        });
+        await this.queueIngestion(job, md5);
 
         logger.debug(`Confirmed upload for ${uuid}, job ${job.uuid} queued.`);
 
@@ -535,13 +548,39 @@ export class QueueService implements OnModuleInit {
         if (!confirmed) throw new ConflictException(UPLOAD_CANCELED_MESSAGE);
     }
 
+    /**
+     * Whether the ingestion of a job waits for or runs in the worker. A
+     * finished one is removed, so that the id is free to queue it again.
+     */
+    private async isIngestionQueued(jobUuid: string): Promise<boolean> {
+        const queued = await this.fileQueue.getJob(ingestionJobId(jobUuid));
+        if (!queued) return false;
+        const state = await queued.getState();
+        if (QUEUED_STATES.has(state)) return true;
+        await queued.remove();
+        return false;
+    }
+
+    private async queueIngestion(
+        job: IngestionJobEntity,
+        md5: string,
+    ): Promise<void> {
+        if (await this.isIngestionQueued(job.uuid)) return;
+        await this.fileQueue.add(
+            'processS3File',
+            { queueUuid: job.uuid, md5 },
+            // Bull adds a job only once per id, also when confirms overlap
+            { jobId: ingestionJobId(job.uuid) },
+        );
+    }
+
     async active(
         startDate: Date,
         stateFilter: string,
         userUUID: string,
         skip: number,
         take: number,
-    ): Promise<IngestionJobEntity[]> {
+    ): Promise<[IngestionJobEntity[], number]> {
         // @ts-ignore
         const user = await this.userService.findOneByUUID(userUUID);
         const where: FindOptionsWhere<IngestionJobEntity> = {
@@ -552,7 +591,7 @@ export class QueueService implements OnModuleInit {
 
         if (user.role === UserRole.ADMIN) {
             if (states) where.state = In(states);
-            return await this.queueRepository.find({
+            return await this.queueRepository.findAndCount({
                 where,
                 relations: {
                     mission: {
@@ -583,7 +622,7 @@ export class QueueService implements OnModuleInit {
         if (states) {
             query.andWhere('ingestion_job.state IN (:...states)', { states });
         }
-        return (await query.getMany()) as IngestionJobEntity[];
+        return await query.getManyAndCount();
     }
 
     async delete(

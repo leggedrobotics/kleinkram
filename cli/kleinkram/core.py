@@ -53,10 +53,12 @@ from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
 from kleinkram.api.query import TriggerQuery
 from kleinkram.api.query import check_mission_query_is_creatable
+from kleinkram.api.query import describe_file_query
 from kleinkram.errors import InvalidFileQuery
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import TemplateNotFound
 from kleinkram.errors import transfer_interrupted
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ArtifactState
 from kleinkram.models import Diagnostic
 from kleinkram.models import File
@@ -83,6 +85,7 @@ from kleinkram.naming import get_name_validation_error
 from kleinkram.naming import suggest_name  # noqa: F401
 from kleinkram.utils import b64_md5
 from kleinkram.utils import check_file_paths
+from kleinkram.utils import close_matches
 from kleinkram.utils import file_paths_from_files
 from kleinkram.utils import get_filename_map
 from kleinkram.utils import get_verify_filename_map
@@ -211,6 +214,7 @@ def download(
     nested: bool = False,
     overwrite: bool = False,
     mcap_slice: Optional[kleinkram.api.file_transfer.McapSlice] = None,
+    concurrency: int = kleinkram.api.file_transfer.DOWNLOAD_CONNECTIONS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -234,7 +238,9 @@ def download(
     try:
         files = list(kleinkram.api.routes.get_files(client, file_query=query))
     except httpx.HTTPStatusError:
-        raise InvalidFileQuery(f"Files not found. Maybe you forgot to specify mission or project flags: {query}")
+        raise InvalidFileQuery(
+            f"Could not look up {describe_file_query(query)}. Maybe you forgot to specify mission or project flags."
+        )
     paths = file_paths_from_files(files, dest=base_dir, allow_nested=nested)
 
     return kleinkram.api.file_transfer.download_files(
@@ -244,6 +250,7 @@ def download(
         overwrite=overwrite,
         create_parents=nested,
         mcap_slice=mcap_slice,
+        concurrency=concurrency,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,
         on_file_progress_cb=on_file_progress_cb,
@@ -716,7 +723,7 @@ def update_trigger(
             mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
             mission_uuid = mission.id
         except kleinkram.errors.MissionNotFound as e:
-            raise kleinkram.errors.TriggerValidationError("Mission not found") from e
+            raise kleinkram.errors.TriggerValidationError(str(e)) from e
         except kleinkram.errors.InvalidMissionQuery as e:
             raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
         except Exception as e:
@@ -737,7 +744,7 @@ def update_trigger(
         try:
             _validate_template_existence(client, template_uuid)
         except kleinkram.errors.TemplateNotFound as e:
-            raise kleinkram.errors.TriggerValidationError("Template not found") from e
+            raise kleinkram.errors.TriggerValidationError(str(e)) from e
         except Exception as e:
             raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 
@@ -774,7 +781,7 @@ def delete_files(*, client: AuthenticatedClient, file_ids: Collection[UUID]) -> 
     found_ids = [f.id for f in files]
     for file_id in file_ids:
         if file_id not in found_ids:
-            raise kleinkram.errors.FileNotFound(f"file {file_id} not found, did not delete any files")
+            raise kleinkram.errors.FileNotFound(name=f"with id {file_id}", advice="No files were deleted.")
 
     # to prevent catastrophic mistakes from happening *again*
     assert set(file_ids) == set([file.id for file in files]), "unreachable"
@@ -934,7 +941,7 @@ def delete_template(*, client: AuthenticatedClient, template_id: UUID) -> bool:
     revisions = list(kleinkram.api.routes.get_template_revisions(client, template_id))
 
     if len(revisions) == 0:
-        raise TemplateNotFound(f"Template not found: {template_id}")
+        raise TemplateNotFound(name=f"with id {template_id}")
 
     if template_id != revisions[0].uuid:
         raise kleinkram.errors.TemplateDeletionError("Only the latest revision of a template can be deleted")
@@ -1013,11 +1020,12 @@ def resolve_template(client: AuthenticatedClient, template: Union[str, UUID]) ->
         _ = kleinkram.api.routes.get_template(client, template_uuid)  # check if template exists
         return template_uuid
 
-    templates = kleinkram.api.routes.get_templates(client)
-    found_template = next((t for t in templates if t.name == template_str), None)
-    if not found_template:
-        raise TemplateNotFound(f"Template '{template_str}' not found.")
-    return found_template.uuid
+    names = []
+    for template_ in kleinkram.api.routes.get_templates(client):
+        if template_.name == template_str:
+            return template_.uuid
+        names.append(template_.name)
+    raise TemplateNotFound(name=f"'{template_str}'", suggestions=close_matches(template_str, names))
 
 
 def launch_execution(
@@ -1258,7 +1266,7 @@ def create_trigger(
     try:
         mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
     except kleinkram.errors.MissionNotFound as e:
-        raise kleinkram.errors.TriggerValidationError("Mission not found") from e
+        raise kleinkram.errors.TriggerValidationError(str(e)) from e
     except kleinkram.errors.InvalidMissionQuery as e:
         raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
     except Exception as e:
@@ -1271,7 +1279,7 @@ def create_trigger(
     try:
         _validate_template_existence(client, template_uuid)
     except kleinkram.errors.TemplateNotFound as e:
-        raise kleinkram.errors.TriggerValidationError("Template not found") from e
+        raise kleinkram.errors.TriggerValidationError(str(e)) from e
     except Exception as e:
         raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 
@@ -1397,10 +1405,7 @@ def _validate_template_name(client: AuthenticatedClient, template_name: str, des
 
 
 def _validate_template_existence(client: AuthenticatedClient, template_id: UUID) -> None:
-    try:
-        _ = kleinkram.api.routes.get_template(client, template_id)
-    except kleinkram.errors.TemplateNotFound:
-        raise kleinkram.errors.TemplateNotFound(f"Template with id: `{template_id}` does not exist")
+    _ = kleinkram.api.routes.get_template(client, template_id)
 
 
 def _validate_trigger_type_and_config(type_: TriggerType, config: TriggerConfig) -> None:
@@ -1410,6 +1415,12 @@ def _validate_trigger_type_and_config(type_: TriggerType, config: TriggerConfig)
         raise kleinkram.errors.TriggerValidationError("Config not valid for trigger type TIME, expected TimeConfig")
     if type_ == TriggerType.WEBHOOK and not isinstance(config, WebhookConfig):
         raise kleinkram.errors.TriggerValidationError("Config not valid for trigger type WEBHOOK, expected WebhookConfig")
+    if type_ == TriggerType.ACTION_COMPLETED and not isinstance(config, ActionCompletedConfig):
+        raise kleinkram.errors.TriggerValidationError(
+            "Config not valid for trigger type ACTION_COMPLETED, expected ActionCompletedConfig"
+        )
+    if isinstance(config, ActionCompletedConfig) and not config.states:
+        raise kleinkram.errors.TriggerValidationError("ActionCompletedConfig needs at least one state")
 
 
 def _validate_trigger_name(

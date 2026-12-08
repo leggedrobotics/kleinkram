@@ -137,9 +137,9 @@
 <script setup lang="ts">
 import { DataType } from '@kleinkram/shared';
 import DataTypeDropdown from 'components/metadata/data-type-dropdown.vue';
-import { Notify } from 'quasar';
 import { useFilteredProjects } from 'src/hooks/query-hooks';
 import { draftOf, MetadataFieldDraft } from 'src/services/mutations/metadata';
+import { notify } from 'src/services/notify';
 import { getProjectMetadataTypes } from 'src/services/queries/metadata';
 import { computed, ref } from 'vue';
 
@@ -232,16 +232,12 @@ const copyFrom = async (sourceUuid: string): Promise<void> => {
         });
     emit('update:fields', [...fields.value, ...copies]);
     const skipped = source.length - copies.length;
-    Notify.create({
-        message:
-            `Copied ${String(copies.length)} ${copies.length === 1 ? 'field' : 'fields'}` +
+    notify.success(
+        `Copied ${String(copies.length)} ${copies.length === 1 ? 'field' : 'fields'}` +
             (skipped > 0
                 ? `; ${String(skipped)} already ${skipped === 1 ? 'exists' : 'exist'}`
                 : ''),
-        color: 'positive',
-        position: 'bottom',
-        timeout: 3000,
-    });
+    );
 };
 </script>
 

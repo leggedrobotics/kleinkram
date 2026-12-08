@@ -3,7 +3,6 @@ import { FileEntity as File } from '@kleinkram/backend-common/entities/file/file
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { MethodNotAllowedException } from '@nestjs/common';
-import { isValid, parseISO } from 'date-fns';
 import {
     Brackets,
     EntityManager,
@@ -12,6 +11,7 @@ import {
     SelectQueryBuilder,
 } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
+import { toCalendarDate } from './metadata-values';
 
 export const stringToBoolean = (value: string): boolean | undefined => {
     value = value.toLowerCase();
@@ -38,18 +38,13 @@ export const stringToNumber = (value: string): number | undefined => {
     return undefined;
 };
 
-export const stringToDate = (value: string): Date | undefined => {
-    const date = parseISO(value);
-
-    if (isValid(date)) {
-        return date;
-    }
-    return undefined;
-};
-
 export const stringToLocation = (value: string): string | undefined => {
     return value;
 };
+
+/** `%` and `_` in a user's search term match themselves */
+export const escapeLike = (value: string): string =>
+    value.replaceAll(/[\\%_]/g, (char) => `\\${char}`);
 
 export const convertGlobToLikePattern = (glob: string): string => {
     return glob
@@ -124,7 +119,7 @@ const metadataMatchesKeyValuePair = (
                 [`booleanValue_${tok}`]: booleanValue,
             });
         }
-        const dateValue = stringToDate(value);
+        const dateValue = toCalendarDate(value);
         if (dateValue !== undefined) {
             qb.orWhere(`metadata.DATE = :dateValue_${tok}`, {
                 [`dateValue_${tok}`]: dateValue,
@@ -365,15 +360,62 @@ export const addSort = <T extends ObjectLiteral>(
     allowedSortKeyMap: Record<string, string>,
     sortBy: string,
     sortOrder: SortOrder,
+    nullableSortKeys: ReadonlySet<string> = new Set(),
 ): SelectQueryBuilder<T> => {
     // `in` would also accept inherited names such as `constructor`
     if (!Object.hasOwn(allowedSortKeyMap, sortBy)) {
         throw new MethodNotAllowedException(`Invalid sortBy key: ${sortBy}`);
     }
 
+    // Rows without a value come last in both directions: the ones that have
+    // one are what a sort by that column is asked for.
     query.orderBy(
         allowedSortKeyMap[sortBy],
         sortOrder === SortOrder.ASC ? 'ASC' : 'DESC',
+        nullableSortKeys.has(sortBy) ? 'NULLS LAST' : undefined,
     );
+    return query;
+};
+
+/**
+ * Restricts a query to rows whose recording overlaps the range. A row without
+ * a recording start never matches, whatever the range.
+ */
+export const addRecordedRangeFilter = <T extends ObjectLiteral>(
+    query: SelectQueryBuilder<T>,
+    startColumn: string,
+    endColumn: string,
+    startDate: Date | undefined,
+    endDate: Date | undefined,
+): SelectQueryBuilder<T> => {
+    if (startDate === undefined && endDate === undefined) return query;
+    query.andWhere(`${startColumn} IS NOT NULL`);
+    if (endDate !== undefined) {
+        query.andWhere(`${startColumn} <= :rangeEnd`, { rangeEnd: endDate });
+    }
+    if (startDate !== undefined) {
+        query.andWhere(
+            `COALESCE(${endColumn}, ${startColumn}) >= :rangeStart`,
+            {
+                rangeStart: startDate,
+            },
+        );
+    }
+    return query;
+};
+
+/** Restricts a query to rows whose `column` lies in the range. */
+export const addInstantRangeFilter = <T extends ObjectLiteral>(
+    query: SelectQueryBuilder<T>,
+    column: string,
+    startDate: Date | undefined,
+    endDate: Date | undefined,
+): SelectQueryBuilder<T> => {
+    if (startDate !== undefined) {
+        query.andWhere(`${column} >= :rangeStart`, { rangeStart: startDate });
+    }
+    if (endDate !== undefined) {
+        query.andWhere(`${column} <= :rangeEnd`, { rangeEnd: endDate });
+    }
     return query;
 };

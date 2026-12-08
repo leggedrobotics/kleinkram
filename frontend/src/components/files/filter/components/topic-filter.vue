@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">ROS Message Topics</label>
+        <label class="text-weight-bold">ROS message topics</label>
         <div class="row items-stretch no-wrap">
             <q-btn-dropdown
                 unelevated
@@ -115,7 +115,7 @@ function clearTopics() {
     padding-right: 8px;
 }
 
-/* the selection shows in the checkbox, the label keeps its colour */
+/* the selection shows in the checkbox, the label keeps its color */
 .multi-option__label {
     color: #161616;
 }

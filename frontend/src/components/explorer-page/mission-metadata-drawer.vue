@@ -6,38 +6,23 @@
         :behavior="$q.screen.xs ? 'mobile' : 'desktop'"
         :width="drawerWidth"
     >
-        <div
-            class="q-pa-lg flex row justify-between items-start q-gutter-y-sm metadata-drawer__header"
-        >
-            <div class="flex column justify-center">
-                <h3 class="text-h5 q-ma-none text-weight-medium">Metadata</h3>
-                <span class="text-subtitle2 text-grey-7 q-mt-xs"
-                    >{{ mission.metadata?.length || 0 }} Metadata</span
-                >
-            </div>
-            <div class="row items-center q-gutter-sm">
+        <drawer-header title="Metadata" @close="closeDrawer">
+            <template v-if="hasFields" #caption>
+                {{ valueCount }} of {{ fieldCount }}
+                {{ fieldCount === 1 ? 'field' : 'fields' }} filled in
+            </template>
+            <template v-if="canModify && !hasNoFields" #actions>
                 <q-btn
-                    v-if="canModify"
                     class="bg-button-secondary text-on-color"
                     unelevated
                     dense
                     padding="4px 12px"
                     icon="sym_o_edit"
-                    label="Edit Metadata"
+                    label="Edit metadata"
                     @click="openMetadataDialog"
                 />
-                <q-btn
-                    flat
-                    dense
-                    padding="6px"
-                    class="button-border"
-                    icon="sym_o_close"
-                    @click="closeDrawer"
-                >
-                    <q-tooltip>Close</q-tooltip>
-                </q-btn>
-            </div>
-        </div>
+            </template>
+        </drawer-header>
 
         <q-separator />
 
@@ -70,6 +55,12 @@
                             {{ metadata.value }}
                         </div>
                         <div
+                            v-else-if="metadata.type.datatype === DataType.DATE"
+                            class="bg-grey-1 rounded-borders q-pa-sm text-body2 inline-block value-box"
+                        >
+                            <app-calendar-date :value="metadata.value" />
+                        </div>
+                        <div
                             v-else
                             class="bg-grey-1 rounded-borders q-pa-sm text-body2 inline-block value-box"
                         >
@@ -100,18 +91,26 @@
                                 <q-tooltip>{{
                                     copiedStates[metadata.uuid]
                                         ? 'Copied!'
-                                        : 'Copy Output'
+                                        : 'Copy output'
                                 }}</q-tooltip>
                             </q-btn>
                         </div>
                     </div>
                 </div>
 
+                <NoMetadataFields
+                    v-if="project && !hasFields"
+                    :project-uuid="mission.project.uuid"
+                />
                 <div
-                    v-if="!mission.metadata || mission.metadata.length === 0"
-                    class="text-grey text-center q-pa-md"
+                    v-else-if="project && valueCount === 0"
+                    class="text-grey-8 text-center q-pa-lg"
                 >
-                    No metadata available.
+                    No values yet.
+                    <template v-if="canModify">
+                        Use <b>Edit metadata</b> to fill in the project's
+                        fields.
+                    </template>
                 </div>
             </div>
         </div>
@@ -120,16 +119,24 @@
 
 <script setup lang="ts">
 import type { MetadataDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { DataType, safeLinkUrl } from '@kleinkram/shared';
+import AppCalendarDate from 'components/common/app-calendar-date.vue';
+import DrawerHeader from 'components/common/drawer-header.vue';
+import NoMetadataFields from 'components/no-metadata-fields.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import ModifyMissionMetadataDialog from 'src/dialogs/modify-mission-metadata-dialog.vue';
-import { canModifyMission, usePermissionsQuery } from 'src/hooks/query-hooks';
+import {
+    canModifyMission,
+    usePermissionsQuery,
+    useProjectQuery,
+} from 'src/hooks/query-hooks';
+import { toCalendarDate } from 'src/services/date-formating';
 import { computed, ref } from 'vue';
 
 const props = defineProps<{
     open: boolean;
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
 }>();
 
 const emit = defineEmits(['update:open']);
@@ -160,6 +167,18 @@ const canModify = computed(() =>
     ),
 );
 
+const { data: project } = useProjectQuery(
+    computed(() => props.mission.project.uuid),
+);
+const fieldCount = computed(() => project.value?.metadataTypes.length ?? 0);
+const hasFields = computed(() => fieldCount.value > 0);
+// Mission editors may lack read access to the project, so only a loaded
+// project proves there is nothing to edit.
+const hasNoFields = computed(
+    () => project.value !== undefined && fieldCount.value === 0,
+);
+const valueCount = computed(() => props.mission.metadata.length);
+
 const openMetadataDialog = (): void => {
     if (!canModify.value) return;
     $q.dialog({
@@ -188,6 +207,8 @@ const copyMetadataValue = async (metadata: MetadataDto): Promise<void> => {
     let value: unknown;
     if (metadata.type.datatype === DataType.BOOLEAN) {
         value = metadata.value;
+    } else if (metadata.type.datatype === DataType.DATE) {
+        value = toCalendarDate(metadata.value) ?? '';
     } else {
         const rawValue = metadata.value as
             string | Date | number | boolean | null | undefined;
@@ -233,17 +254,7 @@ const getIconForDataType = (datatype: DataType): string => {
 </script>
 
 <style scoped>
-.metadata-drawer__header {
-    height: 114px;
-}
-
 @media (max-width: 599px) {
-    /* Title and buttons wrap on phones, so the header grows with them */
-    .metadata-drawer__header {
-        height: auto;
-        padding: 16px;
-    }
-
     .metadata-item-container {
         padding: 16px;
     }
@@ -256,12 +267,6 @@ const getIconForDataType = (datatype: DataType): string => {
     }
 }
 
-.button-border {
-    border: 1px solid #e0e0e0;
-}
-.button-border:hover {
-    background: #f5f5f5;
-}
 .metadata-item-container {
     transition: background-color 0.2s;
 }

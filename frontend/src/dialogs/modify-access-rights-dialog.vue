@@ -3,24 +3,26 @@
         ref="dialogRef"
         v-model:error="errorMessage"
         :busy="isPending"
+        :cancel-label="readonly ? 'Close' : 'Cancel'"
         size="lg"
     >
-        <template #title>Change Access Rights</template>
+        <template #title>
+            {{ project ? `Access to ${project.name}` : 'Access' }}
+        </template>
 
         <template #content>
             <access-rights-manager
                 v-model="modifiableAccessRights"
+                :own-group-uuids="ownGroupUuids"
                 :general-access-disabled="!canChangeGeneralAccess"
+                :readonly="readonly"
                 allow-expiration
             />
         </template>
 
-        <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Save Changes"
-                class="bg-button-primary"
+        <template v-if="!readonly" #actions>
+            <dialog-action
+                label="Save"
                 :loading="isPending"
                 @click="confirmMakingPublic"
             />
@@ -35,6 +37,7 @@ import {
     AccessGroupType,
     UserRole,
 } from '@kleinkram/shared';
+import DialogAction from 'components/common/dialog-action.vue';
 import AccessRightsManager from 'components/configure-access-rights/access-rights-manager.vue';
 import { useDialogPluginComponent, useQuasar } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
@@ -48,6 +51,7 @@ import {
     useUser,
 } from 'src/hooks/query-hooks';
 import { useEditablePaginatedResponse } from 'src/hooks/utility-hooks';
+import { isExpired } from 'src/services/date-formating';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { computed, ref } from 'vue';
@@ -62,10 +66,20 @@ const { data: project } = useProjectQuery(projectUuid);
 const { data: projectAccess } = useProjectAccessRights(projectUuid);
 const modifiableAccessRights = useEditablePaginatedResponse(projectAccess);
 
+/** The user's own entry and the groups they belong to */
+const ownGroupUuids = computed(() =>
+    (user.value?.memberships ?? [])
+        .filter((membership) => !isExpired(membership.expirationDate))
+        .map((membership) => membership.accessGroup?.uuid)
+        .filter((uuid): uuid is string => !!uuid),
+);
+
 const { data: permissions } = usePermissionsQuery();
 const canChangeGeneralAccess = computed(() =>
     canDeleteProject(projectUuid, permissions.value),
 );
+/** Managing access takes delete rights; everyone else can only look */
+const readonly = computed(() => !canChangeGeneralAccess.value);
 
 const { mutateAsync: changeAccessRights, isPending } =
     useUpdateAccessRightsMutation(projectUuid, modifiableAccessRights);
@@ -91,12 +105,12 @@ const confirmMakingPublic = (): void => {
     $q.dialog({
         component: ConfirmDialog,
         componentProps: {
-            title: 'Make Project Public',
+            title: 'Make project public',
             subtitle: project.value?.name,
             message:
                 `Every Kleinkram user will be able to view and download ` +
                 `its ${missions} (${size}). Downloaded files can't be taken back.`,
-            okLabel: 'Make Public',
+            okLabel: 'Make public',
         },
     }).onOk(confirmAccessRightsModification);
 };
@@ -104,11 +118,7 @@ const confirmMakingPublic = (): void => {
 const confirmAccessRightsModification: () => void = () => {
     if (!user.value) return;
 
-    const userAccessGroupUuids = new Set(
-        user.value.memberships
-            .map((m) => m.accessGroup?.uuid)
-            .filter((uuid): uuid is string => !!uuid),
-    );
+    const userAccessGroupUuids = new Set(ownGroupUuids.value);
 
     const hadDelete = (projectAccess.value?.data ?? []).some(
         (access) =>
@@ -126,10 +136,10 @@ const confirmAccessRightsModification: () => void = () => {
         $q.dialog({
             component: ConfirmDialog,
             componentProps: {
-                title: 'Give Up Delete Rights?',
+                title: 'Give up delete rights?',
                 message:
                     'You will no longer be able to delete this project or manage its access rights.',
-                okLabel: 'Transfer Rights',
+                okLabel: 'Transfer rights',
                 danger: true,
                 // saved while this question stays open; a failure shows here
                 action: () => changeAccessRights(),

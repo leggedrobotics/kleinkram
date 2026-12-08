@@ -32,11 +32,8 @@
         </template>
 
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Retry Upload"
-                class="bg-button-primary"
+            <dialog-action
+                label="Retry upload"
                 :loading="running"
                 @click="onOKClick"
             />
@@ -47,6 +44,7 @@
 <script setup lang="ts">
 import { FILE_EXTENSIONS, splitFileName } from '@kleinkram/validation/frontend';
 import { isAxiosError } from 'axios';
+import DialogAction from 'components/common/dialog-action.vue';
 import NameField from 'components/common/name-field.vue';
 import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
@@ -61,7 +59,7 @@ export interface InvalidFile {
 const {
     invalidFiles,
     action,
-    title = 'Invalid File Names',
+    title = 'Invalid file names',
     message = 'The following files have invalid names. Please rename them to proceed.',
 } = defineProps<{
     title?: string;

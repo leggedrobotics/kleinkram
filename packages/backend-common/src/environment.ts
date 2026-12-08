@@ -169,7 +169,8 @@ export default {
 
     /**
      * SeaweedFS filer, used to move uploads to their final key without copying
-     * them. Optional, see `filerEndpoint`.
+     * them and, over gRPC, to read the storage capacity. Optional, see
+     * `filerEndpoint` and `filerGrpcAddress`.
      */
     get S3_FILER_ENDPOINT(): string | undefined {
         return asOptionalString('S3_FILER_ENDPOINT');

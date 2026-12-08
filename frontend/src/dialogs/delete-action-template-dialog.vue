@@ -40,12 +40,10 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :disable="!confirmed || isBlocked"
                     :label="actionLabel"
-                    class="bg-button-danger"
+                    danger
                     :loading="running"
                     @click="confirm"
                 />
@@ -64,6 +62,7 @@
  * it succeeds. A template a trigger still uses cannot be deleted.
  */
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
@@ -86,7 +85,7 @@ const isArchiving = computed(() => template.executionCount > 0);
 // triggers keep running a template, so it can't go away while one uses it
 const isBlocked = computed(() => template.triggerCount > 0);
 const actionLabel = computed(() =>
-    isArchiving.value ? 'Archive Template' : 'Delete Template',
+    isArchiving.value ? 'Archive template' : 'Delete template',
 );
 </script>
 

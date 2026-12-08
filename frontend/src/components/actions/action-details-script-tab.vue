@@ -55,6 +55,7 @@ import { useQuery } from '@tanstack/vue-query';
 import { useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import { highlightPython } from 'src/services/highlight-python';
+import { notify } from 'src/services/notify';
 import { computed } from 'vue';
 
 const properties = defineProps<{ actionUuid: string }>();
@@ -84,7 +85,7 @@ const highlighted = computed(() =>
 const copyScript = async (): Promise<void> => {
     if (!script.value) return;
     await navigator.clipboard.writeText(script.value.content);
-    $q.notify({ message: 'Script copied', color: 'positive', icon: 'check' });
+    notify.success('Script copied');
 };
 </script>
 
@@ -152,7 +153,7 @@ const copyScript = async (): Promise<void> => {
     white-space: pre;
 }
 
-// Token colours, kept close to the muted palette used elsewhere.
+// Token colors, kept close to the muted palette used elsewhere.
 .script-viewer__code :deep(.tok-comment) {
     color: #8a8a8a;
     font-style: italic;

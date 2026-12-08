@@ -58,6 +58,7 @@ export class CliController {
             minCliVersion: MIN_CLIENT_VERSION,
             authProviders,
             deviceFlow: true,
+            callbackNonce: true,
             docsUrl: env.DOCS_URL,
         };
     }

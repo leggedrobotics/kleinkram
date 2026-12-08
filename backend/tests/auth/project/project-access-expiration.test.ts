@@ -1,6 +1,7 @@
 import {
     AccessGroupEntity,
     ProjectAccessEntity,
+    ProjectEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import {
@@ -446,5 +447,116 @@ describe('Project Access End Date', () => {
             (entry) => entry.uuid === projectUuid,
         );
         expect(access?.expirationDate).toBe(end);
+    });
+
+    test('should store the end date given when a project is created', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const { user: guest } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const guestGroup = await personalGroup(guest);
+        const end = inDays(30);
+
+        const projectUuid = await createProjectUsingPost(
+            {
+                name: 'access_until_on_create',
+                description: 'Project created with an access end date',
+                accessGroups: [
+                    {
+                        rights: AccessGroupRights.READ,
+                        accessGroupUUID: guestGroup.uuid,
+                        expirationDate: end,
+                    },
+                ],
+            },
+            owner,
+        );
+
+        const stored = await getProjectAccess(owner, projectUuid);
+        const guestEntry = stored.find(
+            (entry) => entry.uuid === guestGroup.uuid,
+        );
+        expect(guestEntry?.expirationDate).toBe(end);
+    });
+
+    test('if an end date given when a project is created is in the past, should reject the project', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const { user: guest } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const guestGroup = await personalGroup(guest);
+
+        const response = await request(owner, 'POST', '/projects', {
+            name: 'access_ended_on_create',
+            description: 'Project created with an ended access',
+            accessGroups: [
+                {
+                    rights: AccessGroupRights.READ,
+                    accessGroupUUID: guestGroup.uuid,
+                    expirationDate: inDays(-1),
+                },
+            ],
+        });
+
+        expect(response.status).toBe(400);
+    });
+
+    test('if a project would be created without a delete entry that does not end, should reject it', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const ownerGroup = await personalGroup(owner);
+
+        const response = await request(owner, 'POST', '/projects', {
+            name: 'owner_ends_on_create',
+            description: 'Project whose only owner entry ends',
+            accessGroups: [
+                {
+                    rights: AccessGroupRights.DELETE,
+                    accessGroupUUID: ownerGroup.uuid,
+                    expirationDate: inDays(30),
+                },
+            ],
+        });
+
+        expect(response.status).toBe(409);
+        const created = await database
+            .getRepository(ProjectEntity)
+            .exists({ where: { name: 'owner_ends_on_create' } });
+        expect(created).toBe(false);
+    });
+
+    test('if the creator is listed by user UUID with an end date, should end their primary group', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+
+        const response = await request(owner, 'POST', '/projects', {
+            name: 'creator_ends_on_create',
+            description: 'Project whose creator is listed with an end date',
+            accessGroups: [
+                {
+                    rights: AccessGroupRights.DELETE,
+                    userUuid: owner.uuid,
+                    expirationDate: inDays(30),
+                },
+            ],
+        });
+
+        expect(response.status).toBe(409);
+        const created = await database
+            .getRepository(ProjectEntity)
+            .exists({ where: { name: 'creator_ends_on_create' } });
+        expect(created).toBe(false);
     });
 });

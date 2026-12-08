@@ -112,6 +112,7 @@
         >
             <div class="relative-position">
                 <q-btn
+                    aria-label="Copy JSON"
                     icon="sym_o_content_copy"
                     flat
                     round
@@ -132,7 +133,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, onUnmounted, ref, watch } from 'vue';
 import type { GridMapLayer } from './grid-map';
 import {
@@ -243,7 +245,7 @@ watch(
 );
 
 // --- Facts ---
-const metres = (value: number | undefined, digits = 2): string =>
+const meters = (value: number | undefined, digits = 2): string =>
     value === undefined ? '–' : `${value.toFixed(digits)} m`;
 
 const orDash = (value: string | undefined): string =>
@@ -277,7 +279,7 @@ const facts = computed(() => {
         { label: 'Frame', value: orDash(current?.header?.frame_id) },
         {
             label: 'Resolution',
-            value: metres(info?.resolution, resolutionDigits(info?.resolution)),
+            value: meters(info?.resolution, resolutionDigits(info?.resolution)),
         },
         { label: 'Size', value: orDash(sizeOf(info)) },
         { label: 'Cells', value: orDash(cellsOf(current)) },
@@ -303,7 +305,7 @@ function resolutionDigits(resolution: number | undefined): number {
 }
 
 // --- Message fields ---
-// The layers' values are summarised: a 200 × 200 map is 40 000 numbers each.
+// The layers' values are summarized: a 200 × 200 map is 40 000 numbers each.
 const fieldsJson = computed(() => {
     const current = message.value;
     if (!current) return '';
@@ -325,7 +327,7 @@ const fieldsJson = computed(() => {
 
 async function copyFields(): Promise<void> {
     await quasarCopy(fieldsJson.value);
-    Notify.create({ message: 'Copied', color: 'positive', timeout: 1000 });
+    notify.success('Copied');
 }
 
 // --- Playback controls ---

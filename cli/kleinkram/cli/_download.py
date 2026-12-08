@@ -13,6 +13,7 @@ import typer
 
 import kleinkram.core
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.file_transfer import DOWNLOAD_CONNECTIONS
 from kleinkram.api.file_transfer import DOWNLOAD_STATES_NOT_DONE
 from kleinkram.api.file_transfer import DownloadResult
 from kleinkram.api.file_transfer import DownloadState
@@ -132,6 +133,12 @@ def download(
         "--end-time",
         help="drop messages logged at or after this time: ISO 8601 (UTC if no zone) or epoch nanoseconds (.mcap only)",
     ),
+    concurrency: int = typer.Option(
+        DOWNLOAD_CONNECTIONS,
+        "--concurrency",
+        min=1,
+        help="parallel connections to the storage server, shared by all files",
+    ),
 ) -> None:
     if include_corrupt_files:
         typer.secho(
@@ -211,6 +218,7 @@ def download(
                     nested=nested,
                     overwrite=overwrite,
                     mcap_slice=mcap_slice if mcap_slice else None,
+                    concurrency=concurrency,
                     on_overall_progress_cb=cbs.on_overall_progress,
                     on_file_start_cb=cbs.on_file_start,
                     on_file_progress_cb=cbs.on_file_progress,
@@ -263,6 +271,7 @@ def download(
                 nested=nested,
                 overwrite=overwrite,
                 mcap_slice=mcap_slice if mcap_slice else None,
+                concurrency=concurrency,
                 on_message_cb=print_errors_only,
             )
         )

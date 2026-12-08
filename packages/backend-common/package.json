@@ -1,6 +1,6 @@
 {
     "name": "@kleinkram/backend-common",
-    "version": "0.68.1",
+    "version": "0.69.0",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
     "license": "MIT",
@@ -27,21 +27,23 @@
         "typeorm": "^1.0.0"
     },
     "dependencies": {
-        "@aws-sdk/client-s3": "3.1180.0",
-        "@aws-sdk/client-sts": "3.1180.0",
-        "@aws-sdk/s3-request-presigner": "3.1180.0",
+        "@aws-sdk/client-s3": "3.1185.0",
+        "@aws-sdk/client-sts": "3.1185.0",
+        "@aws-sdk/s3-request-presigner": "3.1185.0",
+        "@grpc/grpc-js": "1.14.7",
+        "@grpc/proto-loader": "0.8.1",
         "@kleinkram/api-dto": "workspace:*",
         "@kleinkram/shared": "workspace:*",
         "@kleinkram/validation": "workspace:*",
         "@nestjs/schedule": "^12.0.4",
         "@willsoto/nestjs-prometheus": "^7.0.0",
-        "axios": "^1.21.1",
+        "axios": "^1.22.0",
         "bull": "^4.16.5",
-        "ioredis": "^6.1.0",
+        "ioredis": "^6.1.1",
         "pg": "^8.23.1",
         "prom-client": "^15.1.3",
         "reflect-metadata": "^0.2.2",
-        "typeorm-extension": "^4.6.0"
+        "typeorm-extension": "^4.7.0"
     },
     "devDependencies": {
         "@faker-js/faker": "^10.6.0",
@@ -53,7 +55,7 @@
         "tsc-alias": "^1.9.12",
         "tsconfig-paths": "^4.2.0",
         "tsx": "^4.23.15",
-        "typeorm": "^1.1.3",
+        "typeorm": "^1.1.4",
         "typescript": "^5.9.3"
     }
 }

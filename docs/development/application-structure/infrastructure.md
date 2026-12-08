@@ -33,10 +33,48 @@ S3 API: `http://localhost:9000`
 Default Credentials: `seaweed` / `seaweed` (configured via environment)
 
 ::: warning Production Deployment
-The default provided `docker-compose.prod.yml` runs SeaweedFS with a single `server` command that includes all components (master, volume, filer, and S3 gateway) in one process. This setup is convenient for development but may have scalability and reliability implications for production.
+The [self-hosting](../self-hosting.md) setup runs SeaweedFS with a single `server` command that includes all components (master, volume, filer, and S3 gateway) in one process. This setup is convenient for development but may have scalability and reliability implications for production.
 
 In production deployments, you should typically run these components separately instead of using our default configuration. This provides better fault isolation and horizontal scaling. For more information, please see the [official SeaweedFS Components Documentation](https://github.com/seaweedfs/seaweedfs/wiki/Components).
 :::
+
+### Storage Capacity
+
+The storage figures on the System page, and the check that refuses an upload larger than the free space (HTTP 507),
+come from SeaweedFS itself: the API asks the filer for its statistics over gRPC (`Statistics`, on the filer's HTTP port
+plus 10000, `seaweedfs:18888` by default; see `S3_FILER_ENDPOINT`). SeaweedFS computes them from its own settings:
+
+- **Used** is the size of this SeaweedFS's volumes, so other data on the same disk does not count.
+- **Capacity** is the smaller of two limits: the volume slots (`-volume.max` × `-master.volumeSizeLimitMB`) and the
+  used space plus the free space on the disk, less what `-volume.minFreeSpace` keeps free. If volumes written under a
+  larger size limit hold more than that, the capacity reads as full.
+
+The upload check is advisory, since SeaweedFS refuses writes itself once its disk is full. When the API cannot read the
+statistics, it lets the upload through, logs a warning and counts it in `backend_storage_check_skipped_total`. The API
+refreshes the figures every 20 s and uses the last ones for up to 5 minutes while SeaweedFS cannot be reached.
+
+The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
+free disk space, so the disk limits the capacity. SeaweedFS grants a new slot only for free space that the unfilled part
+of every writable volume leaves over. The entrypoint therefore creates two volumes at a time
+(`SEAWEEDFS_VOLUME_GROWTH_COUNT`), and a new instance uses volumes of 1 GiB, so that every bucket gets a volume on a disk
+of a few GB.
+
+Volumes keep the size they were written under, and under a smaller limit SeaweedFS counts each of them as one full slot,
+so the capacity would read too low. The entrypoint therefore records the volume size limit in
+`/data/.kleinkram-volume-size-limit` and keeps it across restarts:
+
+1. `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`, when set, wins and is recorded.
+2. Otherwise the recorded limit applies.
+3. Otherwise, if `/data` already holds volumes, they were written under SeaweedFS's default of 30000 MiB, and that is
+   recorded.
+4. Otherwise (a new instance) 1024 MiB is recorded.
+
+To move an existing instance to smaller volumes, set `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB`. The existing volumes stay readable
+and take no further writes. Until the free disk space exceeds what they hold beyond their new slot size, the capacity
+reads too low and uploads are refused with HTTP 507.
+
+To give an instance a fixed share of a disk it shares with other data, run SeaweedFS with a fixed `-volume.max` and a
+volume size limit that fit that share. The API reads both from SeaweedFS and needs no setting of its own.
 
 ### Reclaiming Deleted Space (Vacuum)
 
@@ -56,13 +94,14 @@ Compaction happens in two places:
 
 - The SeaweedFS master compacts every volume above 30% deleted data, about every 15 minutes at any time of day
   (SeaweedFS's default).
-- The `seaweedfs-vacuum` service in `docker-compose.prod.yml` runs `volume.vacuum` once a night, the way the SeaweedFS
+- The `seaweedfs-vacuum` service of the [self-hosting](../self-hosting.md) setup runs `volume.vacuum` once a night, the way the SeaweedFS
   wiki schedules maintenance in Docker Swarm: a separate container with `crond` that calls `weed shell`. It compacts
   every volume above `SEAWEEDFS_VACUUM_GARBAGE_THRESHOLD` (default `0.15`), which the master never touches. A large
   store with many deletions otherwise keeps TiBs of deleted data in volumes between 15% and 30%. Each run logs
   `seaweedfs-vacuum ok` or `seaweedfs-vacuum FAILED: …`. Because `volume.vacuum` can stop early without an error (for
-  example when the volume server re-registers during the run), the job lists the volumes afterwards and reports
-  `FAILED: N volumes still above threshold` when writable volumes above the threshold are left.
+  example when the volume server re-registers during the run), the job lists the volumes afterwards and retries up to
+  `SEAWEEDFS_VACUUM_MAX_ATTEMPTS` times (default `5`, sharing the 23-hour total timeout) before reporting
+  `FAILED: N volumes still above threshold after M attempts`.
 
 **Monitoring.** The job also pushes its `started`, `ok` and `FAILED` lines to Loki (`{job="seaweedfs-vacuum"}`, with
 `level` `info` or `error`), so a dashboard can show them and alert on a night without `ok`. Alert on the missing `ok`
@@ -100,13 +139,13 @@ echo "lock; volume.vacuum -garbageThreshold=0.15; unlock" | weed shell -master=1
 Kleinkram does not back up its own database. The production images are distroless and contain neither a shell nor
 `pg_dump`, so backups are the job of the deployment, not of the API server.
 
-The `docker-compose` files in this repository do not include a backup job. For a production deployment, add one that
+The compose files in this repository contain no backup job. On your own instance, add one that
 runs `pg_dump` with the same major version as the database server and uploads the result to the `dbdumps` bucket
 (`S3_DB_BUCKET_NAME`). SeaweedFS deletes objects in that bucket after 30 days, a TTL that
 `docker/seaweedfs-entrypoint.sh` sets when the container starts. Keep older copies by backing up the SeaweedFS data
 directory or by copying the dumps somewhere else.
 
-The backup job of the RSL deployment, for example, runs two services next to the stack:
+The backup job of the RSL instance, for example, runs two services next to the stack:
 
 - `db-backup` (image `postgres:17`): every 6 h it writes `pg_dump -Fc` to a shared directory as
   `<database>_<UTC timestamp>.dump`, then checks that `pg_restore --list` can read the file.
@@ -152,10 +191,9 @@ such a run would execute with no retrievable logs. The rejection is a `503` with
 nothing about the submitted action itself.
 
 Loki reports `/ready` as `503` for roughly 15 seconds after startup (ring join, WAL replay, `min_ready_duration`). The
-local, development and testing compose files (`docker-compose.yml`, `docker-compose.dev.yml`,
-`docker-compose.testing.yml`) therefore gate `api-server` and `queue-consumer` on a one-shot `loki-ready` container
-rather than on `loki` itself, so a freshly started stack never accepts submissions it is going to reject.
-`docker-compose.prod.yml` has no `loki-ready`: there, a dispatch during Loki's startup is rejected and can be retried.
+compose files (`docker-compose.yml`, `docker-compose.testing.yml` and `self-hosting/docker-compose.yml`) therefore
+gate `api-server` and `queue-consumer` on a one-shot `loki-ready` container rather than on `loki` itself, so a freshly
+started stack never accepts submissions it is going to reject.
 
 `LOKI_URL` points the services at Loki and defaults to `http://loki:3100`, the address inside the compose network. When
 running the API on the host (`pnpm dev`), set `LOKI_URL=http://localhost:3100` in your `.env`.

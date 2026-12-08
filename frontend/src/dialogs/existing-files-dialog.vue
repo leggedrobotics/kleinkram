@@ -38,15 +38,12 @@
             />
         </template>
         <template #actions>
-            <q-btn
-                flat
-                no-caps
+            <dialog-action
                 :label="
                     filenames.length === 1
                         ? 'Upload as new version'
                         : 'Upload as new versions'
                 "
-                class="bg-button-primary"
                 @click="uploadAsNewVersion"
             />
         </template>
@@ -56,6 +53,7 @@
 <script setup lang="ts">
 /** Asks what to do with files whose name exists in the target mission. */
 import { VERSION_RETENTION_DAYS } from '@kleinkram/shared';
+import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 

@@ -115,23 +115,20 @@ describe('Names from before the naming rules', () => {
 
         const headers = new HeaderCreator(user);
         headers.addHeader('Content-Type', 'application/json');
-        const newDate = new Date('2024-05-14T00:00:00Z');
 
         const unchanged = await put(headers, `/files/${file.uuid}`, {
             uuid: file.uuid,
             filename: 'log(1).bag',
-            date: newDate,
         });
         expect(unchanged.status).toBe(200);
         const updated = await fileRepository.findOneByOrFail({
             uuid: file.uuid,
         });
-        expect(updated.date.toISOString()).toBe(newDate.toISOString());
+        expect(updated.filename).toBe('log(1).bag');
 
         const renamedInvalid = await put(headers, `/files/${file.uuid}`, {
             uuid: file.uuid,
             filename: 'log(2).bag',
-            date: newDate,
         });
         expect(renamedInvalid.status).toBe(400);
         expect(renamedInvalid.message).toBe(
@@ -141,7 +138,6 @@ describe('Names from before the naming rules', () => {
         const renamedValid = await put(headers, `/files/${file.uuid}`, {
             uuid: file.uuid,
             filename: 'log_1.bag',
-            date: newDate,
         });
         expect(renamedValid.status).toBe(200);
     }, 120_000); // processing the upload alone may take up to a minute

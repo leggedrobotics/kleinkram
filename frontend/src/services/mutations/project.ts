@@ -8,12 +8,15 @@ export const createProject = async (
     name: string,
     description: string,
     metadataFields: MetadataFieldDraft[],
-    accessGroups: (
-        | { accessGroupUUID: string; rights: AccessGroupRights }
-        | { userUUID: string; rights: AccessGroupRights }
-    )[],
+    accessGroups: {
+        accessGroupUUID: string;
+        rights: AccessGroupRights;
+        /** ISO date-time; null: the access does not end */
+        expirationDate: string | null;
+    }[],
     removedDefaultGroups: string[],
     autoRecoverMcap = true,
+    foxglovePreviewEnabled = true,
 ) => {
     const response = await axios.post('/projects', {
         name,
@@ -27,6 +30,7 @@ export const createProject = async (
         accessGroups,
         removedDefaultGroups,
         autoRecoverMcap,
+        foxglovePreviewEnabled,
     });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return response.data;

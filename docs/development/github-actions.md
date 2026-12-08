@@ -14,8 +14,8 @@ All workflows live in `.github/workflows` and run on `ubuntu-latest`.
 | `cli-tests.yml`                   | PRs to `main` and `dev`                                                                                                                                                                                 | Checks that `docs/usage/python/cli.md` names every CLI option, then CLI tests against the test stack: Python 3.14 for PRs to `dev`, 3.10 to 3.14 for PRs to `main`. PRs to `dev` skip them if they only change [paths the tests do not cover](#path-filters) |
 | `check-migrations.yml`            | PRs to `main` and `dev` that change `backend/`, `packages/`, the schema page or its generator, `package.json`, `pnpm-lock.yaml` or the workflow                                                         | Checks that the migrations and the [database schema page](application-structure/database-schema.md) match the entities                                                                                                                                       |
 | `check-version-number.yml`        | PRs to `main`                                                                                                                                                                                           | Checks that the version was bumped and is the same in every package                                                                                                                                                                                          |
-| `dev-build.yml`                   | Pushes to `dev`                                                                                                                                                                                         | Builds and pushes the Docker images of the dev deployment                                                                                                                                                                                                    |
-| `production-build.yml`            | Pushes to `main`                                                                                                                                                                                        | Builds and pushes the Docker images of the production deployment                                                                                                                                                                                             |
+| `dev-build.yml`                   | Pushes to `dev`                                                                                                                                                                                         | Builds the images with `docker-bake.hcl` and pushes them as `<service>-dev`                                                                                                                                                                                  |
+| `production-build.yml`            | Pushes to `main`                                                                                                                                                                                        | Builds the images with `docker-bake.hcl` and pushes them as `<service>-latest` and `<service>-<version>`                                                                                                                                                     |
 | `create-release.yml`              | Pushes to `main`                                                                                                                                                                                        | Creates the GitHub release                                                                                                                                                                                                                                   |
 | `update-pypi.yml`                 | Pushes to `main` and `dev` that change `cli/`, the workflow or `.github/scripts/release.py`                                                                                                             | Publishes the CLI to PyPI, then calls `build-sample-actions.yml`                                                                                                                                                                                             |
 | `build-sample-actions.yml`        | Called by `update-pypi.yml`; pushes to `main` and `dev` and PRs that change `examples/kleinkram-actions/`, `system-actions/` or the workflow (PRs also for `update-pypi.yml` and `release.py`); by hand | Builds the example action images, with the CLI wheel `update-pypi.yml` published or one built from the same commit. PRs build without pushing                                                                                                                |
@@ -26,9 +26,9 @@ All workflows live in `.github/workflows` and run on `ubuntu-latest`.
 
 The checks that run on every Pull Request are built to finish quickly without testing less:
 
-- **Superseded runs are cancelled.** `eslint`, `api-tests`, `cli-tests` and `check-migrations` cancel the run of a Pull
+- **Superseded runs are canceled.** `eslint`, `api-tests`, `cli-tests` and `check-migrations` cancel the run of a Pull
   Request when a newer commit is pushed to it (`concurrency` with `cancel-in-progress`). Runs of pushes to a branch are
-  never cancelled.
+  never canceled.
 - **The test stack is built once per job, in the background.** `docker-compose.testing.yml` contains only the services
   the API and CLI tests use (no frontend, no `kleinkram-base` image). The composite action
   [`.github/actions/test-stack`](https://github.com/leggedrobotics/kleinkram/tree/dev/.github/actions/test-stack) builds
@@ -59,11 +59,11 @@ Branch protection requires a check by its name. A workflow skipped by `on.<event
 leaves required checks waiting forever, while a job skipped by `if:` reports success. So the test jobs are never
 required themselves. A small gate job reports their combined result under the name branch protection expects:
 
-| Required check | Reported by                 | Fails if                                                                             |
-| -------------- | --------------------------- | ------------------------------------------------------------------------------------ |
-| `test-api`     | gate job in `api-tests.yml` | `changes` failed, or a shard (`test-api (shard N/2)`) failed or was cancelled        |
-| `cli-tests`    | gate job in `cli-tests.yml` | `changes` failed, or a matrix job (`cli-tests (python 3.x)`) failed or was cancelled |
-| `eslint`       | `eslint.yml`                | Any lint, type check, format check or the frontend build failed                      |
+| Required check | Reported by                 | Fails if                                                                            |
+| -------------- | --------------------------- | ----------------------------------------------------------------------------------- |
+| `test-api`     | gate job in `api-tests.yml` | `changes` failed, or a shard (`test-api (shard N/2)`) failed or was canceled        |
+| `cli-tests`    | gate job in `cli-tests.yml` | `changes` failed, or a matrix job (`cli-tests (python 3.x)`) failed or was canceled |
+| `eslint`       | `eslint.yml`                | Any lint, type check, format check or the frontend build failed                     |
 
 Never make a shard, a matrix job or a path-filtered workflow (such as `check-migrations`) a required check.
 

@@ -79,9 +79,22 @@ export class ProjectFieldsDto {
             ? value.map((entry: unknown) => normalizeUuidValues(entry))
             : value,
     )
+    /**
+     * Who gets access to the new project. `expirationDate` (ISO date-time,
+     * in the future) ends an entry's access; null or missing: it does not
+     * end. Public access cannot have an end.
+     */
     accessGroups?: (
-        | { accessGroupUUID: string; rights: AccessGroupRights }
-        | { userUuid: string; rights: AccessGroupRights }
+        | {
+              accessGroupUUID: string;
+              rights: AccessGroupRights;
+              expirationDate?: string | null;
+          }
+        | {
+              userUuid: string;
+              rights: AccessGroupRights;
+              expirationDate?: string | null;
+          }
     )[];
 
     @IsOptional()

@@ -13,6 +13,7 @@
             />
             <q-space />
             <q-btn
+                aria-label="Copy XML"
                 icon="sym_o_content_copy"
                 flat
                 round

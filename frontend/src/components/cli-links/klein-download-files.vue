@@ -19,6 +19,7 @@
                     </span>
                 </div>
                 <q-btn
+                    aria-label="Copy command"
                     icon="sym_o_content_copy"
                     flat
                     style="padding: 3px; color: white; rotate: 180deg"
@@ -30,6 +31,7 @@
 </template>
 
 <script setup lang="ts">
+import { kleinDownloadCommand } from 'src/services/download-files';
 import { computed } from 'vue';
 
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
@@ -43,7 +45,6 @@ const fileArguments = computed(() => {
 });
 
 const copyCommandAction = async (): Promise<void> => {
-    const text = `klein download --dest=. ${fileArguments.value}`;
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(kleinDownloadCommand(files));
 };
 </script>

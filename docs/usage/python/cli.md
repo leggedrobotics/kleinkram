@@ -34,8 +34,8 @@ All commands follow the same conventions:
 - **Projects, missions and templates can be given by name or by ID.** Wherever a command expects one, both work.
 - **Deleting asks for confirmation.** Pass `--yes` (`-y`) to skip the prompt, e.g. in scripts. In a
   non-interactive session (no terminal attached), `--yes` is required.
-- **Short flags mean the same thing across commands:** `-p` is the project, `-m` the mission, `-y` confirms, `-f`
-  follows logs and `-h` shows the help of any command. See below for the exceptions.
+- **Short flags mean the same thing across commands:** `-p` is the project, `-m` the mission, `-M` sets a metadata
+  field, `-y` confirms, `-f` follows logs and `-h` shows the help of any command. See below for the exceptions.
 
 ```bash
 klein mission info testMission -p testProject
@@ -63,7 +63,7 @@ These options go before the command, e.g. `klein --no-verbose file list -m testM
 | Option                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--no-verbose`        | Output for scripts: `list` commands print one ID per line instead of a table, `info` commands print JSON, `upload` and `download` show no progress bars, and errors are shorter. When listing files, files that are not in the `OK` state are printed to stderr instead of stdout. `upload`, `download` and `verify` still print every problem on stderr, and their exit code does not change (see [Exit Codes](#exit-codes)). |
-| `--max-lines <n>`     | Maximum number of rows in a table. `-1` prints all rows.                                                                                                                                                                                                                                                                                                                                                                       |
+| `--max-lines <n>`     | Maximum number of rows in the tables of `upload` and `file inspect`. `-1` prints all rows. `list` commands take `-n` instead.                                                                                                                                                                                                                                                                                                  |
 | `--debug`             | Show the Python traceback when a command fails, and write the log file at `DEBUG` level.                                                                                                                                                                                                                                                                                                                                       |
 | `--log-level <level>` | Log level for the log file (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). Each run writes a log file to `~/.local/state/kleinkram/` (on Windows `%LOCALAPPDATA%\kleinkram`).                                                                                                                                                                                                                                               |
 | `--version`, `-v`     | Print the CLI version.                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -79,12 +79,12 @@ klein --no-verbose file list -p testProject -m testMission "*.bag"
 says whether everything you asked for happened, like `cp`, `rsync` or `sha256sum -c`. The exit code is the same with
 and without `--no-verbose`; that option only changes how much is printed.
 
-| Code  | Meaning                                                                                                  |
-| ----- | -------------------------------------------------------------------------------------------------------- |
-| `0`   | Every requested file was handled.                                                                        |
-| `1`   | At least one requested file was not uploaded, downloaded or verified; each one is named on stderr.       |
-| `2`   | The command line is wrong (unknown option, missing argument).                                            |
-| `130` | Interrupted with Ctrl+C. Uploads and downloads that were running are cancelled; finished files are kept. |
+| Code  | Meaning                                                                                                 |
+| ----- | ------------------------------------------------------------------------------------------------------- |
+| `0`   | Every requested file was handled.                                                                       |
+| `1`   | At least one requested file was not uploaded, downloaded or verified; each one is named on stderr.      |
+| `2`   | The command line is wrong (unknown option, missing argument).                                           |
+| `130` | Interrupted with Ctrl+C. Uploads and downloads that were running are canceled; finished files are kept. |
 
 What counts as handled:
 
@@ -129,17 +129,21 @@ See the [Setup Guide](./setup.md#authentication) for how the login works.
 
 Every resource has a `list` command. The positional arguments filter by name, ID or glob pattern.
 
+A table shows the newest 20 entries, and a line on stderr says how many there are in total. `-n`/`--limit` sets the
+number of entries, `-n 0` lists all of them. With `--no-verbose` a `list` command prints every ID unless `-n` is given.
+
 ```bash
-# List all projects your user has access to
+# List the projects your user has access to
 klein project list
 
-# List all missions within a specific project
+# List the missions of a project
 klein mission list --project testProject
 
-# List all files currently inside a mission
-klein file list --project testProject --mission testMission
+# List the files of a mission, the newest 100 or all of them
+klein file list --project testProject --mission testMission -n 100
+klein file list --project testProject --mission testMission -n 0
 
-# List all bag files of every mission whose name starts with "2024"
+# List the bag files of every mission whose name starts with "2024"
 klein file list --mission "2024*" "*.bag"
 
 # canceled files are hidden by default; show them, or filter by state (repeat the flag for several states)
@@ -147,6 +151,39 @@ klein file list -p testProject -m testMission --include-canceled
 klein file list -p testProject -m testMission --include-states ERROR --include-states CORRUPTED
 klein file list -p testProject -m testMission --exclude-states OK
 ```
+
+#### Recording Times and Sorting
+
+The tables of `klein mission list` and `klein file list` have a `recorded` column: the time of the first message in
+UTC (`2024-03-14 08:12Z`), the days alone for a recording longer than one day (`2023-07-02..07-04`), and `–` for a
+file without a recording time, such as a `.yaml` or a recording in simulation time. A mission's recording time spans
+the recording times of its files.
+
+| Option                     | Effect                                                                                                                                                                                        |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--recorded-after <time>`  | Only missions or files whose recording ends at or after this.                                                                                                                                 |
+| `--recorded-before <time>` | Only missions or files whose recording starts at or before this.                                                                                                                              |
+| `--sort <key>`             | Sort by `name` (A to Z), `recorded`, `created`, `size` or, for files, `uploaded` (newest or largest first). Missions and files without a recording time come last. `-n` keeps the first ones. |
+
+A time is a date (`2024-03-14`), which covers that whole day in UTC, or an ISO 8601 time with an offset
+(`2024-03-14T10:00+01:00`); a time without an offset is UTC. Both options together list what was recorded in that
+range, also when it started before or ended after it. They never list missions or files without a recording time.
+Without `--sort`, a table groups the entries by project and mission.
+
+```bash
+# the missions recorded on 14 March 2024 (UTC), the latest recording first
+klein mission list -p testProject --recorded-after 2024-03-14 --recorded-before 2024-03-14 --sort recorded
+
+# the 10 files uploaded last
+klein file list -p testProject --sort uploaded -n 10
+```
+
+`klein file info` shows a file's `recorded start`, `recorded end` and `duration`, when its current version was
+`uploaded` and when its first version was `created`. `klein mission info` shows the mission's `recorded start` and
+`recorded end`. All times are in UTC (`2024-03-14T08:12:04Z`); with `--no-verbose` they are ISO 8601 in UTC, and `null`
+when unknown. A recording in simulation time has a duration but no recording start or end. The JSON of a file keeps
+`date`, the recording start if known and the upload time otherwise, for scripts that read it; use `recording_start`
+and `uploaded_at` instead.
 
 ### Downloading Part of a Recording
 
@@ -258,6 +295,7 @@ The other options of `upload`:
 | Option                      | Effect                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--metadata <file>`         | A JSON or YAML file with the metadata of the mission, as `name: value` pairs, where each name is a [metadata field](#metadata-files) of the project. It is only used together with `--create`, when the mission is created; the metadata of an existing mission is not changed. To change it, use `klein mission update --metadata`. |
+| `--meta`, `-M <key=value>`  | One metadata field of the mission, e.g. `--meta experiment_date=2023-02-12`. Repeat it for several fields. Like `--metadata`, only used with `--create`; it wins over the same field in `--metadata`.                                                                                                                                |
 | `--ignore-missing-metadata` | With `--create`: create the mission even if `--metadata` lacks metadata the project requires. Without it, the upload stops before anything is created.                                                                                                                                                                               |
 | `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                                                                                               |
 | `--new-version`             | Upload files whose content differs from the file of that name in the mission as a [new version](#uploading-a-new-version).                                                                                                                                                                                                           |
@@ -301,6 +339,13 @@ klein download -p testProject -m testMission --dest ./downloaded_data --nested
 A file that already exists in the destination is kept if its hash matches. If it differs, it is skipped and the
 command exits with code 1; pass `--overwrite` to replace it. See [Exit Codes](#exit-codes).
 
+Each file is fetched in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
+are shared by all files, including `--topics`, `--start-time` and `--end-time` downloads: a large file uses all of them,
+small files are downloaded several at a time. Change the number with `--concurrency`; more connections help on links
+with a long round trip or packet loss. A file is written to a hidden `.<name>.<random>.part` next to it and renamed once
+complete, and its MD5 hash is checked while it downloads. On Ctrl+C or an error the `.part` file is removed, and a file
+that `--overwrite` would have replaced stays as it was; it also stays when the downloaded file's hash does not match.
+
 `download` asks before it creates a missing destination directory and before it downloads files marked as `CORRUPTED`
 (`--include-corrupt-files`). `--create-dirs` and `--allow-corrupt` answer the respective prompt with yes, and `--yes`
 answers both.
@@ -336,6 +381,9 @@ klein mission create testMission --project testProject --metadata metadata.yaml
 # a project can require metadata; add --ignore-missing-metadata to create the mission without it
 klein mission info testMission --project testProject
 klein mission update testMission --project testProject --metadata metadata.yaml
+# set single fields without a file; --meta wins over the same field in --metadata
+klein mission create testMission --project testProject --meta robot=anymal-d --meta experiment_date=2023-02-12
+klein mission update testMission --project testProject -M experiment_date=2023-02-12
 klein mission delete testMission --project testProject
 
 klein file info data.bag --project testProject --mission testMission
@@ -368,10 +416,15 @@ A metadata file (`--metadata`) maps names to values, in JSON or YAML:
 ```yaml
 robot: anymal-d
 site: Zurich
+experiment_date: 2023-02-12
 ```
 
+`--meta name=value` (`-M`) sets one field on the command line, for `klein mission create`, `klein mission update` and
+`klein upload --create`. Repeat it for several fields. Together with `--metadata`, it wins over the same field in the
+file. A date field takes a date like `2023-02-12`; `klein mission info` shows it the same way.
+
 Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
-defined on the project page in the web UI (**Metadata Fields**). A name the project does not have fails before
+defined on the project page in the web UI (**Metadata fields**). A name the project does not have fails before
 anything is changed:
 
 ```text
@@ -380,7 +433,7 @@ not a metadata field of this project: robto (fields: robot, site)
 
 #### Project README
 
-The README of a project is shown on its **Project Info** tab. It is written in Markdown and can have up to 262,144 characters.
+The README of a project is shown on its **Project info** tab. It is written in Markdown and can have up to 262,144 characters.
 
 ```bash
 klein project readme set testProject README.md         # replaces the current one
@@ -399,10 +452,10 @@ Use `klein action run-script` to run a single `.py` file on a mission without bu
 logs are streamed and the command exits non-zero if the run did not finish cleanly.
 
 ```bash
-klein action run-script ./analyse.py -p testProject -m testMission
+klein action run-script ./analyze.py -p testProject -m testMission
 
 # lower the runtime budget to 10 minutes; --no-follow returns right after the action was submitted
-klein action run-script ./analyse.py -p testProject -m testMission --timeout 10 --no-follow
+klein action run-script ./analyze.py -p testProject -m testMission --timeout 10 --no-follow
 
 # what the runner image ships; a script may not import anything else
 klein action deps
@@ -451,7 +504,7 @@ klein execution launch my-action --project testProject --mission testMission
 klein execution list --mission testMission --project testProject  # status shows e.g. "DONE (3 warnings)"
 klein execution info <EXECUTION_ID>         # state, cause and number of findings
 klein execution diagnostics <EXECUTION_ID>  # every warning and error the action reported
-klein execution logs <EXECUTION_ID> --follow
+klein execution logs <EXECUTION_ID> --follow  # until DONE (exit 0), FAILED, UNPROCESSABLE or CANCELED (exit 1)
 klein execution download <EXECUTION_ID> --output-dir ./artifacts --extract
 klein execution cancel <EXECUTION_ID>      # stop a pending or running execution
 klein execution delete <EXECUTION_ID>
@@ -461,6 +514,8 @@ klein trigger create on-upload --template my-action --project testProject --miss
     --type FILE --file-patterns "*.bag" --file-events UPLOAD
 klein trigger create nightly --template my-action -p testProject -m testMission --type TIME --cron "0 0 * * *"
 klein trigger create from-ci --template my-action -p testProject -m testMission --type WEBHOOK
+klein trigger create report-after-convert --template report -p testProject -m testMission \
+    --type ACTION_COMPLETED --after-template convert --after-states DONE
 klein trigger list --project testProject --mission testMission
 klein trigger info <TRIGGER_UUID>
 klein trigger update <TRIGGER_UUID> --type FILE --file-patterns "*.mcap" --file-events UPLOAD --file-events MOVE
@@ -473,8 +528,10 @@ klein trigger delete <TRIGGER_UUID>
 pass.
 
 A file trigger takes one or more `--file-patterns` (globs on the file name) and `--file-events` (`UPLOAD`, `RENAME`,
-`MOVE`, `DELETE`). A time trigger takes a `--cron` expression. `trigger update` needs `--type` whenever it changes
-these values. See [Action Triggers](../actions/triggers.md).
+`MOVE`, `DELETE`). A time trigger takes a `--cron` expression. An `ACTION_COMPLETED` trigger takes the
+`--after-template` (ID or name; every version counts) whose actions start it when they finish, and one or more
+`--after-states` (`DONE`, `FAILED`; `DONE` by default). `trigger update` needs `--type` whenever it changes these
+values. See [Action Triggers](../actions/triggers.md).
 
 ## Supported File Types
 

@@ -1,72 +1,48 @@
 <template>
-    <div v-if="user" class="q-table-container profile-details">
+    <div v-if="user" class="q-table-container profile-details bg-white">
         <table class="q-table__table">
             <tbody>
                 <tr>
-                    <td class="q-table__cell first-column">Name:</td>
-                    <td class="q-table__cell">
-                        <q-chip> {{ user.name }}</q-chip>
-                    </td>
+                    <td class="q-table__cell first-column">Name</td>
+                    <td class="q-table__cell">{{ user.name }}</td>
                 </tr>
                 <tr>
-                    <td class="q-table__cell first-column">Email:</td>
-                    <td class="q-table__cell">
-                        <q-chip> {{ user.email }}</q-chip>
-                    </td>
+                    <td class="q-table__cell first-column">Email</td>
+                    <td class="q-table__cell">{{ user.email }}</td>
                 </tr>
                 <tr>
-                    <td class="q-table__cell first-column">Role:</td>
-                    <td class="q-table__cell">
-                        <q-chip>{{ user.role }}</q-chip>
-                    </td>
+                    <td class="q-table__cell first-column">Role</td>
+                    <td class="q-table__cell">{{ user.role }}</td>
                 </tr>
                 <tr>
-                    <td class="q-table__cell first-column">UUID:</td>
+                    <td class="q-table__cell first-column">UUID</td>
                     <td class="q-table__cell">
-                        <q-chip> {{ user.uuid }}</q-chip>
+                        <copy-value :value="user.uuid" />
                     </td>
                 </tr>
                 <tr>
                     <td class="q-table__cell first-column">
-                        Affiliation Group:
+                        Affiliation group
                     </td>
                     <td class="q-table__cell">
-                        <q-chip>{{ affiliationGroup?.name || 'None' }}</q-chip>
+                        <group-link :group="affiliationGroup" />
                     </td>
                 </tr>
                 <tr>
-                    <td class="q-table__cell first-column">Primary Group:</td>
+                    <td class="q-table__cell first-column">Primary group</td>
                     <td class="q-table__cell">
-                        <q-chip>{{ primaryGroup?.name || 'None' }}</q-chip>
+                        <group-link :group="primaryGroup" />
                     </td>
                 </tr>
-
                 <tr>
-                    <td class="q-table__cell first-column">Custom Groups:</td>
-                    <td class="q-table__cell">
-                        <q-chip
-                            v-for="group in user.memberships.filter(
-                                (g: GroupMembershipDto) =>
-                                    g.accessGroup?.type ===
-                                    AccessGroupType.CUSTOM,
-                            )"
-                            :key="group.accessGroup?.uuid ?? group.uuid"
-                            class="q-mr-sm"
-                        >
-                            {{ group.accessGroup?.name }}
-                        </q-chip>
-
-                        <span
-                            v-if="
-                                !user.memberships.some(
-                                    (g) =>
-                                        g.accessGroup?.type ===
-                                        AccessGroupType.CUSTOM,
-                                )
-                            "
-                        >
-                            <q-chip> None </q-chip>
-                        </span>
+                    <td class="q-table__cell first-column">Custom groups</td>
+                    <td class="q-table__cell profile-details__groups">
+                        <group-link
+                            v-for="customGroup in customGroups"
+                            :key="customGroup.uuid"
+                            :group="customGroup"
+                        />
+                        <group-link v-if="customGroups.length === 0" />
                     </td>
                 </tr>
             </tbody>
@@ -79,10 +55,13 @@
     </div>
 </template>
 <script setup lang="ts">
+import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
 import type { GroupMembershipDto } from '@kleinkram/api-dto/types/access-control/group-membership.dto';
 import { AccessGroupType } from '@kleinkram/shared';
+import CopyValue from 'components/common/copy-value.vue';
 import { useUser } from 'src/hooks/query-hooks';
-import { computed } from 'vue';
+import { computed, defineComponent, h } from 'vue';
+import { RouterLink } from 'vue-router';
 
 const { data: user } = useUser();
 
@@ -93,6 +72,33 @@ const affiliationGroup = computed(
                 group.accessGroup?.type === AccessGroupType.AFFILIATION,
         )?.accessGroup,
 );
+
+const customGroups = computed(() =>
+    (user.value?.memberships ?? [])
+        .map((membership: GroupMembershipDto) => membership.accessGroup)
+        .filter(
+            (accessGroup): accessGroup is AccessGroupDto =>
+                accessGroup?.type === AccessGroupType.CUSTOM,
+        ),
+);
+
+/** A group as a link to its page, or a dash when there is none. */
+const GroupLink = defineComponent({
+    props: { group: { type: Object, default: undefined } },
+    setup(properties) {
+        return () =>
+            properties.group
+                ? h(
+                      RouterLink,
+                      {
+                          to: `/access-group/${properties.group.uuid as string}`,
+                          class: 'profile-details__group',
+                      },
+                      () => properties.group?.name as string,
+                  )
+                : h('span', { class: 'text-grey-7' }, '—');
+    },
+});
 
 const primaryGroup = computed(
     () =>
@@ -133,10 +139,30 @@ const primaryGroup = computed(
 </style>
 
 <style scoped>
+.profile-details .q-table__cell {
+    padding: 12px;
+}
+
+.profile-details .first-column {
+    width: 160px;
+    color: #525252;
+}
+
+.profile-details__groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+}
+
+.profile-details :deep(.profile-details__group) {
+    color: #0f62fe;
+    text-decoration: none;
+}
+
 /*
  * On phones the two-column key/value table does not fit: the labels and the
- * (potentially very long) values are stacked instead, and chip content is
- * allowed to wrap so that UUIDs never push the page wider than the viewport.
+ * (potentially very long) values are stacked instead, and UUIDs wrap so
+ * that they never push the page wider than the viewport.
  */
 @media (max-width: 599px) {
     .profile-details tr {
@@ -162,16 +188,10 @@ const primaryGroup = computed(
         padding-bottom: 8px;
     }
 
-    .profile-details :deep(.q-chip) {
-        max-width: 100%;
-        height: auto;
-        min-height: 2em;
-    }
-
-    .profile-details :deep(.q-chip__content) {
+    /* names, emails and group names can be single long words */
+    .profile-details .q-table__cell {
         white-space: normal;
         overflow-wrap: anywhere;
-        word-break: break-all;
     }
 }
 </style>

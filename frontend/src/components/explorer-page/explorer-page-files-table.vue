@@ -74,7 +74,6 @@
         binary-state-sort
         wrap-cells
         :grid="isPhone"
-        :virtual-scroll="!isPhone"
         separator="none"
         selection="multiple"
         :class="{ 'files-table--grid': isPhone }"
@@ -123,6 +122,19 @@
                 </router-link>
             </q-td>
         </template>
+        <template #body-cell-recordingStartDate="props">
+            <q-td :props="props">
+                <app-timestamp
+                    :value="props.row.recordingStartDate"
+                    :unknown-reason="missingRecordingReason(props.row)"
+                />
+            </q-td>
+        </template>
+        <template #body-cell-uploadedAt="props">
+            <q-td :props="props">
+                <app-timestamp :value="props.row.uploadedAt" />
+            </q-td>
+        </template>
         <template #body-cell-cats="props">
             <q-td :props="props">
                 <q-chip
@@ -159,7 +171,7 @@
                                 dense
                                 padding="6px"
                                 class="button-border text-black"
-                                label="Upload File"
+                                label="Upload file"
                                 icon="sym_o_upload"
                                 no-caps
                             />
@@ -177,7 +189,7 @@
                         dense
                         no-caps
                         padding="6px"
-                        label="Reset Filters"
+                        label="Reset filters"
                         class="button-border text-black q-mt-md"
                         icon="sym_o_clear"
                         @click="resetFilters"
@@ -193,6 +205,7 @@
         <template #body-cell-fileaction="props">
             <q-td :props="props">
                 <q-btn
+                    aria-label="File actions"
                     flat
                     round
                     dense
@@ -202,51 +215,54 @@
                     class="cursor-pointer"
                     @click.stop
                 >
-                    <q-menu auto-close>
-                        <q-list>
-                            <q-item
-                                v-ripple
-                                clickable
-                                @click="() => openFile(props.row)"
-                            >
-                                <q-item-section>View</q-item-section>
-                            </q-item>
-                            <edit-file-dialog-opener :file="props.row">
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Edit</q-item-section>
-                                </q-item>
-                            </edit-file-dialog-opener>
-                            <q-item
-                                v-ripple
-                                clickable
-                                @click="
-                                    () =>
-                                        _downloadFile(
-                                            props.row.uuid,
-                                            props.row.filename,
-                                        )
-                                "
-                            >
-                                <q-item-section>Download</q-item-section>
-                            </q-item>
-                            <MoveFileDialogOpener
-                                :files="[props.row]"
-                                :mission="props.row.mission"
-                            >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Move</q-item-section>
-                                </q-item>
-                            </MoveFileDialogOpener>
-                            <DeleteFileDialogOpener
-                                v-if="props.row"
-                                :file="props.row"
-                            >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Delete File</q-item-section>
-                                </q-item>
-                            </DeleteFileDialogOpener>
-                        </q-list>
-                    </q-menu>
+                    <action-menu>
+                        <menu-item
+                            icon="sym_o_open_in_new"
+                            label="Open"
+                            @click="() => openFile(props.row)"
+                        />
+                        <copy-menu-items
+                            :name="props.row.filename"
+                            :uuid="props.row.uuid"
+                        />
+                        <edit-file-dialog-opener :file="props.row">
+                            <menu-item icon="sym_o_edit" label="Edit" />
+                        </edit-file-dialog-opener>
+                        <menu-item
+                            icon="sym_o_download"
+                            label="Download"
+                            @click="
+                                () =>
+                                    _downloadFile(
+                                        props.row.uuid,
+                                        props.row.filename,
+                                    )
+                            "
+                        />
+                        <MoveFileDialogOpener
+                            :files="[props.row]"
+                            :mission="props.row.mission"
+                        >
+                            <menu-item icon="sym_o_move_down" label="Move" />
+                        </MoveFileDialogOpener>
+                        <q-separator />
+                        <CancelUploadDialogOpener :file="props.row">
+                            <menu-item
+                                icon="sym_o_cancel"
+                                label="Cancel upload"
+                            />
+                        </CancelUploadDialogOpener>
+                        <DeleteFileDialogOpener
+                            v-if="props.row"
+                            :file="props.row"
+                        >
+                            <menu-item
+                                icon="sym_o_delete"
+                                label="Delete"
+                                negative
+                            />
+                        </DeleteFileDialogOpener>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -258,7 +274,7 @@
                     bordered
                     class="file-card"
                     :class="{ 'file-card--selected': props.selected }"
-                    @click="() => onRowClick(undefined, props.row)"
+                    @click="(event) => onRowClick(event, props.row)"
                 >
                     <div class="q-pa-sm">
                         <div class="row items-center no-wrap">
@@ -294,62 +310,57 @@
                                 aria-label="File actions"
                                 @click.stop
                             >
-                                <q-menu auto-close>
-                                    <q-list>
-                                        <q-item
-                                            v-ripple
-                                            clickable
-                                            @click="() => openFile(props.row)"
-                                        >
-                                            <q-item-section>
-                                                View
-                                            </q-item-section>
-                                        </q-item>
-                                        <edit-file-dialog-opener
-                                            :file="props.row"
-                                        >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Edit
-                                                </q-item-section>
-                                            </q-item>
-                                        </edit-file-dialog-opener>
-                                        <q-item
-                                            v-ripple
-                                            clickable
-                                            @click="
-                                                () =>
-                                                    _downloadFile(
-                                                        props.row.uuid,
-                                                        props.row.filename,
-                                                    )
-                                            "
-                                        >
-                                            <q-item-section>
-                                                Download
-                                            </q-item-section>
-                                        </q-item>
-                                        <MoveFileDialogOpener
-                                            :files="[props.row]"
-                                            :mission="props.row.mission"
-                                        >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Move
-                                                </q-item-section>
-                                            </q-item>
-                                        </MoveFileDialogOpener>
-                                        <DeleteFileDialogOpener
-                                            :file="props.row"
-                                        >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Delete File
-                                                </q-item-section>
-                                            </q-item>
-                                        </DeleteFileDialogOpener>
-                                    </q-list>
-                                </q-menu>
+                                <action-menu>
+                                    <menu-item
+                                        icon="sym_o_open_in_new"
+                                        label="Open"
+                                        @click="() => openFile(props.row)"
+                                    />
+                                    <copy-menu-items
+                                        :name="props.row.filename"
+                                        :uuid="props.row.uuid"
+                                    />
+                                    <edit-file-dialog-opener :file="props.row">
+                                        <menu-item
+                                            icon="sym_o_edit"
+                                            label="Edit"
+                                        />
+                                    </edit-file-dialog-opener>
+                                    <menu-item
+                                        icon="sym_o_download"
+                                        label="Download"
+                                        @click="
+                                            () =>
+                                                _downloadFile(
+                                                    props.row.uuid,
+                                                    props.row.filename,
+                                                )
+                                        "
+                                    />
+                                    <MoveFileDialogOpener
+                                        :files="[props.row]"
+                                        :mission="props.row.mission"
+                                    >
+                                        <menu-item
+                                            icon="sym_o_move_down"
+                                            label="Move"
+                                        />
+                                    </MoveFileDialogOpener>
+                                    <q-separator />
+                                    <CancelUploadDialogOpener :file="props.row">
+                                        <menu-item
+                                            icon="sym_o_cancel"
+                                            label="Cancel upload"
+                                        />
+                                    </CancelUploadDialogOpener>
+                                    <DeleteFileDialogOpener :file="props.row">
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
+                                        />
+                                    </DeleteFileDialogOpener>
+                                </action-menu>
                             </q-btn>
                         </div>
 
@@ -358,8 +369,15 @@
                         >
                             <span>{{ formatSize(props.row.size) }}</span>
                             <span aria-hidden="true">&middot;</span>
-                            <span>
-                                {{ formatDate(new Date(props.row.date)) }}
+                            <span v-if="props.row.recordingStartDate">
+                                Recorded
+                                <app-timestamp
+                                    :value="props.row.recordingStartDate"
+                                />
+                            </span>
+                            <span v-else>
+                                Uploaded
+                                <app-timestamp :value="props.row.uploadedAt" />
                             </span>
                         </div>
 
@@ -393,28 +411,38 @@
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FilesDto } from '@kleinkram/api-dto/types/file/files.dto';
-import { FileState, FileType, HealthStatus } from '@kleinkram/shared';
+import {
+    DateField,
+    FileState,
+    FileType,
+    HealthStatus,
+} from '@kleinkram/shared';
 import {
     keepPreviousData,
     useQuery,
     UseQueryReturnType,
 } from '@tanstack/vue-query';
+import CancelUploadDialogOpener from 'components/button-wrapper/cancel-upload-dialog-opener.vue';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import EditFileDialogOpener from 'components/button-wrapper/edit-file-dialog-opener.vue';
 import MoveFileDialogOpener from 'components/button-wrapper/move-file-dialog-opener.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import { fileColumns } from 'components/explorer-page/explorer-page-table-columns';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
 import { useHandler, useMission } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
-import { formatDate, parseDate } from 'src/services/date-formating';
+import { parseFilterDay } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import {
     _downloadFile,
@@ -423,8 +451,10 @@ import {
     getIcon,
     getTooltip,
 } from 'src/services/generic';
+import { notify } from 'src/services/notify';
 import { filesOfMission } from 'src/services/queries/file';
 import { TableRequest } from 'src/services/query-handler';
+import { missingRecordingReason } from 'src/services/recording-time';
 import { computed, Ref, ref, watch } from 'vue';
 import { RouteLocationRaw, useRouter } from 'vue-router';
 
@@ -442,13 +472,20 @@ const isPhone = computed(() => $q.screen.xs);
 
 const columnLayout = useTableColumns('files', fileColumns, {
     compact: () => $q.screen.lt.md,
-    compactColumns: ['state', 'filename', 'size', 'fileaction'],
+    compactColumns: [
+        'state',
+        'filename',
+        'recordingStartDate',
+        'size',
+        'fileaction',
+    ],
 });
 
 const sortOptions = [
     { label: 'File name', value: 'filename' },
     { label: 'Health', value: 'state' },
-    { label: 'Created', value: 'createdAt' },
+    { label: 'Recorded', value: 'recordingStartDate' },
+    { label: 'Uploaded', value: 'uploadedAt' },
     { label: 'Size', value: 'size' },
 ];
 
@@ -457,7 +494,7 @@ const missionUuid = useMissionUUID();
 const { data: missionData } = useMission(missionUuid);
 
 const isMissionEmpty = computed(() => {
-    return missionData.value?.files.length === 0;
+    return missionData.value?.filesCount === 0;
 });
 
 const hasActiveFilters = computed(() => {
@@ -548,10 +585,8 @@ function fetchFilesPage(take: number, skip: number): Promise<FilesDto> {
         h.descending,
 
         h.searchParams.health as HealthStatus,
-        h.searchParams.startDate
-            ? parseDate(h.searchParams.startDate)
-            : undefined,
-        h.searchParams.endDate ? parseDate(h.searchParams.endDate) : undefined,
+        parseFilterDay(h.searchParams.startDate),
+        parseFilterDay(h.searchParams.endDate, true),
         // Topics and Datatypes
         h.searchParams.topics && h.searchParams.topics.length > 0
             ? h.searchParams.topics.split(',')
@@ -563,6 +598,9 @@ function fetchFilesPage(take: number, skip: number): Promise<FilesDto> {
         h.searchParams.matchAllTopics === 'true',
         undefined,
         [FileState.CANCELED],
+        h.searchParams.dateField === DateField.UPLOADED
+            ? DateField.UPLOADED
+            : undefined,
     );
 }
 
@@ -662,14 +700,11 @@ async function selectAllMatching(): Promise<void> {
         selected.value = allMatching.data;
         selectAllMatchingKey.value = requestedFor;
     } catch (error_: unknown) {
-        Notify.create({
-            message: `Could not select all matching files: ${
+        notify.error(
+            `Could not select all matching files: ${
                 error_ instanceof Error ? error_.message : 'unknown error'
             }`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
+        );
     } finally {
         isSelectingAllMatching.value = false;
     }

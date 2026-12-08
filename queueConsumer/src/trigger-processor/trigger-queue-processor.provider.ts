@@ -1,13 +1,19 @@
+import type { ActionCompletedConfig } from '@kleinkram/api-dto/types/actions/action-trigger.dto';
 import {
     ActionEntity,
+    ActionTemplateEntity,
     ActionTriggerEntity,
     FileEntity,
     FileEventEntity,
     MissionEntity,
 } from '@kleinkram/backend-common';
 import { setKeepForever } from '@kleinkram/backend-common/entities/file/file-version.transitions';
-import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
+    ActionDispatchOverrides,
+    ActionDispatcherService,
+} from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
+import {
+    ActionState,
     ActionTriggerSource,
     FileEventType,
     TriggerEvent,
@@ -15,13 +21,20 @@ import {
     isValidCron,
 } from '@kleinkram/shared';
 import { Process, Processor } from '@nestjs/bull';
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Job } from 'bull';
 import { CronExpressionParser } from 'cron-parser';
 import { minimatch } from 'minimatch';
 import { Repository } from 'typeorm';
 import { TraceJob } from '../tracing';
+
+/**
+ * Longest chain of actions that completion triggers start one after another.
+ * Triggers can form a cycle, e.g. an action that retries itself on failure;
+ * the cap ends it.
+ */
+export const MAX_PIPELINE_DEPTH = 10;
 
 @Processor('trigger-queue')
 @Injectable()
@@ -35,6 +48,8 @@ export class TriggerQueueProcessorProvider {
         private fileRepository: Repository<FileEntity>,
         @InjectRepository(FileEventEntity)
         private fileEventRepository: Repository<FileEventEntity>,
+        @InjectRepository(ActionEntity)
+        private actionRepository: Repository<ActionEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
     ) {}
 
@@ -132,6 +147,130 @@ export class TriggerQueueProcessorProvider {
         }
     }
 
+    @Process('actionCompleted')
+    @TraceJob()
+    async handleActionCompleted(
+        job: Job<{ actionUuid: string }>,
+    ): Promise<void> {
+        const upstream = await this.actionRepository.findOne({
+            where: { uuid: job.data.actionUuid },
+            relations: { template: true, mission: true },
+        });
+        if (!upstream?.mission || !upstream.template) return;
+        if (
+            upstream.state !== ActionState.DONE &&
+            upstream.state !== ActionState.FAILED
+        ) {
+            return;
+        }
+
+        const triggers = await this.triggerRepository.find({
+            where: {
+                mission: { uuid: upstream.mission.uuid },
+                type: TriggerType.ACTION_COMPLETED,
+            },
+            relations: { template: true, mission: true, creator: true },
+        });
+        if (triggers.length === 0) return;
+
+        // Any version of the configured template counts, so a trigger keeps
+        // working when the upstream template gets a new version.
+        const matching: ActionTriggerEntity[] = [];
+        for (const trigger of triggers) {
+            const config = trigger.config as Partial<ActionCompletedConfig>;
+            if (!config.states?.includes(upstream.state)) continue;
+            if (config.upstreamTemplateUuid === undefined) continue;
+            const configuredTemplate = await this.templateNameOf(
+                config.upstreamTemplateUuid,
+            );
+            if (configuredTemplate === upstream.template.name) {
+                matching.push(trigger);
+            }
+        }
+        if (matching.length === 0) return;
+
+        if (upstream.pipelineDepth >= MAX_PIPELINE_DEPTH) {
+            this.logger.warn(
+                `Action ${upstream.uuid} ends a chain of ${MAX_PIPELINE_DEPTH.toString()} actions; its completion starts no further actions`,
+            );
+            return;
+        }
+
+        const fileUuid = await this.fileStillInMission(upstream);
+        const retryable: unknown[] = [];
+        for (const trigger of matching) {
+            // A retried job starts only the follow-ups that failed before.
+            const alreadyStarted = await this.actionRepository.exists({
+                where: {
+                    triggerUuid: trigger.uuid,
+                    upstreamActionUuid: upstream.uuid,
+                },
+            });
+            if (alreadyStarted) continue;
+
+            this.logger.log(
+                `Trigger ${trigger.name} matched completion of action ${upstream.uuid} (${upstream.state})`,
+            );
+            try {
+                await this.startAction(
+                    trigger,
+                    upstream.mission,
+                    ActionTriggerSource.ACTION_COMPLETED,
+                    undefined,
+                    {
+                        upstreamActionUuid: upstream.uuid,
+                        pipelineDepth: upstream.pipelineDepth + 1,
+                        ...(fileUuid ? { fileUuid } : {}),
+                    },
+                );
+            } catch (error) {
+                this.logger.error(
+                    `Failed to dispatch action for trigger ${trigger.uuid}: ${String(error)}`,
+                );
+                if (isRetryable(error)) retryable.push(error);
+            }
+        }
+
+        // Failing the job hands it to the queue's retries; a rejection such as
+        // lost access to the mission stays the same on every attempt.
+        if (retryable.length > 0) {
+            throw new AggregateError(
+                retryable,
+                `${retryable.length.toString()} follow-up action(s) of ${upstream.uuid} could not be started`,
+            );
+        }
+    }
+
+    /**
+     * The upstream action's file, if it is still in the mission. The
+     * follow-up's API key only reaches its own mission, so a file moved away
+     * or deleted meanwhile is not handed on.
+     */
+    private async fileStillInMission(
+        upstream: ActionEntity,
+    ): Promise<string | undefined> {
+        if (!upstream.fileUuid || !upstream.mission) return undefined;
+        const inMission = await this.fileRepository.exists({
+            where: {
+                uuid: upstream.fileUuid,
+                mission: { uuid: upstream.mission.uuid },
+            },
+        });
+        if (inMission) return upstream.fileUuid;
+        this.logger.warn(
+            `File ${upstream.fileUuid} of action ${upstream.uuid} left its mission; follow-ups start without it`,
+        );
+        return undefined;
+    }
+
+    private async templateNameOf(uuid: string): Promise<string | undefined> {
+        const template = await this.actionRepository.manager.findOne(
+            ActionTemplateEntity,
+            { where: { uuid }, select: { uuid: true, name: true } },
+        );
+        return template?.name;
+    }
+
     @Process('cronCheck')
     @TraceJob()
     async handleCronCheck(job: Job<{ timestamp: string }>): Promise<void> {
@@ -197,55 +336,75 @@ export class TriggerQueueProcessorProvider {
         targetMission: MissionEntity,
         triggerSource: ActionTriggerSource,
         file?: FileEntity,
+        overrides: ActionDispatchOverrides = {},
     ): Promise<void> {
         try {
-            // project triggers run in the mission of the file
-            const mission = trigger.mission ?? targetMission;
-            const isRecovery =
-                file !== undefined &&
-                trigger.type === TriggerType.CORRUPTED_FILE;
-
-            // The recovery uploads its result as a new version. Raw recordings
-            // are never deleted automatically, so the corrupted version is
-            // kept forever, and the recovery does not start if that fails.
-            if (isRecovery && file.activeVersion) {
-                await setKeepForever(
-                    this.fileRepository.manager,
-                    file.activeVersion,
-                    true,
-                );
-            }
-
-            const actionUuid = await this.actionDispatcher.dispatch(
-                trigger.template.uuid,
-                mission,
-                trigger.creator,
+            await this.startAction(
+                trigger,
+                targetMission,
                 triggerSource,
-                trigger.uuid,
-                file ? { fileUuid: file.uuid } : {},
+                file,
+                overrides,
             );
-
-            if (isRecovery) {
-                await this.fileEventRepository.save(
-                    this.fileEventRepository.create({
-                        type: FileEventType.RECOVERY_TRIGGERED,
-                        file,
-                        mission,
-                        filenameSnapshot: file.filename,
-                        details: {
-                            triggeredBy: 'AUTOMATIC',
-                            triggerUuid: trigger.uuid,
-                            triggerName: trigger.name,
-                            actionUuid,
-                        },
-                        action: { uuid: actionUuid } as ActionEntity,
-                    }),
-                );
-            }
         } catch (error) {
             this.logger.error(
                 `Failed to dispatch action for trigger ${trigger.uuid}: ${String(error)}`,
             );
         }
     }
+
+    private async startAction(
+        trigger: ActionTriggerEntity,
+        targetMission: MissionEntity,
+        triggerSource: ActionTriggerSource,
+        file?: FileEntity,
+        overrides: ActionDispatchOverrides = {},
+    ): Promise<void> {
+        // project triggers run in the mission of the file
+        const mission = trigger.mission ?? targetMission;
+        const isRecovery =
+            file !== undefined && trigger.type === TriggerType.CORRUPTED_FILE;
+
+        // The recovery uploads its result as a new version. Raw recordings
+        // are never deleted automatically, so the corrupted version is
+        // kept forever, and the recovery does not start if that fails.
+        if (isRecovery && file.activeVersion) {
+            await setKeepForever(
+                this.fileRepository.manager,
+                file.activeVersion,
+                true,
+            );
+        }
+
+        const actionUuid = await this.actionDispatcher.dispatch(
+            trigger.template.uuid,
+            mission,
+            trigger.creator,
+            triggerSource,
+            trigger.uuid,
+            file ? { ...overrides, fileUuid: file.uuid } : overrides,
+        );
+
+        if (isRecovery) {
+            await this.fileEventRepository.save(
+                this.fileEventRepository.create({
+                    type: FileEventType.RECOVERY_TRIGGERED,
+                    file,
+                    mission,
+                    filenameSnapshot: file.filename,
+                    details: {
+                        triggeredBy: 'AUTOMATIC',
+                        triggerUuid: trigger.uuid,
+                        triggerName: trigger.name,
+                        actionUuid,
+                    },
+                    action: { uuid: actionUuid } as ActionEntity,
+                }),
+            );
+        }
+    }
+}
+
+function isRetryable(error: unknown): boolean {
+    return !(error instanceof HttpException) || error.getStatus() >= 500;
 }

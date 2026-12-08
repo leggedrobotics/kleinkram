@@ -111,6 +111,7 @@ describe('Reproduction Issue: File Hash Not Saved', () => {
         Object.defineProperty(queueService, 'fileQueue', {
             value: {
                 add: jest.fn().mockResolvedValue({}),
+                getJob: jest.fn().mockResolvedValue(null),
             },
             writable: true,
         });

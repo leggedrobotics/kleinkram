@@ -18,7 +18,6 @@
         row-key="uuid"
         :loading="isLoading"
         wrap-cells
-        :virtual-scroll="!isPhone"
         separator="none"
         selection="multiple"
         binary-state-sort
@@ -104,7 +103,7 @@
                             dense
                             padding="6px"
                             class="button-border"
-                            label="Create Project"
+                            label="Create project"
                             icon="sym_o_add"
                         />
                     </dialog-opener-create-project>
@@ -180,64 +179,54 @@
                             aria-label="Project actions"
                             @click.stop
                         >
-                            <q-menu auto-close>
-                                <q-list>
-                                    <q-item
-                                        v-ripple
-                                        clickable
-                                        @click="
-                                            (event) =>
-                                                onRowClick(event, props.row)
-                                        "
-                                    >
-                                        <q-item-section>
-                                            View Missions
-                                        </q-item-section>
-                                    </q-item>
-                                    <EditProjectDialogOpener
-                                        :project-uuid="props.row.uuid"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Edit Project
-                                            </q-item-section>
-                                        </q-item>
-                                    </EditProjectDialogOpener>
-                                    <ConfigureMetadataTypesDialogOpener
-                                        :project-uuid="props.row.uuid"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Metadata Fields
-                                            </q-item-section>
-                                        </q-item>
-                                    </ConfigureMetadataTypesDialogOpener>
-                                    <change-project-rights-dialog-opener
-                                        :project-uuid="props.row.uuid"
-                                        :project-access-uuid="
-                                            props.row.project_access_uuid ?? ''
-                                        "
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Manage Access
-                                            </q-item-section>
-                                        </q-item>
-                                    </change-project-rights-dialog-opener>
-                                    <DeleteProjectDialogOpener
-                                        :project-uuid="props.row.uuid"
-                                        :has-missions="
-                                            props.row.missionCount > 0
-                                        "
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
-                                    </DeleteProjectDialogOpener>
-                                </q-list>
-                            </q-menu>
+                            <action-menu>
+                                <menu-item
+                                    icon="sym_o_folder_open"
+                                    label="Open"
+                                    @click="
+                                        (event) => onRowClick(event, props.row)
+                                    "
+                                />
+                                <copy-menu-items
+                                    :name="props.row.name"
+                                    :uuid="props.row.uuid"
+                                />
+                                <EditProjectDialogOpener
+                                    :project-uuid="props.row.uuid"
+                                >
+                                    <menu-item icon="sym_o_edit" label="Edit" />
+                                </EditProjectDialogOpener>
+                                <ConfigureMetadataTypesDialogOpener
+                                    :project-uuid="props.row.uuid"
+                                >
+                                    <menu-item
+                                        icon="sym_o_sell"
+                                        label="Metadata fields"
+                                    />
+                                </ConfigureMetadataTypesDialogOpener>
+                                <change-project-rights-dialog-opener
+                                    :project-uuid="props.row.uuid"
+                                    :project-access-uuid="
+                                        props.row.project_access_uuid ?? ''
+                                    "
+                                >
+                                    <menu-item
+                                        icon="sym_o_lock"
+                                        label="Manage access"
+                                    />
+                                </change-project-rights-dialog-opener>
+                                <q-separator />
+                                <DeleteProjectDialogOpener
+                                    :project-uuid="props.row.uuid"
+                                    :has-missions="props.row.missionCount > 0"
+                                >
+                                    <menu-item
+                                        icon="sym_o_delete"
+                                        label="Delete"
+                                        negative
+                                    />
+                                </DeleteProjectDialogOpener>
+                            </action-menu>
                         </q-btn>
                     </div>
                 </q-card>
@@ -289,60 +278,53 @@
                         aria-label="Project actions"
                         @click.stop
                     >
-                        <q-menu auto-close>
-                            <q-list>
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    @click="
-                                        (event) => onRowClick(event, props.row)
-                                    "
-                                >
-                                    <q-item-section>
-                                        View Missions
-                                    </q-item-section>
-                                </q-item>
-                                <EditProjectDialogOpener
-                                    :project-uuid="props.row.uuid"
-                                >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>
-                                            Edit Project
-                                        </q-item-section>
-                                    </q-item>
-                                </EditProjectDialogOpener>
-                                <ConfigureMetadataTypesDialogOpener
-                                    :project-uuid="props.row.uuid"
-                                >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>
-                                            Metadata Fields
-                                        </q-item-section>
-                                    </q-item>
-                                </ConfigureMetadataTypesDialogOpener>
+                        <action-menu>
+                            <menu-item
+                                icon="sym_o_folder_open"
+                                label="Open"
+                                @click="(event) => onRowClick(event, props.row)"
+                            />
+                            <copy-menu-items
+                                :name="props.row.name"
+                                :uuid="props.row.uuid"
+                            />
+                            <EditProjectDialogOpener
+                                :project-uuid="props.row.uuid"
+                            >
+                                <menu-item icon="sym_o_edit" label="Edit" />
+                            </EditProjectDialogOpener>
+                            <ConfigureMetadataTypesDialogOpener
+                                :project-uuid="props.row.uuid"
+                            >
+                                <menu-item
+                                    icon="sym_o_sell"
+                                    label="Metadata fields"
+                                />
+                            </ConfigureMetadataTypesDialogOpener>
 
-                                <change-project-rights-dialog-opener
-                                    :project-uuid="props.row.uuid"
-                                    :project-access-uuid="
-                                        props.row.project_access_uuid ?? ''
-                                    "
-                                >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>
-                                            Manage Access
-                                        </q-item-section>
-                                    </q-item>
-                                </change-project-rights-dialog-opener>
-                                <DeleteProjectDialogOpener
-                                    :project-uuid="props.row.uuid"
-                                    :has-missions="props.row.missionCount > 0"
-                                >
-                                    <q-item v-ripple clickable>
-                                        <q-item-section>Delete</q-item-section>
-                                    </q-item>
-                                </DeleteProjectDialogOpener>
-                            </q-list>
-                        </q-menu>
+                            <change-project-rights-dialog-opener
+                                :project-uuid="props.row.uuid"
+                                :project-access-uuid="
+                                    props.row.project_access_uuid ?? ''
+                                "
+                            >
+                                <menu-item
+                                    icon="sym_o_lock"
+                                    label="Manage access"
+                                />
+                            </change-project-rights-dialog-opener>
+                            <q-separator />
+                            <DeleteProjectDialogOpener
+                                :project-uuid="props.row.uuid"
+                                :has-missions="props.row.missionCount > 0"
+                            >
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
+                            </DeleteProjectDialogOpener>
+                        </action-menu>
                     </q-btn>
                 </q-td>
             </Suspense>
@@ -357,7 +339,10 @@ import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-op
 import ConfigureMetadataTypesDialogOpener from 'components/button-wrapper/dialog-opener-configure-metadata-types.vue';
 import DialogOpenerCreateProject from 'components/button-wrapper/dialog-opener-create-project.vue';
 import EditProjectDialogOpener from 'components/button-wrapper/edit-project-dialog-opener.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
@@ -413,7 +398,7 @@ const emptyStateLabel = computed(() => {
             return 'No public projects yet';
         }
         default: {
-            return 'No Projects Found';
+            return 'No projects found';
         }
     }
 });

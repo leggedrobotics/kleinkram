@@ -7,7 +7,7 @@
         :submit-disabled="creating"
         @submit="createAction"
     >
-        <template #title>Create Access Group</template>
+        <template #title>Create access group</template>
 
         <template #content>
             <q-form ref="formReference" greedy @submit.prevent>
@@ -26,11 +26,8 @@
         </template>
 
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Create Access Group"
-                class="bg-button-primary"
+            <dialog-action
+                label="Create access group"
                 :loading="creating"
                 @click="createAction"
             />
@@ -39,8 +36,9 @@
 </template>
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
 import NameField from 'components/common/name-field.vue';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import {
     focusField,
@@ -49,6 +47,7 @@ import {
     isNameError,
 } from 'src/services/error-handling';
 import { createAccessGroup } from 'src/services/mutations/access';
+import { notify } from 'src/services/notify';
 import { ref, useId } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -85,12 +84,7 @@ async function createAction(): Promise<void> {
         creating.value = false;
     }
 
-    Notify.create({
-        message: 'Access Group Created',
-        color: 'positive',
-        position: 'bottom',
-        timeout: 2000,
-    });
+    notify.success('Access group created');
     onDialogOK();
     await queryClient.invalidateQueries({
         predicate: (query) => query.queryKey[0] === 'accessGroups',

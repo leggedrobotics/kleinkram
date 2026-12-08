@@ -6,13 +6,14 @@ and with the [Python SDK](../python/sdk.md#kleinkram-actions).
 
 ![Action Triggers Overview](../../assets/action_triggers_overview.png)
 
-Kleinkram supports three types of triggers:
+Kleinkram supports four types of triggers:
 
 | Trigger Type (in the web app) | Description    | Example Use Case                                                          |
 | ----------------------------- | -------------- | ------------------------------------------------------------------------- |
 | Time Schedule (Cron)          | Schedule-based | Generate a report with summary statistics daily at midnight.              |
 | Webhook                       | Event-based    | Run a verification action as soon as a new docker image version is pushed |
 | File Watcher                  | Data-based     | Run a post-processing action as soon as a new file is uploaded            |
+| After Another Action          | Pipeline       | Build a report once the conversion of the mission's recordings is done    |
 
 Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
 access rights of the user who created the trigger. Deleting the mission deletes its triggers. The only exception is the
@@ -24,10 +25,10 @@ Cron triggers allow you to schedule actions to run periodically at fixed times o
 
 To set up a cron trigger:
 
-1. On the **Triggers** tab of the **Actions** page, click **New Trigger**.
+1. On the **Triggers** tab of the **Actions** page, click **New trigger**.
 2. Enter a name, pick the mission and the action template, and select **Time Schedule (Cron)** as the Trigger Type.
 3. Enter a valid cron expression (e.g., `0 0 * * *` for daily at midnight).
-4. Click **Create Trigger**.
+4. Click **Create trigger**.
 
 The action will now run automatically based on the scheduled cron expression.
 
@@ -42,9 +43,9 @@ Webhook triggers allow external systems to trigger Kleinkram actions via HTTP re
 
 To set up a webhook trigger:
 
-1. On the **Triggers** tab of the **Actions** page, click **New Trigger**.
+1. On the **Triggers** tab of the **Actions** page, click **New trigger**.
 2. Enter a name, pick the mission and the action template, and select **Webhook** as the Trigger Type.
-3. Click **Create Trigger**.
+3. Click **Create trigger**.
 
 Kleinkram will generate a unique **Webhook URL** for this trigger. You can now send a `POST` request to this URL to trigger the action.
 
@@ -75,10 +76,10 @@ uploaded images.
 
 To set up a file watcher trigger:
 
-1. On the **Triggers** tab of the **Actions** page, click **New Trigger**.
-2. Enter a name, pick the mission to watch and the action template, and select **File Watcher** as the Trigger Type.
+1. On the **Triggers** tab of the **Actions** page, click **New trigger**.
+2. Enter a name, pick the mission to watch and the action template, and select **File watcher** as the Trigger Type.
 3. Enter one or more **glob patterns** (press Enter after each). A file only needs to match one of them.
-4. Click **Create Trigger**.
+4. Click **Create trigger**.
 
 The action now runs on the trigger's mission whenever a matching file is uploaded to it, copied or moved into it, or
 renamed within it. It also runs when a [new version](../files/files.md#file-versions) of a matching file becomes current,
@@ -105,6 +106,34 @@ character, `{bag,mcap}` one of several alternatives and `[0-9]` one character fr
 whose name starts with a dot.
 :::
 
+## After Another Action
+
+An _After another action_ trigger (type `ACTION_COMPLETED` in the API and the CLI) runs its action when another action
+in the trigger's mission finishes. Chaining such triggers builds a pipeline: convert, then validate, then report.
+
+To set one up:
+
+1. On the **Triggers** tab of the **Actions** page, click **New trigger**.
+2. Enter a name, pick the mission and the action template to run, and select **After another action** as the Trigger
+   Type.
+3. Under **After template**, pick the template whose actions start the trigger. Every version of that template counts,
+   so the trigger keeps working when the template gets a new version.
+4. Under **When it ends as**, pick **Done**, **Failed** or both. **Done** is the default.
+5. Click **Create trigger**.
+
+The trigger fires once the upstream action is completely finished, after its artifacts are uploaded. Only actions in
+the trigger's mission start it, however they were started: by hand, through the API or by another trigger.
+
+- The follow-up action gets the UUID of the action it ran after in `KLEINKRAM_UPSTREAM_ACTION_UUID`, and the
+  `KLEINKRAM_FILE_UUID` of that action if it had one and the file is still in the mission (see
+  [Environment Variables](write-actions.md#environment-variables)). The action's API key can read actions of its
+  mission, so it can download the upstream action's artifacts with `kleinkram.download_artifact`.
+- The action details page links to the upstream action next to **Triggered by**.
+- Canceled actions, and actions that never ran because no worker could take them (_Unprocessable_), start no
+  follow-up.
+- Pipelines may form a cycle, for example an action that starts itself again when it fails. Kleinkram stops a chain
+  after 10 actions started by completion triggers one after another: the tenth starts no further actions.
+
 ## Automatic MCAP Recovery
 
 When an `.mcap` file is marked [_Corrupted_](../files/files.md#file-states), for example because the recording was cut
@@ -114,7 +143,8 @@ version can be read, it becomes current. The corrupted version stays in the **Ve
 [**Keep forever**](../files/files.md#file-versions), so the original recording is never deleted automatically. Delete
 it by hand once you no longer need it.
 
-- The recovery is on by default. Turn it off with **Recover corrupted MCAP files** when creating or editing a project.
+- The recovery is on by default. Turn it off with **Recover corrupted MCAP files** on the **Settings** tab when creating or
+  editing a project.
 - It runs with the access rights of whoever created the project, or of whoever turned the setting on.
 - Only the current version of a file starts it, and versions an action uploaded never do, so a recovery that produces
   another broken file does not run again by itself.

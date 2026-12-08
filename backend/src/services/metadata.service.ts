@@ -39,6 +39,7 @@ import {
     MetadataValueColumns,
     parseMetadataValue,
 } from './metadata-values';
+import { escapeLike } from './utilities';
 
 /**
  * The value columns for a client value, or 422 with what the value should
@@ -961,7 +962,3 @@ export class MetadataService implements OnModuleInit {
         return projects.getQuery();
     }
 }
-
-/** `%` and `_` in a user's search term match themselves */
-const escapeLike = (value: string): string =>
-    value.replaceAll(/[\\%_]/g, (char) => `\\${char}`);

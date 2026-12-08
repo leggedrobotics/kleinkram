@@ -28,13 +28,65 @@ class MissionExists(Exception): ...
 class ProjectExists(Exception): ...
 
 
-class MissionNotFound(Exception): ...
+class NotFound(Exception):
+    """\
+    something the user named does not exist, or they cannot see it
+
+    `name` is what was looked up (`'m1'`, `with id ...`) and `parent` where
+    (`in project 'p'`); `suggestions` are existing names close to it, `advice`
+    an extra line such as how to create it. The CLI fills in `suggestions` and
+    `list_command` when it shows the error, see `kleinkram.cli._not_found`.
+    `query` is the lookup that failed, `exact_match` whether names had to match
+    in full.
+    """
+
+    kind = "resource"
+
+    def __init__(
+        self,
+        message: Optional[str] = None,
+        *,
+        name: Optional[str] = None,
+        parent: Optional[str] = None,
+        query: Any = None,
+        exact_match: bool = False,
+        suggestions: Sequence[str] = (),
+        list_command: Optional[str] = None,
+        advice: Optional[str] = None,
+    ) -> None:
+        self.name = name
+        self.parent = parent
+        self.query = query
+        self.exact_match = exact_match
+        self.suggestions = list(suggestions)
+        self.list_command = list_command
+        self.advice = advice
+        super().__init__(message or self.summary)
+
+    @property
+    def summary(self) -> str:
+        parts = [f"No {self.kind}"]
+        if self.name:
+            parts.append(self.name)
+        if self.parent:
+            parts.append(self.parent)
+        return " ".join(parts) + "."
 
 
-class ProjectNotFound(Exception): ...
+class NoMatchingResources(ValueError):
+    """the server found nothing for the project or mission names of a listing"""
 
 
-class FileNotFound(Exception): ...
+class MissionNotFound(NotFound):
+    kind = "mission"
+
+
+class ProjectNotFound(NotFound):
+    kind = "project"
+
+
+class FileNotFound(NotFound):
+    kind = "file"
 
 
 class AccessDenied(Exception): ...
@@ -99,18 +151,26 @@ class EnvOverrideActive(Exception):
 class ServerDiscoveryError(Exception): ...
 
 
+class HostNotFound(NotFound, ValueError):
+    """a saved server name that is not in the config; also a `ValueError`, which `klein endpoint` catches"""
+
+    kind = "saved server"
+
+
 class UpdateCLIVersion(Exception):
     def __init__(self) -> None:
         super().__init__(UPDATE_MESSAGE)
 
 
-class ExecutionNotFound(Exception): ...
+class ExecutionNotFound(NotFound):
+    kind = "execution"
 
 
 class ExecutionValidationError(Exception): ...
 
 
-class TemplateNotFound(Exception): ...
+class TemplateNotFound(NotFound):
+    kind = "template"
 
 
 class TemplateExists(Exception): ...
@@ -125,13 +185,14 @@ class TemplateDeletionError(Exception): ...
 class TriggerValidationError(Exception): ...
 
 
-class TriggerNotFound(Exception): ...
+class TriggerNotFound(NotFound):
+    kind = "trigger"
 
 
 class InsufficientStorageError(Exception): ...
 
 
-class TransferCancelledError(Exception):
+class TransferCanceledError(Exception):
     """Raised inside worker threads when the cancel_event is set."""
 
     pass

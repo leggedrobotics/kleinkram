@@ -1,6 +1,7 @@
 <template>
     <div class="playback-controls row items-center q-gutter-sm">
         <q-btn
+            aria-label="Previous"
             round
             flat
             dense
@@ -11,13 +12,21 @@
         <q-btn
             round
             color="primary"
+            :aria-label="isPlaying ? 'Pause' : 'Play'"
             :icon="isPlaying ? 'sym_o_pause' : 'sym_o_play_arrow'"
             @click="onToggle"
         >
             <q-tooltip>{{ isPlaying ? 'Pause' : 'Play' }}</q-tooltip>
         </q-btn>
 
-        <q-btn round flat dense icon="sym_o_skip_next" @click="onNext" />
+        <q-btn
+            aria-label="Next"
+            round
+            flat
+            dense
+            icon="sym_o_skip_next"
+            @click="onNext"
+        />
 
         <div class="col q-px-sm">
             <q-slider

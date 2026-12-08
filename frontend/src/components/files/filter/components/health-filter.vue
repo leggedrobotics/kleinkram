@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">File Health</label>
+        <label class="text-weight-bold">File health</label>
         <q-select
             v-model="healthReference"
             :options="fileHealthOptions"
@@ -8,7 +8,7 @@
             dense
             clearable
             bg-color="white"
-            placeholder="Select File Health"
+            placeholder="Select file health"
         >
             <template #selected-item="scope">
                 <q-chip

@@ -1,5 +1,5 @@
 import type { MissionReadmeDto } from '@kleinkram/api-dto/types/mission/mission-readme.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import axios from 'src/api/axios';
 
 /**
@@ -42,7 +42,7 @@ export const moveMission = async (missionUUID: string, projectUUID: string) => {
     return response.data;
 };
 
-export const deleteMission = async (mission: MissionWithFilesDto) => {
+export const deleteMission = async (mission: FlatMissionDto) => {
     const response = await axios.delete(`/missions/${mission.uuid}`);
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return response.data;

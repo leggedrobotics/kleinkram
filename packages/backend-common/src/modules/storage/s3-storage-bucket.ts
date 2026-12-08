@@ -27,7 +27,7 @@ import {
     metadataRequestOptions,
     S3ClientContainer,
 } from './storage-config.factory';
-import { MetricPoint, StorageMetricsService } from './storage-metrics.service';
+import { StorageMetricsService } from './storage-metrics.service';
 import {
     IStorageBucket,
     PresignedResponseHeaders,
@@ -372,38 +372,7 @@ export class S3StorageBucket implements IStorageBucket {
                 totalInodes: 0,
             };
         }
-        const raw = await this.metricsService.getSystemMetrics();
-
-        const totalRaw = raw.seaweedfs_master_disk_total_bytes as
-            MetricPoint[] | undefined;
-        const volRecord = raw.SeaweedFS_volumeServer_resource as
-            MetricPoint[] | undefined;
-
-        const totalValue =
-            totalRaw?.[0]?.value ??
-            volRecord?.find((m) => m.labels.type === 'all')?.value;
-        const total = totalValue ?? 0;
-
-        const freeRaw = raw.seaweedfs_master_disk_free_bytes as
-            MetricPoint[] | undefined;
-        const freeValue =
-            freeRaw?.[0]?.value ??
-            volRecord?.find((m) => m.labels.type === 'free')?.value;
-        const free = freeValue ?? 0;
-
-        if (totalValue === undefined && freeValue === undefined) {
-            Logger.warn(
-                'SeaweedFS storage metrics (seaweedfs_master_disk_total_bytes or SeaweedFS_volumeServer_resource) were not found in the parsed response. Storage capacity views may read zero.',
-                'S3StorageBucket:getSystemMetrics',
-            );
-        }
-
-        return {
-            usedBytes: total - free,
-            totalBytes: total,
-            usedInodes: 0,
-            totalInodes: 0,
-        };
+        return this.metricsService.getSystemMetrics();
     }
 
     async moveFile(

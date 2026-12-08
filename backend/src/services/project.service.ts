@@ -7,7 +7,7 @@ import {
     ProjectsDto,
     ProjectStarDto,
     ProjectWithRequiredMetadataTypesDto,
-    ResentProjectDto,
+    RecentProjectDto,
     SortOrder,
     UpdateProject,
 } from '@kleinkram/api-dto';
@@ -28,9 +28,11 @@ import {
     Repository,
     SelectQueryBuilder,
 } from 'typeorm';
+import { ownerGrant } from './owner-grant';
 import {
     assertGrantableAccessRights,
     assertValidPublicAccessRights,
+    isPublicAccessGroup,
 } from './public-access';
 import { findRecentProjects } from './recent-projects';
 import { UserService } from './user.service';
@@ -543,7 +545,7 @@ export class ProjectService {
     async getRecentProjects(
         take: number,
         user: UserEntity,
-    ): Promise<ResentProjectDto[]> {
+    ): Promise<RecentProjectDto[]> {
         let readableProjectUuids: string[] | undefined;
         if (user.role !== UserRole.ADMIN) {
             const accesses = await this.dataSource
@@ -586,12 +588,35 @@ export class ProjectService {
 
         // checked up front: errors of the access group creation below are
         // reported as invalid uuids
-        for (const accessGroup of project.accessGroups ?? []) {
-            assertGrantableAccessRights(accessGroup.rights);
-            if ('accessGroupUUID' in accessGroup) {
-                assertValidPublicAccessRights(
-                    accessGroup.accessGroupUUID,
-                    accessGroup.rights,
+        const now = Date.now();
+        const accessEntries = (project.accessGroups ?? []).map(
+            (accessGroup) => {
+                assertGrantableAccessRights(accessGroup.rights);
+                if ('accessGroupUUID' in accessGroup) {
+                    assertValidPublicAccessRights(
+                        accessGroup.accessGroupUUID,
+                        accessGroup.rights,
+                    );
+                }
+                return {
+                    ...accessGroup,
+                    expirationDate: parseAccessEnd(
+                        accessGroup.expirationDate,
+                        'accessGroupUUID' in accessGroup &&
+                            isPublicAccessGroup(accessGroup.accessGroupUUID),
+                        now,
+                    ),
+                };
+            },
+        );
+        // a default group listed with an end keeps its default rights but
+        // takes the end
+        const defaultGroupEnds = new Map<string, Date>();
+        for (const entry of accessEntries) {
+            if ('accessGroupUUID' in entry && entry.expirationDate) {
+                defaultGroupEnds.set(
+                    entry.accessGroupUUID,
+                    entry.expirationDate,
                 );
             }
         }
@@ -614,6 +639,22 @@ export class ProjectService {
             .map((ag) => ag.accessGroup)
             .filter((ag) => ag !== undefined);
 
+        // the creator's own access is granted through their primary group,
+        // so an end given for the creator by user UUID ends that group
+        const creatorEnd = accessEntries.find(
+            (entry) => 'userUuid' in entry && entry.userUuid === auth.user.uuid,
+        )?.expirationDate;
+        const primaryGroup = defaultAccessGroups.find(
+            (group) => group.type === AccessGroupType.PRIMARY,
+        );
+        if (
+            creatorEnd &&
+            primaryGroup &&
+            !defaultGroupEnds.has(primaryGroup.uuid)
+        ) {
+            defaultGroupEnds.set(primaryGroup.uuid, creatorEnd);
+        }
+
         const metadataTypes = await this.newProjectMetadataTypes(
             project,
             auth.user.uuid,
@@ -635,17 +676,11 @@ export class ProjectService {
                 .filter((id) => id !== undefined),
         );
 
-        let deduplicatedAccessGroups: (
-            | { accessGroupUUID: string; rights: AccessGroupRights }
-            | { userUuid: string; rights: AccessGroupRights }
-        )[] = [];
-        if (project.accessGroups) {
-            deduplicatedAccessGroups = project.accessGroups.filter((ag) => {
-                return 'accessGroupUUID' in ag
-                    ? !accessGroupsDefaultIds.has(ag.accessGroupUUID)
-                    : ag.userUuid !== auth.user.uuid;
-            });
-        }
+        const deduplicatedAccessGroups = accessEntries.filter((ag) => {
+            return 'accessGroupUUID' in ag
+                ? !accessGroupsDefaultIds.has(ag.accessGroupUUID)
+                : ag.userUuid !== auth.user.uuid;
+        });
 
         const transactedProject = await this.dataSource.transaction(
             async (manager: EntityManager): Promise<ProjectEntity> => {
@@ -662,6 +697,7 @@ export class ProjectService {
                     defaultAccessGroups,
                     savedProject,
                     project.removedDefaultGroups,
+                    defaultGroupEnds,
                 );
 
                 if (savedProject.autoRecoverMcap) {
@@ -685,6 +721,21 @@ export class ProjectService {
                             'Failed to set permissions. One or more user/group UUIDs may be invalid.',
                         );
                     }
+                }
+
+                // the same rule as for later access changes: without a
+                // group whose delete rights do not end, only an admin could
+                // manage the project once the end dates pass
+                const hasOwner = await manager.exists(ProjectAccessEntity, {
+                    where: {
+                        ...ownerGrant,
+                        project: { uuid: savedProject.uuid },
+                    },
+                });
+                if (!hasOwner) {
+                    throw new ConflictException(
+                        'There must be at least one group with delete rights that do not end',
+                    );
                 }
                 return savedProject;
             },
@@ -917,6 +968,7 @@ export class ProjectService {
         accessGroups: AccessGroupEntity[],
         project: ProjectEntity,
         removedDefaultGroups?: string[],
+        ends = new Map<string, Date>(),
     ): Promise<(ProjectAccessEntity | undefined)[]> {
         // eslint-disable-next-line @typescript-eslint/prefer-nullish-coalescing
         if (!removedDefaultGroups) {
@@ -948,6 +1000,7 @@ export class ProjectService {
                     rights,
                     accessGroup,
                     project: project,
+                    expirationDate: ends.get(accessGroup.uuid) ?? null,
                 });
                 return manager.save(ProjectAccessEntity, projectAccess);
             }),
@@ -957,8 +1010,16 @@ export class ProjectService {
     async createSpecifiedAccessGroups(
         manager: EntityManager,
         accessGroups: (
-            | { accessGroupUUID: string; rights: AccessGroupRights }
-            | { userUuid: string; rights: AccessGroupRights }
+            | {
+                  accessGroupUUID: string;
+                  rights: AccessGroupRights;
+                  expirationDate?: Date | null;
+              }
+            | {
+                  userUuid: string;
+                  rights: AccessGroupRights;
+                  expirationDate?: Date | null;
+              }
         )[],
         project: ProjectEntity,
     ): Promise<Awaited<ProjectAccessEntity>[]> {
@@ -995,6 +1056,7 @@ export class ProjectService {
                     rights: accessGroup.rights,
                     accessGroup: accessGroupDB,
                     project: project,
+                    expirationDate: accessGroup.expirationDate ?? null,
                 });
                 return manager.save(ProjectAccessEntity, projectAccess);
             }),
@@ -1070,4 +1132,29 @@ export class ProjectService {
             take: defaultRightsFiltered.length,
         };
     }
+}
+
+/**
+ * The end of a new access entry, sent as a date-time string. The entries are
+ * plain objects, so the string is checked here rather than by the DTO.
+ */
+function parseAccessEnd(
+    value: unknown,
+    isPublic: boolean,
+    now: number,
+): Date | null {
+    if (value === undefined || value === null) return null;
+    const end = new Date(value as string);
+    if (typeof value !== 'string' || Number.isNaN(end.getTime())) {
+        throw new BadRequestException('Invalid end of access');
+    }
+    if (isPublic) {
+        throw new BadRequestException('Public access cannot have an end date');
+    }
+    if (end.getTime() <= now) {
+        throw new BadRequestException(
+            'The end of access must be in the future',
+        );
+    }
+    return end;
 }

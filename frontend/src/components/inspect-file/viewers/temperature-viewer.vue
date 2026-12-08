@@ -16,6 +16,7 @@
                     </q-badge>
                 </div>
                 <q-btn
+                    aria-label="Copy JSON"
                     icon="sym_o_content_copy"
                     flat
                     round
@@ -47,7 +48,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, markRaw, onMounted, shallowRef, watch } from 'vue';
 import { useViewer, type BaseMessage } from './common/use-viewer';
 import SimpleTimeChart, { type ChartSeries } from './simple-time-chart.vue';
@@ -99,11 +101,7 @@ watch(
 
 async function copyRaw(): Promise<void> {
     await quasarCopy(JSON.stringify(properties.messages, null, 2));
-    Notify.create({
-        message: 'Data copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Data copied');
 }
 
 // Render as soon as there is something to draw, then keep filling in.

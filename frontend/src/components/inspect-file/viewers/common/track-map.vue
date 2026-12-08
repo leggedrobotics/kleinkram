@@ -107,6 +107,7 @@
 
             <div class="map-controls column q-gutter-y-xs">
                 <q-btn
+                    aria-label="Zoom in"
                     dense
                     unelevated
                     size="sm"
@@ -118,6 +119,7 @@
                     <q-tooltip>Zoom in</q-tooltip>
                 </q-btn>
                 <q-btn
+                    aria-label="Zoom out"
                     dense
                     unelevated
                     size="sm"
@@ -129,6 +131,7 @@
                     <q-tooltip>Zoom out</q-tooltip>
                 </q-btn>
                 <q-btn
+                    aria-label="Fit track"
                     dense
                     unelevated
                     size="sm"
@@ -146,6 +149,11 @@
                     :color="showTiles ? 'primary' : 'white'"
                     :text-color="showTiles ? 'white' : 'grey-9'"
                     icon="sym_o_map"
+                    :aria-label="
+                        showTiles
+                            ? 'Hide map background'
+                            : 'Show map background'
+                    "
                     @click.stop="toggleTiles"
                 >
                     <q-tooltip>
@@ -216,7 +224,7 @@ const MAX_ZOOM = 19;
 const container = ref<HTMLDivElement>();
 const size = ref({ width: 800, height: properties.height });
 
-// View state: zoom level and the world pixel coordinate at the view centre
+// View state: zoom level and the world pixel coordinate at the view center
 const zoom = ref(MIN_ZOOM);
 const center = ref({ x: 0, y: 0 });
 
@@ -479,7 +487,7 @@ const formatPoint = (p: { x: number; y: number }): string =>
     `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
 
 // Runs of consecutive fixed positions (drawn as the track) and the
-// segments that bridge dropped samples (drawn grey and dashed).
+// segments that bridge dropped samples (drawn gray and dashed).
 const trackRuns = computed(() => {
     const runs: string[] = [];
     let current: string[] = [];

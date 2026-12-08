@@ -5,6 +5,7 @@ import sys
 import time
 from collections import Counter
 from dataclasses import asdict
+from datetime import date
 from datetime import datetime
 from datetime import timedelta
 from datetime import timezone
@@ -18,7 +19,6 @@ from typing import Tuple
 from typing import Union
 from uuid import UUID
 
-import dateutil.parser
 import httpx
 import typer
 from rich.console import Console
@@ -31,11 +31,13 @@ from rich.text import Text
 
 import kleinkram
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.deser import _parse_date_metadata
 from kleinkram.api.mcap_summary import McapInfo
 from kleinkram.api.mcap_summary import McapTopic
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
 from kleinkram.core import FileVerificationStatus
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
 from kleinkram.models import Diagnostic
@@ -101,7 +103,7 @@ def kleinkram_json_default(obj):
         return str(obj)
     if isinstance(obj, Enum):
         return obj.value
-    if isinstance(obj, datetime):
+    if isinstance(obj, (datetime, date)):
         return obj.isoformat()
     if isinstance(obj, set):
         return list(obj)
@@ -138,10 +140,10 @@ def format_bytes(size: int) -> str:
         return f"{fsize:.2f} {units[index]}"
 
 
-MetadataValueInternalType = Union[str, float, bool, datetime]
+MetadataValueInternalType = Union[str, float, bool, date]
 
 
-def parse_metadata_value(value: MetadataValue) -> Union[str, float, bool, datetime]:
+def parse_metadata_value(value: MetadataValue) -> MetadataValueInternalType:
     if value.type_ in [
         MetadataValueType.STRING,
         MetadataValueType.LINK,
@@ -153,8 +155,65 @@ def parse_metadata_value(value: MetadataValue) -> Union[str, float, bool, dateti
     if value.type_ == MetadataValueType.BOOLEAN:
         return value.value == "true"
     if value.type_ == MetadataValueType.DATE:
-        return dateutil.parser.isoparse(value.value)
+        return date.fromisoformat(_parse_date_metadata(value.value))
     assert False, "unreachable"
+
+
+# for a time that is unknown, e.g. the recording time of a file without one
+UNKNOWN_TIME = "–"
+
+
+def _as_utc(moment: datetime) -> datetime:
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def format_timestamp(moment: Optional[datetime]) -> str:
+    """\
+    RFC 3339 in UTC to the second, e.g. `2024-03-14T08:12:04Z`
+
+    UTC reads the same on every machine, including a remote shell whose time
+    zone the reader does not know
+    """
+    if moment is None:
+        return UNKNOWN_TIME
+    return _as_utc(moment).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def format_recorded(start: Optional[datetime], end: Optional[datetime]) -> str:
+    """\
+    the recording time for a table cell, in UTC
+
+    `2024-03-14 08:12Z` for a recording within one day, the days alone for a
+    longer one (`2023-07-02..07-04`)
+    """
+    if start is None:
+        return UNKNOWN_TIME
+    start = _as_utc(start)
+    last_day = _as_utc(end).date() if end is not None else start.date()
+    if last_day == start.date():
+        return start.strftime("%Y-%m-%d %H:%MZ")
+    if last_day.year != start.year:
+        return f"{start:%Y-%m-%d}..{last_day:%Y-%m-%d}"
+    return f"{start:%Y-%m-%d}..{last_day:%m-%d}"
+
+
+def format_duration(seconds: Optional[float]) -> str:
+    """\
+    `1h 33m 4s`; below a minute with the fraction, e.g. `12.5s`
+    """
+    if seconds is None:
+        return UNKNOWN_TIME
+    if seconds < 60:
+        return f"{seconds:.3g}s"
+    minutes, secs = divmod(round(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    days, hours = divmod(hours, 24)
+    parts = [(days, "d"), (hours, "h"), (minutes, "m"), (secs, "s")]
+    while parts[0][0] == 0:
+        parts.pop(0)
+    return " ".join(f"{value}{unit}" for value, unit in parts)
 
 
 def projects_to_table(projects: Sequence[Project]) -> Table:
@@ -163,32 +222,33 @@ def projects_to_table(projects: Sequence[Project]) -> Table:
     table.add_column("name")
     table.add_column("description", overflow="fold")
 
-    max_table_size = get_shared_state().max_table_size
-    for project in projects[:max_table_size]:
+    for project in projects:
         table.add_row(str(project.id), project.name, project.description)
-    if len(projects) > max_table_size:
-        _add_placeholder_row(table, skipped=len(projects) - max_table_size)
     return table
 
 
-def missions_to_table(missions: Sequence[Mission]) -> Table:
+def missions_to_table(missions: Sequence[Mission], *, server_order: bool = False) -> Table:
+    """\
+    `server_order` keeps the order of `missions`, sorted by the server;
+    otherwise they are grouped by project
+    """
     table = Table(title="missions", expand=True)
     table.add_column("project")
     table.add_column("name")
     table.add_column("id", style="green", min_width=36)
+    table.add_column("recorded", no_wrap=True)
     table.add_column("files")
     table.add_column("size")
 
     # order by project, name
-    missions_sorted = sorted(missions, key=lambda m: (m.project_name, m.name))
+    missions_sorted = sorted(missions, key=lambda m: (m.project_name, m.name)) if not server_order else list(missions)
 
     if not missions_sorted:
         return table
     last_project: Optional[str] = None
-    max_table_size = get_shared_state().max_table_size
-    for mission in missions_sorted[:max_table_size]:
+    for mission in missions_sorted:
         # add delimiter row if project changes
-        if last_project is not None and last_project != mission.project_name:
+        if last_project is not None and last_project != mission.project_name and not server_order:
             table.add_section()
         last_project = mission.project_name
 
@@ -196,34 +256,41 @@ def missions_to_table(missions: Sequence[Mission]) -> Table:
             mission.project_name,
             mission.name,
             str(mission.id),
+            format_recorded(mission.recording_start, mission.recording_end),
             str(mission.number_of_files),
             format_bytes(mission.size),
         )
-
-    if len(missions_sorted) > max_table_size:
-        _add_placeholder_row(table, skipped=len(missions_sorted) - max_table_size)
     return table
 
 
-def files_to_table(files: Sequence[File], *, title: str = "files", delimiters: bool = True) -> Table:
+def files_to_table(
+    files: Sequence[File], *, title: str = "files", delimiters: bool = True, server_order: bool = False
+) -> Table:
+    """\
+    `server_order` keeps the order of `files`, sorted by the server;
+    otherwise they are grouped by project and mission
+    """
     table = Table(title=title, expand=True)
     table.add_column("project", overflow="fold")
     table.add_column("mission", overflow="fold")
     table.add_column("name", overflow="fold")
     table.add_column("id", style="green", min_width=36)
     table.add_column("state")
+    table.add_column("recorded", no_wrap=True)
     table.add_column("size")
     table.add_column("categories")
 
-    # order by project, mission, name
-    files_sorted = sorted(files, key=lambda f: (f.project_name, f.mission_name, f.name))
+    if server_order:
+        files_sorted = list(files)
+        delimiters = False
+    else:
+        files_sorted = sorted(files, key=lambda f: (f.project_name, f.mission_name, f.name))
 
     if not files_sorted:
         return table
 
     last_mission: Optional[str] = None
-    max_table_size = get_shared_state().max_table_size
-    for file in files_sorted[:max_table_size]:
+    for file in files_sorted:
         if last_mission is not None and last_mission != file.mission_name and delimiters:
             table.add_section()
         last_mission = file.mission_name
@@ -234,12 +301,10 @@ def files_to_table(files: Sequence[File], *, title: str = "files", delimiters: b
             file.name,
             Text(str(file.id), style="green"),
             file_state_to_text(file.state),
+            format_recorded(file.recording_start, file.recording_end),
             format_bytes(file.size),
             ", ".join(file.categories),
         )
-
-    if len(files_sorted) > max_table_size:
-        _add_placeholder_row(table, skipped=len(files_sorted) - max_table_size)
 
     return table
 
@@ -253,8 +318,12 @@ def file_info_table(file: File) -> Table:
     table.add_row("project id", Text(str(file.project_id), style="green"))
     table.add_row("mission", file.mission_name)
     table.add_row("mission id", Text(str(file.mission_id), style="green"))
-    table.add_row("created", str(file.created_at))
-    table.add_row("updated", str(file.updated_at))
+    table.add_row("recorded start", format_timestamp(file.recording_start))
+    table.add_row("recorded end", format_timestamp(file.recording_end))
+    table.add_row("duration", format_duration(file.duration_seconds))
+    table.add_row("uploaded", format_timestamp(file.uploaded_at))
+    table.add_row("created", format_timestamp(file.created_at))
+    table.add_row("updated", format_timestamp(file.updated_at))
     table.add_row("size", format_bytes(file.size))
     table.add_row("state", file_state_to_text(file.state))
     if file.state_comment:
@@ -263,7 +332,6 @@ def file_info_table(file: File) -> Table:
     table.add_row("topics", ", ".join(file.topics))
     table.add_row("hash", file.hash)
     table.add_row("type", file.type_)
-    table.add_row("date", str(file.date))
 
     return table
 
@@ -445,8 +513,10 @@ def mission_info_table(mission: Mission, print_metadata: bool = True) -> Tuple[T
     table.add_row("id", Text(str(mission.id), style="green"))
     table.add_row("project", mission.project_name)
     table.add_row("project id", Text(str(mission.project_id), style="green"))
-    table.add_row("created", str(mission.created_at))
-    table.add_row("updated", str(mission.updated_at))
+    table.add_row("recorded start", format_timestamp(mission.recording_start))
+    table.add_row("recorded end", format_timestamp(mission.recording_end))
+    table.add_row("created", format_timestamp(mission.created_at))
+    table.add_row("updated", format_timestamp(mission.updated_at))
     table.add_row("size", format_bytes(mission.size))
     table.add_row("files", str(mission.number_of_files))
 
@@ -468,8 +538,8 @@ def project_info_table(project: Project) -> Table:
     table.add_row("id", Text(str(project.id), style="green"))
     table.add_row("name", project.name)
     table.add_row("description", project.description)
-    table.add_row("created", str(project.created_at))
-    table.add_row("updated", str(project.updated_at))
+    table.add_row("created", format_timestamp(project.created_at))
+    table.add_row("updated", format_timestamp(project.updated_at))
     table.add_row("required metadata types", ", ".join(project.required_metadata_types))
 
     return table
@@ -596,13 +666,28 @@ def print_upload_plan(plan: UploadPlan, *, pprint: bool) -> None:
         print(line, file=sys.stderr, flush=True)
 
 
-def print_files(files: Sequence[File], *, pprint: bool) -> None:
+def print_listing_footer(*, shown: int, total: int, noun: str, sort: Optional[Enum] = None) -> None:
+    """\
+    tells on stderr that a list was cut to its first entries: the newest,
+    or the first by `sort`
+    """
+    if shown >= total:
+        return
+    order = "newest first" if sort is None else f"first by {sort.value}"
+    Console(stderr=True).print(
+        f"{shown} of {total:,} {noun}, {order}. Show more with -n/--limit (-n 0 for all).",
+        style="dim",
+        highlight=False,
+    )
+
+
+def print_files(files: Sequence[File], *, pprint: bool, server_order: bool = False) -> None:
     """\
     prints the files to stdout / stderr
     either using pprint or as a list for piping
     """
     if pprint:
-        table = files_to_table(files)
+        table = files_to_table(files, server_order=server_order)
         Console().print(table)
     else:
         for file in files:
@@ -610,13 +695,13 @@ def print_files(files: Sequence[File], *, pprint: bool) -> None:
             print(file.id, file=stream, flush=True)
 
 
-def print_missions(missions: Sequence[Mission], *, pprint: bool) -> None:
+def print_missions(missions: Sequence[Mission], *, pprint: bool, server_order: bool = False) -> None:
     """\
     prints the missions to stdout
     either using pprint or as a list for piping
     """
     if pprint:
-        table = missions_to_table(missions)
+        table = missions_to_table(missions, server_order=server_order)
         Console().print(table)
     else:
         for mission in missions:
@@ -673,6 +758,11 @@ def print_project_info(project: Project, *, pprint: bool) -> None:
         print(json.dumps(project_dict, default=kleinkram_json_default))
 
 
+# older servers spell the state `CANCELLED` (https://github.com/leggedrobotics/kleinkram/issues/2738)
+CANCELED_EXECUTION_STATES = frozenset({"CANCELED", "CANCELLED"})
+TERMINAL_EXECUTION_STATES = frozenset({"DONE", "FAILED", "UNPROCESSABLE"}) | CANCELED_EXECUTION_STATES
+
+
 def _execution_status_text(execution: Execution) -> Text:
     """
     The status as a reader should see it: the lifecycle state, plus the verdict
@@ -703,8 +793,7 @@ def executions_to_table(executions: Sequence[Execution]) -> Table:
     # order by created_at descending
     executions_sorted = sorted(executions, key=lambda r: r.created_at, reverse=True)
 
-    max_table_size = get_shared_state().max_table_size
-    for execution in executions_sorted[:max_table_size]:
+    for execution in executions_sorted:
         table.add_row(
             execution.project_name,
             execution.mission_name,
@@ -713,9 +802,6 @@ def executions_to_table(executions: Sequence[Execution]) -> Table:
             _execution_status_text(execution),
             execution.created_at.strftime("%Y-%m-%d %H:%M"),
         )
-
-    if len(list(executions)) > max_table_size:
-        _add_placeholder_row(table, skipped=len(executions) - max_table_size)
     return table
 
 
@@ -818,12 +904,8 @@ def triggers_to_table(triggers: Sequence[ActionTrigger]) -> Table:
 
     triggers_sorted = sorted(triggers, key=lambda r: r.name)
 
-    max_table_size = get_shared_state().max_table_size
-    for trigger in triggers_sorted[:max_table_size]:
+    for trigger in triggers_sorted:
         table.add_row(Text(str(trigger.uuid), style="green"), trigger.name, trigger.template_name, trigger.type)
-
-    if len(list(triggers)) > max_table_size:
-        _add_placeholder_row(table, skipped=len(triggers) - max_table_size)
     return table
 
 
@@ -847,6 +929,9 @@ def trigger_info_table(trigger: ActionTrigger) -> Table:
             curr_config = get_config()
             url = curr_config.endpoints[curr_config.selected_endpoint].api + f"/hooks/actions/{trigger.uuid}"
             table.add_row("webhook trigger url", url)
+        case ActionCompletedConfig(upstream_template_uuid=upstream_template_uuid, states=states):
+            table.add_row("runs after template uuid", Text(str(upstream_template_uuid), style="green"))
+            table.add_row("runs after states", ", ".join(state.value for state in states))
     return table
 
 
@@ -982,6 +1067,10 @@ def generate_live_layout(execution_details: Execution) -> Group:
         status_color = "red"
         icon = Text("[✘]", style="red")
         state_text = f"{execution_details.state}"
+    elif state_upper in CANCELED_EXECUTION_STATES:
+        status_color = "bright_black"
+        icon = Text("[-]", style="bright_black")
+        state_text = f"{execution_details.state}"
     else:
         status_color = "yellow"
         icon = Spinner("dots", style="blue")
@@ -1001,7 +1090,7 @@ def generate_live_layout(execution_details: Execution) -> Group:
     last_logs = execution_details.logs[-20:]
     if not last_logs:
         logs_text.append(" => ", style="blue")
-        if state_upper in {"DONE", "FAILED", "UNPROCESSABLE"}:
+        if state_upper in TERMINAL_EXECUTION_STATES:
             logs_text.append("No logs produced.", style="dim")
         else:
             logs_text.append("Waiting for logs...", style="dim")
@@ -1032,20 +1121,19 @@ def follow_execution_logs(client: AuthenticatedClient, execution_uuid: UUID) -> 
     """
     typer.echo(f"Following logs for execution {execution_uuid}...")
 
-    TERMINAL_STATES = {"DONE", "FAILED", "UNPROCESSABLE"}
     current_execution_state = None
     exit_code = 0  # Assume success
 
     try:
         with Live(refresh_per_second=10) as live:
-            while current_execution_state not in TERMINAL_STATES:
+            while current_execution_state not in TERMINAL_EXECUTION_STATES:
                 try:
                     execution_details: Execution = kleinkram.api.routes.get_execution(client, execution_uuid)
                     current_execution_state = execution_details.state.upper()
 
                     live.update(generate_live_layout(execution_details), refresh=True)
 
-                    if current_execution_state in TERMINAL_STATES:
+                    if current_execution_state in TERMINAL_EXECUTION_STATES:
                         if current_execution_state != "DONE":
                             exit_code = 1  # Set failure exit code
                         break

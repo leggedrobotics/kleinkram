@@ -7,19 +7,10 @@
         bordered
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
-        <div class="q-pa-lg flex row justify-between" style="height: 84px">
-            <h3 class="q-ma-none" :class="$q.screen.xs ? 'text-h5' : 'text-h4'">
-                {{ selectedTemplate ? 'Configure Action' : 'Create Action' }}
-            </h3>
-            <q-btn
-                flat
-                dense
-                :padding="$q.screen.xs ? '10px' : '6px'"
-                class="button-border"
-                icon="sym_o_close"
-                @click="closeDrawer"
-            />
-        </div>
+        <DrawerHeader
+            :title="selectedTemplate ? 'Configure action' : 'Create action'"
+            @close="closeDrawer"
+        />
 
         <q-separator />
 
@@ -34,10 +25,10 @@
                 style="margin-top: 24px"
                 @submit.prevent="submitAnalysis"
             >
-                <span class="text-h5">Basic Information</span>
+                <span class="text-h5">Basic information</span>
                 <div class="flex column" style="gap: 12px; margin-top: 16px">
                     <div>
-                        <label>Select Action</label>
+                        <label>Select action</label>
                         <ActionSelector
                             ref="myElement"
                             v-model="selectedTemplate"
@@ -90,11 +81,11 @@
                 </div>
 
                 <span class="text-h5" style="margin-top: 32px"
-                    >Define the Action</span
+                    >Define the action</span
                 >
                 <div class="flex column" style="gap: 12px; margin-top: 16px">
                     <div>
-                        <label for="dockerImage">Docker Image</label>
+                        <label for="dockerImage">Docker image</label>
                         <q-input
                             v-model="editingTemplate.imageName"
                             :readonly="!canCreateTemplate"
@@ -103,20 +94,20 @@
                             dense
                             class="q-mb-sm"
                             :clearable="canCreateTemplate"
-                            placeholder="Docker Image"
+                            placeholder="Docker image"
                         />
                     </div>
 
                     <div>
-                        <label for="action_trigger">Define the Trigger</label>
+                        <label for="action_trigger">Define the trigger</label>
                         <q-input
                             name="action_trigger"
-                            model-value="Manually Triggered"
+                            model-value="Manually triggered"
                             outlined
                             readonly
                             dense
                             class="q-mb-sm"
-                            placeholder="Action Trigger"
+                            placeholder="Action trigger"
                         />
                     </div>
 
@@ -149,7 +140,7 @@
                         />
                     </div>
                     <div>
-                        <label>Access Rights</label>
+                        <label>Access rights</label>
                         <q-select
                             v-model="selectedAccessRights"
                             :readonly="!canCreateTemplate"
@@ -162,11 +153,11 @@
                 </div>
 
                 <span class="text-h5" style="margin-top: 32px">
-                    Compute Resources
+                    Compute resources
                 </span>
                 <div style="margin-top: 16px" class="row q-col-gutter-sm">
                     <div class="col-12 col-sm-6">
-                        <label for="memory">Memory Allocation (GB)</label>
+                        <label for="memory">Memory allocation (GB)</label>
                         <q-input
                             v-model="editingTemplate.cpuMemory"
                             :readonly="!canCreateTemplate"
@@ -178,7 +169,7 @@
                         />
                     </div>
                     <div class="col-12 col-sm-6">
-                        <label for="cpu">CPU Core Allocation</label>
+                        <label for="cpu">CPU core allocation</label>
                         <q-input
                             v-model="editingTemplate.cpuCores"
                             :readonly="!canCreateTemplate"
@@ -190,7 +181,7 @@
                         />
                     </div>
                     <div class="col-12 col-sm-6">
-                        <label for="gpu">GPU Memory (-1 for no GPU)</label>
+                        <label for="gpu">GPU memory (-1 for no GPU)</label>
                         <q-input
                             v-if="editingTemplate"
                             v-model="editingTemplate.gpuMemory"
@@ -204,7 +195,7 @@
                         />
                     </div>
                     <div class="col-12 col-sm-6">
-                        <label for="maxRuntime">Max Runtime (h)</label>
+                        <label for="maxRuntime">Max runtime (h)</label>
                         <q-input
                             v-if="editingTemplate"
                             v-model="editingTemplate.maxRuntime"
@@ -241,16 +232,16 @@
                         @click="saveAsTemplate"
                     >
                         <q-tooltip v-if="!isNameSelected">
-                            Cant save Template without a Name
+                            Can't save a template without a name
                         </q-tooltip>
                         <q-tooltip v-else-if="!isModified">
-                            Can't save a Template that is unmodified
+                            Can't save a template that is unmodified
                         </q-tooltip>
                     </q-btn>
                     <q-btn
                         flat
                         class="bg-button-secondary text-on-color"
-                        label="Submit Action"
+                        label="Submit action"
                         :disable="
                             !isNameSelected ||
                             isPermissionPending ||
@@ -260,7 +251,7 @@
                         @click="submitAnalysis"
                     >
                         <q-tooltip v-if="!isNameSelected">
-                            Cant submit Action without a name
+                            Can't submit an action without a name
                         </q-tooltip>
                     </q-btn>
                 </div>
@@ -270,15 +261,15 @@
 </template>
 
 <script setup lang="ts">
+import DrawerHeader from 'components/common/drawer-header.vue';
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { ProjectDto } from '@kleinkram/api-dto/types/project/base-project.dto';
 import { AccessGroupRights } from '@kleinkram/shared';
 import { isImageInDockerNamespace } from '@kleinkram/validation/frontend';
 import ActionSelector from 'components/action-selector.vue';
-import { Notify } from 'quasar';
 import {
     canCreateActionTemplate,
     canLaunchActionOnMissions,
@@ -291,6 +282,7 @@ import {
 } from 'src/hooks/query-hooks';
 import { getErrorMessage } from 'src/services/error-handling';
 import { accessGroupRightsMap } from 'src/services/generic';
+import { notify } from 'src/services/notify';
 import { computed, Ref, ref, watch } from 'vue';
 
 // 1. New Composable Imports
@@ -341,13 +333,13 @@ const dockerHubNamespace = useDockerHubNamespace();
 const saveButtonLabel = computed(() => {
     if (isNameSelected.value) {
         if (selectedTemplate.value?.uuid === '') {
-            return 'Save New Template';
+            return 'Save new template';
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         } else if (isNameSelected.value) {
-            return 'Save New Version';
+            return 'Save new version';
         }
     }
-    return 'Select Action';
+    return 'Select action';
 });
 
 const allMissionUUIDs = computed(() => [
@@ -530,19 +522,13 @@ async function saveAsTemplate(): Promise<void> {
             // Update Existing
             // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
             result = await updateTemplate(payload);
-            Notify.create({
-                message: `Template updated: ${result.name} v${result.version}`,
-                color: 'positive',
-                timeout: 2000,
-            });
+            notify.success(
+                `Template updated: ${result.name} v${result.version}`,
+            );
         } else {
             // Create New
             result = await createTemplate(payload as CreateTemplateDto);
-            Notify.create({
-                message: 'Template created',
-                color: 'positive',
-                timeout: 2000,
-            });
+            notify.success('Template created');
         }
 
         // Update local state
@@ -550,11 +536,10 @@ async function saveAsTemplate(): Promise<void> {
         selectedTemplate.value = structuredClone(result);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } catch (error: any) {
-        Notify.create({
+        notify.error(
             // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            message: `Error: ${error.response?.data?.message ?? 'Unknown'}`,
-            color: 'negative',
-        });
+            `Error: ${error.response?.data?.message ?? 'Unknown'}`,
+        );
     }
 }
 
@@ -565,10 +550,7 @@ async function submitAnalysis(): Promise<void> {
         !hasMissionUUIDs.value &&
         (!selectedProject.value || !selectedMission.value)
     ) {
-        Notify.create({
-            message: 'Please select a project and a mission',
-            color: 'negative',
-        });
+        notify.error('Please select a project and a mission');
         return;
     }
 
@@ -579,10 +561,9 @@ async function submitAnalysis(): Promise<void> {
             dockerHubNamespace.value,
         )
     ) {
-        Notify.create({
-            message: `Image name must start with "${dockerHubNamespace.value}/"`,
-            color: 'negative',
-        });
+        notify.error(
+            `Image name must start with "${dockerHubNamespace.value}/"`,
+        );
         return;
     }
 
@@ -619,13 +600,10 @@ async function submitAnalysis(): Promise<void> {
                 : undefined,
         });
 
-        Notify.create({ message: 'Analysis submitted', color: 'positive' });
+        notify.success('Analysis submitted');
         closeDrawer();
     } catch (error: unknown) {
-        Notify.create({
-            message: `Error: ${getErrorMessage(error)}`,
-            color: 'negative',
-        });
+        notify.error(`Error: ${getErrorMessage(error)}`);
     }
 }
 
@@ -681,7 +659,7 @@ function selectTemplate(template: ActionTemplateDto): void {
     editingTemplate.value = structuredClone(template);
 }
 
-function missionSelected(mission: MissionWithFilesDto): void {
+function missionSelected(mission: FlatMissionDto): void {
     if (hasMissionUUIDs.value) {
         addedMissions.value.push(mission.uuid);
     } else {

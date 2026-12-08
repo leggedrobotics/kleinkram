@@ -197,7 +197,7 @@ export class UniversalHttpReader implements IReadable {
             break;
         }
 
-        // One retry for a transient failure. Storage answers a cancelled or
+        // One retry for a transient failure. Storage answers a canceled or
         // overlapping request with a 5xx under load, and these reads are both
         // numerous and concurrent, so a single blip should not become a
         // visible error. An aborted request is not retried -- the caller

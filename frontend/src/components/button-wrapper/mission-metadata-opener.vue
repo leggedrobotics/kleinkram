@@ -10,7 +10,7 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useQuasar } from 'quasar';
 import ModifyMissionMetadataDialog from 'src/dialogs/modify-mission-metadata-dialog.vue';
 import { canModifyMission, usePermissionsQuery } from 'src/hooks/query-hooks';
@@ -18,7 +18,7 @@ import { computed } from 'vue';
 
 const $q = useQuasar();
 const properties = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
 }>();
 const { data: permissions } = usePermissionsQuery();
 const canModify = computed(() =>

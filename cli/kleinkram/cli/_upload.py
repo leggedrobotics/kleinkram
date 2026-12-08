@@ -20,6 +20,8 @@ from kleinkram.cli._exit_codes import print_errors_only
 from kleinkram.cli._file_expansion import expand_file_args
 from kleinkram.cli._file_validator import FileValidator
 from kleinkram.cli._file_validator import _report_skipped_files
+from kleinkram.cli._metadata import meta_option
+from kleinkram.cli._metadata import resolve_metadata
 from kleinkram.cli._progress import run_interruptible
 from kleinkram.cli._progress import transfer_progress
 from kleinkram.config import get_shared_state
@@ -27,7 +29,6 @@ from kleinkram.errors import MissionNotFound
 from kleinkram.printing import print_upload_plan
 from kleinkram.utils import SUPPORT_FILE_TYPES
 from kleinkram.utils import format_bytes
-from kleinkram.utils import load_metadata
 from kleinkram.utils import split_args
 
 HELP = """\
@@ -115,7 +116,10 @@ def upload(
     project: Optional[str] = typer.Option(None, "--project", "-p", help="project id or name"),
     mission: str = typer.Option(..., "--mission", "-m", help="mission id or name"),
     create: bool = typer.Option(False, help="create mission if it does not exist"),
-    metadata: Optional[str] = typer.Option(None, help="path to metadata file (json or yaml)"),
+    metadata: Optional[str] = typer.Option(
+        None, help="path to metadata file (json or yaml), for the mission that --create creates"
+    ),
+    meta: Optional[List[str]] = meta_option(),
     fix_filenames: bool = typer.Option(
         False,
         help="fix filenames before upload, this does not change the filenames locally",
@@ -151,6 +155,7 @@ def upload(
         )
         ignore_missing_metadata = ignore_missing_tags
 
+    metadata_dct = resolve_metadata(metadata, meta)
     original_file_paths = expand_file_args(files, recursive=recursive, suffixes=SUPPORT_FILE_TYPES)
     mission_query = _build_mission_query(mission, project)
 
@@ -175,7 +180,7 @@ def upload(
             file_paths=files_to_upload,
             create=create,
             fix_filenames=fix_filenames,
-            metadata=load_metadata(Path(metadata)) if metadata else None,
+            metadata=metadata_dct,
             ignore_missing_metadata=ignore_missing_metadata,
             new_version=new_version,
         )
@@ -192,7 +197,7 @@ def upload(
                         file_paths=files_to_upload,
                         create=create,
                         fix_filenames=fix_filenames,
-                        metadata=load_metadata(Path(metadata)) if metadata else None,
+                        metadata=metadata_dct,
                         ignore_missing_metadata=ignore_missing_metadata,
                         new_version=new_version,
                         on_overall_progress_cb=cbs.on_overall_progress,
@@ -236,7 +241,7 @@ def upload(
                     file_paths=files_to_upload,
                     create=create,
                     fix_filenames=fix_filenames,
-                    metadata=load_metadata(Path(metadata)) if metadata else None,
+                    metadata=metadata_dct,
                     ignore_missing_metadata=ignore_missing_metadata,
                     new_version=new_version,
                     on_message_cb=print_errors_only,
@@ -268,10 +273,10 @@ def upload(
                     )
                 )
 
-    except MissionNotFound:
-        if create:
-            raise  # dont change the error message
-        raise MissionNotFound("Mission not found. Use `--create` to create it.")
+    except MissionNotFound as e:
+        if not create and e.advice is None:
+            e.advice = "Add `--create` to create it."
+        raise
 
     else:
         if interrupted:

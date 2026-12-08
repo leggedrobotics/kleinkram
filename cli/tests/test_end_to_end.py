@@ -218,18 +218,18 @@ def test_cancel_execution(api, project, empty_mission):
     assert "cancellation requested" in res_cancel.stdout.lower()
 
     # Poll the action details via get_execution wrapper for up to 10 seconds.
-    # Assert that its state becomes CANCELLED.
+    # Assert that its state becomes CANCELED.
     start_time = time.time()
-    cancelled = False
+    canceled = False
     client = AuthenticatedClient()
     while time.time() - start_time < 10:
         execution_obj = kleinkram.api.routes.get_execution(client, execution_id=UUID(execution_uuid))
-        if execution_obj.state == "CANCELLED":
-            cancelled = True
+        if execution_obj.state == "CANCELED":
+            canceled = True
             break
         time.sleep(0.5)
 
-    assert cancelled, f"Execution was not cancelled in 10s. Current state: {execution_obj.state}"
+    assert canceled, f"Execution was not canceled in 10s. Current state: {execution_obj.state}"
 
 
 def _nested_tree(root: Path) -> list[str]:

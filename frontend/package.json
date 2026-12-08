@@ -1,6 +1,6 @@
 {
     "name": "kleinkram-frontend",
-    "version": "0.68.1",
+    "version": "0.69.0",
     "description": "Data storage of ROS bags",
     "productName": "Kleinkram",
     "author": "Johann Schwabe <johann@schwabe.dev>",
@@ -8,30 +8,30 @@
     "type": "module",
     "scripts": {
         "start:dev": "sh ./create_build_info.sh && quasar dev -p 8003 ",
-        "test": "echo \"No test speciyafied\" && exit 0",
+        "test": "echo \"No test specified\" && exit 0",
         "build": "sh ./create_build_info.sh && quasar build"
     },
     "dependencies": {
-        "@aws-sdk/client-s3": "3.1180.0",
+        "@aws-sdk/client-s3": "3.1185.0",
         "@foxglove/embed": "^0.85.0",
         "@foxglove/rosbag": "^0.4.2",
         "@foxglove/rosmsg": "^5.0.5",
         "@foxglove/rosmsg-serialization": "^2.1.3",
         "@foxglove/rosmsg2-serialization": "^3.1.2",
         "@foxglove/wasm-bz2": "^0.3.0",
-        "@foxglove/wasm-lz4": "^1.0.2",
+        "@foxglove/wasm-lz4": "^1.1.1",
         "@foxglove/wasm-zstd": "^1.0.1",
         "@kleinkram/api-dto": "workspace:*",
         "@kleinkram/shared": "workspace:*",
         "@kleinkram/validation": "workspace:*",
         "@mcap/core": "^2.4.0",
         "@mdi/font": "7.4.47",
-        "@tanstack/vue-query": "^5.108.4",
-        "axios": "^1.21.1",
+        "@tanstack/vue-query": "^5.108.5",
+        "axios": "^1.22.0",
         "buffer": "^6.0.3",
         "class-transformer": "^0.5.1",
         "date-fns": "^4.4.0",
-        "dompurify": "^3.5.0",
+        "dompurify": "^3.5.1",
         "echarts": "^6.1.0",
         "js-yaml": "^5.5.0",
         "jwt-decode": "^4.0.0",
@@ -44,10 +44,10 @@
         "spark-md5": "^3.0.2",
         "sql.js": "^1.17.0",
         "vite-plugin-node-polyfills": "^0.28.0",
-        "vue": "^3.5.46",
+        "vue": "^3.5.47",
         "vue-echarts": "^8.3.2",
         "vue-json-pretty": "^2.6.0",
-        "vue-router": "^5.5.3"
+        "vue-router": "^5.6.1"
     },
     "devDependencies": {
         "@quasar/app-vite": "^3.10.4",
@@ -61,7 +61,7 @@
         "tsx": "^4.23.15",
         "typescript": "^6.0.3",
         "vite": "~8.3.8",
-        "vue-tsc": "^3.3.14"
+        "vue-tsc": "^3.4.0"
     },
     "engines": {
         "node": "^22 || ^24",

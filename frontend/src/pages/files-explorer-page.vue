@@ -15,38 +15,22 @@
                 ellipsized) mission name, so it is rendered underneath the
                 title instead of beside it.
             -->
-            <template v-if="mission?.metadata" #[metadataChipSlot]>
-                <div class="q-shrink">
-                    <q-btn
-                        unelevated
-                        no-caps
-                        dense
-                        class="bg-grey-2 text-grey-9 q-px-sm"
-                        style="
-                            font-size: 12px;
-                            font-weight: 500;
-                            border-radius: 4px;
-                            min-height: 24px;
-                            padding-top: 2px;
-                            padding-bottom: 2px;
-                        "
-                        @click="openMetadataDrawer"
-                    >
-                        <span
-                            class="text-center col items-center justify-center row"
-                        >
-                            <q-icon
-                                name="sym_o_sell"
-                                size="14px"
-                                class="q-mr-xs"
-                            />
-                            <span
-                                >{{ mission.metadata.length }} metadata
-                                attributes</span
-                            >
-                        </span>
-                    </q-btn>
-                </div>
+            <template v-if="mission && !isPhone" #titleAppend>
+                <mission-title-chips
+                    :mission="mission"
+                    :metadata-field-count="metadataFieldCount"
+                    @open-metadata="openMetadataDrawer"
+                />
+            </template>
+            <template v-if="mission" #subtitle>
+                <mission-title-chips
+                    v-if="isPhone"
+                    class="q-mb-md"
+                    :mission="mission"
+                    :metadata-field-count="metadataFieldCount"
+                    @open-metadata="openMetadataDrawer"
+                />
+                <mission-header-facts :mission="mission" />
             </template>
 
             <template #buttons>
@@ -64,98 +48,42 @@
                     </q-btn>
 
                     <q-btn
+                        aria-label="Mission actions"
                         icon="sym_o_more_vert"
                         class="button-border"
                         flat
                         style="height: 100%"
                         color="primary"
                     >
-                        <q-tooltip> More Actions</q-tooltip>
+                        <q-tooltip> More actions</q-tooltip>
 
-                        <q-menu v-if="mission" auto-close style="width: 320px">
-                            <q-list>
-                                <klein-download-mission
-                                    v-if="mission"
-                                    :mission="mission"
+                        <action-menu v-if="mission">
+                            <klein-download-mission :mission="mission" />
+                            <q-separator />
+                            <menu-item
+                                icon="sym_o_fingerprint"
+                                label="Copy UUID"
+                                @click="copyMissionUuidToClipboard"
+                            />
+                            <q-separator />
+                            <EditMissionDialogOpener :mission="mission">
+                                <menu-item icon="sym_o_edit" label="Edit" />
+                            </EditMissionDialogOpener>
+                            <MoveMissionDialogOpener :mission="mission">
+                                <menu-item
+                                    icon="sym_o_move_down"
+                                    label="Move"
                                 />
-                                <q-separator class="q-ma-sm" />
-                                <MoveMissionDialogOpener
-                                    v-if="mission"
-                                    :mission="mission"
-                                >
-                                    <q-item v-close-popup clickable>
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_move_down" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            Move Mission
-                                        </q-item-section>
-                                    </q-item>
-                                </MoveMissionDialogOpener>
-
-                                <q-item v-close-popup clickable disable>
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_lock" />
-                                    </q-item-section>
-                                    <q-item-section>
-                                        <q-item-section>
-                                            Manage Access
-                                        </q-item-section>
-                                    </q-item-section>
-                                    <q-tooltip>
-                                        Manage Access on Mission Level is not
-                                        supported yet
-                                    </q-tooltip>
-                                </q-item>
-
-                                <EditMissionDialogOpener
-                                    v-if="mission"
-                                    :mission="mission"
-                                >
-                                    <q-item v-close-popup clickable>
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_edit" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            <q-item-section>
-                                                Edit Mission
-                                            </q-item-section>
-                                        </q-item-section>
-                                    </q-item>
-                                </EditMissionDialogOpener>
-
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    @click="copyMissionUuidToClipboard"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_fingerprint" />
-                                    </q-item-section>
-                                    <q-item-section> Copy UUID</q-item-section>
-                                </q-item>
-
-                                <delete-mission-dialog-opener
-                                    v-if="mission"
-                                    :mission="mission"
-                                >
-                                    <q-item
-                                        v-close-popup
-                                        clickable
-                                        style="color: red"
-                                    >
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_delete" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            <q-item-section>
-                                                Delete Mission
-                                            </q-item-section>
-                                        </q-item-section>
-                                    </q-item>
-                                </delete-mission-dialog-opener>
-                            </q-list>
-                        </q-menu>
+                            </MoveMissionDialogOpener>
+                            <q-separator />
+                            <delete-mission-dialog-opener :mission="mission">
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
+                            </delete-mission-dialog-opener>
+                        </action-menu>
                     </q-btn>
                 </button-group>
             </template>
@@ -170,7 +98,7 @@
                 >
                     <q-tab
                         name="info"
-                        label="Mission Info"
+                        label="Mission info"
                         :disable="!isInfoAvailable"
                         :style="isInfoAvailable ? 'color: #222' : undefined"
                     >
@@ -183,7 +111,7 @@
                     <q-tab name="files" label="Files" style="color: #222" />
                     <q-tab
                         name="actions"
-                        label="Action Executions"
+                        label="Action executions"
                         style="color: #222"
                     />
                     <q-tab
@@ -251,12 +179,16 @@ import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dial
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import KleinDownloadMission from 'components/cli-links/klein-download-mission.vue';
+import ActionMenu from 'components/common/action-menu.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import PageErrorState from 'components/common/page-error-state.vue';
 import MissionActions from 'components/explorer-page/mission-actions.vue';
 import MissionFiles from 'components/explorer-page/mission-files.vue';
+import MissionHeaderFacts from 'components/explorer-page/mission-header-facts.vue';
 import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
 import MissionPreview from 'components/explorer-page/mission-preview.vue';
+import MissionTitleChips from 'components/explorer-page/mission-title-chips.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
@@ -297,13 +229,8 @@ watch(
 
 const isMetadataDrawerOpen = ref(false);
 
-/**
- * The metadata chip sits next to the title on wider screens and moves below
- * it on phones, where the title row has no room left.
- */
-const metadataChipSlot = computed<'subtitle' | 'titleAppend'>(() =>
-    $q.screen.xs ? 'subtitle' : 'titleAppend',
-);
+/** On phones the metadata chip moves below the title, next to the facts */
+const isPhone = computed(() => $q.screen.xs);
 
 const openMetadataDrawer = () => {
     isMetadataDrawerOpen.value = true;
@@ -319,7 +246,7 @@ const canEditReadme = computed(() =>
 /** Without a README, the tab is where those who may can add one. */
 const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
 /**
- * An open editor keeps Mission Info on screen, even if the README is deleted
+ * An open editor keeps Mission info on screen, even if the README is deleted
  * meanwhile: a refresh must never take away unsaved text.
  */
 const isEditingReadme = ref(false);
@@ -339,7 +266,7 @@ const activeTab = computed({
         if (isEditingReadme.value) return 'info';
         // Query parameters only come from the file list (filters, paging,
         // sorting). A link carrying them is a saved file view, so it opens
-        // on Files; showing Mission Info first would drop them on the way.
+        // on Files; showing Mission info first would drop them on the way.
         if (!requested && Object.keys($route.query).length > 0) return 'files';
         if (isReadmeLookupPending.value) return '';
         const showInfo = requested ? isInfoAvailable.value : !!readme.value;
@@ -379,6 +306,9 @@ const loadError = computed(() =>
 
 // loaded by the breadcrumbs as well; the way back if the mission is gone
 const { data: project } = useProjectQuery(projectUuid);
+const metadataFieldCount = computed(
+    () => project.value?.metadataTypes.length ?? 0,
+);
 const backTo = computed(() =>
     project.value && projectUuid.value
         ? {

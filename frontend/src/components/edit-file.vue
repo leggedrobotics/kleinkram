@@ -4,22 +4,27 @@
         v-model:error="errorMessage"
         :busy="isPending"
         fixed-height
+        size="lg"
         :dirty="dirty"
         :submit-disabled="isPending || creatingCategory"
         @submit="saveFile"
     >
-        <template #title>Edit File</template>
+        <template #title>Edit file</template>
         <template #tabs>
-            <q-tabs
-                v-model="tab"
-                dense
-                align="left"
-                active-color="button-primary"
-                indicator-color="button-primary"
-            >
-                <q-tab name="name" label="Name & Location" />
-                <q-tab name="categories" label="Categories" />
-            </q-tabs>
+            <dialog-tabs v-model="tab">
+                <q-tab name="name" label="Name & location" />
+                <q-tab name="categories">
+                    <span>
+                        Categories
+                        <span
+                            v-if="selectedCount > 0"
+                            class="tab-count"
+                            :aria-label="`${String(selectedCount)} selected`"
+                            >{{ selectedCount }}</span
+                        >
+                    </span>
+                </q-tab>
+            </dialog-tabs>
         </template>
         <template #content>
             <div class="dialog-tab-panels">
@@ -63,9 +68,10 @@
                     }"
                     :inert="tab !== 'categories'"
                 >
-                    <ConfigureCategories
-                        v-if="editableFile"
-                        :file="editableFile"
+                    <CategoryChecklist
+                        v-if="editableFile?.mission?.project?.uuid"
+                        :selected="editableFile.categories"
+                        :project-uuid="editableFile.mission.project.uuid"
                         @update:selected="onSelectionUpdate"
                         @update:creating="onCreatingUpdate"
                     />
@@ -73,11 +79,8 @@
             </div>
         </template>
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Save File"
-                class="bg-button-primary"
+            <dialog-action
+                label="Save"
                 :loading="isPending || creatingCategory"
                 @click="saveFile"
             />
@@ -89,8 +92,7 @@
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
-import { formatDate, parseDate } from 'src/services/date-formating';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import {
     focusField,
     getDialogErrorMessage,
@@ -98,12 +100,15 @@ import {
     isNameError,
 } from 'src/services/error-handling';
 import { updateFile } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, ref, useId, watch } from 'vue';
 
 // Components & Hooks
+import CategoryChecklist from 'components/category-checklist.vue';
+import DialogAction from 'components/common/dialog-action.vue';
+import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
-import ConfigureCategories from 'components/configure-categories.vue';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useFile } from 'src/hooks/query-hooks';
@@ -152,7 +157,6 @@ const formReference = ref<QForm>();
 const { data: queryData } = useFile(fileUuid);
 
 // --- Local State ---
-const dateTime = ref('');
 const editableFile = ref<FileWithTopicDto | undefined>(undefined);
 
 // --- Scope Selection Logic ---
@@ -183,14 +187,15 @@ const { selectedMission, selectedProject } = useScopeSelection(
 watch(
     queryData,
     (newValue) => {
-        if (!newValue) return;
+        // a refetch, e.g. after a category description was saved in the
+        // nested dialog, must not replace what the user is editing
+        if (!newValue || dirty.value) return;
 
         // Initialize ScopeSelector
         projectUuid.value = newValue.mission.project.uuid;
         missionUuid.value = newValue.mission.uuid;
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, unicorn/prefer-structured-clone
         editableFile.value = JSON.parse(JSON.stringify(newValue));
-        dateTime.value = formatDate(new Date(newValue.date));
         initialState.value = snapshot();
     },
     { immediate: true },
@@ -212,14 +217,7 @@ const { mutateAsync: updateFileMutation, isPending } = useMutation({
     mutationFn: (payload: { file: FileWithTopicDto; missionUuid: string }) =>
         updateFile(payload),
     onSuccess: async () => {
-        Notify.create({
-            group: false,
-            message: 'File updated',
-            color: 'positive',
-            spinner: false,
-            position: 'bottom',
-            timeout: 3000,
-        });
+        notify.success('File updated', { group: false });
         onDialogOK();
         const cache = queryClient.getQueryCache();
         const filtered = cache.getAll().filter(
@@ -249,19 +247,7 @@ async function saveFile(): Promise<void> {
         await formReference.value?.validate(true);
         return;
     }
-    const convertedDate = parseDate(dateTime.value);
-
-    if (
-        !dateTime.value ||
-        !editableFile.value ||
-        !missionUuid.value ||
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        !convertedDate ||
-        Number.isNaN(convertedDate.getTime())
-    ) {
-        return;
-    }
-    editableFile.value.date = convertedDate;
+    if (!editableFile.value || !missionUuid.value) return;
     errorMessage.value = '';
 
     // The mission selected in the ScopeSelector is the target location of
@@ -289,6 +275,10 @@ const creatingCategory = ref(false);
 const onCreatingUpdate = (creating: boolean): void => {
     creatingCategory.value = creating;
 };
+
+const selectedCount = computed(
+    () => editableFile.value?.categories.length ?? 0,
+);
 
 const onSelectionUpdate = ($event: CategoryDto[]): void => {
     if (editableFile.value) {

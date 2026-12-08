@@ -27,7 +27,7 @@ imports anything outside this list, it will fail at import time and you need a
 | `mcap-ros2-support` | Decoding ROS 2 messages inside MCAP files          |
 | `rosbags`           | Reading ROS 1 and ROS 2 bags without a ROS install |
 | `numpy`             | Arrays and numerics                                |
-| `scipy`             | Signal processing, interpolation, optimisation     |
+| `scipy`             | Signal processing, interpolation, optimization     |
 | `pandas`            | Dataframes and time series                         |
 | `matplotlib`        | Plots written to `/out`                            |
 | `pyyaml`            | Reading and writing YAML                           |

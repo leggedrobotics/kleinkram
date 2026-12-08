@@ -9,10 +9,10 @@
 export type ProjectScope = 'all' | 'mine' | 'starred' | 'public';
 
 export const PROJECT_SCOPE_LABELS: Record<ProjectScope, string> = {
-    all: 'All Projects',
-    mine: 'My Projects',
-    starred: 'Starred Projects',
-    public: 'Public Projects',
+    all: 'All projects',
+    mine: 'My projects',
+    starred: 'Starred projects',
+    public: 'Public projects',
 };
 
 export const PROJECT_SCOPES: ProjectScope[] = [

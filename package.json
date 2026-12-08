@@ -1,6 +1,6 @@
 {
     "name": "kleinkram",
-    "version": "0.68.1",
+    "version": "0.69.0",
     "main": "index.js",
     "repository": "git@github.com:leggedrobotics/kleinkram.git",
     "author": "Johann Schwabe <johann@schwabe.dev>",
@@ -39,15 +39,15 @@
         "eslint-plugin-file-progress": "4.0.0-beta.1",
         "eslint-plugin-prettier": "^5.5.7",
         "eslint-plugin-unicorn": "^74.0.0",
-        "eslint-plugin-vue": "^10.12.1",
+        "eslint-plugin-vue": "^10.13.0",
         "grunt": "^1.6.3",
         "grunt-bump": "^0.8.0",
-        "prettier": "^3.10.1",
+        "prettier": "^3.10.2",
         "prettier-plugin-organize-imports": "^4.3.0",
         "typescript": "5.9.3",
         "typescript-eslint": "^8.74.0",
-        "vue-eslint-parser": "^10.4.2",
-        "vue-tsc": "^3.3.14"
+        "vue-eslint-parser": "^10.5.1",
+        "vue-tsc": "^3.4.0"
     },
     "dependencies": {
         "@mcap/core": "^2.4.0",

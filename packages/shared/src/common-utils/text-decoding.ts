@@ -80,7 +80,7 @@ export const decodeTextSample = (
 
 /**
  * C0 control bytes that legitimately occur in text files. ESC starts the ANSI
- * colour codes that terminal loggers write into `.log` files.
+ * color codes that terminal loggers write into `.log` files.
  */
 const ALLOWED_CONTROL_BYTES = new Set([0x09, 0x0a, 0x0c, 0x0d, 0x1b]);
 

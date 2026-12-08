@@ -22,7 +22,7 @@ const waitForRecordingTimes = async (
     for (;;) {
         const file = await fileRepo.findOne({ where: { filename } });
 
-        if (file?.recordingStartDate) return file;
+        if (typeof file?.recordingDurationSeconds === 'number') return file;
 
         if (Date.now() > deadline) {
             throw new Error(
@@ -40,11 +40,11 @@ describe('Recording Times', () => {
     setupDatabaseHooks();
 
     /**
-     * The fixture bag carries message timestamps from 1970, which is what makes
-     * this a regression test: before the recording window was extracted, `date`
-     * simply kept the upload time it was created with.
+     * The fixture bag carries message timestamps from 1970: sim time, which
+     * says how long the recording ran but not when it was made. Its messages
+     * are nanoseconds apart, so the duration is a number but rounds to zero.
      */
-    test('stores the first and last message time of an uploaded bag', async () => {
+    test('should store the duration but no recording date of a sim-time bag', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
             'test-recording-times@leggedrobotics.com',
             'Recording Times User',
@@ -56,28 +56,12 @@ describe('Recording Times', () => {
         const bag = await waitForRecordingTimes('test.bag');
 
         expect(bag.state).toBe(FileState.OK);
-        expect(bag.recordingStartDate).toBeInstanceOf(Date);
-        expect(bag.recordingEndDate).toBeInstanceOf(Date);
-
-        // the recording predates its upload, so the two are clearly distinct
-        expect(bag.recordingStartDate?.getTime()).toBeLessThan(
-            bag.createdAt.getTime(),
-        );
-
-        // `date` is what the API sorts by and follows the recording start
-        expect(bag.date.getTime()).toBe(bag.recordingStartDate?.getTime());
-
-        expect(bag.recordingEndDate?.getTime()).toBeGreaterThanOrEqual(
-            bag.recordingStartDate?.getTime() ?? 0,
-        );
+        expect(bag.recordingStartDate).toBeNull();
+        expect(bag.recordingEndDate).toBeNull();
+        expect(bag.recordingDurationSeconds).toBeGreaterThanOrEqual(0);
     });
 
-    /**
-     * MCAPs used to end up with their upload time as start date, because the
-     * extractor read the recording start from an MCAP header field that the
-     * format does not have.
-     */
-    test('stores the recording window of the converted mcap as well', async () => {
+    test('should store the duration of the converted mcap as well', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
             'test-recording-times-mcap@leggedrobotics.com',
             'Recording Times Mcap User',
@@ -97,12 +81,8 @@ describe('Recording Times', () => {
         // conversion is opt-out per project; skip when it did not run
         if (!converted) return;
 
-        expect(converted.recordingStartDate).toBeInstanceOf(Date);
-        expect(converted.recordingStartDate?.getTime()).toBeLessThan(
-            converted.createdAt.getTime(),
-        );
-        expect(converted.date.getTime()).toBe(
-            converted.recordingStartDate?.getTime(),
-        );
+        const mcap = await waitForRecordingTimes('test.mcap');
+        expect(mcap.recordingStartDate).toBeNull();
+        expect(mcap.recordingDurationSeconds).toBeGreaterThanOrEqual(0);
     });
 });

@@ -56,6 +56,15 @@ export class CliConfigDto {
     deviceFlow!: boolean;
 
     @ApiProperty({
+        description:
+            'Whether a browser login started with `state=cli-port-<port>` ' +
+            'passes the `cli_nonce` query parameter on to the local callback ' +
+            'as `nonce`',
+    })
+    @IsBoolean()
+    callbackNonce!: boolean;
+
+    @ApiProperty({
         description: 'Address of the documentation',
         example: 'https://docs.datasets.example.org',
     })

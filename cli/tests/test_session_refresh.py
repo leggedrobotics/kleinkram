@@ -161,3 +161,64 @@ def test_refresh_does_not_adopt_an_expired_token_of_another_process(config_path:
     assert "/auth/refresh-token" in paths
     saved = _load_config(path=config_path).endpoint_credentials["local"]
     assert saved == Credentials(auth_token="fresh-access", refresh_token="ks1.r2")
+
+
+def _refresh_response(auth_token: str, refresh_token: str) -> httpx.Response:
+    return httpx.Response(
+        200,
+        headers=[
+            ("set-cookie", f"authtoken={auth_token}; Path=/"),
+            ("set-cookie", f"refreshtoken={refresh_token}; Path=/; HttpOnly"),
+        ],
+        json={"message": "Token refreshed"},
+    )
+
+
+def test_if_parallel_requests_get_a_401_the_token_is_refreshed_once(config_path: Path):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    workers = 8
+    refreshes: List[httpx.Request] = []
+    all_refused = threading.Barrier(workers, timeout=5)
+    lock = threading.Lock()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/auth/refresh-token":
+            with lock:
+                refreshes.append(request)
+            return _refresh_response("new-access", "ks1.r1")
+        if "authtoken=new-access" in request.headers.get("cookie", ""):
+            return httpx.Response(200, json={})
+        # every thread holds the old token before the first refresh starts
+        all_refused.wait()
+        return httpx.Response(401)
+
+    with AuthenticatedClient(config_path=config_path, transport=httpx.MockTransport(handler)) as client:
+        with ThreadPoolExecutor(workers) as pool:
+            codes = list(pool.map(lambda _: client.get("/users/me").status_code, range(workers)))
+
+    assert codes == [200] * workers
+    assert len(refreshes) == 1
+
+
+def test_should_send_the_refresh_token_only_with_the_refresh_request(config_path: Path):
+    seen: List[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/auth/refresh-token":
+            return _refresh_response("new-access", "ks1.r1")
+        if "authtoken=new-access" in request.headers.get("cookie", ""):
+            return httpx.Response(200, json={})
+        return httpx.Response(401)
+
+    with AuthenticatedClient(config_path=config_path, transport=httpx.MockTransport(handler)) as client:
+        assert client.get("/users/me").status_code == 200
+        assert client.get("/projects").status_code == 200
+        assert len(client.cookies) == 0
+
+    refresh = [r for r in seen if r.url.path == "/auth/refresh-token"]
+    others = [r for r in seen if r.url.path != "/auth/refresh-token"]
+    assert refresh[0].headers["cookie"] == "refreshtoken=ks1.r0"
+    assert all("refreshtoken" not in r.headers.get("cookie", "") for r in others)

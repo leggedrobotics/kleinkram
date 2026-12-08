@@ -16,6 +16,12 @@ import {
     IsUUID,
 } from 'class-validator';
 
+/**
+ * Older clients and saved scripts may still filter by this spelling
+ * (https://github.com/leggedrobotics/kleinkram/issues/2738).
+ */
+const LEGACY_CANCELED_ACTION_STATE = 'CANCELLED';
+
 export class SubmitActionMulti {
     @IsString({ each: true })
     @NormalizeUuid()
@@ -76,14 +82,22 @@ export class ActionQuery {
     @IsOptional()
     // `?states=DONE` arrives as a string, `?states=DONE&states=FAILED` and
     // `?states[]=DONE` as an array: accept both, and split `DONE,FAILED`
-    @Transform(({ value }: { value: unknown }) =>
-        typeof value === 'string'
-            ? value
-                  .split(',')
-                  .map((state) => state.trim())
-                  .filter((state) => state !== '')
-            : value,
-    )
+    @Transform(({ value }: { value: unknown }) => {
+        const states =
+            typeof value === 'string'
+                ? value
+                      .split(',')
+                      .map((state) => state.trim())
+                      .filter((state) => state !== '')
+                : value;
+        return Array.isArray(states)
+            ? states.map((state: unknown) =>
+                  state === LEGACY_CANCELED_ACTION_STATE
+                      ? ActionState.CANCELED
+                      : state,
+              )
+            : states;
+    })
     @IsArray()
     @IsEnum(ActionState, {
         each: true,

@@ -97,6 +97,7 @@
                     >
                 </q-btn>
                 <q-btn
+                    aria-label="Previous frame"
                     flat
                     dense
                     round
@@ -108,6 +109,7 @@
                     <q-tooltip>Previous frame (←)</q-tooltip>
                 </q-btn>
                 <q-btn
+                    aria-label="Next frame"
                     flat
                     dense
                     round
@@ -779,11 +781,11 @@ const magicBytes = computed(() => {
 }
 
 /*
- * Three equal outer columns keep the encoding centred while the timestamp and
+ * Three equal outer columns keep the encoding centered while the timestamp and
  * the frame size change width from frame to frame. `minmax(0, 1fr)` lets the
  * outer columns shrink below their text on narrow screens, so the long
  * timestamp wraps instead of widening its column and pushing the encoding
- * off-centre.
+ * off-center.
  */
 .metadata-footer {
     display: grid;

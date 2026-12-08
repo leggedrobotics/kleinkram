@@ -20,7 +20,7 @@
                 <div class="row items-center q-gutter-x-sm">
                     <q-toggle
                         v-model="showMap"
-                        label="Show Background Map"
+                        label="Show background map"
                         color="primary"
                         dense
                         left-label
@@ -29,6 +29,7 @@
                         Frame: {{ frameId }}
                     </q-badge>
                     <q-btn
+                        aria-label="Copy JSON"
                         icon="sym_o_content_copy"
                         flat
                         round
@@ -48,6 +49,7 @@
                 class="row items-center q-mb-md q-gutter-x-md"
             >
                 <q-btn
+                    :aria-label="isPlaying ? 'Pause' : 'Play'"
                     :icon="isPlaying ? 'sym_o_pause' : 'sym_o_play_arrow'"
                     flat
                     round
@@ -88,7 +90,7 @@
                     v-else-if="messages.length === 0"
                     class="absolute-full flex flex-center text-grey-5"
                 >
-                    No Path Data
+                    No path data
                 </div>
             </div>
         </div>
@@ -96,7 +98,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 const properties = defineProps<{
@@ -536,11 +539,7 @@ async function copyRaw(): Promise<void> {
     if (!currentMessage.value) return;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
     await quasarCopy(JSON.stringify(currentMessage.value.data, null, 2));
-    Notify.create({
-        message: 'Path data copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Path data copied');
 }
 </script>
 

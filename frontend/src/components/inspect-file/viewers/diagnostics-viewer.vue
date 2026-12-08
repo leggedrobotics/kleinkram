@@ -73,13 +73,13 @@
                 <q-tab
                     name="grid"
                     icon="sym_o_grid_view"
-                    label="System Matrix"
+                    label="System matrix"
                 />
                 <q-tab name="metrics" icon="sym_o_bar_chart" label="Metrics" />
                 <q-tab
                     name="alerts"
                     icon="sym_o_warning"
-                    label="Active Issues"
+                    label="Active issues"
                 />
             </q-tabs>
 
@@ -236,7 +236,7 @@
                         size="xl"
                         class="q-mb-md text-grey-4"
                     />
-                    <div class="text-subtitle1">No Nodes Found</div>
+                    <div class="text-subtitle1">No nodes found</div>
                     <div class="text-caption">
                         Adjust your search query or filter settings.
                     </div>
@@ -310,7 +310,7 @@
                         class="q-mb-md text-grey-4"
                     />
                     <div class="text-subtitle1">
-                        No Numeric Telemetry Detected
+                        No numeric telemetry detected
                     </div>
                     <div class="text-caption">
                         Frequency or percentage values are not reported in
@@ -368,7 +368,7 @@
                 >
                     <q-icon name="sym_o_check_circle" color="green" size="xl" />
                     <div class="text-subtitle1 text-green-9 text-weight-bold">
-                        All Systems Nominal
+                        All systems nominal
                     </div>
                     <div class="text-caption text-grey-7">
                         No errors or warnings match the current filters at this
@@ -388,7 +388,7 @@
                 message="Loaded {current} / {total} messages."
             />
             <q-btn
-                label="Load More"
+                label="Load more"
                 icon="sym_o_download"
                 size="sm"
                 flat
@@ -414,30 +414,12 @@
                 :behavior="$q.screen.width < 1680 ? 'mobile' : 'desktop'"
                 :width="$q.screen.xs ? $q.screen.width : 480"
             >
-                <div
-                    class="q-pa-lg flex row no-wrap justify-between items-start q-gutter-x-sm inspector-drawer__header"
+                <drawer-header
+                    :title="selectedNodeName"
+                    @close="closeInspector"
                 >
-                    <div class="column col" style="min-width: 0">
-                        <h3
-                            class="text-h5 q-ma-none text-weight-medium break-all"
-                        >
-                            {{ selectedNodeName }}
-                        </h3>
-                        <span class="text-subtitle2 text-grey-7 q-mt-xs">
-                            Diagnostic status
-                        </span>
-                    </div>
-                    <q-btn
-                        flat
-                        dense
-                        padding="6px"
-                        class="button-border"
-                        icon="sym_o_close"
-                        @click="closeInspector"
-                    >
-                        <q-tooltip>Close</q-tooltip>
-                    </q-btn>
-                </div>
+                    <template #caption>Diagnostic status</template>
+                </drawer-header>
 
                 <q-separator />
 
@@ -511,7 +493,7 @@
                     <div class="column">
                         <span
                             class="text-subtitle2 text-weight-bold text-grey-8 q-mb-sm"
-                            >Diagnostic Details</span
+                            >Diagnostic details</span
                         >
 
                         <!-- Frequency Progress Bar if available -->
@@ -528,7 +510,7 @@
                                         size="xs"
                                         class="q-mr-xs text-primary"
                                     />
-                                    Frequency Performance
+                                    Frequency performance
                                 </span>
                                 <span
                                     class="text-caption text-primary text-weight-bold"
@@ -621,7 +603,7 @@
                     >
                         <span
                             class="text-subtitle2 text-weight-bold text-grey-8 q-mb-sm"
-                            >Status Transition History</span
+                            >Status transition history</span
                         >
                         <q-timeline color="primary" dense class="q-px-sm">
                             <q-timeline-entry
@@ -661,6 +643,7 @@
 <script setup lang="ts">
 /* eslint-disable @typescript-eslint/naming-convention */
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import DrawerHeader from '../../common/drawer-header.vue';
 import SmoothLoading from '../../common/smooth-loading.vue';
 import PlaybackControls from './playback-controls.vue';
 
@@ -710,7 +693,7 @@ const emit = defineEmits(['load-required', 'load-more']);
 /**
  * A status that has not been refreshed for this long (in recording time,
  * relative to the message currently selected in the playback) is shown as
- * STALE, mirroring the behaviour of the ROS diagnostic aggregator.
+ * STALE, mirroring the behavior of the ROS diagnostic aggregator.
  */
 const STALE_THRESHOLD_NANOS = 5_000_000_000n;
 const MAX_HISTORY_PER_NODE = 50;
@@ -912,21 +895,21 @@ const overallHealth = computed(() => {
     const counts = levelCounts.value;
     if (properties.messages.length === 0) {
         return {
-            title: 'No Diagnostic Data',
+            title: 'No diagnostic data',
             color: 'grey',
             icon: 'sym_o_help_outline',
         };
     }
     if (counts[2] > 0) {
         return {
-            title: `System Critical (${String(counts[2])} Errors)`,
+            title: `System critical (${String(counts[2])} errors)`,
             color: 'red',
             icon: 'sym_o_error',
         };
     }
     if (counts[1] > 0) {
         return {
-            title: `System Warnings (${String(counts[1])} Warnings)`,
+            title: `System warnings (${String(counts[1])} warnings)`,
             color: 'orange',
             icon: 'sym_o_warning',
         };
@@ -935,20 +918,20 @@ const overallHealth = computed(() => {
         return {
             title:
                 counts[0] === 0
-                    ? 'System Stale / Unknown'
-                    : `System Partially Stale (${String(counts[3])} Stale)`,
+                    ? 'System stale / unknown'
+                    : `System partially stale (${String(counts[3])} stale)`,
             color: 'grey',
             icon: 'sym_o_help_outline',
         };
     }
     return {
-        title: 'All Systems Nominal',
+        title: 'All systems nominal',
         color: 'green',
         icon: 'sym_o_check_circle',
     };
 });
 
-// Active issues (WARN or ERROR), honouring the shared search / level filters
+// Active issues (WARN or ERROR), honoring the shared search / level filters
 const activeIssues = computed(() => {
     return aggregatedNodes.value
         .map((node) => ({
@@ -964,10 +947,10 @@ const activeIssues = computed(() => {
 
 // --- Categorization ---
 const categories = [
-    'Sensor Streams',
-    'Hardware Resource Health',
+    'Sensor streams',
+    'Hardware resource health',
     'Navigation',
-    'Other Diagnostics',
+    'Other diagnostics',
 ];
 
 const getCategory = (name: string): string => {
@@ -981,7 +964,7 @@ const getCategory = (name: string): string => {
         'sensor',
         'camera',
     ].some((prefix) => lower.includes(prefix));
-    if (isSensor) return 'Sensor Streams';
+    if (isSensor) return 'Sensor streams';
 
     const isHardware = [
         'cpu',
@@ -993,22 +976,22 @@ const getCategory = (name: string): string => {
         'monitor',
         'disk',
     ].some((prefix) => lower.includes(prefix));
-    if (isHardware) return 'Hardware Resource Health';
+    if (isHardware) return 'Hardware resource health';
 
     const isNav = ['goal', 'nav', 'path', 'pose', 'odom', 'twist'].some(
         (prefix) => lower.includes(prefix),
     );
     if (isNav) return 'Navigation';
 
-    return 'Other Diagnostics';
+    return 'Other diagnostics';
 };
 
 const groupedNodes = computed(() => {
     const groups: Record<string, AggregatedNode[]> = {
-        'Sensor Streams': [],
-        'Hardware Resource Health': [],
+        'Sensor streams': [],
+        'Hardware resource health': [],
         Navigation: [],
-        'Other Diagnostics': [],
+        'Other diagnostics': [],
     };
 
     for (const node of aggregatedNodes.value) {
@@ -1188,9 +1171,9 @@ const formatNanos = (nano?: bigint): string => {
     const ms = Number(nano / 1_000_000n);
     const date = new Date(ms);
     if (Number.isNaN(date.getTime())) {
-        return 'Invalid Time';
+        return 'Invalid time';
     }
-    return date.toISOString().split('T')[1]?.replace('Z', '') ?? 'Invalid Time';
+    return date.toISOString().split('T')[1]?.replace('Z', '') ?? 'Invalid time';
 };
 
 const getMetricIcon = (type: string): string => {
@@ -1526,23 +1509,6 @@ const resetFilters = () => {
 }
 .body--dark .metric-gauge-card:hover {
     box-shadow: 0 8px 16px rgba(255, 255, 255, 0.05);
-}
-
-/* 3. Node Inspector drawer, matching the other side drawers */
-.inspector-drawer__header {
-    min-height: 114px;
-}
-@media (max-width: 599px) {
-    .inspector-drawer__header {
-        min-height: 0;
-        padding: 16px;
-    }
-}
-.button-border {
-    border: 1px solid #e0e0e0;
-}
-.button-border:hover {
-    background: #f5f5f5;
 }
 
 .freq-bar-container {

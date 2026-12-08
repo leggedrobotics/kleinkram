@@ -2,7 +2,7 @@
     <div class="row">
         <div class="admin-action">
             <q-btn
-                label="Reset S3 Tagging"
+                label="Reset S3 tagging"
                 class="button-border bg-button-primary full-width admin-action__btn"
                 icon="sym_o_sell"
                 flat
@@ -16,7 +16,7 @@
         </div>
         <div class="admin-action">
             <q-btn
-                label="Recompute File Sizes"
+                label="Recompute file sizes"
                 class="button-border bg-button-primary full-width admin-action__btn"
                 icon="sym_o_expand"
                 flat
@@ -31,7 +31,7 @@
 
         <div class="admin-action">
             <q-btn
-                label="Recalculate Hashes"
+                label="Recalculate hashes"
                 class="button-border bg-button-primary full-width admin-action__btn"
                 icon="sym_o_fingerprint"
                 flat
@@ -46,7 +46,7 @@
 
         <div class="admin-action">
             <q-btn
-                label="Fix Missing Topics"
+                label="Fix missing topics"
                 class="button-border bg-button-primary full-width admin-action__btn"
                 icon="sym_o_topic"
                 flat
@@ -60,7 +60,7 @@
 
         <div class="admin-action">
             <q-btn
-                label="Backfill Recording Times"
+                label="Backfill recording times"
                 class="button-border bg-button-primary full-width admin-action__btn"
                 icon="sym_o_schedule"
                 flat
@@ -79,31 +79,19 @@ import type {
     BackfillRecordingTimesResponseDto,
     RecalculateHashesResponseDto,
 } from '@kleinkram/api-dto';
-import { useQuasar } from 'quasar';
 import axios from 'src/api/axios';
-
-const $q = useQuasar();
+import { notify } from 'src/services/notify';
 
 async function resetS3Tagging(): Promise<void> {
-    await axios.post('file/resetS3Tags');
+    await axios.post('files/resetS3Tags');
 
-    $q.notify({
-        message: 'Resetting S3 tagging started',
-        color: 'positive',
-        position: 'bottom',
-        timeout: 2000,
-    });
+    notify.success('Resetting S3 tagging started');
 }
 
 async function resetFileSizes(): Promise<void> {
-    await axios.post('file/recomputeFileSizes');
+    await axios.post('files/recomputeFileSizes');
 
-    $q.notify({
-        message: 'Recomputing file sizes started',
-        color: 'positive',
-        position: 'bottom',
-        timeout: 2000,
-    });
+    notify.success('Recomputing file sizes started');
 }
 
 async function recalculateHashes(): Promise<void> {
@@ -111,12 +99,9 @@ async function recalculateHashes(): Promise<void> {
         'files/maintenance/recalculate-hashes',
     );
 
-    $q.notify({
-        message: `Recalculating hashes started. ${String(data.fileCount)} files to process`,
-        color: 'positive',
-        position: 'bottom',
-        timeout: 2000,
-    });
+    notify.success(
+        `Recalculating hashes started. ${String(data.fileCount)} files to process`,
+    );
 }
 
 async function backfillRecordingTimes(): Promise<void> {
@@ -124,25 +109,17 @@ async function backfillRecordingTimes(): Promise<void> {
         'files/maintenance/backfill-recording-times',
     );
 
-    $q.notify({
-        message: `Recording time backfill started. ${String(data.fileCount)} files queued.`,
-        color: 'positive',
-        position: 'bottom',
-        timeout: 3000,
-    });
+    notify.success(
+        `Recording time backfill started. ${String(data.fileCount)} files queued.`,
+    );
 }
 
 async function reextractTopics(): Promise<void> {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     const { data } = await axios.post('files/reextractTopics');
 
-    $q.notify({
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/restrict-template-expressions
-        message: `Topic extraction started. ${data.count} files queued.`,
-        color: 'positive',
-        position: 'bottom',
-        timeout: 3000,
-    });
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/restrict-template-expressions
+    notify.success(`Topic extraction started. ${data.count} files queued.`);
 }
 </script>
 

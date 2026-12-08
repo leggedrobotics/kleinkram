@@ -18,7 +18,7 @@ const { label = 'Public' } = defineProps<{ label?: string }>();
 </script>
 
 <style scoped>
-/* neutral grey tag ($tag-background-gray / $tag-color-gray) */
+/* neutral gray tag ($tag-background-gray / $tag-color-gray) */
 .public-project-chip {
     vertical-align: middle;
     background: #e0e0e0;

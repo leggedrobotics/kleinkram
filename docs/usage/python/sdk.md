@@ -33,6 +33,12 @@ saved config, for the current process only (see [API keys for scripts and CI](./
 
 If you are not logged in, every call raises `kleinkram.errors.NotAuthenticated`.
 
+A project, mission, file, template, execution or trigger that does not exist, or that you cannot access, raises a
+subclass of `kleinkram.errors.NotFound`: `ProjectNotFound`, `MissionNotFound`, `FileNotFound`, `TemplateNotFound`,
+`ExecutionNotFound` or `TriggerNotFound`. Its message names what was looked up, e.g.
+`No mission 'run 1' in project 'robot'.` Listing files or missions below a project or mission that does not exist
+raises `ProjectNotFound` or `MissionNotFound` for that part.
+
 ### Reusing a Client
 
 Each call creates its own HTTP client unless you pass one. To make many calls, create one client and pass it as
@@ -81,6 +87,19 @@ files = kleinkram.list_files(
 # List the action triggers of a mission
 triggers = kleinkram.list_triggers(mission_uuid="...")
 ```
+
+Missions and files carry their recording time as timezone-aware UTC `datetime`s, `None` when unknown:
+
+| Attribute                          | Of            | Meaning                                                                                     |
+| ---------------------------------- | ------------- | ------------------------------------------------------------------------------------------- |
+| `recording_start`, `recording_end` | Mission, File | First and last message time; for a mission, over the current versions of its files.         |
+| `duration_seconds`                 | File          | Length of the recording; also known for a recording in simulation time, which has no start. |
+| `uploaded_at`                      | File          | When the current version was uploaded.                                                      |
+| `created_at`                       | Mission, File | When the mission was created, or the first version of the file was uploaded.                |
+| `date`                             | File          | Deprecated: `recording_start` if known, `uploaded_at` otherwise.                            |
+
+The value of a `DATE` metadata field is a date without a time, e.g. `mission.metadata["experiment_date"].value` is
+`"2023-02-12"`.
 
 ### Downloading Part of a Recording
 
@@ -196,6 +215,9 @@ kleinkram.download(
 )
 ```
 
+`download` fetches each file in parts over `concurrency` parallel connections (8 by default), shared by all files; see
+[Downloading Resources](./cli.md#downloading-resources).
+
 A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
 [new version](../files/files.md#file-versions) if its content changed:
 
@@ -265,14 +287,12 @@ kleinkram.update_mission(mission_id="...", metadata={"status": "completed"})
 
 # Rename a file
 kleinkram.update_file(file_id="...", new_name="run_2.bag")
-
-# Change a file's recording date
-from datetime import datetime, timezone
-kleinkram.update_file(file_id="...", date=datetime(2025, 6, 1, 8, 30, tzinfo=timezone.utc))
 ```
 
 `update_file` only changes the arguments you pass; everything else stays as it is. It does not re-process the file:
-the stored content and the extracted topics stay unchanged. To move files to another mission, use `move_files` (see
+the stored content and the extracted topics stay unchanged. Its `date` argument is deprecated and ignored by the
+server: a file's recording time comes from its content. For a date that the files do not carry, e.g. of a recording in
+simulation time, use a `DATE` metadata field of the mission (`metadata={"experiment_date": "2023-02-12"}`). To move files to another mission, use `move_files` (see
 below).
 
 ### Moving and Copying Files
@@ -335,7 +355,7 @@ path = kleinkram.download_artifact(execution_id, output_dir="./artifacts", extra
 kleinkram.delete_execution(execution_id)
 
 # run a single Python file, see "Run a Single Python File"
-execution_id = kleinkram.run_script("./analyse.py", project_name="testProject", mission_name="testMission")
+execution_id = kleinkram.run_script("./analyze.py", project_name="testProject", mission_name="testMission")
 ```
 
 `launch_execution` and `run_script` take the mission as `mission_id=`, or as `mission_name=` together with
@@ -345,7 +365,15 @@ Triggers take a configuration object that matches their type:
 
 ```python
 import kleinkram
-from kleinkram.models import FileConfig, FileTriggerEvent, TimeConfig, TriggerType, WebhookConfig
+from kleinkram.models import (
+    ActionCompletedConfig,
+    CompletionState,
+    FileConfig,
+    FileTriggerEvent,
+    TimeConfig,
+    TriggerType,
+    WebhookConfig,
+)
 
 trigger_id = kleinkram.create_trigger(
     "on-upload",
@@ -354,7 +382,8 @@ trigger_id = kleinkram.create_trigger(
     type_=TriggerType.FILE,
     config=FileConfig(patterns=("*.bag",), event=(FileTriggerEvent.UPLOAD,)),
 )
-# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig()
+# other types: TriggerType.TIME with TimeConfig(cron="0 0 * * *"), TriggerType.WEBHOOK with WebhookConfig(),
+# TriggerType.ACTION_COMPLETED with ActionCompletedConfig(upstream_template_uuid=..., states=(CompletionState.DONE,))
 
 # to change the configuration, pass both type_ and config
 kleinkram.update_trigger(

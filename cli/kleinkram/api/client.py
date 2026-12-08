@@ -5,6 +5,8 @@ import json
 import logging
 import time
 from collections import abc
+from http.cookiejar import CookieJar
+from http.cookiejar import CookiePolicy
 from pathlib import Path
 from threading import Lock
 from typing import Any
@@ -85,17 +87,50 @@ def _access_token_expired(token: str, leeway: float = 30.0) -> bool:
     return exp <= time.time() + leeway
 
 
+class _StoreNoCookies(CookiePolicy):
+    """\
+    keeps cookies the server sets out of the client's cookie jar
+
+    The client is shared by the threads of a transfer, so whatever lands in the
+    jar would go out with every request. Credentials are attached to each
+    request instead, the refresh token only to the refresh itself.
+    """
+
+    netscape = True
+    rfc2965 = False
+    hide_cookie2 = False
+
+    def set_ok(self, cookie: Any, request: Any) -> bool:
+        return False
+
+    def return_ok(self, cookie: Any, request: Any) -> bool:
+        return False
+
+    def domain_return_ok(self, domain: str, request: Any) -> bool:
+        return False
+
+    def path_return_ok(self, path: str, request: Any) -> bool:
+        return False
+
+
+# shared by every client in this process: all of them use the same saved login
+_REFRESH_LOCK = Lock()
+
+
 class AuthenticatedClient(httpx.Client):
     _config: Config
-    _config_lock: Lock
+    _api_key: Optional[str]
+    _access_token: Optional[str]
 
     def __init__(self, config_path: Path = CONFIG_PATH, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("timeout", 60.0)
         super().__init__(*args, **kwargs)
+        self.cookies = CookieJar(policy=_StoreNoCookies())
 
         self._config = get_config(path=config_path)
         self._config_path = config_path
-        self._config_lock = Lock()
+        self._api_key = None
+        self._access_token = None
 
         if not self._config.has_endpoint:
             raise NoEndpointConfigured()
@@ -104,60 +139,81 @@ class AuthenticatedClient(httpx.Client):
             raise NotAuthenticated
         elif (api_key := self._config.credentials.api_key) is not None:
             logger.info("using cli key...")
-            self.cookies.set(COOKIE_API_KEY, api_key)
+            self._api_key = api_key
         else:
             logger.info("using refresh token...")
             assert self._config.credentials.auth_token is not None, "unreachable"
-            self.cookies.set(COOKIE_AUTH_TOKEN, self._config.credentials.auth_token)
+            self._access_token = self._config.credentials.auth_token
 
-    def _refresh_token(self) -> None:
+    def _auth_cookie(self) -> Tuple[Optional[str], str]:
+        """the access token (`None` for an api key) and the cookie header that sends it"""
+        if self._api_key is not None:
+            return None, f"{COOKIE_API_KEY}={self._api_key}"
+        token = self._access_token
+        return token, f"{COOKIE_AUTH_TOKEN}={token}"
+
+    def _refresh_token(self, failed_access_token: Optional[str]) -> None:
+        """\
+        replace `failed_access_token`, which the server refused
+
+        Threads that get a 401 at the same time wait for one refresh and then
+        use its result: the server rotates the refresh token, so it is
+        presented only once.
+        """
         if self._config.credentials is None:
             raise NotAuthenticated
 
-        if self._config.credentials.api_key is not None:
+        if self._api_key is not None:
             raise RuntimeError("cannot refresh token when using cli key auth")
 
         name = self._config.selected_endpoint
         assert name is not None, "unreachable"
-        failed_access_token = self._config.credentials.auth_token
-        in_memory = self._config.credentials
 
-        def refresh(on_disk: Optional[Credentials]) -> Credentials:
-            current = on_disk or in_memory
-            # another thread or `klein` process refreshed in the meantime:
-            # use its tokens instead of presenting an already rotated one
-            if (
-                current.auth_token is not None
-                and current.auth_token != failed_access_token
-                and not _access_token_expired(current.auth_token)
-            ):
-                logger.info("using tokens refreshed by another process...")
-                return current
-            if current.refresh_token is None:
-                raise NotAuthenticated
+        with _REFRESH_LOCK:
+            if self._access_token != failed_access_token:
+                logger.info("using tokens another thread refreshed...")
+                return
 
-            logger.info("refreshing token...")
-            self.cookies.clear()
-            self.cookies.set(COOKIE_REFRESH_TOKEN, current.refresh_token)
-            response = self.post("/auth/refresh-token")
-            response.raise_for_status()
-            # the server rotates the refresh token: the old one stops working
-            # shortly, so the new one must be saved
-            return Credentials(
-                auth_token=response.cookies[COOKIE_AUTH_TOKEN],
-                refresh_token=response.cookies.get(COOKIE_REFRESH_TOKEN) or current.refresh_token,
-            )
+            in_memory = self._config.credentials
 
-        with self._config_lock:
+            def refresh(on_disk: Optional[Credentials]) -> Credentials:
+                current = on_disk or in_memory
+                # another client or `klein` process refreshed in the meantime:
+                # use its tokens instead of presenting an already rotated one
+                if (
+                    current.auth_token is not None
+                    and current.auth_token != failed_access_token
+                    and not _access_token_expired(current.auth_token)
+                ):
+                    logger.info("using tokens refreshed by another process...")
+                    return current
+                if current.refresh_token is None:
+                    raise NotAuthenticated
+
+                logger.info("refreshing token...")
+                response = self._send_request_with_kleinkram_headers(
+                    "POST",
+                    f"{self._config.endpoint.api}/auth/refresh-token",
+                    headers={"Cookie": f"{COOKIE_REFRESH_TOKEN}={current.refresh_token}"},
+                )
+                if response.status_code == 401:
+                    raise NotAuthenticated
+                response.raise_for_status()
+                # the server rotates the refresh token: the old one stops working
+                # shortly, so the new one must be saved
+                return Credentials(
+                    auth_token=response.cookies[COOKIE_AUTH_TOKEN],
+                    refresh_token=response.cookies.get(COOKIE_REFRESH_TOKEN) or current.refresh_token,
+                )
+
             new = update_saved_credentials(name, refresh, self._config_path)
 
-        assert new is not None and new.auth_token is not None, "unreachable"
-        self.cookies.clear()
-        self.cookies.set(COOKIE_AUTH_TOKEN, new.auth_token)
+            assert new is not None and new.auth_token is not None, "unreachable"
+            self._access_token = new.auth_token
 
     def _send_request_with_kleinkram_headers(self, *args: Any, **kwargs: Any) -> httpx.Response:
         # add the cli version to the headers
-        headers = kwargs.get("headers") or {}
+        headers = dict(kwargs.get("headers") or {})
         headers.setdefault(CLI_VERSION_HEADER, __version__)
         kwargs["headers"] = headers
 
@@ -168,6 +224,14 @@ class AuthenticatedClient(httpx.Client):
         if response.status_code == 426:
             raise UpdateCLIVersion()
         return response
+
+    def _send_authenticated(self, *args: Any, **kwargs: Any) -> Tuple[httpx.Response, Optional[str]]:
+        """send with the current credentials; returns the response and the access token it carried"""
+        token, cookie = self._auth_cookie()
+        headers = dict(kwargs.get("headers") or {})
+        headers["Cookie"] = cookie
+        kwargs["headers"] = headers
+        return self._send_request_with_kleinkram_headers(*args, **kwargs), token
 
     def request(
         self,
@@ -187,7 +251,7 @@ class AuthenticatedClient(httpx.Client):
         logger.info(f"requesting {method} {full_url}")
 
         httpx_params = _convert_query_params_to_httpx_format(params or {})
-        response = self._send_request_with_kleinkram_headers(method, full_url, params=httpx_params, *args, **kwargs)
+        response, sent_token = self._send_authenticated(method, full_url, params=httpx_params, *args, **kwargs)
 
         logger.info(f"got response {response}")
 
@@ -200,12 +264,12 @@ class AuthenticatedClient(httpx.Client):
         if response.status_code == 401:
             logger.info("got 401, trying to refresh token...")
             try:
-                self._refresh_token()
+                self._refresh_token(sent_token)
             except Exception:
                 raise NotAuthenticated
 
             logger.info(f"retrying request {method} {full_url}")
-            response = self._send_request_with_kleinkram_headers(method, full_url, params=httpx_params, *args, **kwargs)
+            response, _ = self._send_authenticated(method, full_url, params=httpx_params, *args, **kwargs)
             logger.info(f"got response {response}")
             return response
         else:

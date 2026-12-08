@@ -29,13 +29,13 @@
 <script setup lang="ts">
 import type { SystemSettingsDto } from '@kleinkram/api-dto/types/system-settings.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify } from 'quasar';
 import {
     SYSTEM_SETTINGS_QUERY_KEY,
     useSystemSettings,
 } from 'src/composables/use-foxglove-preview';
 import { getErrorMessage } from 'src/services/error-handling';
 import { updateSystemSettings } from 'src/services/mutations/system';
+import { notify } from 'src/services/notify';
 
 const queryClient = useQueryClient();
 const { data: settings } = useSystemSettings();
@@ -46,11 +46,7 @@ const { mutate, isPending } = useMutation({
         queryClient.setQueryData(SYSTEM_SETTINGS_QUERY_KEY, updated);
     },
     onError: (error: unknown) => {
-        Notify.create({
-            message: `Could not save the setting: ${getErrorMessage(error)}`,
-            color: 'negative',
-            position: 'bottom',
-        });
+        notify.error(`Could not save the setting: ${getErrorMessage(error)}`);
     },
 });
 

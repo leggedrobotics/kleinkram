@@ -147,10 +147,11 @@ import type { SessionDto } from '@kleinkram/api-dto/types/user/session.dto';
 import { SessionKind } from '@kleinkram/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { QTableColumn } from 'quasar';
-import { Dialog, Notify } from 'quasar';
+import { Dialog } from 'quasar';
 import SignOutOtherSessionsDialog from 'src/dialogs/sign-out-other-sessions-dialog.vue';
 import { logout } from 'src/services/auth';
 import { formatDate } from 'src/services/date-formating';
+import { notify } from 'src/services/notify';
 import {
     getMySessions,
     revokeMyOtherSessions,
@@ -214,14 +215,11 @@ const columns: QTableColumn<SessionDto>[] = [
 ];
 
 const notifyError = (error: unknown): void => {
-    Notify.create({
-        message:
-            error instanceof Error
-                ? `Could not sign out: ${error.message}`
-                : 'Could not sign out',
-        color: 'negative',
-        position: 'bottom',
-    });
+    notify.error(
+        error instanceof Error
+            ? `Could not sign out: ${error.message}`
+            : 'Could not sign out',
+    );
 };
 
 const revoking = ref<string | undefined>(undefined);
@@ -235,11 +233,7 @@ const signOut = async (session: SessionDto): Promise<void> => {
             return;
         }
         await revokeMySession(session.uuid);
-        Notify.create({
-            message: `Signed out ${deviceName(session)}`,
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success(`Signed out ${deviceName(session)}`);
     } catch (error) {
         notifyError(error);
     } finally {
@@ -252,11 +246,7 @@ const signOut = async (session: SessionDto): Promise<void> => {
 const { mutateAsync: revokeOthers, isPending: isRevokingOthers } = useMutation({
     mutationFn: revokeMyOtherSessions,
     onSuccess: () => {
-        Notify.create({
-            message: 'Signed out all other sessions',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Signed out all other sessions');
     },
     onSettled: () =>
         queryClient.invalidateQueries({ queryKey: ['my-sessions'] }),

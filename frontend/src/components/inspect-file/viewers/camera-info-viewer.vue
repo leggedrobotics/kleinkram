@@ -19,7 +19,7 @@
                             {{ formatTime(msg.logTime) }}
                         </q-badge>
                         <div class="text-subtitle2 q-ml-sm text-primary">
-                            {{ msg.data.header?.frame_id || 'No Frame ID' }}
+                            {{ msg.data.header?.frame_id || 'No frame ID' }}
                         </div>
                     </div>
                     <q-btn
@@ -44,7 +44,7 @@
                     </div>
                     <div class="col-auto">
                         <div class="text-caption text-grey-7">
-                            Distortion Model
+                            Distortion model
                         </div>
                         <div class="text-body2 font-mono">
                             {{ msg.data.distortion_model }}
@@ -63,7 +63,7 @@
                 <div class="row q-col-gutter-md">
                     <div class="col-12">
                         <div class="text-caption text-weight-bold q-mb-xs">
-                            Distortion Coefficients (D)
+                            Distortion coefficients (D)
                         </div>
                         <div
                             class="bg-grey-1 q-pa-sm rounded-borders font-mono text-caption break-word"
@@ -74,7 +74,7 @@
 
                     <div class="col-12 col-md-4">
                         <div class="text-caption text-weight-bold q-mb-xs">
-                            Intrinsic Matrix (K)
+                            Intrinsic matrix (K)
                         </div>
                         <div
                             class="matrix-grid-3x3 bg-grey-1 q-pa-sm rounded-borders"
@@ -91,7 +91,7 @@
 
                     <div class="col-12 col-md-4">
                         <div class="text-caption text-weight-bold q-mb-xs">
-                            Rectification Matrix (R)
+                            Rectification matrix (R)
                         </div>
                         <div
                             class="matrix-grid-3x3 bg-grey-1 q-pa-sm rounded-borders"
@@ -108,7 +108,7 @@
 
                     <div class="col-12 col-md-4">
                         <div class="text-caption text-weight-bold q-mb-xs">
-                            Projection Matrix (P)
+                            Projection matrix (P)
                         </div>
                         <div
                             class="matrix-grid-3x4 bg-grey-1 q-pa-sm rounded-borders"
@@ -160,7 +160,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { onMounted } from 'vue';
 
 const properties = defineProps<{
@@ -186,11 +187,11 @@ const formatTime = (nano: bigint): string => {
     const date = new Date(ms);
 
     if (Number.isNaN(date.getTime())) {
-        return 'Invalid Time';
+        return 'Invalid time';
     }
 
     const timePart = date.toISOString().split('T')[1];
-    return timePart?.replace('Z', '') ?? 'Invalid Time';
+    return timePart?.replace('Z', '') ?? 'Invalid time';
 };
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -230,11 +231,7 @@ const formatD = (data: any): string => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function copyRaw(data: any): Promise<void> {
     await quasarCopy(JSON.stringify(data, null, 2));
-    Notify.create({
-        message: 'Payload copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Payload copied');
 }
 
 const loadMore = (): void => {

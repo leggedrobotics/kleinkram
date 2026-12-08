@@ -10,8 +10,11 @@
             :retry="refetch"
         />
         <title-section v-else :title="project?.name">
-            <template v-if="project?.isPublic" #titleAppend>
-                <public-project-chip />
+            <template #titleAppend>
+                <div class="row no-wrap items-center" style="gap: 8px">
+                    <public-project-chip v-if="project?.isPublic" />
+                    <my-access-chip :project-uuid="projectUuid" />
+                </div>
             </template>
 
             <template
@@ -72,13 +75,13 @@
                             color="primary"
                             icon="sym_o_sell"
                             :label="
-                                $q.screen.xs ? undefined : 'Metadata Fields'
+                                $q.screen.xs ? undefined : 'Metadata fields'
                             "
-                            aria-label="Metadata Fields"
+                            aria-label="Metadata fields"
                             :disable="!projectUuid"
                         >
                             <q-tooltip v-if="$q.screen.xs">
-                                Metadata Fields
+                                Metadata fields
                             </q-tooltip>
                         </q-btn>
                     </ConfigureMetadataTypesDialogOpener>
@@ -89,83 +92,47 @@
                         flat
                         style="height: 100%; min-height: 40px; min-width: 40px"
                         color="primary"
-                        aria-label="More Actions"
+                        aria-label="More actions"
                     >
-                        <q-tooltip> More Actions</q-tooltip>
+                        <q-tooltip> More actions</q-tooltip>
 
-                        <q-menu
-                            v-if="projectUuid !== undefined"
-                            auto-close
-                            style="width: 280px"
-                        >
-                            <q-list>
+                        <action-menu v-if="projectUuid !== undefined">
+                            <menu-item
+                                icon="sym_o_fingerprint"
+                                label="Copy UUID"
+                                @click="copyProjectUuidToClipboard"
+                            />
+                            <template v-if="!isReadOnlyPublicView">
+                                <q-separator />
                                 <change-project-rights-dialog-opener
-                                    v-if="!isReadOnlyPublicView"
                                     :project-uuid="projectUuid"
                                     project-access-uuid=""
                                 >
-                                    <q-item v-close-popup clickable>
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_lock" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            <q-item-section>
-                                                Manage Access
-                                            </q-item-section>
-                                        </q-item-section>
-                                    </q-item>
+                                    <menu-item
+                                        icon="sym_o_lock"
+                                        label="Manage access"
+                                    />
                                 </change-project-rights-dialog-opener>
-
                                 <edit-project-dialog-opener
-                                    v-if="!isReadOnlyPublicView"
                                     :project-uuid="projectUuid"
                                 >
-                                    <q-item v-close-popup clickable>
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_edit" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            <q-item-section>
-                                                Edit Project
-                                            </q-item-section>
-                                        </q-item-section>
-                                    </q-item>
+                                    <menu-item icon="sym_o_edit" label="Edit" />
                                 </edit-project-dialog-opener>
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    @click="copyProjectUuidToClipboard"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_fingerprint" />
-                                    </q-item-section>
-                                    <q-item-section> Copy UUID</q-item-section>
-                                </q-item>
+                                <q-separator />
                                 <DeleteProjectDialogOpener
-                                    v-if="!isReadOnlyPublicView"
-                                    :project-uuid="projectUuid ?? ''"
+                                    :project-uuid="projectUuid"
                                     :has-missions="
                                         (project?.missionCount ?? 0) > 0
                                     "
                                 >
-                                    <q-item
-                                        v-ripple
-                                        v-close-popup
-                                        clickable
-                                        style="color: red"
-                                    >
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_delete" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            <q-item-section>
-                                                Delete Project
-                                            </q-item-section>
-                                        </q-item-section>
-                                    </q-item>
+                                    <menu-item
+                                        icon="sym_o_delete"
+                                        label="Delete"
+                                        negative
+                                    />
                                 </DeleteProjectDialogOpener>
-                            </q-list>
-                        </q-menu>
+                            </template>
+                        </action-menu>
                     </q-btn>
                 </button-group>
             </template>
@@ -180,7 +147,7 @@
                 >
                     <q-tab
                         name="info"
-                        label="Project Info"
+                        label="Project info"
                         :disable="!isInfoAvailable"
                         :style="isInfoAvailable ? 'color: #222' : undefined"
                     >
@@ -252,11 +219,14 @@ import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-op
 import ConfigureMetadataTypesDialogOpener from 'components/button-wrapper/dialog-opener-configure-metadata-types.vue';
 import EditProjectDialogOpener from 'components/button-wrapper/edit-project-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
+import ActionMenu from 'components/common/action-menu.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import PageErrorState from 'components/common/page-error-state.vue';
 import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import ProjectInfo from 'components/explorer-page/project-info.vue';
 import ProjectMissions from 'components/explorer-page/project-missions.vue';
+import MyAccessChip from 'components/my-access/my-access-chip.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useProjectReadme } from 'src/composables/use-project-readme';
@@ -307,7 +277,7 @@ const isInfoAvailable = computed(
     () => !!readme.value || hasReadmeError.value || canEditReadme.value,
 );
 /**
- * An open editor keeps Project Info on screen, even if the README is deleted
+ * An open editor keeps Project info on screen, even if the README is deleted
  * meanwhile: a refresh must never take away unsaved text.
  */
 const isEditingReadme = ref(false);

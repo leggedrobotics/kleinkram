@@ -9,7 +9,12 @@ import type { ExistingFilenamesResponseDto } from '@kleinkram/api-dto/types/file
 import type { StorageInsightsDto } from '@kleinkram/api-dto/types/storage-insights.dto';
 import type { StorageOverviewDto } from '@kleinkram/api-dto/types/storage-overview.dto';
 import type { StorageUploadersDto } from '@kleinkram/api-dto/types/storage-uploaders.dto';
-import { FileState, FileType, HealthStatus } from '@kleinkram/shared';
+import {
+    DateField,
+    FileState,
+    FileType,
+    HealthStatus,
+} from '@kleinkram/shared';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
 
@@ -19,6 +24,8 @@ export interface FilteredFilesConfig {
     missionUUID?: string | undefined;
     startDate?: Date | undefined;
     endDate?: Date | undefined;
+    /** The time `startDate` and `endDate` apply to, recorded by default */
+    dateField?: DateField | undefined;
     topics?: string[] | undefined;
     messageDatatypes?: string[] | undefined;
     categories?: string[] | undefined;
@@ -44,6 +51,7 @@ export const fetchFilteredFiles = async (
         missionUUID,
         startDate,
         endDate,
+        dateField,
         topics,
         messageDatatypes,
         categories,
@@ -65,6 +73,9 @@ export const fetchFilteredFiles = async (
         if (missionUUID) parameters.missionUUID = missionUUID;
         if (startDate) parameters.startDate = startDate.toISOString();
         if (endDate) parameters.endDate = endDate.toISOString();
+        if (dateField && (startDate ?? endDate)) {
+            parameters.dateField = dateField;
+        }
         if (topics && topics.length > 0) parameters.topics = topics.join(',');
         if (messageDatatypes && messageDatatypes.length > 0)
             parameters.messageDatatypes = messageDatatypes.join(',');
@@ -122,10 +133,12 @@ export const downloadFile = async (
     // eslint-disable-next-line @typescript-eslint/naming-convention
     preview_only = false,
     versionUuid?: string,
+    { signal }: { signal?: AbortSignal } = {},
 ): Promise<string> => {
     const response = await axios.get<DownloadResponseDto>(
         `/files/${uuid}/download`,
         {
+            ...(signal ? { signal } : {}),
             params: {
                 expires,
                 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -154,6 +167,7 @@ export const filesOfMission = async (
     matchAllTopics = true,
     includeStates?: FileState[],
     excludeStates?: FileState[],
+    dateField?: DateField,
 ): Promise<FilesDto> => {
     return fetchFilteredFiles({
         filename: filename ?? '',
@@ -168,6 +182,7 @@ export const filesOfMission = async (
         health,
         startDate,
         endDate,
+        dateField,
         topics,
         messageDatatypes,
         includeStates,
@@ -219,18 +234,11 @@ export const getIsUploading = async (): Promise<boolean> => {
 
 export const existsFile = async (
     uuid: string,
-): Promise<FileExistsResponseDto | false> => {
-    try {
-        const response = await axios.get<FileExistsResponseDto>(
-            '/files/exists',
-            {
-                params: { uuid },
-            },
-        );
-        return response.data;
-    } catch {
-        return false;
-    }
+): Promise<FileExistsResponseDto> => {
+    const response = await axios.get<FileExistsResponseDto>('/files/exists', {
+        params: { uuid },
+    });
+    return response.data;
 };
 
 export const getFileEvents = async (

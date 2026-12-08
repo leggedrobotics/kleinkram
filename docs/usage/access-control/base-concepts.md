@@ -48,7 +48,11 @@ Group names are unique: a new group can't take the name of another group, includ
 
 Deleting an access group also removes the access it gives to projects. Its members keep the access they
 have through other groups. The delete dialog lists the affected projects and members and asks you to type the group
-name to confirm.
+name to confirm. A group that is the only one with <Delete/> on a project can't be deleted: give another group
+<Delete/> first.
+
+The audit log of a deleted group is kept in the database, together with an entry that records who deleted it and
+which access it had. It is no longer shown in the web interface.
 
 ## Affiliation Groups
 
@@ -108,16 +112,16 @@ created. The primary group is used to assign access rights to a single user.
 
 ## Public Projects
 
-A project can be made public under **Manage Access → General access** by switching from _Restricted_ to
+A project can be made public under **Manage access → General access** by switching from _Restricted_ to
 _All Kleinkram users_. Every user who can log in, including users who sign up later, then gets <Read/> on the
 project and can find, view and download it without being added to a group. Public projects are marked with a
-_Public_ badge and can be listed with the _Public Projects_ filter of the project list.
+_Public_ badge and can be listed with the _Public projects_ filter of the project list.
 
 Public access is always limited to <Read/>. To let someone upload or change data, add them (or one of their groups)
 to the project as usual. Making a project public, or restricted again, requires <Delete/> on the project. Users with
 <Write/> can still manage the other access rights of a public project.
 
-Internally, public access is granted through a system access group (_All Kleinkram Users_) that every user belongs
+Internally, public access is granted through a system access group (_All Kleinkram users_) that every user belongs
 to implicitly. It is hidden from the group search and its members cannot be changed.
 
 ## User and Admin

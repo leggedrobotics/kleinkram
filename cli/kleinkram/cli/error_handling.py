@@ -14,10 +14,16 @@ from click import ClickException
 from rich.console import Console
 from rich.panel import Panel
 
+from kleinkram.api.client import AuthenticatedClient
+from kleinkram.cli._not_found import complete_not_found
+from kleinkram.cli._not_found import render_not_found
+from kleinkram.cli._not_found import render_not_found_line
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
 from kleinkram.errors import InsufficientStorageError
+from kleinkram.errors import NotFound
 from kleinkram.errors import NotInsideAction
+from kleinkram.redact import redact_urls
 from kleinkram.utils import format_traceback
 from kleinkram.utils import upper_camel_case_to_words
 
@@ -52,7 +58,13 @@ class ErrorHandledTyper(typer.Typer):
                 raise
             for tp, handler in reversed(self._error_handlers.items()):
                 if isinstance(e, tp):
-                    exit_code = handler(e)
+                    try:
+                        exit_code = handler(e)
+                    except Exception as raised:
+                        # `--debug` hands the exception back for its traceback,
+                        # which gets the same redaction as every other message
+                        print(redact_urls(format_traceback(raised)), file=sys.stderr, end="")
+                        raise SystemExit(1) from None
                     raise SystemExit(exit_code)
             raise
 
@@ -66,7 +78,8 @@ def display_error(
 ) -> None:
     split_exc_name = upper_camel_case_to_words(type(exc).__name__)
     exc_name = title or " ".join(split_exc_name)
-    body = message or str(exc)
+    # every error message passes here, whichever request it came from
+    body = redact_urls(message or str(exc))
 
     if verbose:
         panel = Panel(
@@ -82,7 +95,7 @@ def display_error(
         else:
             text = f"{type(exc).__name__}"
             if str(exc):
-                text += f": {exc}"
+                text += f": {body}"
             print(text, file=sys.stderr)
 
 
@@ -300,6 +313,23 @@ def handle_not_inside_action(exc: NotInsideAction) -> int:
     return 1
 
 
+def handle_not_found(exc: NotFound) -> int:
+    shared_state = get_shared_state()
+    completed = complete_not_found(exc, AuthenticatedClient)
+
+    display_error(
+        exc=completed,
+        verbose=shared_state.verbose,
+        title=f"{completed.kind.title()} Not Found",
+        message=render_not_found(completed) if shared_state.verbose else render_not_found_line(completed),
+    )
+    logger.error(format_traceback(exc))
+
+    if shared_state.debug:
+        raise exc
+    return 1
+
+
 def register_error_handlers(app: ErrorHandledTyper) -> None:
     """Register all CLI error handlers. Note: since ErrorHandledTyper dispatches
     handlers in reverse order of registration, the most generic Exception handler
@@ -307,6 +337,7 @@ def register_error_handlers(app: ErrorHandledTyper) -> None:
     """
     app.error_handler(Exception)(handle_generic_exception)
     app.error_handler(InsufficientStorageError)(handle_insufficient_storage_error)
+    app.error_handler(NotFound)(handle_not_found)
     app.error_handler(NotInsideAction)(handle_not_inside_action)
     app.error_handler(httpx.RequestError)(handle_request_error)
     app.error_handler(httpx.HTTPStatusError)(handle_http_status_error)

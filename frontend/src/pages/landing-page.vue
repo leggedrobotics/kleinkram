@@ -1,7 +1,7 @@
 <template>
     <div class="fixed-center text-center q-px-md landing-status">
         <q-spinner color="primary" size="3em" />
-        <div class="q-mt-md text-h6">Login Successful</div>
+        <div class="q-mt-md text-h6">Login successful</div>
         <div class="text-subtitle2 text-grey">Redirecting...</div>
     </div>
 </template>

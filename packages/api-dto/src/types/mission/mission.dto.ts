@@ -4,12 +4,13 @@ import { Paginated } from '@api-dto/pagination';
 import { ProjectDto } from '@api-dto/project/base-project.dto';
 import { UserDto } from '@api-dto/user/user.dto';
 import { IsSkip, IsTake } from '@kleinkram/validation';
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose, Transform, Type, plainToInstance } from 'class-transformer';
 import {
     IsDate,
     IsInt,
     IsNumber,
+    IsOptional,
     IsString,
     IsUUID,
     ValidateNested,
@@ -48,6 +49,30 @@ export class MissionDto extends MinimumMissionDto {
     @IsDate()
     @Expose()
     updatedAt!: Date;
+
+    @ApiPropertyOptional({
+        nullable: true,
+        description:
+            'First message timestamp over the current versions of the ' +
+            'mission files, null when none of them has one',
+    })
+    @IsDate()
+    @IsOptional()
+    @Expose()
+    @Transform(({ value, obj }) => obj.recordingStartDate ?? value ?? null)
+    recordingStartDate!: Date | null;
+
+    @ApiPropertyOptional({
+        nullable: true,
+        description:
+            'Last message timestamp over the current versions of the ' +
+            'mission files, null when none of them has one',
+    })
+    @IsDate()
+    @IsOptional()
+    @Expose()
+    @Transform(({ value, obj }) => obj.recordingEndDate ?? value ?? null)
+    recordingEndDate!: Date | null;
 
     @ApiProperty({
         description: 'Metadata of the mission',
@@ -90,13 +115,19 @@ export class MissionWithCreatorDto extends MissionDto {
 
 @Expose()
 export class FlatMissionDto extends MissionWithCreatorDto {
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Number of files in the mission, listed by GET /files?missionUUID=',
+    })
     @IsNumber()
     @Expose()
     @Transform(({ value, obj }) => obj.fileCount ?? value ?? 0)
     filesCount!: number;
 
-    @ApiProperty()
+    @ApiProperty({
+        description:
+            'Total size in bytes of the current versions of the files in the mission',
+    })
     @IsInt()
     @Expose()
     @Transform(({ value, obj }) => obj.size ?? value ?? 0)

@@ -44,6 +44,11 @@ import {
     fileCopyJobId,
     fileCopyJobOptions,
 } from '@kleinkram/backend-common/services/file-copy';
+import {
+    lockMissionsOfFiles,
+    recomputeMissionRecordingRange,
+    recomputeRecordingRangeOfFiles,
+} from '@kleinkram/backend-common/services/mission-recording-range';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
 import {
@@ -70,12 +75,15 @@ import {
     HttpStatus,
     Inject,
     Injectable,
+    Logger,
     NotFoundException,
     OnModuleInit,
     UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import Queue from 'bull';
+import { Counter } from 'prom-client';
 import {
     DataSource,
     EntityManager,
@@ -148,6 +156,8 @@ export class FileLifecycleService implements OnModuleInit {
         @InjectRepository(ActionTemplateEntity)
         private actionTemplateRepository: Repository<ActionTemplateEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
+        @InjectMetric('backend_storage_check_skipped_total')
+        private readonly storageCheckSkipped: Counter,
     ) {}
 
     onModuleInit(): void {
@@ -202,7 +212,6 @@ export class FileLifecycleService implements OnModuleInit {
         }
 
         databaseFile.filename = file.filename;
-        databaseFile.date = file.date;
 
         // Handle Mission Move via Update
         let oldMissionUuid: string | undefined;
@@ -258,6 +267,9 @@ export class FileLifecycleService implements OnModuleInit {
         const { mission, categories } = databaseFile;
         await this.dataSource
             .transaction(async (manager) => {
+                const currentMissions = await lockMissionsOfFiles(manager, [
+                    uuid,
+                ]);
                 // Only what was edited. Saving the whole file would also write
                 // back what it was loaded with.
                 await manager.update(
@@ -268,11 +280,13 @@ export class FileLifecycleService implements OnModuleInit {
                         mission: { uuid: mission.uuid },
                     },
                 );
-                await manager.update(
-                    FileVersionEntity,
-                    { uuid: databaseFile.storageUuid },
-                    { date: file.date },
-                );
+                if (oldMissionUuid !== undefined) {
+                    await recomputeMissionRecordingRange(manager, [
+                        ...currentMissions,
+                        oldMissionUuid,
+                        mission.uuid,
+                    ]);
+                }
                 if (categories) {
                     const relation = manager
                         .createQueryBuilder()
@@ -525,6 +539,10 @@ export class FileLifecycleService implements OnModuleInit {
 
         try {
             await this.dataSource.transaction(async (manager) => {
+                const currentMissions = await lockMissionsOfFiles(
+                    manager,
+                    files.map((file) => file.uuid),
+                );
                 for (const file of files) {
                     file.mission = targetMission;
                     file.filename = targetNames.get(file.uuid) ?? file.filename;
@@ -537,6 +555,13 @@ export class FileLifecycleService implements OnModuleInit {
                         { filename, mission: { uuid: targetMission.uuid } },
                     );
                 }
+                await recomputeMissionRecordingRange(manager, [
+                    targetMission.uuid,
+                    ...currentMissions,
+                    ...[...previous.values()].map(
+                        (before) => before.missionUuid,
+                    ),
+                ]);
             });
         } catch (error: unknown) {
             throw this.toConflictOnDuplicateName(error, targetMission);
@@ -664,6 +689,8 @@ export class FileLifecycleService implements OnModuleInit {
                         date: source.date,
                         recordingStartDate: source.recordingStartDate ?? null,
                         recordingEndDate: source.recordingEndDate ?? null,
+                        recordingDurationSeconds:
+                            source.recordingDurationSeconds ?? null,
                         recordingTimesCheckedAt:
                             source.recordingTimesCheckedAt ?? null,
                         topicStatsVersion: source.topicStatsVersion,
@@ -692,6 +719,9 @@ export class FileLifecycleService implements OnModuleInit {
                     }
                     created.push(saved);
                 }
+                await recomputeMissionRecordingRange(manager, [
+                    targetMission.uuid,
+                ]);
                 return created;
             });
         } catch (error: unknown) {
@@ -836,6 +866,10 @@ export class FileLifecycleService implements OnModuleInit {
                 await schedulePurgeOfFiles(transactionalEntityManager, [
                     fileToDelete.uuid,
                 ]);
+                await recomputeRecordingRangeOfFiles(
+                    transactionalEntityManager,
+                    [fileToDelete.uuid],
+                );
             },
         );
 
@@ -1015,6 +1049,26 @@ export class FileLifecycleService implements OnModuleInit {
         );
     }
 
+    /**
+     * Free space of the data storage, or undefined when SeaweedFS cannot tell.
+     * The upload check is advisory: SeaweedFS refuses writes itself once its
+     * disk is full, so without its figures the upload goes ahead.
+     */
+    private async freeStorageBytes(): Promise<number | undefined> {
+        try {
+            const metrics = await this.dataStorage.getSystemMetrics?.();
+            if (!metrics) return undefined;
+            return metrics.totalBytes - metrics.usedBytes;
+        } catch (error) {
+            this.storageCheckSkipped.inc();
+            Logger.warn(
+                `Skipping the storage check of an upload: ${String(error)}`,
+                'FileLifecycleService',
+            );
+            return undefined;
+        }
+    }
+
     async getTemporaryAccess(
         filenames: string[],
         missionUUID: string,
@@ -1040,13 +1094,12 @@ export class FileLifecycleService implements OnModuleInit {
             fileSizes.length > 0 &&
             this.dataStorage.getSystemMetrics
         ) {
-            const metrics = await this.dataStorage.getSystemMetrics();
-            const freeBytes = metrics.totalBytes - metrics.usedBytes;
+            const freeBytes = await this.freeStorageBytes();
             const totalRequestedSize = fileSizes.reduce(
                 (sum, size) => sum + size,
                 0,
             );
-            if (totalRequestedSize > freeBytes) {
+            if (freeBytes !== undefined && totalRequestedSize > freeBytes) {
                 throw new HttpException(
                     'Insufficient storage space on the server',
                     HttpStatus.INSUFFICIENT_STORAGE,
@@ -1196,7 +1249,10 @@ export class FileLifecycleService implements OnModuleInit {
                             version = file.activeVersion!;
                         }
 
-                        await this.auditService.log(
+                        // The file row of a new upload is not committed
+                        // yet, so the event has to be written in its savepoint.
+                        await this.auditService.logInTransaction(
+                            nestedManager,
                             FileEventType.UPLOAD_STARTED,
                             {
                                 fileUuid: file.uuid,
@@ -1299,14 +1355,22 @@ export class FileLifecycleService implements OnModuleInit {
         missionUUID: string,
         userUUID: string,
     ): Promise<void> {
-        const canCancelUpload = await this.canCancelUpload(
+        const canCancelUpload = await this.hasMissionRights(
             userUUID,
             missionUUID,
+            AccessGroupRights.CREATE,
         );
         if (!canCancelUpload) {
             logger.debug(`User ${userUUID} can't cancel upload`);
             return;
         }
+        // the right to upload covers one's own uploads; as with deleting a
+        // file, those of others need Delete rights
+        const canCancelOthers = await this.hasMissionRights(
+            userUUID,
+            missionUUID,
+            AccessGroupRights.DELETE,
+        );
 
         await Promise.all(
             uuids.map(async (uuid) => {
@@ -1318,6 +1382,18 @@ export class FileLifecycleService implements OnModuleInit {
                 const file = await findFileOfVersion(manager, versionUuid);
                 const version = file?.activeVersion;
                 if (!version || file.mission?.uuid !== missionUUID) return;
+
+                if (
+                    !canCancelOthers &&
+                    !(await manager.existsBy(FileVersionEntity, {
+                        uuid: version.uuid,
+                        author: { uuid: userUUID },
+                    }))
+                ) {
+                    throw new ForbiddenException(
+                        'Only the uploader or users with Delete rights can cancel this upload',
+                    );
+                }
 
                 // A copy in progress is not an upload. A canceled file can be
                 // reused by a new upload, which the copy would overwrite.
@@ -1343,9 +1419,10 @@ export class FileLifecycleService implements OnModuleInit {
         );
     }
 
-    private async canCancelUpload(
+    private async hasMissionRights(
         userUUID: string,
         missionUUID: string,
+        rights: AccessGroupRights,
     ): Promise<boolean> {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: userUUID },
@@ -1373,7 +1450,7 @@ export class FileLifecycleService implements OnModuleInit {
                 where: {
                     projectUuid: mission.project.uuid,
                     userUuid: userUUID,
-                    rights: MoreThanOrEqual(AccessGroupRights.WRITE),
+                    rights: MoreThanOrEqual(rights),
                 },
             },
         );
@@ -1384,7 +1461,7 @@ export class FileLifecycleService implements OnModuleInit {
             where: {
                 missionUuid: missionUUID,
                 userUuid: userUUID,
-                rights: MoreThanOrEqual(AccessGroupRights.WRITE),
+                rights: MoreThanOrEqual(rights),
             },
         });
     }
@@ -1448,6 +1525,10 @@ export class FileLifecycleService implements OnModuleInit {
                     uniqueDatabaseFilesUuids,
                 );
                 await schedulePurgeOfFiles(
+                    transactionalEntityManager,
+                    uniqueDatabaseFilesUuids,
+                );
+                await recomputeRecordingRangeOfFiles(
                     transactionalEntityManager,
                     uniqueDatabaseFilesUuids,
                 );

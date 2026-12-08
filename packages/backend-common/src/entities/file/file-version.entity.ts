@@ -21,6 +21,10 @@ import { FileEntity } from './file.entity';
     where: '"deletedAt" IS NULL',
     unique: true,
 })
+// The global file list is sorted by recording start.
+@Index('IDX_file_version_recording_start', ['recordingStartDate'], {
+    where: '"deletedAt" IS NULL',
+})
 @Index('file_version_copy_source', ['copySourceVersionUuid'], {
     where: '"copySourceVersionUuid" IS NOT NULL',
 })
@@ -47,21 +51,18 @@ export class FileVersionEntity extends BaseEntity {
     versionNumber!: number;
 
     /**
-     * The date the file version is sorted and filtered by. It mirrors
-     * {@link recordingStartDate} as soon as the recording times are known and
-     * falls back to the upload time for files we cannot extract a recording
-     * start from (e.g. configs). Use {@link recordingStartDate} whenever you
-     * need to know whether a date really comes from the recorded data, and
-     * `createdAt` for the upload time.
+     * Deprecated, kept for older clients: {@link recordingStartDate} where it
+     * is known, the upload time otherwise. Sort and filter by
+     * {@link recordingStartDate} / {@link recordingEndDate} or `createdAt`.
      */
-    @Column()
+    @Column({ type: 'timestamptz' })
     date!: Date;
 
     /**
      * Timestamp of the first message in the recording.
      * `null` while unknown (not yet extracted, or not a recording at all).
      */
-    @Column({ type: 'timestamp', nullable: true })
+    @Column({ type: 'timestamptz', nullable: true })
     recordingStartDate?: Date | null;
 
     /**
@@ -69,15 +70,23 @@ export class FileVersionEntity extends BaseEntity {
      * {@link recordingStartDate} this gives the wall-clock length of the
      * recording.
      */
-    @Column({ type: 'timestamp', nullable: true })
+    @Column({ type: 'timestamptz', nullable: true })
     recordingEndDate?: Date | null;
+
+    /**
+     * Length of the recording in seconds, from the raw message timestamps.
+     * Also known for recordings in simulation time, whose timestamps are no
+     * dates and leave {@link recordingStartDate} empty.
+     */
+    @Column({ type: 'double precision', nullable: true })
+    recordingDurationSeconds?: number | null;
 
     /**
      * When the recording window of this file was last looked for, whether or
      * not one was found. It is what lets the backfill rotate through its
      * backlog instead of retrying the same unreadable files forever.
      */
-    @Column({ type: 'timestamp', nullable: true })
+    @Column({ type: 'timestamptz', nullable: true })
     recordingTimesCheckedAt?: Date | null;
 
     /**
@@ -128,7 +137,7 @@ export class FileVersionEntity extends BaseEntity {
      * version that never became current is known to be unusable. It is
      * deleted `VERSION_RETENTION_DAYS` later, unless it is kept forever.
      */
-    @Column({ type: 'timestamp', nullable: true })
+    @Column({ type: 'timestamptz', nullable: true })
     inactiveSince?: Date | null;
 
     /** Excluded from the automatic deletion of versions. */
@@ -136,11 +145,11 @@ export class FileVersionEntity extends BaseEntity {
     keepForever!: boolean;
 
     /** When the stored object may be removed. Set by every deletion. */
-    @Column({ type: 'timestamp', nullable: true })
+    @Column({ type: 'timestamptz', nullable: true })
     purgeAfter?: Date | null;
 
     /** When the stored object was removed. */
-    @Column({ type: 'timestamp', nullable: true })
+    @Column({ type: 'timestamptz', nullable: true })
     purgedAt?: Date | null;
 
     /**

@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">ROS Message Datatypes</label>
+        <label class="text-weight-bold">ROS message datatypes</label>
         <q-select
             v-model="selectedDatatypes"
             outlined
@@ -89,7 +89,7 @@ function clearDatatypes() {
     padding-right: 8px;
 }
 
-/* the selection shows in the checkbox, the label keeps its colour */
+/* the selection shows in the checkbox, the label keeps its color */
 .multi-option__label {
     color: #161616;
 }

@@ -18,6 +18,8 @@ The detailed documentation lives in `docs/`; this file holds what an agent needs
 | `system-actions/`          | Actions shipped with Kleinkram, e.g. `recover-mcap`.                          |
 | `examples/`                | Example actions for users.                                                    |
 | `docs/`                    | VitePress documentation (port 4000).                                          |
+| `self-hosting/`            | Compose file and `.env.example` for running Kleinkram on your own server.     |
+| `docker-bake.hcl`          | Builds the images CI pushes (`docker buildx bake -f docker-bake.hcl`).        |
 
 ## Done means
 
@@ -122,6 +124,12 @@ observe, update the matching page in the same Pull Request:
 - A new page goes into the sidebar in `docs/.vitepress/config.mts`. `pnpm verify` checks this and that `cli.md` names
   every `klein` command and option; deliberate omissions go into the allowlists in `.github/scripts/check_docs_drift.py`.
 - If a change needs no docs update, say so in the Pull Request description.
+- Docs describe how Kleinkram works now. Leave out history ("used to", "no longer", "any more", "currently") and
+  sections that only say what something does not do. Keep a "does not" only where the limit would surprise the reader
+  or matters for safety, and say what to do instead ("Kleinkram does not back up its own database; …").
+- Describe API response fields in `@ApiProperty({ description })` on the DTO; the generated API reference shows them.
+  Do not repeat them on a docs page.
+- Breaking changes go into the Pull Request description and the release notes, not onto a docs page.
 - Keep this file up to date when the commands or workflows it describes change.
 
 ## Git and Pull Requests
@@ -146,3 +154,6 @@ bump the version in a feature Pull Request; the release does that with `pnpm bum
 **Tests**: files in `kebab-case.test.ts` under `tests/<component>/` or `tests/functional/`. `describe` names the
 feature (`'File Upload Service'`), test names start with "should" or "if" and state the condition and the result. One
 behavior per test; clean up in `afterEach`/`afterAll`.
+
+**Spelling**: American English everywhere: identifiers, enum values, API fields, user-facing text, comments, docs and
+test names.

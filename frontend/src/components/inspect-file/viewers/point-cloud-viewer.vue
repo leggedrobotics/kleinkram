@@ -25,6 +25,11 @@
                         class="mode-toggle"
                     />
                     <q-btn
+                        :aria-label="
+                            theme === 'light'
+                                ? 'Dark background'
+                                : 'Light background'
+                        "
                         :icon="
                             theme === 'light'
                                 ? 'sym_o_dark_mode'
@@ -43,6 +48,7 @@
                         </q-tooltip>
                     </q-btn>
                     <q-btn
+                        aria-label="Reset view"
                         icon="sym_o_restart_alt"
                         flat
                         round
@@ -54,6 +60,7 @@
                         <q-tooltip>Reset view</q-tooltip>
                     </q-btn>
                     <q-btn
+                        aria-label="Copy metadata"
                         icon="sym_o_content_copy"
                         flat
                         round
@@ -105,7 +112,7 @@
                 </div>
 
                 <div v-if="scaleBar" class="overlay scale-bar">
-                    <div>{{ formatMetres(scaleBar.metres) }}</div>
+                    <div>{{ formatMeters(scaleBar.meters) }}</div>
                     <div
                         class="scale-bar-line"
                         :style="{ width: `${scaleBar.pixels}px` }"
@@ -114,6 +121,7 @@
 
                 <div class="zoom-buttons column q-gutter-y-xs">
                     <q-btn
+                        aria-label="Zoom in"
                         unelevated
                         dense
                         size="sm"
@@ -122,6 +130,7 @@
                         @click="zoomIn"
                     />
                     <q-btn
+                        aria-label="Zoom out"
                         unelevated
                         dense
                         size="sm"
@@ -134,6 +143,7 @@
 
             <div class="row items-center no-wrap q-mt-sm q-gutter-x-sm">
                 <q-btn
+                    aria-label="Previous scan"
                     round
                     flat
                     dense
@@ -143,6 +153,7 @@
                     @click="previousScan"
                 />
                 <q-btn
+                    aria-label="Next scan"
                     round
                     flat
                     dense
@@ -185,7 +196,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import {
     computed,
     onBeforeUnmount,
@@ -342,7 +354,7 @@ const colorMode = computed<ColorMode>({
 
 const view = ref<ViewState>({ zoom: 1, panX: 0, panY: 0 });
 const scale = shallowRef<ColorScale | null>(null);
-const scaleBar = ref<{ metres: number; pixels: number } | null>(null);
+const scaleBar = ref<{ meters: number; pixels: number } | null>(null);
 
 function resetView(): void {
     view.value = { zoom: 1, panX: 0, panY: 0 };
@@ -392,10 +404,10 @@ function stopDrag(): void {
     dragStart.value = null;
 }
 
-function formatMetres(metres: number): string {
-    return metres < 1
-        ? `${String(Math.round(metres * 100))} cm`
-        : `${String(metres)} m`;
+function formatMeters(meters: number): string {
+    return meters < 1
+        ? `${String(Math.round(meters * 100))} cm`
+        : `${String(meters)} m`;
 }
 
 function toggleTheme(): void {
@@ -509,11 +521,7 @@ async function copyRaw(): Promise<void> {
         data: '[Binary Blob Omitted]',
     };
     await quasarCopy(JSON.stringify(meta, null, 2));
-    Notify.create({
-        message: 'Metadata copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Metadata copied');
 }
 </script>
 

@@ -7,7 +7,7 @@
         :submit-disabled="!confirmed || deleting"
         @submit="deleteMissionAction"
     >
-        <template #title>Delete Mission</template>
+        <template #title>Delete mission</template>
         <template #content>
             <template v-if="mission">
                 <label :for="inputId" class="confirm-label">
@@ -29,13 +29,11 @@
 
         <template #actions>
             <span class="disabled-reason">
-                <q-btn
-                    flat
-                    no-caps
+                <dialog-action
                     :disable="!confirmed"
                     :loading="deleting"
-                    label="Delete Mission"
-                    class="bg-button-danger"
+                    label="Delete mission"
+                    danger
                     @click="deleteMissionAction"
                 />
                 <q-tooltip v-if="!confirmed"
@@ -48,12 +46,14 @@
 
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
-import { Notify, useDialogPluginComponent } from 'quasar';
+import DialogAction from 'components/common/dialog-action.vue';
+import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useMission } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { getErrorMessage } from 'src/services/error-handling';
 import { deleteMission } from 'src/services/mutations/mission';
+import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -92,12 +92,7 @@ async function deleteMissionAction(): Promise<void> {
         deleting.value = false;
     }
 
-    Notify.create({
-        message: 'Mission deleted',
-        color: 'positive',
-        timeout: 2000,
-        position: 'bottom',
-    });
+    notify.success('Mission deleted');
     onDialogOK();
 
     if (route.name === ROUTES.FILES.routeName) {

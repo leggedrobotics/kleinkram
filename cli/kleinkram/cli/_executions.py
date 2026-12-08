@@ -19,6 +19,8 @@ from kleinkram.cli._deprecation import CompatCommand
 from kleinkram.cli._deprecation import confirm_deletion
 from kleinkram.cli._deprecation import prefer_new
 from kleinkram.cli._deprecation import require
+from kleinkram.cli._list_limit import limit_option
+from kleinkram.cli._list_limit import resolve_limit
 from kleinkram.config import get_shared_state
 from kleinkram.models import Execution
 from kleinkram.models import LogEntry
@@ -26,6 +28,7 @@ from kleinkram.printing import print_diagnostics
 from kleinkram.printing import print_execution_info
 from kleinkram.printing import print_execution_logs
 from kleinkram.printing import print_executions_table
+from kleinkram.printing import print_listing_footer
 from kleinkram.utils import is_valid_uuid4
 from kleinkram.utils import parse_uuid_like
 from kleinkram.utils import split_args
@@ -116,6 +119,7 @@ def list_executions(
     project_uuid: Optional[str] = typer.Option(None, "--project-uuid", hidden=True),
     mission_uuid: Optional[str] = typer.Option(None, "--mission-uuid", hidden=True),
     template_name_flag: Optional[str] = typer.Option(None, "--template-name", hidden=True),
+    limit: Optional[int] = limit_option(),
 ) -> None:
     """
     List action executions.
@@ -151,8 +155,11 @@ def list_executions(
             template_name=template_name,
         )
 
-    executions = list(kleinkram.api.routes.get_executions(client, query=query))
-    print_executions_table(executions, pprint=get_shared_state().verbose)
+    listing = kleinkram.api.routes.get_execution_listing(client, query=query, limit=resolve_limit(limit))
+    verbose = get_shared_state().verbose
+    print_executions_table(listing.entries, pprint=verbose)
+    if verbose:
+        print_listing_footer(shown=len(listing.entries), total=listing.total, noun="executions")
 
 
 @execution_typer.command(help=DELETE_HELP, name="delete")

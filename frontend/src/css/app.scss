@@ -20,7 +20,7 @@ body {
 // Phones: clip horizontal overflow on the viewport rather than on
 // `.q-page-container`. Clipping on the container would also cut off the
 // full-bleed sections that break out of the gutter with a negative margin
-// (title-section, footer), leaving a grey strip along both edges.
+// (title-section, footer), leaving a gray strip along both edges.
 @media (max-width: 599px) {
     body {
         overflow-x: hidden;
@@ -55,6 +55,21 @@ q-page {
 @media (max-width: 999px) {
     :root {
         --page-gutter: 16px;
+    }
+}
+
+// The h1 of every page, one step above section headings (16 px).
+.page-title {
+    font-size: 1.5rem;
+    line-height: 2rem;
+    font-weight: 600;
+    letter-spacing: 0;
+}
+
+@media (max-width: 1023px) {
+    .page-title {
+        font-size: 1.25rem;
+        line-height: 1.75rem;
     }
 }
 
@@ -157,8 +172,8 @@ textarea {
 }
 
 /////////////////////////////////////////////////////////////////
-// Disabled main and danger buttons: solid grey like Carbon,
-// not Quasar's faded colour
+// Disabled main and danger buttons: solid gray like Carbon,
+// not Quasar's faded color
 /////////////////////////////////////////////////////////////////
 
 .bg-button-primary.disabled,
@@ -304,7 +319,7 @@ label {
 
 /*
  * A selected row is tinted, but the tint sits close enough to the hover and
- * stripe colours that scanning a long table for what is selected means
+ * stripe colors that scanning a long table for what is selected means
  * reading each row. The accent bar on the leading edge is the thing the eye
  * can follow down the column, and it does not depend on telling two pale
  * backgrounds apart.
@@ -325,7 +340,7 @@ label {
  * The name cell of a table whose rows drill down a level. The row click
  * already navigates, but a click handler is not a link: it cannot be
  * middle-clicked, opened in a new tab, copied as an address, or announced as
- * a link. This carries the real href while keeping the body text colour —
+ * a link. This carries the real href while keeping the body text color —
  * turning every name blue would repaint the table for an affordance the whole
  * row already advertises.
  */
@@ -356,6 +371,32 @@ label {
 .q-table td.kk-num,
 .q-table td.kk-nowrap {
     white-space: nowrap;
+}
+
+/* <app-timestamp>, <app-timestamp-range> and their tooltips */
+.app-timestamp {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.app-timestamp--unknown {
+    color: #8d8d8d;
+}
+
+.app-timestamp__span {
+    color: #525252;
+}
+
+.app-timestamp__grid {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 12px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+.app-timestamp__label {
+    color: #c6c6c6;
 }
 
 /* While a column is dragged wider, the cursor must not flicker or select */
@@ -391,6 +432,32 @@ body.kk-col-resizing * {
     color: white;
 }
 
+// progress toast of multi-file downloads (use-download-files.ts)
+.download-toast {
+    min-width: min(360px, calc(100vw - 32px));
+
+    .download-toast__detail {
+        overflow: hidden;
+        font-size: 12px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .download-toast__bar {
+        height: 3px;
+        margin-top: 8px;
+        border-radius: 2px;
+        background: $text-secondary;
+
+        > div {
+            height: 100%;
+            border-radius: 2px;
+            background: #78a9ff; // Carbon blue-40, readable on the dark toast
+            transition: width 0.25s linear;
+        }
+    }
+}
+
 // Unified disabled/readonly input style
 .q-field--readonly,
 .q-field--disabled {
@@ -403,7 +470,7 @@ body.kk-col-resizing * {
 }
 
 /////////////////////////////////////////////////////////////////
-// Dropdown options of q-select (role="option"): grey hover and
+// Dropdown options of q-select (role="option"): gray hover and
 // keyboard highlight; in single-choice selects the chosen option is
 // a light blue row with blue text instead of Quasar's red tint.
 // Multi-selects mark selection with a checkbox (item class
@@ -501,4 +568,18 @@ body.kk-col-resizing * {
 .base-dialog__content .field-group + .field-group,
 .base-dialog__content .field-group + label {
     margin-top: 24px;
+}
+
+/* menu items behind a permission check may be missing; no divider is left dangling */
+.q-menu .q-list > .q-separator:first-child,
+.q-menu .q-list > .q-separator + .q-separator,
+.q-menu .q-list > .q-separator:not(:has(~ :not(.q-separator))) {
+    display: none;
+}
+
+/* the number of selected items next to a tab label, e.g. "Categories 2" */
+.tab-count {
+    margin-left: 4px;
+    color: #6f6f6f;
+    font-weight: 400;
 }

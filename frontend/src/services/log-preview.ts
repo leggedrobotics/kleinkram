@@ -258,7 +258,7 @@ const thin = (
  * The bytes after the head. Up to `NOVATEL_SAMPLE_WINDOWS + 1` windows' worth
  * they are read whole; beyond that, windows are spread over them without
  * overlapping, the last one ending at the end of the file. Each window starts
- * mid-message and resynchronises.
+ * mid-message and resynchronizes.
  */
 async function sampleWindows(
     url: string,
@@ -320,7 +320,7 @@ const buildTrack = (
 };
 
 /**
- * Summarises a NovAtel log without downloading it: the first 4 MB are read
+ * Summarizes a NovAtel log without downloading it: the first 4 MB are read
  * whole for the message table and receiver details, and a large file is
  * sampled in small windows across its length (the last one at the very end)
  * for the track and the end time.

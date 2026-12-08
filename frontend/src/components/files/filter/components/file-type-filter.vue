@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">File Type</label>
+        <label class="text-weight-bold">File type</label>
         <FileTypeSelector
             v-model="fileTypeFilterReference"
             class="full-width"

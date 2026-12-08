@@ -27,6 +27,7 @@
                     :offset="[0, 4]"
                     no-focus
                     no-refocus
+                    no-route-dismiss
                     class="since-picker"
                 >
                     <q-date
@@ -103,6 +104,7 @@
                     anchor="bottom left"
                     self="top left"
                     :offset="[0, 4]"
+                    no-route-dismiss
                 >
                     <q-list
                         dense
@@ -194,6 +196,7 @@
         binary-state-sort
         :selection="$q.screen.lt.md ? 'none' : 'multiple'"
         class="queue-table"
+        no-data-label="No uploads processing"
         @row-click="rowClick"
         @request="onRequest"
     >
@@ -230,31 +233,21 @@
                                 class="queue-card__action cursor-pointer"
                                 @click.stop
                             >
-                                <q-menu
-                                    auto-close
-                                    style="
-                                        max-width: 200px;
-                                        min-width: 160px;
-                                        width: 180px;
-                                    "
-                                >
-                                    <q-list>
-                                        <q-item
-                                            v-for="action in rowActions(
-                                                props.row,
-                                            )"
-                                            :key="action.label"
-                                            v-ripple
-                                            clickable
+                                <action-menu>
+                                    <template
+                                        v-for="action in rowActions(props.row)"
+                                        :key="action.label"
+                                    >
+                                        <q-separator v-if="action.separated" />
+                                        <menu-item
+                                            :icon="action.icon"
+                                            :label="action.label"
+                                            :negative="action.negative === true"
                                             :disable="action.disabled"
                                             @click="action.handler"
-                                        >
-                                            <q-item-section>
-                                                {{ action.label }}
-                                            </q-item-section>
-                                        </q-item>
-                                    </q-list>
-                                </q-menu>
+                                        />
+                                    </template>
+                                </action-menu>
                             </q-btn>
                         </div>
 
@@ -299,6 +292,7 @@
         <template #body-cell-action="props">
             <q-td :props="props">
                 <q-btn
+                    aria-label="Upload actions"
                     flat
                     round
                     dense
@@ -308,25 +302,21 @@
                     class="cursor-pointer"
                     @click.stop
                 >
-                    <q-menu
-                        auto-close
-                        style="max-width: 150px; min-width: 140px; width: 145px"
-                    >
-                        <q-list>
-                            <q-item
-                                v-for="action in rowActions(props.row)"
-                                :key="action.label"
-                                v-ripple
-                                clickable
+                    <action-menu>
+                        <template
+                            v-for="action in rowActions(props.row)"
+                            :key="action.label"
+                        >
+                            <q-separator v-if="action.separated" />
+                            <menu-item
+                                :icon="action.icon"
+                                :label="action.label"
+                                :negative="action.negative === true"
                                 :disable="action.disabled"
                                 @click="action.handler"
-                            >
-                                <q-item-section>
-                                    {{ action.label }}
-                                </q-item-section>
-                            </q-item>
-                        </q-list>
-                    </q-menu>
+                            />
+                        </template>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -337,9 +327,15 @@
 import type { FileQueueEntryDto } from '@kleinkram/api-dto/types/file/file-queue-entry.dto';
 import { FileLocation, QueueState } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import { QTable, useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
+import {
+    UrlPagination,
+    useUrlPagination,
+} from 'src/composables/use-url-pagination';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import ROUTES from 'src/router/routes';
 import { formatDate, parseDate } from 'src/services/date-formating';
@@ -351,7 +347,7 @@ import {
 } from 'src/services/generic';
 import { findOneByNameAndMission } from 'src/services/queries/file';
 import { computed, ref, Ref, useId, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
@@ -362,7 +358,6 @@ import {
     useDeleteQueueItem,
     useQueue,
 } from 'src/composables/use-file-queue';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 import { canDeleteMission, usePermissionsQuery } from 'src/hooks/query-hooks';
 
 const $router = useRouter();
@@ -370,26 +365,25 @@ const queryClient = useQueryClient();
 const $q = useQuasar();
 
 const tableReference: Ref<QTable | undefined> = ref(undefined);
-const now = new Date();
-const startDate = ref(formatDate(new Date(now.getTime() - 1000 * 60 * 30)));
-const pagination = ref({
+const route = useRoute();
+const defaultStartDate = formatDate(new Date(Date.now() - 1000 * 60 * 30));
+const { pagination: urlPagination, resetPage } = useUrlPagination({
+    tableId: 'queue',
     sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
-    rowsNumber: 0,
 });
+const rowsNumber = ref(0);
 
 // The table is server-paginated (it has rowsNumber), so QTable only asks
 // for a new page; the query below follows the pagination.
-function onRequest(request: {
-    pagination: { page: number; rowsPerPage: number };
-}): void {
-    pagination.value = {
-        ...pagination.value,
-        page: request.pagination.page,
-        rowsPerPage: request.pagination.rowsPerPage,
-    };
+const pagination = computed({
+    get: () => ({ ...urlPagination.value, rowsNumber: rowsNumber.value }),
+    set: (value) => {
+        urlPagination.value = value;
+    },
+});
+
+function onRequest(request: { pagination: UrlPagination }): void {
+    urlPagination.value = { ...urlPagination.value, ...request.pagination };
 }
 
 const queryPagination = computed(() => ({
@@ -399,7 +393,24 @@ const queryPagination = computed(() => ({
 
 const selected = ref<FileQueueEntryDto[]>([]);
 
-const fileStateFilter = ref<string[]>([]);
+// The filters live in the URL, so Back restores the list the page number
+// belongs to.
+const fileStateFilter = computed<string[]>({
+    get: () => {
+        const states = route.query.states;
+        if (typeof states !== 'string') return [];
+        return states
+            .split(',')
+            .filter((state) => Object.hasOwn(STATE_LABELS, state));
+    },
+    set: (states) => {
+        const sorted = states.toSorted((a, b) =>
+            // @ts-ignore
+            QueueState[a] > QueueState[b] ? 1 : -1,
+        );
+        resetPage({ states: sorted.join(',') || undefined });
+    },
+});
 
 /** readable names of the queue states, in the order of their lifecycle */
 const STATE_LABELS: Record<string, string> = {
@@ -477,16 +488,6 @@ const clearSelection = (): void => {
     fileStateFilter.value = fileStateFilter.value.slice(0, 0);
 };
 
-watch(fileStateFilter, () => {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (fileStateFilter.value) {
-        fileStateFilter.value = fileStateFilter.value.toSorted((a, b) =>
-            // @ts-ignore
-            QueueState[a] > QueueState[b] ? 1 : -1,
-        );
-    }
-});
-
 const fileStateFilterEnums = computed(() => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     if (!fileStateFilter.value) return [];
@@ -507,6 +508,26 @@ const isValidSince = (text: string): boolean =>
     /^\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}$/.test(text) &&
     isValidTime(text.slice(11)) &&
     !Number.isNaN(parseDate(text).getTime());
+
+const startDate = computed({
+    get: () => {
+        const since = route.query.since;
+        return typeof since === 'string' && isValidSince(since)
+            ? since
+            : defaultStartDate;
+    },
+    set: (since: string) => {
+        resetPage({ since });
+    },
+});
+
+// The default moves with the clock, so it is pinned in the URL: Back then
+// shows the same entries on the same page.
+if (typeof route.query.since !== 'string') {
+    void $router.replace({
+        query: { ...route.query, since: defaultStartDate },
+    });
+}
 
 /** the whole value as typed; applied to `startDate` once it is complete */
 const typedSince = ref<string | undefined>(undefined);
@@ -563,7 +584,7 @@ const { data: queueEntries, isLoading } = useQueue(
 
 watch(queueEntries, (newValue) => {
     if (newValue) {
-        pagination.value.rowsNumber = newValue.count;
+        rowsNumber.value = newValue.count;
     }
 });
 
@@ -575,7 +596,7 @@ const openRemoveDialog = (queueEntry: FileQueueEntryDto): void => {
     $q.dialog({
         component: ConfirmDialog,
         componentProps: {
-            title: 'Remove Entry',
+            title: 'Remove entry',
             subtitle: queueEntry.displayName,
             message:
                 'An unfinished upload is canceled. An uploaded file stays.',
@@ -686,14 +707,19 @@ function lastUpdateOf(row: FileQueueEntryDto): string {
 
 interface QueueRowAction {
     label: string;
+    icon: string;
     disabled: boolean;
     handler: () => void;
+    negative?: boolean;
+    /** starts a new group in the menu */
+    separated?: boolean;
 }
 
 function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
     const actions: QueueRowAction[] = [
         {
-            label: 'Download File',
+            label: 'Download file',
+            icon: 'sym_o_download',
             disabled: row.state !== QueueState.COMPLETED,
             handler: (): void => {
                 void downloadFile(row);
@@ -701,7 +727,7 @@ function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
         },
     ];
 
-    // Deleting and cancelling need DELETE on the mission
+    // Deleting and canceling need DELETE on the mission
     // (CanDeleteQueueItem in the backend), so hide them otherwise.
     if (
         !canDeleteMission(
@@ -715,20 +741,24 @@ function rowActions(row: FileQueueEntryDto): QueueRowAction[] {
 
     actions.push(
         {
-            label: 'Remove Entry',
-            disabled: !canDelete(row),
-            handler: (): void => {
-                openRemoveDialog(row);
-            },
-        },
-        {
-            label: 'Cancel Processing',
+            label: 'Cancel processing',
+            icon: 'sym_o_cancel',
+            separated: true,
             disabled: row.state !== QueueState.AWAITING_PROCESSING,
             handler: (): void => {
                 _cancelProcessing({
                     missionUUID: row.mission.uuid,
                     queueUUID: row.uuid,
                 });
+            },
+        },
+        {
+            label: 'Remove entry',
+            icon: 'sym_o_delete',
+            negative: true,
+            disabled: !canDelete(row),
+            handler: (): void => {
+                openRemoveDialog(row);
             },
         },
     );
@@ -752,7 +782,7 @@ const columns = [
     { name: 'Status', label: 'Status', align: 'left', field: 'state' },
     {
         name: 'Location',
-        label: 'File Origin',
+        label: 'File origin',
         align: 'left',
         field: 'location',
     },
@@ -794,7 +824,7 @@ const columns = [
     padding-right: 8px;
 }
 
-/* the selection shows in the checkbox, the label keeps its colour */
+/* the selection shows in the checkbox, the label keeps its color */
 .multi-option__label {
     color: #161616;
 }

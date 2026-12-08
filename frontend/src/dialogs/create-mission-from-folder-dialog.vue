@@ -9,16 +9,10 @@
         :submit-disabled="creating"
         @submit="onSubmit"
     >
-        <template #title>Upload Folder</template>
+        <template #title>Upload folder</template>
 
         <template #tabs>
-            <q-tabs
-                v-model="tab_selection"
-                dense
-                align="left"
-                active-color="button-primary"
-                indicator-color="button-primary"
-            >
+            <dialog-tabs v-model="tab_selection">
                 <q-tab
                     name="details"
                     label="Details"
@@ -29,7 +23,7 @@
                     label="Metadata"
                     :disable="!isValidName(missionName) || missionCreated"
                 />
-            </q-tabs>
+            </dialog-tabs>
         </template>
         <template #content>
             <div class="dialog-tab-panels">
@@ -120,20 +114,14 @@
         </template>
 
         <template #actions>
-            <q-btn
+            <dialog-action
                 v-if="tab_selection === 'details'"
-                flat
-                no-caps
                 label="Next"
-                class="bg-button-primary"
                 @click="goToMetadataTab"
             />
-            <q-btn
+            <dialog-action
                 v-if="tab_selection === 'metadata'"
-                flat
-                no-caps
-                label="Create Mission"
-                class="bg-button-primary"
+                label="Create mission"
                 :loading="creating"
                 @click="submitNewMission"
             />
@@ -146,9 +134,11 @@ import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dt
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
 import { isValidName, suggestName } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
+import DialogTabs from 'components/common/dialog-tabs.vue';
 import NameField from 'components/common/name-field.vue';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
-import { Notify, QForm, useDialogPluginComponent } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
 import {
@@ -160,6 +150,7 @@ import {
 } from 'src/services/error-handling';
 import { createFileAction } from 'src/services/file-service';
 import { createMission } from 'src/services/mutations/mission';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, ref, Ref, useId, watch } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -298,13 +289,7 @@ const submitNewMission = async (): Promise<void> => {
     newMission.value = resp;
     // @ts-ignore
     newMission.value.project = project.value;
-    Notify.create({
-        message: `Mission ${missionName.value} created`,
-        color: 'positive',
-        spinner: false,
-        timeout: 4000,
-        position: 'bottom',
-    });
+    notify.success(`Mission ${missionName.value} created`);
     const created = createFileAction(
         newMission.value,
         newMission.value.project,

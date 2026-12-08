@@ -13,10 +13,15 @@
                         ? 'auto 10px auto 30px'
                         : 'auto 0 auto 8px',
                 }"
-                @click="showOverlay"
             >
-                <q-btn round flat color="grey-8" icon="sym_o_export_notes">
-                    <q-tooltip>Processing Uploads</q-tooltip>
+                <q-btn
+                    round
+                    flat
+                    color="grey-8"
+                    icon="sym_o_export_notes"
+                    aria-label="Uploads"
+                >
+                    <q-tooltip>Processing uploads</q-tooltip>
                     <q-linear-progress
                         v-if="isUploading"
                         indeterminate
@@ -47,83 +52,100 @@
                             >
                                 <q-item style="padding-bottom: 0">
                                     <q-item-section>
-                                        <b>File Upload</b>
+                                        <b>Uploads</b>
                                     </q-item-section>
                                 </q-item>
                             </q-card-section>
 
-                            <q-card-section
-                                class="q-py-xs"
-                                style="max-height: 40px"
-                            >
-                                <q-item style="padding-top: 0">
-                                    <q-item-section>
-                                        <div class="row items-center">
-                                            <q-spinner
-                                                v-if="progress !== 100"
-                                                size="20px"
-                                            />
-                                            <span class="q-ml-sm"
-                                                >{{ Math.round(progress) }}% ({{
-                                                    timeEstimated
-                                                }})</span
-                                            >
-                                        </div>
-                                    </q-item-section>
-                                </q-item>
-                            </q-card-section>
-                            <q-card-section class="q-py-xs">
-                                <q-item>
-                                    <q-item-section>
-                                        Don't close this tab while files are
-                                        uploading
-                                    </q-item-section>
-                                </q-item>
-                                <q-item
-                                    v-for="upload in uploadsWithoutCompleted.splice(
-                                        0,
-                                        5,
-                                    )"
-                                    :key="upload.value.uuid"
+                            <template v-if="uploadsWithoutCompleted.length > 0">
+                                <q-card-section
+                                    class="q-py-xs"
+                                    style="max-height: 40px"
                                 >
-                                    <div class="row items-center">
-                                        <q-icon
-                                            name="sym_o_upload_file"
-                                            size="3em"
-                                        />
+                                    <q-item style="padding-top: 0">
                                         <q-item-section>
-                                            {{ upload.value.name }}
-                                            <br />
-                                            <p v-if="!upload.value.canceled">
-                                                {{
-                                                    Math.round(
-                                                        (upload.value.uploaded /
-                                                            upload.value.size) *
-                                                            100,
-                                                    )
-                                                }}%
-                                            </p>
-                                            <i v-else> Upload Canceled </i>
-                                        </q-item-section>
-                                    </div>
-                                </q-item>
-
-                                <span v-if="uploadsWithoutCompleted.length > 5">
-                                    <q-item>
-                                        <q-item-section>
-                                            <span
-                                                >And
-                                                {{
-                                                    uploadsWithoutCompleted.length -
-                                                    5
-                                                }}
-                                                more</span
-                                            >
+                                            <div class="row items-center">
+                                                <q-spinner
+                                                    v-if="progress !== 100"
+                                                    size="20px"
+                                                />
+                                                <span class="q-ml-sm"
+                                                    >{{ Math.round(progress) }}%
+                                                    ({{ timeEstimated }})</span
+                                                >
+                                            </div>
                                         </q-item-section>
                                     </q-item>
-                                </span>
-                            </q-card-section>
+                                </q-card-section>
+                                <q-card-section class="q-py-xs">
+                                    <q-item>
+                                        <q-item-section>
+                                            Don't close this tab while files are
+                                            uploading
+                                        </q-item-section>
+                                    </q-item>
+                                    <q-item
+                                        v-for="upload in uploadsWithoutCompleted.slice(
+                                            0,
+                                            5,
+                                        )"
+                                        :key="upload.value.uuid"
+                                    >
+                                        <div class="row items-center">
+                                            <q-icon
+                                                name="sym_o_upload_file"
+                                                size="3em"
+                                            />
+                                            <q-item-section>
+                                                {{ upload.value.name }}
+                                                <br />
+                                                <p
+                                                    v-if="
+                                                        !upload.value.canceled
+                                                    "
+                                                >
+                                                    {{
+                                                        Math.round(
+                                                            (upload.value
+                                                                .uploaded /
+                                                                upload.value
+                                                                    .size) *
+                                                                100,
+                                                        )
+                                                    }}%
+                                                </p>
+                                                <i v-else> Upload canceled </i>
+                                            </q-item-section>
+                                        </div>
+                                    </q-item>
 
+                                    <span
+                                        v-if="
+                                            uploadsWithoutCompleted.length > 5
+                                        "
+                                    >
+                                        <q-item>
+                                            <q-item-section>
+                                                <span
+                                                    >And
+                                                    {{
+                                                        uploadsWithoutCompleted.length -
+                                                        5
+                                                    }}
+                                                    more</span
+                                                >
+                                            </q-item-section>
+                                        </q-item>
+                                    </span>
+                                </q-card-section>
+                            </template>
+                            <q-card-section v-else class="q-py-xs">
+                                <q-item>
+                                    <q-item-section class="text-grey-8">
+                                        No uploads in progress
+                                    </q-item-section>
+                                </q-item>
+                            </q-card-section>
                             <div
                                 style="
                                     width: 100%;
@@ -138,7 +160,7 @@
                                     style="margin: 8px auto; width: 200px"
                                     class="button-border"
                                     color="black"
-                                    label="Open Pending Uploads"
+                                    label="Open pending uploads"
                                     :to="ROUTES.UPLOAD.path"
                                     @click="hideOverlay"
                                 />
@@ -146,9 +168,9 @@
                         </div>
                     </q-menu>
                 </q-btn>
-
-                <documentation-icon />
             </div>
+
+            <documentation-icon />
 
             <header-cli-menu
                 :style="{ marginRight: $q.screen.gt.xs ? '10px' : '0' }"
@@ -261,9 +283,5 @@ const isOverlayVisible = ref(false);
 
 const hideOverlay = (): void => {
     isOverlayVisible.value = false;
-};
-
-const showOverlay = (): void => {
-    isOverlayVisible.value = true;
 };
 </script>

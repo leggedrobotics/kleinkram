@@ -1,6 +1,6 @@
 <template>
     <div class="column q-gutter-y-xs">
-        <label class="text-weight-bold">File Categories</label>
+        <label class="text-weight-bold">File categories</label>
         <q-select
             v-model="selectedCategories"
             outlined
@@ -15,7 +15,7 @@
             use-input
             clearable
             bg-color="white"
-            placeholder="Select Categories..."
+            placeholder="Select categories..."
             @filter="filterCategories"
         >
             <template #option="scope">
@@ -108,7 +108,7 @@ watch(allCategories, (newValue) => {
     padding-right: 8px;
 }
 
-/* the selection shows in the checkbox, the label keeps its colour */
+/* the selection shows in the checkbox, the label keeps its color */
 .multi-option__label {
     color: #161616;
 }

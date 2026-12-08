@@ -24,6 +24,7 @@ import { ActionDispatcherModule } from '@kleinkram/backend-common/modules/action
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { makeCounterProvider } from '@willsoto/nestjs-prometheus';
 import { FoxgloveModule } from '../integrations/foxglove.module';
 import { QueueModule } from '../queue/queue.module';
 import { TriggerModule } from '../trigger/trigger.module';
@@ -63,6 +64,10 @@ import { MissionReadmeController } from './mission-readme.controller';
         MissionService,
         FileGuardService,
         MetadataService,
+        makeCounterProvider({
+            name: 'backend_storage_check_skipped_total',
+            help: 'Uploads whose storage check was skipped because the storage figures could not be read',
+        }),
     ],
     controllers: [FileController, MissionReadmeController],
     exports: [FileQueryService, FileStorageService, FileLifecycleService],

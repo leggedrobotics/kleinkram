@@ -22,13 +22,13 @@ export class BaseEntity {
     /**
      * Timestamp of when the entity was created
      */
-    @CreateDateColumn()
+    @CreateDateColumn({ type: 'timestamptz' })
     createdAt!: Date;
 
     /**
      * Timestamp of when the entity was last updated
      */
-    @UpdateDateColumn()
+    @UpdateDateColumn({ type: 'timestamptz' })
     updatedAt!: Date;
 
     /**
@@ -36,7 +36,7 @@ export class BaseEntity {
      * This field is used to soft-delete entities.
      */
     @Index()
-    @DeleteDateColumn({ select: false })
+    @DeleteDateColumn({ type: 'timestamptz', select: false })
     deletedAt?: Date;
 }
 

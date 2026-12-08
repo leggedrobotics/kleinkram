@@ -23,7 +23,7 @@ DEFAULT_BLOCK_SIZE = 1024 * 1024
 DEFAULT_MAX_CACHED_BLOCKS = 32
 
 # Range requests against object storage are latency-bound: a selective read
-# issues thousands of small requests, and serialising them means the round
+# issues thousands of small requests, and serializing them means the round
 # trips dominate. Eight in flight is enough to hide that without looking like
 # a burst of abuse to the storage backend.
 DEFAULT_CONCURRENCY = 8
@@ -106,7 +106,7 @@ class HttpRangeReader:
 
         Presigned storage URLs are signed for GET only, so HEAD is rejected. A
         single byte range reports the full size in Content-Range, and doubles as
-        a check that the server honours ranges at all -- better to find out here
+        a check that the server honors ranges at all -- better to find out here
         than after the destination file has been opened.
         """
         with self._client.stream("GET", self._url, headers={"Range": "bytes=0-0"}) as response:

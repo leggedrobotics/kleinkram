@@ -4,13 +4,15 @@
         size="lg"
         :error="clockBlocksUpload ? CLOCK_OUT_OF_SYNC_MESSAGE : ''"
     >
-        <template #title>Upload Files</template>
+        <template #title>Upload files</template>
 
         <template #content>
             <create-file
                 ref="createFileReference"
                 v-model:ready="ready"
                 v-model:has-files="hasFiles"
+                v-model:upload-label="uploadLabel"
+                v-model:blocked-reason="blockedReason"
                 :mission="mission"
                 :uploads="uploads"
                 :disable-scope="!!mission"
@@ -18,20 +20,16 @@
             />
         </template>
 
+        <template v-if="blockedReason" #footer-start>
+            <span class="upload-blocked-reason">{{ blockedReason }}</span>
+        </template>
+
         <template #actions>
-            <span class="disabled-reason">
-                <q-btn
-                    no-caps
-                    flat
-                    label="Upload"
-                    class="bg-button-primary"
-                    :disable="!ready || clockBlocksUpload"
-                    @click="createFileAction"
-                />
-                <q-tooltip v-if="!ready"
-                    >Choose a mission and valid files</q-tooltip
-                >
-            </span>
+            <dialog-action
+                :label="uploadLabel"
+                :disable="!ready || clockBlocksUpload"
+                @click="createFileAction"
+            />
         </template>
     </base-dialog>
 </template>
@@ -39,6 +37,7 @@
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
+import DialogAction from 'components/common/dialog-action.vue';
 import CreateFile from 'components/create-file.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
@@ -61,6 +60,9 @@ const clockBlocksUpload = computed(
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
+const uploadLabel = ref('Upload');
+const blockedReason = ref('');
+
 defineProps<{
     mission?: FlatMissionDto;
     uploads: Ref<FileUploadDto[]>;
@@ -77,3 +79,9 @@ const createFileAction = (): void => {
     onDialogOK();
 };
 </script>
+
+<style scoped>
+.upload-blocked-reason {
+    color: #525252;
+}
+</style>

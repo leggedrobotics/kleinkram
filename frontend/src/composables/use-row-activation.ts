@@ -1,3 +1,4 @@
+import { endsTextSelection } from 'src/utils/text-selection';
 import type { Ref } from 'vue';
 
 interface RowWithUuid {
@@ -21,6 +22,9 @@ interface RowWithUuid {
  *
  * Navigation stays reachable in either mode through the name link in the row,
  * and through the row menu.
+ *
+ * A click that only finishes selecting text does neither, so names and other
+ * values can be copied out of the row.
  */
 export function useRowActivation<T extends RowWithUuid>(
     selected: Ref<T[]>,
@@ -38,7 +42,8 @@ export function useRowActivation<T extends RowWithUuid>(
                 : selected.value.toSpliced(index, 1);
     }
 
-    async function onRowClick(_: Event | undefined, row: T): Promise<void> {
+    async function onRowClick(event: Event | undefined, row: T): Promise<void> {
+        if (endsTextSelection(event)) return;
         if (selected.value.length > 0) {
             toggle(row);
             return;

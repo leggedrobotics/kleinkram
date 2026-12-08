@@ -30,8 +30,8 @@
                         style="color: #222"
                     />
                     <q-tab
-                        name="Api Tokens"
-                        label="API Tokens"
+                        name="API tokens"
+                        label="API tokens"
                         style="color: #222"
                     />
                 </q-tabs>
@@ -60,7 +60,7 @@
             <q-tab-panel name="Sessions">
                 <user-profile-sessions />
             </q-tab-panel>
-            <q-tab-panel name="Api Tokens">
+            <q-tab-panel name="API tokens">
                 <user-profile-api-keys />
             </q-tab-panel>
         </q-tab-panels>

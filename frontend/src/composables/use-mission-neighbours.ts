@@ -120,7 +120,7 @@ const fetchOrderedMissions = async (
 
 /**
  * The tab the mission page shows. Without a tab in the URL the page picks one
- * itself (Mission Info with a README, Files otherwise); it publishes that
+ * itself (Mission info with a README, Files otherwise); it publishes that
  * choice here so that stepping to the next mission stays on it.
  */
 export const visibleMissionTab = ref('');

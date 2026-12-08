@@ -11,6 +11,7 @@
                     </div>
                 </div>
                 <q-btn
+                    aria-label="Copy JSON"
                     icon="sym_o_content_copy"
                     flat
                     round
@@ -34,7 +35,7 @@
                             <q-badge
                                 outline
                                 color="primary"
-                                :label="msg.data.source || 'Unknown Source'"
+                                :label="msg.data.source || 'Unknown source'"
                                 class="q-mr-sm"
                             />
                             <div class="text-caption text-grey-6 font-mono">
@@ -51,7 +52,7 @@
                                 <div
                                     class="text-caption text-weight-bold text-grey-8 q-mb-xs"
                                 >
-                                    Reference Time (Payload)
+                                    Reference time (payload)
                                 </div>
                                 <div class="bg-cyan-1 q-pa-sm rounded-borders">
                                     <div class="text-body2 text-weight-medium">
@@ -73,7 +74,7 @@
                                 <div
                                     class="text-caption text-weight-bold text-grey-8 q-mb-xs"
                                 >
-                                    Header Stamp (Context)
+                                    Header stamp (context)
                                 </div>
                                 <div class="bg-grey-2 q-pa-sm rounded-borders">
                                     <div class="text-body2 text-grey-9">
@@ -107,7 +108,7 @@
                     Showing {{ messages.length }} / {{ totalCount }} events.
                 </div>
                 <q-btn
-                    label="Load More"
+                    label="Load more"
                     icon="sym_o_download"
                     size="sm"
                     flat
@@ -120,7 +121,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { computed, onMounted } from 'vue';
 
 const properties = defineProps<{
@@ -160,18 +162,14 @@ const hasContext = computed(() => {
 const formatFullDate = (timeObject: { sec: number; nsec: number }) => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     if (!timeObject || (timeObject.sec === 0 && timeObject.nsec === 0))
-        return '0 (Not Set)';
+        return '0 (not set)';
     const millis = timeObject.sec * 1000 + timeObject.nsec / 1_000_000;
     return new Date(millis).toISOString().replace('T', ' ').replace('Z', '');
 };
 
 async function copyRaw(): Promise<void> {
     await quasarCopy(JSON.stringify(properties.messages, null, 2));
-    Notify.create({
-        message: 'Data copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Data copied');
 }
 
 const loadMore = (): void => {

@@ -2,6 +2,7 @@ import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { recomputeRecordingRangeOfFiles } from '@kleinkram/backend-common/services/mission-recording-range';
 import { FileType } from '@kleinkram/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -76,6 +77,14 @@ export class RecordingTimesBackfillService {
             },
         );
 
+        // the file may have moved during the read, so its mission is looked up
+        // again rather than taken from the entity loaded before
+        if (recordingTimes?.startDate || recordingTimes?.endDate) {
+            await recomputeRecordingRangeOfFiles(this.fileRepo.manager, [
+                fileUuid,
+            ]);
+        }
+
         if (!recordingTimes?.startDate) {
             logger.debug(
                 `[Backfill] No recording start found for ${file.filename} (${fileUuid})`,
@@ -118,6 +127,9 @@ export class RecordingTimesBackfillService {
             startDate: related.recordingStartDate,
             ...(related.recordingEndDate
                 ? { endDate: related.recordingEndDate }
+                : {}),
+            ...(typeof related.recordingDurationSeconds === 'number'
+                ? { durationSeconds: related.recordingDurationSeconds }
                 : {}),
         };
     }

@@ -6,13 +6,13 @@ conversion, and metadata extraction.
 
 ::: tip Core Concepts of Kleinkram Actions
 
-- **Action Template**: This is the _definition_ or _blueprint_ of an action. It includes the Docker image to run, the
+- **Action template**: This is the _definition_ or _blueprint_ of an action. It includes the Docker image to run, the
   default command, resource limits (CPU/Memory), and access rights. You create a template once and can reuse it many
   times. [-> Learn more](use-actions#action-templates).
 - **Action Execution**: This is a specific _instance_ of an action running on a specific mission scope. When you
   click the "Play" button on a template, you create an execution. Each execution has its own logs, status, and output
   artifacts. [-> Learn more](use-actions#action-execution).
-- **Action Trigger**: Action triggers allow you to automate the execution of your actions based on specific events or schedules. [-> Learn more](triggers.md).
+- **Action trigger**: Action triggers allow you to automate the execution of your actions based on specific events or schedules. [-> Learn more](triggers.md).
 
 :::
 
@@ -22,8 +22,8 @@ Actions can be configured and launched directly within the Kleinkram web interfa
 "Actions" page in the main menu.
 
 In the "Templates" tab, you will see a list of available [Action Templates](#action-templates). To launch an
-action simply click on the play icon, which opens a side panel where you can select the scope of the action execution
-and confirm the launch.
+action, click **Run** in its row. This opens a side panel where you select the mission the action runs on; then click
+**Run action**.
 
 ![Launch Kleinkram Actions](../../assets/launch_action.png)
 

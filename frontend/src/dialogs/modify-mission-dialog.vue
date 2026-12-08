@@ -7,7 +7,7 @@
         :submit-disabled="saving"
         @submit="saveMissionName"
     >
-        <template #title>Edit Mission</template>
+        <template #title>Edit mission</template>
 
         <template #content>
             <q-form ref="formReference" greedy @submit.prevent>
@@ -27,11 +27,8 @@
         </template>
 
         <template #actions>
-            <q-btn
-                flat
-                no-caps
-                label="Save Mission"
-                class="bg-button-primary"
+            <dialog-action
+                label="Save"
                 :loading="saving"
                 @click="saveMissionName"
             />
@@ -40,10 +37,11 @@
 </template>
 
 <script setup lang="ts">
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useQueryClient } from '@tanstack/vue-query';
+import DialogAction from 'components/common/dialog-action.vue';
 import NameField from 'components/common/name-field.vue';
-import { QForm, useDialogPluginComponent, useQuasar } from 'quasar';
+import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import {
     focusField,
@@ -52,18 +50,18 @@ import {
     isNameError,
 } from 'src/services/error-handling';
 import { updateMissionName } from 'src/services/mutations/mission';
+import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
 
 const DEFAULT_NAME_ERROR = 'Please enter a valid mission name';
 
 const { dialogRef } = useDialogPluginComponent();
-const $q = useQuasar();
 const queryClient = useQueryClient();
 // error returned by the server for a rejected name
 const serverErrorMessage = ref('');
 
 const properties = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
 }>();
 
 const missionName = ref(properties.mission.name);
@@ -109,10 +107,7 @@ const saveMissionName = async (): Promise<void> => {
         saving.value = false;
     }
 
-    $q.notify({
-        message: 'Mission name updated',
-        color: 'positive',
-    });
+    notify.success('Mission name updated');
     dialogRef.value?.hide();
 
     // clear mission and missions cache to force a refetch of the missions

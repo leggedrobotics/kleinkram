@@ -10,7 +10,7 @@ import { IsString } from 'class-validator';
 export class ActionScriptDto {
     @ApiProperty({
         description: 'Name of the file as it was submitted',
-        example: 'analyse.py',
+        example: 'analyze.py',
     })
     @IsString()
     filename!: string;

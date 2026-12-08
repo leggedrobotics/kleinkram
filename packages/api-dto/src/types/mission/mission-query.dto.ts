@@ -1,15 +1,17 @@
 import { ProjectQueryDto } from '@api-dto/project/project-query.dto';
+import { DateField } from '@kleinkram/shared';
 import {
     IsRecordStringString,
     NormalizeUuid,
     TransformToBoolean,
 } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
     ArrayNotEmpty,
     IsArray,
     IsBoolean,
+    IsDate,
     IsEnum,
     IsNotEmptyObject,
     IsOptional,
@@ -66,6 +68,36 @@ export class MissionQueryDto extends ProjectQueryDto {
     })
     @NormalizeUuid()
     uuid?: string;
+
+    @IsOptional()
+    @IsDate()
+    @Type(() => Date)
+    @ApiProperty({
+        required: false,
+        description: 'Start of the time range to filter by, see dateField',
+    })
+    startDate?: Date;
+
+    @IsOptional()
+    @IsDate()
+    @Type(() => Date)
+    @ApiProperty({
+        required: false,
+        description: 'End of the time range to filter by, see dateField',
+    })
+    endDate?: Date;
+
+    @IsOptional()
+    @IsEnum(DateField)
+    @ApiProperty({
+        required: false,
+        enum: DateField,
+        description:
+            'Time that startDate and endDate apply to. `recorded` (default) ' +
+            'matches recordings that overlap the range and never matches ' +
+            'entities without a recording time.',
+    })
+    dateField?: DateField;
 
     @IsOptional()
     @IsEnum(['ASC', 'DESC'])

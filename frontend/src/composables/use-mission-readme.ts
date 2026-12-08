@@ -39,7 +39,7 @@ async function fetchReadmeCandidates(missionUuid: string): Promise<FileDto[]> {
 
 /**
  * Finds the README.md (any casing) at the top of a mission. The page uses it
- * to pick the default tab and to enable the Mission Info tab; the content
+ * to pick the default tab and to enable the Mission info tab; the content
  * itself is loaded by `useReadmeContent` once that tab is on screen.
  */
 export function useMissionReadme(missionUuid: Ref<string | undefined>) {
@@ -97,7 +97,7 @@ export async function fetchLatestReadme(
 
 /**
  * Loads a README's text (at most the text preview cap). Called from the
- * Mission Info tab, so opening Files or Action Executions directly never
+ * Mission info tab, so opening Files or Action executions directly never
  * downloads it.
  */
 export function useReadmeContent(readme: Ref<FileDto | undefined>) {

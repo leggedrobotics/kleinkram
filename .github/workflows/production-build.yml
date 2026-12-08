@@ -16,14 +16,17 @@ jobs:
               with:
                   username: ${{ secrets.DOCKERHUB_USERNAME }}
                   password: ${{ secrets.DOCKERHUB_TOKEN }}
-            - working-directory: .
-              name: Build the Docker compose
-              run: docker compose -f docker-compose.prod.yml build
+            - name: Read the version
+              id: version
+              run: echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+            - name: Build and push the images
+              run: docker buildx bake -f docker-bake.hcl --push
               env:
+                  DOCKER_NAMESPACE: ${{ vars.DOCKER_NAMESPACE || 'rslethz' }}
+                  CHANNEL: latest
+                  VERSION: ${{ steps.version.outputs.version }}
                   BACKEND_URL: ${{ vars.BACKEND_URL }}
                   GIT_BRANCH: ${{ github.ref_name }}
                   GIT_COMMIT: ${{ github.sha }}
                   S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
-            - working-directory: .
-              name: push the docker image
-              run: docker compose -f docker-compose.prod.yml push api-server frontend queue-consumer documentation artifact-uploader
+                  STATUS_PAGE_URL: ${{ vars.STATUS_PAGE_URL }}

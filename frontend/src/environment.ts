@@ -5,7 +5,7 @@
  * literals `true`, `false` and `null` as well as anything that parses as a
  * numeric literal are injected untouched, everything else as a string. v2 (via
  * Vite's own `envPrefix` handling) always injected strings, hence the helpers
- * below normalise to a string first.
+ * below normalize to a string first.
  */
 type RawEnvironmentValue = string | number | boolean | null | undefined;
 
@@ -141,6 +141,15 @@ export default {
             readEnvironment(import.meta.env.VITE_DOCS_URL) ??
                 'https://kleinkram.io/docs',
         );
+    },
+    /**
+     * @returns the uptime status page linked from the footer and the
+     * "server unreachable" banner, or undefined to hide those links
+     */
+    get STATUS_PAGE_URL(): string | undefined {
+        const url = readEnvironment(import.meta.env.VITE_STATUS_PAGE_URL);
+        if (url === undefined || url === null || url === '') return undefined;
+        return asString(url);
     },
     get S3_ENDPOINT(): string {
         const endpoint = readEnvironment(import.meta.env.VITE_S3_ENDPOINT);

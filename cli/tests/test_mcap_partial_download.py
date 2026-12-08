@@ -141,7 +141,7 @@ def test_range_reader_caches_blocks(served: Tuple[str, List[Tuple[int, int]]]) -
 
 
 def test_range_reader_rejects_server_ignoring_range(mcap_file: Path) -> None:
-    with serve(mcap_file, honour_range=False) as (url, _requests):
+    with serve(mcap_file, honor_range=False) as (url, _requests):
         with pytest.raises(RangeRequestsUnsupported):
             HttpRangeReader(url)
 
@@ -417,7 +417,7 @@ def test_sparse_topic_with_defaults_fetches_a_small_fraction(sparse_topic_mcap: 
     assert result.messages_written == 200
     assert _messages(dest) == _library_filter(sparse_topic_mcap, topics=["/sparse"])
     # The header and summary each cost one 1 MB block, everything else is
-    # indexes and the 200 small records. Whole-file behaviour would be ~16 MB.
+    # indexes and the 200 small records. Whole-file behavior would be ~16 MB.
     assert result.bytes_fetched < total * 0.2, f"fetched {result.bytes_fetched} of {total} bytes"
     # The probe's single byte is not counted as payload.
     assert sum(end - start + 1 for start, end in requests) == result.bytes_fetched + 1
@@ -495,7 +495,7 @@ def test_concurrent_downloads_to_one_destination_do_not_collide(served, mcap_fil
 def test_server_without_range_support_is_rejected_before_writing(mcap_file: Path, tmp_path: Path) -> None:
     dest = tmp_path / "out.mcap"
 
-    with serve(mcap_file, honour_range=False) as (url, _requests):
+    with serve(mcap_file, honor_range=False) as (url, _requests):
         with pytest.raises(RangeRequestsUnsupported):
             filter_mcap_from_url(url, dest, topics=["/tf"])
 
@@ -664,7 +664,7 @@ def test_download_file_slice_cancel_keeps_existing_file(remote_mcap: File, tmp_p
 def test_download_file_without_range_support_fails_cleanly(mcap_file: Path, tmp_path: Path, monkeypatch) -> None:
     path = tmp_path / "local" / "recording.mcap"
     path.parent.mkdir()
-    with serve(mcap_file, honour_range=False) as (url, _requests):
+    with serve(mcap_file, honor_range=False) as (url, _requests):
         monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: url)
         with pytest.raises(RangeRequestsUnsupported):
             download_file(MagicMock(), file=remote_file("recording.mcap"), path=path, mcap_slice=McapSlice(topics=("/tf",)))

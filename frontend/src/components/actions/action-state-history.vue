@@ -1,6 +1,6 @@
 <template>
     <div v-if="entries.length > 0">
-        <div class="text-h6 q-mb-sm">State History</div>
+        <div class="text-h6 q-mb-sm">State history</div>
 
         <q-timeline layout="dense" class="q-mt-none">
             <q-timeline-entry

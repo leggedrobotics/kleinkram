@@ -24,7 +24,6 @@
         :loading="isLoading"
         binary-state-sort
         wrap-cells
-        :virtual-scroll="!isPhone"
         separator="none"
         selection="multiple"
         @row-click="onRowClick"
@@ -54,6 +53,20 @@
                     <span v-if="props.value === ''" class="text-grey-5">
                         &ndash;
                     </span>
+                    <app-calendar-date
+                        v-else-if="
+                            metadataCalendarDate(
+                                props.row,
+                                props.col.metadataType.name,
+                            )
+                        "
+                        :value="
+                            metadataCalendarDate(
+                                props.row,
+                                props.col.metadataType.name,
+                            )
+                        "
+                    />
                     <a
                         v-else-if="
                             metadataHref(props.row, props.col.metadataType.name)
@@ -81,6 +94,20 @@
                 >
                     {{ props.row.name }}
                 </router-link>
+            </q-td>
+        </template>
+        <template #body-cell-recordingStartDate="props">
+            <q-td :props="props">
+                <app-timestamp-range
+                    :start="props.row.recordingStartDate"
+                    :end="props.row.recordingEndDate"
+                    :unknown-reason="NO_MISSION_RECORDING_REASON"
+                />
+            </q-td>
+        </template>
+        <template #body-cell-createdAt="props">
+            <q-td :props="props">
+                <app-timestamp :value="props.row.createdAt" />
             </q-td>
         </template>
         <template #body-cell-missingMetadata="props">
@@ -135,7 +162,7 @@
                     class="q-pa-md flex flex-center column q-gutter-md"
                     style="min-height: 200px"
                 >
-                    <span class="text-subtitle1"> No Mission Found </span>
+                    <span class="text-subtitle1"> No missions found </span>
 
                     <create-mission-dialog-opener
                         v-if="!isReadOnlyPublicView"
@@ -146,7 +173,7 @@
                             dense
                             padding="6px"
                             class="button-border"
-                            label="Create Mission"
+                            label="Create mission"
                             icon="sym_o_add"
                         />
                     </create-mission-dialog-opener>
@@ -182,45 +209,60 @@
                             >
                                 {{ props.row.name }}
                             </div>
-                            <div class="text-caption text-grey-7 q-mt-xs">
+                            <div
+                                v-if="props.row.filesCount > 0"
+                                class="text-caption text-grey-7 q-mt-xs"
+                            >
+                                Recorded
+                                <app-timestamp-range
+                                    :start="props.row.recordingStartDate"
+                                    :end="props.row.recordingEndDate"
+                                    :unknown-reason="
+                                        NO_MISSION_RECORDING_REASON
+                                    "
+                                />
+                            </div>
+                            <div class="text-caption text-grey-7">
                                 {{ props.row.filesCount }}
                                 {{
                                     props.row.filesCount === 1
                                         ? 'file'
                                         : 'files'
                                 }}
-                                &middot; {{ formatSize(props.row.size) }}
+                                &middot;
+                                {{ formatSize(props.row.size) }} &middot;
+                                {{ props.row.creator.name }}
                             </div>
                             <div class="text-caption text-grey-7">
-                                {{ props.row.creator.name }} &middot;
-                                {{ formatDate(new Date(props.row.createdAt)) }}
-                            </div>
-                            <div
-                                v-if="
-                                    missingMetadataTypes(props.row).length === 0
-                                "
-                                class="text-caption q-mt-xs"
-                            >
-                                <q-icon
-                                    name="sym_o_check"
-                                    color="black"
-                                    size="14px"
-                                    class="q-mr-xs"
-                                />
-                                Metadata complete
-                            </div>
-                            <div
-                                v-else
-                                class="text-caption q-mt-xs"
-                                style="color: red"
-                            >
-                                <q-icon
-                                    name="sym_o_error"
-                                    color="red"
-                                    size="16px"
-                                    class="q-mr-xs"
-                                />
-                                {{ missingMetadataText(props.row) }}
+                                Created
+                                <app-timestamp :value="props.row.createdAt" />
+                                &middot;
+                                <span
+                                    v-if="
+                                        missingMetadataTypes(props.row)
+                                            .length === 0
+                                    "
+                                    class="text-black text-no-wrap"
+                                >
+                                    <q-icon
+                                        name="sym_o_check"
+                                        color="black"
+                                        size="14px"
+                                    />
+                                    Metadata complete
+                                </span>
+                                <span
+                                    v-else
+                                    class="text-no-wrap"
+                                    style="color: red"
+                                >
+                                    <q-icon
+                                        name="sym_o_error"
+                                        color="red"
+                                        size="16px"
+                                    />
+                                    {{ missingMetadataText(props.row) }}
+                                </span>
                             </div>
                         </div>
 
@@ -235,59 +277,52 @@
                             aria-label="Mission actions"
                             @click.stop
                         >
-                            <q-menu auto-close>
-                                <q-list>
-                                    <q-item
-                                        v-ripple
-                                        clickable
-                                        @click="() => openMission(props.row)"
-                                    >
-                                        <q-item-section>
-                                            View Files
-                                        </q-item-section>
-                                    </q-item>
-                                    <EditMissionDialogOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Edit Mission
-                                            </q-item-section>
-                                        </q-item>
-                                    </EditMissionDialogOpener>
-                                    <MissionMetadataOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Edit Metadata
-                                            </q-item-section>
-                                        </q-item>
-                                    </MissionMetadataOpener>
-                                    <MoveMissionDialogOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Move
-                                            </q-item-section>
-                                        </q-item>
-                                    </MoveMissionDialogOpener>
-                                    <DeleteMissionDialogOpener
-                                        v-if="!isReadOnlyPublicView"
-                                        :mission="props.row"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
-                                    </DeleteMissionDialogOpener>
-                                </q-list>
-                            </q-menu>
+                            <action-menu>
+                                <menu-item
+                                    icon="sym_o_folder_open"
+                                    label="Open"
+                                    @click="() => openMission(props.row)"
+                                />
+                                <copy-menu-items
+                                    :name="props.row.name"
+                                    :uuid="props.row.uuid"
+                                />
+                                <EditMissionDialogOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
+                                    <menu-item icon="sym_o_edit" label="Edit" />
+                                </EditMissionDialogOpener>
+                                <MissionMetadataOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
+                                    <menu-item
+                                        icon="sym_o_sell"
+                                        label="Edit metadata"
+                                    />
+                                </MissionMetadataOpener>
+                                <MoveMissionDialogOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
+                                    <menu-item
+                                        icon="sym_o_move_down"
+                                        label="Move"
+                                    />
+                                </MoveMissionDialogOpener>
+                                <q-separator />
+                                <DeleteMissionDialogOpener
+                                    v-if="!isReadOnlyPublicView"
+                                    :mission="props.row"
+                                >
+                                    <menu-item
+                                        icon="sym_o_delete"
+                                        label="Delete"
+                                        negative
+                                    />
+                                </DeleteMissionDialogOpener>
+                            </action-menu>
                         </q-btn>
                     </div>
                 </q-card>
@@ -307,53 +342,49 @@
                     aria-label="Mission actions"
                     @click.stop
                 >
-                    <q-menu auto-close>
-                        <q-list>
-                            <q-item
-                                v-ripple
-                                clickable
-                                @click="() => openMission(props.row)"
-                            >
-                                <q-item-section>View Files</q-item-section>
-                            </q-item>
-                            <EditMissionDialogOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>
-                                        Edit Mission
-                                    </q-item-section>
-                                </q-item>
-                            </EditMissionDialogOpener>
-                            <MissionMetadataOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>
-                                        Edit Metadata
-                                    </q-item-section>
-                                </q-item>
-                            </MissionMetadataOpener>
-                            <MoveMissionDialogOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Move</q-item-section>
-                                </q-item>
-                            </MoveMissionDialogOpener>
-                            <DeleteMissionDialogOpener
-                                v-if="!isReadOnlyPublicView"
-                                :mission="props.row"
-                            >
-                                <q-item v-ripple clickable>
-                                    <q-item-section>Delete</q-item-section>
-                                </q-item>
-                            </DeleteMissionDialogOpener>
-                        </q-list>
-                    </q-menu>
+                    <action-menu>
+                        <menu-item
+                            icon="sym_o_folder_open"
+                            label="Open"
+                            @click="() => openMission(props.row)"
+                        />
+                        <copy-menu-items
+                            :name="props.row.name"
+                            :uuid="props.row.uuid"
+                        />
+                        <EditMissionDialogOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
+                            <menu-item icon="sym_o_edit" label="Edit" />
+                        </EditMissionDialogOpener>
+                        <MissionMetadataOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
+                            <menu-item
+                                icon="sym_o_sell"
+                                label="Edit metadata"
+                            />
+                        </MissionMetadataOpener>
+                        <MoveMissionDialogOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
+                            <menu-item icon="sym_o_move_down" label="Move" />
+                        </MoveMissionDialogOpener>
+                        <q-separator />
+                        <DeleteMissionDialogOpener
+                            v-if="!isReadOnlyPublicView"
+                            :mission="props.row"
+                        >
+                            <menu-item
+                                icon="sym_o_delete"
+                                label="Delete"
+                                negative
+                            />
+                        </DeleteMissionDialogOpener>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -362,22 +393,29 @@
 
 <script setup lang="ts">
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
 import type {
     FlatMissionDto,
     MissionsDto,
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { keepPreviousData, useQuery } from '@tanstack/vue-query';
+import ActionMenu from 'components/common/action-menu.vue';
+import AppCalendarDate from 'components/common/app-calendar-date.vue';
 import AppTable from 'components/common/app-table.vue';
+import AppTimestampRange from 'components/common/app-timestamp-range.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import SelectAllMatchingBanner from 'components/common/select-all-matching-banner.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import {
+    metadataCalendarDate,
     metadataHref,
     missionColumns,
     missionMetadataColumn,
+    missionSortKey,
 } from 'components/explorer-page/explorer-page-table-columns';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
@@ -387,10 +425,11 @@ import {
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
-import { formatDate } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
+import { notify } from 'src/services/notify';
 import { missionsOfProject } from 'src/services/queries/mission';
 import { TableRequest } from 'src/services/query-handler';
+import { NO_MISSION_RECORDING_REASON } from 'src/services/recording-time';
 import { computed, ref, watch } from 'vue';
 import { RouteLocationRaw, useRoute, useRouter } from 'vue-router';
 
@@ -435,6 +474,7 @@ const columnLayout = useTableColumns(
         compact: isCompact,
         compactColumns: [
             'name',
+            'recordingStartDate',
             'filesCount',
             'missingMetadata',
             'missionaction',
@@ -469,11 +509,21 @@ const pagination = computed({
 const projectUuid = useProjectUUID();
 const { data: project } = useProjectQuery(projectUuid);
 
+/** The sort of the table as `GET /missions` takes it */
+const apiSortBy = computed(() =>
+    missionSortKey(
+        queryHandler.value.sortBy,
+        (metadataTypes.value ?? []).filter(
+            (type) => type.projectUuid === projectUuid.value,
+        ),
+    ),
+);
+
 // lets the mission page step through missions in the order shown here
 watch(
     () => [
         projectUuid.value,
-        queryHandler.value.sortBy,
+        apiSortBy.value,
         queryHandler.value.descending,
         queryHandler.value.searchParams.name,
     ],
@@ -482,7 +532,7 @@ watch(
         // briefly holds that page's (file) sorting
         if ($route.name !== ROUTES.MISSIONS.routeName) return;
         rememberMissionOrder(projectUuid.value, {
-            sortBy: queryHandler.value.sortBy,
+            sortBy: apiSortBy.value,
             descending: queryHandler.value.descending,
             search: queryHandler.value.searchParams.name ?? '',
         });
@@ -503,6 +553,7 @@ const queryKey = computed(() => [
     'missions',
     projectUuid,
     queryHandler.value.queryKey,
+    apiSortBy.value,
 ]);
 
 /**
@@ -514,7 +565,7 @@ function fetchMissionsPage(take: number, skip: number): Promise<MissionsDto> {
         projectUuid.value ?? '',
         take,
         skip,
-        queryHandler.value.sortBy,
+        apiSortBy.value,
         queryHandler.value.descending,
         queryHandler.value.searchParams as { name: string },
     );
@@ -602,14 +653,11 @@ async function selectAllMatching(): Promise<void> {
         selected.value = allMatching.data;
         selectAllMatchingKey.value = requestedFor;
     } catch (error_: unknown) {
-        Notify.create({
-            message: `Could not select all matching missions: ${
+        notify.error(
+            `Could not select all matching missions: ${
                 error_ instanceof Error ? error_.message : 'unknown error'
             }`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
+        );
     } finally {
         isSelectingAllMatching.value = false;
     }
@@ -645,7 +693,7 @@ const openMission = async (row: FlatMissionDto): Promise<void> => {
  */
 const { onRowClick } = useRowActivation(selected, openMission);
 
-const missingMetadataTypes = (row: MissionWithFilesDto): MetadataTypeDto[] => {
+const missingMetadataTypes = (row: FlatMissionDto): MetadataTypeDto[] => {
     const mapped = project.value?.requiredMetadataTypes.map((metadataType) => {
         const setTypes = row.metadata.map((metadata) => metadata.type);
 
@@ -657,7 +705,7 @@ const missingMetadataTypes = (row: MissionWithFilesDto): MetadataTypeDto[] => {
     return mapped?.filter((value): value is MetadataTypeDto => !!value) ?? [];
 };
 
-const missingMetadataText = (row: MissionWithFilesDto): string => {
+const missingMetadataText = (row: FlatMissionDto): string => {
     const missing = missingMetadataTypes(row);
     if (missing.length === 1) {
         return `1 Metadata missing`;

@@ -7,6 +7,7 @@ import {
 import { AccessModificationService } from '@/services/access-modification.service';
 import { AccessQueryService } from '@/services/access-query.service';
 import {
+    AccessCandidatesDto,
     AccessGroupAuditLogsDto,
     AccessGroupDto,
     AccessGroupsDto,
@@ -16,6 +17,7 @@ import {
     DeleteAccessGroupResponseDto,
     GetFilteredAccessGroupsDto,
     GroupMembershipDto,
+    PaginatedQueryDto,
     ProjectDto,
     RemoveAccessGroupFromProjectResponseDto,
     RemoveUsersFromAccessGroupDto,
@@ -36,7 +38,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import { EntityNotFoundError } from 'typeorm';
-import { ParameterUuid as ParameterUID } from '../../validation/parameter-decorators';
+import { ParameterUuid } from '../../validation/parameter-decorators';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     CanCreate,
@@ -56,7 +58,7 @@ export class AccessController {
     @ApiOperation({
         summary: 'Get filtered AccessGroups',
         description:
-            'Joins: memberships, memberships.user, project_access, project_access.project, creator',
+            'Admins get every group that is not hidden. Everyone else gets affiliation groups, the groups they are an active member of, and the groups with access to a project they have Delete rights on. Member lists are only included for groups the requester is a member of; `memberCount` is always set. Grants on projects the requester cannot open are left out for groups they are not a member of.',
     })
     @ApiOkResponse({
         description: 'Returns the AccessGroups',
@@ -67,10 +69,36 @@ export class AccessController {
     @UserOnly()
     async search(
         @Query() query: GetFilteredAccessGroupsDto,
+        @AddUser() user: AuthHeader,
     ): Promise<AccessGroupsDto> {
         return this.accessQueryService.searchAccessGroup(
+            user.user,
             query.search,
             query.type,
+            query.skip,
+            query.take,
+        );
+    }
+
+    // declared before `:uuid`, which would otherwise match "candidates"
+    @Get('candidates')
+    @UserOnly()
+    @ApiOperation({
+        summary: 'Search users and groups to give access to a project',
+        description:
+            'Available to all users, including external users. Admins find all groups and users by name. Everyone else finds affiliation groups, their own groups, groups with access to projects they have Delete rights on, and by name the users they share a custom or affiliation group with or who are granted directly on a project they are on; other users only by their full email address. Lookups by full email address are limited per user; past the limit the endpoint answers 429.',
+    })
+    @ApiOkResponse({
+        description: 'The matching users (as primary groups) and groups',
+        type: AccessCandidatesDto,
+    })
+    async searchCandidates(
+        @Query() query: PaginatedQueryDto,
+        @AddUser() user: AuthHeader,
+    ): Promise<AccessCandidatesDto> {
+        return this.accessQueryService.searchAccessCandidates(
+            user.user,
+            query.search ?? '',
             query.skip,
             query.take,
         );
@@ -93,7 +121,7 @@ export class AccessController {
             'Joins: memberships, memberships.user, project_access, project_access.project,  project_access.project.creator',
     })
     async getAccessGroup(
-        @ParameterUID('uuid', 'AccessGroup UUID') uuid: string,
+        @ParameterUuid('uuid', 'AccessGroup UUID') uuid: string,
         @AddUser() user: AuthHeader,
     ): Promise<AccessGroupDto> {
         return await this.accessQueryService
@@ -118,7 +146,7 @@ export class AccessController {
             'Returns chronologically sorted list of audit events for the specified group.',
     })
     async getAuditLogs(
-        @ParameterUID('uuid', 'AccessGroup UUID') uuid: string,
+        @ParameterUuid('uuid', 'AccessGroup UUID') uuid: string,
     ): Promise<AccessGroupAuditLogsDto> {
         return this.accessQueryService.getAuditLogs(uuid);
     }
@@ -172,7 +200,7 @@ export class AccessController {
     @Post(':uuid/users')
     @CanEditGroup()
     async addUsersToAccessGroup(
-        @ParameterUID('uuid', 'UUID of AccessGroup') uuid: string,
+        @ParameterUuid('uuid', 'UUID of AccessGroup') uuid: string,
         @Body() body: AddUsersToAccessGroupDto,
         @AddUser() requestUser: AuthHeader,
     ): Promise<AccessGroupDto> {
@@ -208,8 +236,8 @@ export class AccessController {
     @CanEditGroup()
     @OutputDto(AccessGroupDto)
     async removeUserFromAccessGroup(
-        @ParameterUID('uuid', 'UUID of AccessGroup') uuid: string,
-        @ParameterUID('userUuid', 'UUID of User to remove') userUuid: string,
+        @ParameterUuid('uuid', 'UUID of AccessGroup') uuid: string,
+        @ParameterUuid('userUuid', 'UUID of User to remove') userUuid: string,
         @AddUser() requestUser: AuthHeader,
     ): Promise<AccessGroupDto> {
         await this.accessModificationService.removeUsersFromAccessGroup(
@@ -220,6 +248,7 @@ export class AccessController {
         return this.accessQueryService.getAccessGroup(
             uuid,
             requestUser.user.uuid,
+            { leftGroup: [userUuid].includes(requestUser.user.uuid) },
         );
     }
 
@@ -235,7 +264,7 @@ export class AccessController {
     @CanEditGroup()
     @OutputDto(AccessGroupDto)
     async removeUsersFromAccessGroup(
-        @ParameterUID('uuid', 'UUID of AccessGroup') uuid: string,
+        @ParameterUuid('uuid', 'UUID of AccessGroup') uuid: string,
         @Body() body: RemoveUsersFromAccessGroupDto,
         @AddUser() requestUser: AuthHeader,
     ): Promise<AccessGroupDto> {
@@ -247,6 +276,7 @@ export class AccessController {
         return this.accessQueryService.getAccessGroup(
             uuid,
             requestUser.user.uuid,
+            { leftGroup: body.userUuids.includes(requestUser.user.uuid) },
         );
     }
 
@@ -270,7 +300,7 @@ export class AccessController {
     // read: the service checks WRITE rights on each of them instead.
     @UserOnly()
     async addAccessGroupToProjects(
-        @ParameterUID('uuid', 'UUID of AccessGroup') uuid: string,
+        @ParameterUuid('uuid', 'UUID of AccessGroup') uuid: string,
         @Body() body: AddAccessGroupToProjectsDto,
         @AddUser() user: AuthHeader,
     ): Promise<ProjectDto[]> {
@@ -290,8 +320,8 @@ export class AccessController {
     })
     @OutputDto(RemoveAccessGroupFromProjectResponseDto)
     async removeAccessGroupFromProject(
-        @ParameterUID('uuid', 'UUID of AccessGroup') uuid: string,
-        @ParameterUID('projectUuid', 'UUID of Project') projectUuid: string,
+        @ParameterUuid('uuid', 'UUID of AccessGroup') uuid: string,
+        @ParameterUuid('projectUuid', 'UUID of Project') projectUuid: string,
         @AddUser() user: AuthHeader,
     ): Promise<RemoveAccessGroupFromProjectResponseDto> {
         await this.accessModificationService.removeAccessGroupFromProject(
@@ -311,9 +341,11 @@ export class AccessController {
     })
     @OutputDto(DeleteAccessGroupResponseDto)
     async deleteAccessGroup(
-        @ParameterUID('uuid', 'UUID of AccessGroup to be deleted') uuid: string,
+        @ParameterUuid('uuid', 'UUID of AccessGroup to be deleted')
+        uuid: string,
+        @AddUser() auth: AuthHeader,
     ): Promise<DeleteAccessGroupResponseDto> {
-        await this.accessModificationService.deleteAccessGroup(uuid);
+        await this.accessModificationService.deleteAccessGroup(uuid, auth);
         return { success: true };
     }
 
@@ -328,8 +360,8 @@ export class AccessController {
         description: 'Sets the expiration date for the user in the AccessGroup',
     })
     async setExpireDate(
-        @ParameterUID('uuid', 'UUID of AccessGroup') uuid: string,
-        @ParameterUID('userUuid', 'UUID of User to set expiration')
+        @ParameterUuid('uuid', 'UUID of AccessGroup') uuid: string,
+        @ParameterUuid('userUuid', 'UUID of User to set expiration')
         userUuid: string,
         @Body() body: SetAccessGroupUserExpirationDto,
         @AddUser() requestUser: AuthHeader,
@@ -353,8 +385,8 @@ export class AccessController {
         description: 'Promotes or demotes a user as group editor',
     })
     async setPermissions(
-        @ParameterUID('uuid', 'UUID of AccessGroup') uuid: string,
-        @ParameterUID('userUuid', 'UUID of User') userUuid: string,
+        @ParameterUuid('uuid', 'UUID of AccessGroup') uuid: string,
+        @ParameterUuid('userUuid', 'UUID of User') userUuid: string,
         @Body() body: SetAccessGroupUserPermissionsDto,
         @AddUser() requestUser: AuthHeader,
     ): Promise<GroupMembershipDto> {

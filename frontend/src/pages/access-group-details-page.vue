@@ -5,7 +5,7 @@
         resource="access group"
         access-hint="Ask a group owner or an admin to add you"
         :back-to="{ name: 'AccessGroupsPage' }"
-        back-label="Access Control"
+        back-label="Access control"
         :is-retrying="isRefetching"
         :retry="refetch"
     />
@@ -29,7 +29,7 @@
                     class="col column items-start q-ml-sm"
                     style="min-width: 0"
                 >
-                    <h1 class="text-h5 text-md-h3 q-ma-none ellipsis">
+                    <h1 class="page-title q-ma-none ellipsis">
                         {{ accessGroup?.name ?? 'Loading...' }}
                     </h1>
                     <q-chip
@@ -104,7 +104,7 @@
                 <q-tab
                     v-if="!personal && currentUserCanEdit"
                     name="auditLogs"
-                    label="Audit Logs"
+                    label="Audit logs"
                     style="color: #222"
                 />
             </q-tabs>
@@ -129,7 +129,7 @@
                     <app-refresh-button @click="refetchOnClick" />
                     <app-create-button
                         v-if="canAddProject"
-                        label="Add Project"
+                        label="Add project"
                         @click="openAddProject"
                     />
                 </button-group>
@@ -155,7 +155,6 @@
                 :grid="$q.screen.xs"
                 selection="multiple"
                 row-key="uuid"
-                :filter="search"
                 binary-state-sort
             >
                 <!-- phones: one tappable card per project -->
@@ -219,59 +218,50 @@
                                         aria-label="Project actions"
                                         @click.stop
                                     >
-                                        <q-menu auto-close>
-                                            <q-list>
-                                                <q-item
-                                                    v-ripple
-                                                    style="width: 180px"
-                                                    clickable
-                                                    :disable="
-                                                        !canOpenProject(
+                                        <action-menu>
+                                            <menu-item
+                                                icon="sym_o_open_in_new"
+                                                label="View project details"
+                                                :disable="
+                                                    !canOpenProject(
+                                                        props.row.uuid,
+                                                    )
+                                                "
+                                                @click="
+                                                    () =>
+                                                        openProject(
                                                             props.row.uuid,
                                                         )
-                                                    "
-                                                    @click="
-                                                        () =>
-                                                            openProject(
-                                                                props.row.uuid,
-                                                            )
-                                                    "
-                                                >
-                                                    <q-item-section>
-                                                        View Project Details
-                                                    </q-item-section>
-                                                </q-item>
-
-                                                <change-project-rights-dialog-opener
-                                                    :project-uuid="
-                                                        props.row.uuid
-                                                    "
-                                                    :project-access-uuid="
-                                                        props.row
-                                                            .project_access_uuid
-                                                    "
-                                                >
-                                                    <q-item v-ripple clickable>
-                                                        <q-item-section>
-                                                            Change rights
-                                                        </q-item-section>
-                                                    </q-item>
-                                                </change-project-rights-dialog-opener>
-                                                <RemoveProjectDialogOpener
-                                                    v-if="accessGroup"
-                                                    :access-group="accessGroup"
-                                                    :project-u-u-i-d="
-                                                        props.row.uuid
-                                                    "
-                                                >
-                                                    <q-item v-ripple clickable>
-                                                        <q-item-section>
-                                                            Remove
-                                                        </q-item-section>
-                                                    </q-item>
-                                                </RemoveProjectDialogOpener>
-                                            </q-list>
-                                        </q-menu>
+                                                "
+                                            />
+                                            <q-separator />
+                                            <change-project-rights-dialog-opener
+                                                :project-uuid="props.row.uuid"
+                                                :project-access-uuid="
+                                                    props.row
+                                                        .project_access_uuid
+                                                "
+                                            >
+                                                <menu-item
+                                                    icon="sym_o_lock"
+                                                    label="Change rights"
+                                                />
+                                            </change-project-rights-dialog-opener>
+                                            <q-separator />
+                                            <RemoveProjectDialogOpener
+                                                v-if="accessGroup"
+                                                :access-group="accessGroup"
+                                                :project-u-u-i-d="
+                                                    props.row.uuid
+                                                "
+                                            >
+                                                <menu-item
+                                                    icon="sym_o_remove_circle"
+                                                    label="Remove"
+                                                    negative
+                                                />
+                                            </RemoveProjectDialogOpener>
+                                        </action-menu>
                                     </q-btn>
                                 </div>
                                 <div class="q-mt-sm">
@@ -306,7 +296,7 @@
                             <app-create-button
                                 v-if="canAddProject"
                                 class="q-mt-md"
-                                label="Assign Project"
+                                label="Assign project"
                                 @click="openAddProject"
                             />
                         </div>
@@ -340,6 +330,7 @@
                 <template #body-cell-project-action="props">
                     <q-td :props="props">
                         <q-btn
+                            aria-label="Project actions"
                             flat
                             round
                             dense
@@ -349,49 +340,38 @@
                             class="cursor-pointer"
                             @click.stop
                         >
-                            <q-menu auto-close>
-                                <q-list>
-                                    <q-item
-                                        v-ripple
-                                        style="width: 180px"
-                                        clickable
-                                        :disable="
-                                            !canOpenProject(props.row.uuid)
-                                        "
-                                        @click="
-                                            () => openProject(props.row.uuid)
-                                        "
-                                    >
-                                        <q-item-section>
-                                            View Project Details
-                                        </q-item-section>
-                                    </q-item>
-
-                                    <change-project-rights-dialog-opener
-                                        :project-uuid="props.row.uuid"
-                                        :project-access-uuid="
-                                            props.row.project_access_uuid
-                                        "
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Change rights
-                                            </q-item-section>
-                                        </q-item>
-                                    </change-project-rights-dialog-opener>
-                                    <RemoveProjectDialogOpener
-                                        v-if="accessGroup"
-                                        :access-group="accessGroup"
-                                        :project-u-u-i-d="props.row.uuid"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Remove
-                                            </q-item-section>
-                                        </q-item>
-                                    </RemoveProjectDialogOpener>
-                                </q-list>
-                            </q-menu>
+                            <action-menu>
+                                <menu-item
+                                    icon="sym_o_open_in_new"
+                                    label="View project details"
+                                    :disable="!canOpenProject(props.row.uuid)"
+                                    @click="() => openProject(props.row.uuid)"
+                                />
+                                <q-separator />
+                                <change-project-rights-dialog-opener
+                                    :project-uuid="props.row.uuid"
+                                    :project-access-uuid="
+                                        props.row.project_access_uuid
+                                    "
+                                >
+                                    <menu-item
+                                        icon="sym_o_lock"
+                                        label="Change rights"
+                                    />
+                                </change-project-rights-dialog-opener>
+                                <q-separator />
+                                <RemoveProjectDialogOpener
+                                    v-if="accessGroup"
+                                    :access-group="accessGroup"
+                                    :project-u-u-i-d="props.row.uuid"
+                                >
+                                    <menu-item
+                                        icon="sym_o_remove_circle"
+                                        label="Remove"
+                                        negative
+                                    />
+                                </RemoveProjectDialogOpener>
+                            </action-menu>
                         </q-btn>
                     </q-td>
                 </template>
@@ -415,7 +395,7 @@
                         v-if="accessGroup"
                         :access-group="accessGroup"
                     >
-                        <app-create-button label="Add User" />
+                        <app-create-button label="Add user" />
                     </DialogOpenerAddUser>
                 </button-group>
             </div>
@@ -441,12 +421,11 @@
                 v-model:pagination="pagination2"
                 v-model:selected="selectedUsers"
                 table-id="access-group-members"
-                :rows="accessGroup?.memberships || []"
+                :rows="memberRows"
                 :columns="activeUserCols as any"
                 :grid="$q.screen.xs"
                 selection="multiple"
                 row-key="uuid"
-                :filter="search"
                 binary-state-sort
                 flat
                 bordered
@@ -503,44 +482,34 @@
                                         aria-label="Member actions"
                                         @click.stop
                                     >
-                                        <q-menu auto-close>
-                                            <q-list>
-                                                <q-item
-                                                    v-ripple
-                                                    clickable
-                                                    @click="
-                                                        () =>
-                                                            toggleUserRole(
-                                                                props.row,
-                                                            )
-                                                    "
-                                                >
-                                                    <q-item-section>
-                                                        {{
-                                                            props.row
-                                                                .canEditGroup
-                                                                ? 'Demote to Member'
-                                                                : 'Promote to Owner'
-                                                        }}
-                                                    </q-item-section>
-                                                </q-item>
-                                                <q-item
-                                                    v-ripple
-                                                    clickable
-                                                    @click="
-                                                        () =>
-                                                            removeSingleUser(
-                                                                props.row.user
-                                                                    .uuid,
-                                                            )
-                                                    "
-                                                >
-                                                    <q-item-section>
-                                                        Remove
-                                                    </q-item-section>
-                                                </q-item>
-                                            </q-list>
-                                        </q-menu>
+                                        <action-menu>
+                                            <menu-item
+                                                icon="sym_o_manage_accounts"
+                                                :label="
+                                                    props.row.canEditGroup
+                                                        ? 'Demote to member'
+                                                        : 'Promote to owner'
+                                                "
+                                                @click="
+                                                    () =>
+                                                        toggleUserRole(
+                                                            props.row,
+                                                        )
+                                                "
+                                            />
+                                            <q-separator />
+                                            <menu-item
+                                                icon="sym_o_person_remove"
+                                                label="Remove"
+                                                negative
+                                                @click="
+                                                    () =>
+                                                        removeSingleUser(
+                                                            props.row.user.uuid,
+                                                        )
+                                                "
+                                            />
+                                        </action-menu>
                                     </q-btn>
                                 </div>
                                 <div
@@ -603,7 +572,22 @@
                                 size="64px"
                                 color="grey-4"
                             />
-                            <div class="text-h6 q-mt-md">
+                            <template
+                                v-if="viewOnly && accessGroup?.memberCount"
+                            >
+                                <div class="text-h6 q-mt-md">
+                                    {{ accessGroup.memberCount }}
+                                    {{
+                                        accessGroup.memberCount === 1
+                                            ? 'member'
+                                            : 'members'
+                                    }}
+                                </div>
+                                <div>
+                                    Only members see who is in this group.
+                                </div>
+                            </template>
+                            <div v-else class="text-h6 q-mt-md">
                                 There are no members in this group yet.
                             </div>
                             <DialogOpenerAddUser
@@ -612,7 +596,7 @@
                             >
                                 <app-create-button
                                     class="q-mt-md"
-                                    label="Add User"
+                                    label="Add user"
                                 />
                             </DialogOpenerAddUser>
                         </div>
@@ -714,6 +698,8 @@
                 <template #body-cell-actions="props">
                     <q-td :props="props">
                         <q-btn
+                            v-if="currentUserCanEdit"
+                            aria-label="Member actions"
                             flat
                             round
                             dense
@@ -723,57 +709,29 @@
                             class="cursor-pointer"
                             @click.stop
                         >
-                            <q-menu auto-close>
-                                <q-list>
-                                    <q-item
-                                        v-ripple
-                                        style="width: 180px"
-                                        clickable
-                                        disable
-                                    >
-                                        <q-item-section>
-                                            View Details
-                                        </q-item-section>
-                                        <q-tooltip>
-                                            You can't view details of a user!
-                                        </q-tooltip>
-                                    </q-item>
-
-                                    <q-item v-ripple clickable disabled>
-                                        <q-item-section>Edit</q-item-section>
-                                        <q-tooltip>
-                                            You can't edit a user!
-                                        </q-tooltip>
-                                    </q-item>
-                                    <q-item
-                                        v-if="currentUserCanEdit"
-                                        v-ripple
-                                        clickable
-                                        @click="() => toggleUserRole(props.row)"
-                                    >
-                                        <q-item-section>
-                                            {{
-                                                props.row.canEditGroup
-                                                    ? 'Demote to Member'
-                                                    : 'Promote to Owner'
-                                            }}
-                                        </q-item-section>
-                                    </q-item>
-                                    <q-item
-                                        v-if="currentUserCanEdit"
-                                        v-ripple
-                                        clickable
-                                        @click="
-                                            () =>
-                                                removeSingleUser(
-                                                    props.row.user.uuid,
-                                                )
-                                        "
-                                    >
-                                        <q-item-section>Remove</q-item-section>
-                                    </q-item>
-                                </q-list>
-                            </q-menu>
+                            <action-menu>
+                                <menu-item
+                                    icon="sym_o_manage_accounts"
+                                    :label="
+                                        props.row.canEditGroup
+                                            ? 'Demote to member'
+                                            : 'Promote to owner'
+                                    "
+                                    @click="() => toggleUserRole(props.row)"
+                                />
+                                <q-separator />
+                                <menu-item
+                                    icon="sym_o_person_remove"
+                                    label="Remove"
+                                    negative
+                                    @click="
+                                        () =>
+                                            removeSingleUser(
+                                                props.row.user.uuid,
+                                            )
+                                    "
+                                />
+                            </action-menu>
                         </q-btn>
                     </q-td>
                 </template>
@@ -1009,18 +967,20 @@ import DialogOpenerAddUser from 'components/button-wrapper/dialog-opener-add-use
 import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-opener-change-project-rights.vue';
 import RemoveProjectDialogOpener from 'components/button-wrapper/remove-project-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
 import AppTable from 'components/common/app-table.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import PageErrorState from 'components/common/page-error-state.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
+import { useUrlPagination } from 'src/composables/use-url-pagination';
 import AddProjectToAccessGroupDialog from 'src/dialogs/add-project-access-group-dialog.vue';
 import SetAccessGroupExpirationDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
 import {
@@ -1037,12 +997,23 @@ import {
     setAccessGroupExpiry,
     setAccessGroupUserPermissions,
 } from 'src/services/mutations/access';
+import { notify } from 'src/services/notify';
+import { searchRows } from 'src/services/table-search';
 import { computed, ComputedRef, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
 const $q = useQuasar();
 const router = useRouter();
-const tab = ref('members');
+const route = useRoute();
+const TABS = ['members', 'projects', 'auditLogs'];
+// The tab and search live in the URL, so Back restores the list the page
+// number belongs to.
+const tab = computed({
+    get: () => TABS.find((name) => name === route.query.tab) ?? 'members',
+    set: (name: string) => {
+        void router.replace({ query: { ...route.query, tab: name } });
+    },
+});
 const uuid: ComputedRef<string> = computed(
     () => router.currentRoute.value.params.uuid,
 ) as ComputedRef<string>;
@@ -1053,20 +1024,32 @@ function deselectProjects(): void {
 }
 const selectedUsers = ref<GroupMembershipDto[]>([]);
 
-const search = ref('');
-
-const pagination = ref({
-    sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
+const search = computed({
+    get: () =>
+        typeof route.query.search === 'string' ? route.query.search : '',
+    set: (value: string | null | undefined) => {
+        const query = Object.fromEntries(
+            Object.entries(route.query).filter(
+                ([key]) =>
+                    !['search', 'projectsPage', 'membersPage'].includes(key),
+            ),
+        );
+        void router.replace({
+            query: value ? { ...query, search: value } : query,
+        });
+    },
 });
 
-const pagination2 = ref({
+const { pagination } = useUrlPagination({
+    tableId: 'access-group-projects',
     sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
+    prefix: 'projects',
+});
+
+const { pagination: pagination2 } = useUrlPagination({
+    tableId: 'access-group-members',
+    sortBy: 'name',
+    prefix: 'members',
 });
 
 const queryClient = useQueryClient();
@@ -1094,26 +1077,31 @@ const loadError = computed(() =>
 const { mutate: removeUsers } = useMutation({
     mutationFn: (userUuids: string[]) =>
         removeUsersFromAccessGroup(userUuids, uuid.value),
-    onSuccess: async () => {
+    onSuccess: async (_, userUuids) => {
         selectedUsers.value = [];
+        const me = user.data.value;
+        // a former member may no longer open the group
+        if (me && me.role !== UserRole.ADMIN && userUuids.includes(me.uuid)) {
+            queryClient.removeQueries({
+                queryKey: ['AccessGroup', uuid.value],
+            });
+            await queryClient.invalidateQueries({ queryKey: ['accessGroups'] });
+            await router.push({ name: 'AccessGroupsPage' });
+            notify.success(
+                `You left ${accessGroup.value?.name ?? 'the group'}`,
+            );
+            return;
+        }
         await queryClient.invalidateQueries({
             queryKey: ['AccessGroup', uuid.value],
         });
         await queryClient.invalidateQueries({
             queryKey: ['AccessGroupAuditLogs', uuid.value],
         });
-        Notify.create({
-            message: 'User(s) removed successfully',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('User(s) removed successfully');
     },
     onError: () => {
-        Notify.create({
-            message: 'Error removing user(s) from access group',
-            color: 'negative',
-            position: 'bottom',
-        });
+        notify.error('Error removing user(s) from access group');
     },
 });
 
@@ -1142,11 +1130,7 @@ const toggleUserRole = async (membership: GroupMembershipDto) => {
         const message =
             (error as { response?: { data?: { message?: string } } }).response
                 ?.data?.message ?? 'Failed to update user permissions';
-        Notify.create({
-            message,
-            color: 'negative',
-            position: 'bottom',
-        });
+        notify.error(message);
     }
 };
 
@@ -1180,9 +1164,21 @@ watch(
     { immediate: true },
 );
 
-const projectRows = computed(() => {
-    return accessGroup.value?.projectAccesses ?? [];
-});
+const projectRows = computed(() =>
+    searchRows(
+        accessGroup.value?.projectAccesses ?? [],
+        search.value,
+        projectCols.value,
+    ),
+);
+
+const memberRows = computed(() =>
+    searchRows(
+        accessGroup.value?.memberships ?? [],
+        search.value,
+        activeUserCols.value,
+    ),
+);
 
 const openAddProject = (): void => {
     $q.dialog({
@@ -1235,11 +1231,7 @@ const { mutateAsync: setAccessGroup } = useMutation({
                 );
             },
         });
-        Notify.create({
-            message: 'Expiration date set',
-            color: 'positive',
-            position: 'bottom',
-        });
+        notify.success('Expiration date set');
     },
     // a failure is shown in the dialog, which stays open
 });
@@ -1274,8 +1266,8 @@ const projectRightsLabel = (row: {
 const projectCols = computed(() => {
     {
         let defaultCols = [...projectAccessColumns];
-        renameColumns(defaultCols, 'Creator', 'Project Creator');
-        renameColumns(defaultCols, 'Description', 'Project Description');
+        renameColumns(defaultCols, 'Creator', 'Project creator');
+        renameColumns(defaultCols, 'Description', 'Project description');
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         defaultCols = dropColumns(defaultCols, 'Created');
 
@@ -1283,7 +1275,7 @@ const projectCols = computed(() => {
         defaultCols.splice(-2, 1, {
             name: 'rights',
             required: true,
-            label: 'Group Rights',
+            label: 'Group rights',
             style: 'max-width: 100px',
             align: 'left',
             field: (row: ProjectWithAccessRightsDto) => projectRightsLabel(row),
@@ -1301,6 +1293,17 @@ const currentUserCanEdit = computed(() => {
         ) ?? false
     );
 });
+
+// The audit log tab is not shown to users who cannot edit the group.
+watch(
+    () => [accessGroup.value, currentUserCanEdit.value] as const,
+    ([group, canEdit]) => {
+        if (group !== undefined && !canEdit && tab.value === 'auditLogs') {
+            tab.value = 'members';
+        }
+    },
+    { immediate: true },
+);
 
 /**
  * Opened by someone who is neither a member nor allowed to edit it, e.g. from
@@ -1358,7 +1361,7 @@ const userCols = [
     {
         name: 'accessValidUntil',
         required: true,
-        label: 'Access Valid Until',
+        label: 'Access valid until',
         align: 'left',
     },
     {
@@ -1427,7 +1430,7 @@ const auditLogCols = [
     {
         name: 'type',
         required: true,
-        label: 'Action Type',
+        label: 'Action type',
         align: 'left',
         field: 'type',
         sortable: true,

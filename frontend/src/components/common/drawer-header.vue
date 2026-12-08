@@ -3,21 +3,26 @@
         class="q-pa-lg flex row no-wrap justify-between items-center drawer-header"
     >
         <div class="flex column justify-center drawer-header__text">
-            <h3 class="q-ma-none drawer-header__title">{{ title }}</h3>
-            <span v-if="subtitle" class="text-caption text-grey-7">
+            <h2 class="q-ma-none drawer-header__title">{{ title }}</h2>
+            <span v-if="subtitle" class="drawer-header__subtitle">
                 {{ subtitle }}
             </span>
+            <span v-if="$slots.caption" class="drawer-header__caption">
+                <slot name="caption" />
+            </span>
+        </div>
+        <div v-if="$slots.actions" class="drawer-header__actions">
+            <slot name="actions" />
         </div>
         <q-btn
             flat
+            round
             dense
-            padding="6px"
-            class="button-border"
             icon="sym_o_close"
+            aria-label="Close"
+            class="drawer-header__close"
             @click="emitClose"
-        >
-            <q-tooltip>Close</q-tooltip>
-        </q-btn>
+        />
     </div>
 </template>
 
@@ -36,7 +41,7 @@ const emitClose = (): void => {
 
 <style scoped>
 .drawer-header {
-    min-height: 84px;
+    min-height: 72px;
     gap: 12px;
 }
 
@@ -45,24 +50,45 @@ const emitClose = (): void => {
     overflow-wrap: anywhere;
 }
 
+/* the title style of base-dialog */
 .drawer-header__title {
-    /* text-h4 */
-    font-size: 2.125rem;
-    font-weight: 400;
-    line-height: 2.5rem;
-    letter-spacing: 0.00735em;
+    color: #161616;
+    font-size: 1.25rem;
+    font-weight: 600;
+    line-height: 1.75rem;
+    letter-spacing: 0;
+}
+
+.drawer-header__subtitle {
+    margin-top: 2px;
+    color: #525252;
+    font-family: monospace;
+    font-size: 12px;
+    line-height: 1rem;
+}
+
+.drawer-header__caption {
+    margin-top: 2px;
+    color: #525252;
+    font-size: 0.875rem;
+}
+
+.drawer-header__actions {
+    display: flex;
+    flex: none;
+    gap: 8px;
+    align-items: center;
+    margin-left: auto;
+}
+
+.drawer-header__close {
+    flex: none;
+    color: #161616;
 }
 
 @media (max-width: 599px) {
     .drawer-header {
         padding: 16px;
-    }
-
-    .drawer-header__title {
-        /* text-h5 */
-        font-size: 1.5rem;
-        line-height: 2rem;
-        letter-spacing: normal;
     }
 }
 </style>

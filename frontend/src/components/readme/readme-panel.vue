@@ -78,7 +78,7 @@
 import { README_MAX_LENGTH } from '@kleinkram/shared';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import MarkdownViewer from 'components/inspect-file/viewers/markdown-viewer.vue';
-import { Dialog, Notify, useQuasar } from 'quasar';
+import { Dialog, useQuasar } from 'quasar';
 import { useUnsavedChanges } from 'src/composables/use-unsaved-changes';
 import ReadmeVersionDialog from 'src/dialogs/readme-version-dialog.vue';
 import { formatDate } from 'src/services/date-formating';
@@ -86,6 +86,7 @@ import {
     getDialogErrorMessage,
     getErrorStatus,
 } from 'src/services/error-handling';
+import { notify } from 'src/services/notify';
 import { Readme, ReadmeVersion } from 'src/types/readme';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import ReadmeEditor from './readme-editor.vue';
@@ -175,7 +176,7 @@ async function saveOver(base: Readme | undefined): Promise<void> {
     try {
         await properties.saveReadme(draft.value, base?.version);
         editing.value = false;
-        Notify.create({ message: 'README saved', color: 'positive' });
+        notify.success('README saved');
     } catch (error: unknown) {
         if (getErrorStatus(error) === 409) {
             await showConflict();

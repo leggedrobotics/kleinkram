@@ -1,5 +1,5 @@
 <template>
-    <title-section title="Access Control">
+    <title-section title="Access control">
         <template #tabs>
             <q-tabs
                 v-model="tab"
@@ -16,7 +16,7 @@
                 />
                 <q-tab
                     name="groups"
-                    :label="canCreate ? 'Groups' : 'My Groups'"
+                    :label="canCreate ? 'Groups' : 'My groups'"
                     style="color: #222"
                 />
             </q-tabs>
@@ -40,17 +40,16 @@
                         color="white"
                         text-color="grey-7"
                         style="border: 1px solid #e0e0e0; border-radius: 4px"
-                        @update:model-value="updatePrefilter"
                     />
                 </div>
             </button-group>
 
             <button-group class="ag-toolbar__actions">
                 <app-search-bar
-                    v-model="filterOptions.search"
+                    v-model="search"
                     class="ag-toolbar__search"
                     :placeholder="
-                        tab === 'groups' ? 'Search Groups' : 'Search Users'
+                        tab === 'groups' ? 'Search groups' : 'Search users'
                     "
                 />
 
@@ -92,7 +91,6 @@
             flat
             bordered
             wrap-cells
-            :virtual-scroll="!$q.screen.xs"
             :grid="$q.screen.xs"
             separator="none"
             :rows="accessGroupsTable"
@@ -152,7 +150,7 @@
                         bordered
                         class="ag-card"
                         :class="{ 'ag-card--selected': props.selected }"
-                        @click="() => rowClick(undefined, props.row)"
+                        @click="(event) => rowClick(event, props.row)"
                     >
                         <q-card-section class="q-px-md q-py-sm">
                             <div class="row items-center no-wrap">
@@ -208,39 +206,32 @@
                                     aria-label="Access group actions"
                                     @click.stop
                                 >
-                                    <q-menu auto-close>
-                                        <q-list>
-                                            <q-item
-                                                v-ripple
-                                                clickable
-                                                @click="
-                                                    () =>
-                                                        rowClick(
-                                                            undefined,
-                                                            props.row,
-                                                        )
-                                                "
-                                            >
-                                                <q-item-section>
-                                                    View Details
-                                                </q-item-section>
-                                            </q-item>
-                                            <q-item v-ripple clickable disabled>
-                                                <q-item-section>
-                                                    Edit
-                                                </q-item-section>
-                                            </q-item>
-                                            <DeleteAccessGroup
-                                                :access-group="props.row"
-                                            >
-                                                <q-item v-ripple clickable>
-                                                    <q-item-section>
-                                                        Delete
-                                                    </q-item-section>
-                                                </q-item>
-                                            </DeleteAccessGroup>
-                                        </q-list>
-                                    </q-menu>
+                                    <action-menu>
+                                        <menu-item
+                                            icon="sym_o_open_in_new"
+                                            label="Open"
+                                            @click="
+                                                () =>
+                                                    rowClick(
+                                                        undefined,
+                                                        props.row,
+                                                    )
+                                            "
+                                        />
+                                        <copy-menu-items
+                                            :name="props.row.name"
+                                            :uuid="props.row.uuid"
+                                        />
+                                        <DeleteAccessGroup
+                                            :access-group="props.row"
+                                        >
+                                            <menu-item
+                                                icon="sym_o_delete"
+                                                label="Delete"
+                                                negative
+                                            />
+                                        </DeleteAccessGroup>
+                                    </action-menu>
                                 </q-btn>
                             </div>
                             <div class="row items-center q-gutter-x-sm q-mt-sm">
@@ -295,7 +286,7 @@
                                     text-color="grey-9"
                                     class="q-ma-none"
                                 >
-                                    {{ props.row.memberships.length }} members
+                                    {{ props.row.memberCount }} members
                                 </q-chip>
                                 <q-chip
                                     dense
@@ -386,6 +377,7 @@
             <template #body-cell-accessgroupaction="props">
                 <q-td :props="props">
                     <q-btn
+                        aria-label="Access group actions"
                         flat
                         round
                         dense
@@ -395,45 +387,27 @@
                         class="cursor-pointer"
                         @click.stop
                     >
-                        <q-menu auto-close>
-                            <q-list>
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    @click="
-                                        () => rowClick(undefined, props.row)
-                                    "
-                                >
-                                    <q-item-section>
-                                        View Details
-                                    </q-item-section>
-                                </q-item>
-
-                                <template v-if="!isMine">
-                                    <q-item v-ripple clickable disabled>
-                                        <q-tooltip
-                                            v-if="
-                                                filterOptions.type ===
-                                                AccessGroupType.PRIMARY
-                                            "
-                                        >
-                                            You can't edit personal access
-                                            groups
-                                        </q-tooltip>
-                                        <q-item-section>Edit</q-item-section>
-                                    </q-item>
-                                    <DeleteAccessGroup
-                                        :access-group="props.row"
-                                    >
-                                        <q-item v-ripple clickable>
-                                            <q-item-section>
-                                                Delete
-                                            </q-item-section>
-                                        </q-item>
-                                    </DeleteAccessGroup>
-                                </template>
-                            </q-list>
-                        </q-menu>
+                        <action-menu>
+                            <menu-item
+                                icon="sym_o_open_in_new"
+                                label="Open"
+                                @click="() => rowClick(undefined, props.row)"
+                            />
+                            <copy-menu-items
+                                :name="props.row.name"
+                                :uuid="props.row.uuid"
+                            />
+                            <DeleteAccessGroup
+                                v-if="!isMine"
+                                :access-group="props.row"
+                            >
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
+                            </DeleteAccessGroup>
+                        </action-menu>
                     </q-btn>
                 </q-td>
             </template>
@@ -442,6 +416,7 @@
 </template>
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
 
 import { formatDate, isExpired } from 'src/services/date-formating';
@@ -457,11 +432,13 @@ import ButtonGroup from 'components/buttons/button-group.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
+import CopyMenuItems from 'components/common/copy-menu-items.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
-import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
+import { useUrlPagination } from 'src/composables/use-url-pagination';
 import {
     canCreateProject,
     usePermissionsQuery,
@@ -490,7 +467,26 @@ interface AccessGroupColumn {
 const $q = useQuasar();
 const $router = useRouter();
 const route = useRoute();
-const tab = ref((route.query.tab as string) || 'groups');
+
+const { pagination, resetPage } = useUrlPagination({
+    tableId: 'access-groups',
+    sortBy: 'name',
+});
+
+// The tab, filter and search live in the URL, so Back restores the list the
+// page number belongs to.
+const tab = computed({
+    get: () => (route.query.tab === 'users' ? 'users' : 'groups'),
+    set: (name: string) => {
+        // the page and sorting belong to the other tab's list
+        const query = Object.fromEntries(
+            Object.entries(route.query).filter(
+                ([key]) => !['page', 'sortBy', 'descending'].includes(key),
+            ),
+        );
+        void $router.replace({ query: { ...query, tab: name } });
+    },
+});
 
 // Listing all groups needs create rights (CanCreate in the backend). Everyone
 // else, e.g. external users, only gets the groups they are a member of.
@@ -503,21 +499,44 @@ type Prefilter = AccessGroupType | typeof MINE;
 
 // the long labels do not fit next to each other on a phone
 const prefilterOptions = computed(() => [
-    { label: 'My Groups', value: MINE },
+    { label: 'My groups', value: MINE },
     ...(canCreate.value
         ? [
               {
-                  label: $q.screen.xs ? 'Custom' : 'Custom Groups',
+                  label: $q.screen.xs ? 'Custom' : 'Custom groups',
                   value: AccessGroupType.CUSTOM,
               },
               {
-                  label: $q.screen.xs ? 'Affiliation' : 'Affiliation Groups',
+                  label: $q.screen.xs ? 'Affiliation' : 'Affiliation groups',
                   value: AccessGroupType.AFFILIATION,
               },
           ]
         : []),
 ]);
-const prefilter = ref<Prefilter>(MINE);
+const PREFILTERS: Prefilter[] = [
+    MINE,
+    AccessGroupType.CUSTOM,
+    AccessGroupType.AFFILIATION,
+];
+// Without create rights only "My groups" can be listed, whatever the URL says.
+const prefilter = computed<Prefilter>({
+    get: () =>
+        permissions.value !== undefined && !canCreate.value
+            ? MINE
+            : (PREFILTERS.find((value) => value === route.query.filter) ??
+              MINE),
+    set: (value) => {
+        resetPage({ filter: value === MINE ? undefined : value });
+    },
+});
+
+const search = computed({
+    get: () =>
+        typeof route.query.search === 'string' ? route.query.search : '',
+    set: (value: string | null | undefined) => {
+        resetPage({ search: value === '' ? undefined : (value ?? undefined) });
+    },
+});
 
 const selectedAccessGroups: Ref<ProjectWithMissionsDto[]> = ref([]);
 
@@ -527,12 +546,10 @@ function deselectAccessGroups() {
 
 const filterOptions: Ref<{
     type: AccessGroupType | undefined;
-    search: string;
     creator: boolean;
     member: boolean;
 }> = ref({
     type: undefined,
-    search: '',
     creator: false,
     member: true,
 });
@@ -557,7 +574,6 @@ watch(
     () => tab.value,
     (newTab) => {
         selectedAccessGroups.value = [];
-        void $router.replace({ query: { ...route.query, tab: newTab } });
         if (newTab === 'users') {
             filterOptions.value.type = AccessGroupType.PRIMARY;
             filterOptions.value.creator = false;
@@ -606,19 +622,10 @@ function applyPrefilter(value: Prefilter | undefined) {
     }
 }
 
-function updatePrefilter(value: string | string[]) {
-    if (typeof value === 'string') {
-        prefilter.value = value as Prefilter;
-    }
-}
-
-const pagination = ref({
-    sortBy: 'name',
-    descending: false,
-    page: 1,
-    rowsPerPage: DEFAULT_PAGINATION_SIZE,
-});
-const accessGroupKey = computed(() => ['accessGroups', filterOptions.value]);
+const accessGroupKey = computed(() => [
+    'accessGroups',
+    { ...filterOptions.value, search: search.value },
+]);
 
 // The endpoints cannot sort, so the table sorts and pages on the client and
 // needs every matching group, not just the rows of the current page.
@@ -629,9 +636,9 @@ const { data: foundAccessGroups, refetch } = useQuery<AccessGroupsDto>({
     queryFn: () => {
         const { skip, take } = ALL_ACCESS_GROUPS;
         return isMine.value
-            ? listMyAccessGroups(filterOptions.value.search, skip, take)
+            ? listMyAccessGroups(search.value, skip, take)
             : searchAccessGroups(
-                  filterOptions.value.search,
+                  search.value,
                   filterOptions.value.type,
                   skip,
                   take,
@@ -750,7 +757,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
     {
         name: 'Access Group',
         required: true,
-        label: 'Group Name',
+        label: 'Group name',
         align: 'left',
         field: (row: AccessGroupDto): string => row.name,
         format: (value: string): string => value,
@@ -760,7 +767,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
     {
         name: 'Creator',
         required: false,
-        label: 'Created By',
+        label: 'Created by',
         align: 'center',
         field: (row: AccessGroupDto): string => row.creator?.name ?? '-',
         format: (value: string): string => value,
@@ -769,7 +776,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
     {
         name: 'createdAt',
         required: true,
-        label: 'Creation Date',
+        label: 'Creation date',
         align: 'center',
         field: (row: AccessGroupDto): string =>
             row.createdAt.toLocaleDateString(),
@@ -784,8 +791,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
         align: 'right',
         classes: 'kk-num',
         headerClasses: 'kk-num',
-        field: (row: AccessGroupDto): string =>
-            row.memberships.length.toString(),
+        field: (row: AccessGroupDto): string => row.memberCount.toString(),
         format: (value: string): string => value,
         sortable: true,
         style: 'width:  10%; max-width: 10%; min-width: 5%;',
@@ -820,7 +826,7 @@ const myGroupsColumns: AccessGroupColumn[] = [
         field: (row: AccessGroupDto): string => row.type,
         sortable: true,
     },
-    { name: 'YourRole', label: 'Your Role', align: 'left' },
+    { name: 'YourRole', label: 'Your role', align: 'left' },
     { name: 'Membership', label: 'Membership', align: 'left' },
     ...accessGroupsColumns.slice(3),
 ];
@@ -858,12 +864,13 @@ const sortLabel = computed(
 );
 
 const setSort = (columnName: string): void => {
-    if (pagination.value.sortBy === columnName) {
-        pagination.value.descending = !pagination.value.descending;
-    } else {
-        pagination.value.sortBy = columnName;
-        pagination.value.descending = false;
-    }
+    pagination.value = {
+        ...pagination.value,
+        sortBy: columnName,
+        descending:
+            pagination.value.sortBy === columnName &&
+            !pagination.value.descending,
+    };
 };
 </script>
 

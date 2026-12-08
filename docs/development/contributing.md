@@ -75,11 +75,17 @@ approval, this is merged to create a new release.
 4. **Merge.** Pushing to `main` then:
     - creates a GitHub release with the tag `v<version>` (`create-release`). Its description is the merge commit
       message, so add the changelog to the release afterwards.
-    - builds the Docker images from `docker-compose.prod.yml` and pushes them as the `*-latest` images (`production-build`).
+    - builds the Docker images with `docker-bake.hcl` and pushes them as `<service>-latest` and
+      `<service>-<version>` (`production-build`). Self-hosted instances pin the version tags, see
+      [Self-Hosting](./self-hosting.md).
     - publishes the CLI to PyPI if anything in `cli/` changed (`update-pypi`).
 
-Every push to `dev` does the same for the staging environment: it pushes the `*-dev` images, and, if `cli/` changed,
+Every push to `dev` does the same for the dev instance: it pushes the `<service>-dev` images, and, if `cli/` changed,
 publishes a pre-release of the CLI with the version `<version>-dev<timestamp>`.
+
+The images go to the Docker Hub namespace in the repository variable `DOCKER_NAMESPACE` (`rslethz` when unset). The
+web app image contains the URLs of one instance: the build takes them from the variables `BACKEND_URL`, `S3_ENDPOINT`
+and `STATUS_PAGE_URL` (with the suffix `_DEV` for `dev`).
 
 ## Reporting Issues
 

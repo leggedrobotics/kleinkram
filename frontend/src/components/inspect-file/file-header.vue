@@ -2,7 +2,7 @@
     <title-section :title="`File: ${file?.filename ?? 'Loading...'}`">
         <template #title>
             <div class="file-header__heading">
-                <h1 class="text-h5 text-md-h3 q-ma-none file-header__title">
+                <h1 class="page-title q-ma-none file-header__title">
                     {{ file?.filename ?? 'Loading...' }}
                     <q-tooltip v-if="file?.filename">
                         {{ file.filename }}
@@ -49,76 +49,46 @@
                         class="cursor-pointer button-border"
                         @click.stop
                     >
-                        <q-menu v-if="file" auto-close>
-                            <q-list>
-                                <q-item
-                                    v-if="opensInFoxglove"
-                                    v-ripple
-                                    clickable
-                                    :disable="isInvalid"
-                                    @click="handleCopyFoxglove"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_monitor_heart" />
-                                    </q-item-section>
-                                    <q-item-section>
-                                        Copy Foxglove link
-                                    </q-item-section>
-                                </q-item>
-
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    :disable="isInvalid"
-                                    @click="handleCopyLink"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_content_copy" />
-                                    </q-item-section>
-                                    <q-item-section>
-                                        Copy public link
-                                    </q-item-section>
-                                </q-item>
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    :disable="!file?.hash"
-                                    @click="handleCopyHash"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_encrypted" />
-                                    </q-item-section>
-                                    <q-item-section>Copy MD5</q-item-section>
-                                </q-item>
-                                <q-item
-                                    v-ripple
-                                    clickable
-                                    @click="handleCopyUuid"
-                                >
-                                    <q-item-section avatar>
-                                        <q-icon name="sym_o_fingerprint" />
-                                    </q-item-section>
-                                    <q-item-section>Copy UUID</q-item-section>
-                                </q-item>
-                                <DeleteFileDialogOpener
-                                    v-if="file"
-                                    :file="file"
-                                >
-                                    <q-item
-                                        v-ripple
-                                        clickable
-                                        class="text-negative"
-                                    >
-                                        <q-item-section avatar>
-                                            <q-icon name="sym_o_delete" />
-                                        </q-item-section>
-                                        <q-item-section>
-                                            Delete File
-                                        </q-item-section>
-                                    </q-item>
-                                </DeleteFileDialogOpener>
-                            </q-list>
-                        </q-menu>
+                        <action-menu v-if="file">
+                            <menu-item
+                                v-if="opensInFoxglove"
+                                icon="sym_o_monitor_heart"
+                                label="Copy Foxglove link"
+                                :disable="isInvalid"
+                                @click="handleCopyFoxglove"
+                            />
+                            <menu-item
+                                icon="sym_o_content_copy"
+                                label="Copy public link"
+                                :disable="isInvalid"
+                                @click="handleCopyLink"
+                            />
+                            <menu-item
+                                icon="sym_o_encrypted"
+                                label="Copy MD5"
+                                :disable="!file?.hash"
+                                @click="handleCopyHash"
+                            />
+                            <menu-item
+                                icon="sym_o_fingerprint"
+                                label="Copy UUID"
+                                @click="handleCopyUuid"
+                            />
+                            <q-separator />
+                            <CancelUploadDialogOpener :file="file">
+                                <menu-item
+                                    icon="sym_o_cancel"
+                                    label="Cancel upload"
+                                />
+                            </CancelUploadDialogOpener>
+                            <DeleteFileDialogOpener v-if="file" :file="file">
+                                <menu-item
+                                    icon="sym_o_delete"
+                                    label="Delete"
+                                    negative
+                                />
+                            </DeleteFileDialogOpener>
+                        </action-menu>
                     </q-btn>
                 </button-group>
             </div>
@@ -159,19 +129,15 @@
                     </dd>
                 </div>
                 <div class="file-header__fact">
-                    <dt>Recording</dt>
-                    <dd v-if="recordingStart">
-                        {{ formatDate(recordingStart) }}
+                    <dt>Recorded</dt>
+                    <dd>
+                        <app-timestamp
+                            :value="file.recordingStartDate"
+                            :unknown-reason="missingRecordingReason(file)"
+                        />
                         <span v-if="duration" class="file-header__secondary">
                             · {{ duration }}
                         </span>
-                    </dd>
-                    <dd v-else class="file-header__muted">
-                        Not recorded
-                        <q-tooltip>
-                            The recording start is only known once the messages
-                            of this file have been indexed.
-                        </q-tooltip>
                     </dd>
                 </div>
                 <div class="file-header__fact">
@@ -190,7 +156,7 @@
                 <div class="file-header__fact">
                     <dt>Uploaded</dt>
                     <dd>
-                        {{ formatDate(uploaded.at) }}
+                        <app-timestamp :value="uploaded.at" />
                         <span v-if="uploaded.by" class="file-header__secondary">
                             by {{ uploaded.by.name }}
                         </span>
@@ -199,12 +165,9 @@
                 <div v-if="versionCount > 1" class="file-header__fact">
                     <dt>Created</dt>
                     <dd>
-                        {{ formatDate(file.createdAt) }}
+                        <app-timestamp :value="file.createdAt" />
                         <span
-                            v-if="
-                                file.creator &&
-                                file.creator.uuid !== uploaded.by?.uuid
-                            "
+                            v-if="file.creator"
                             class="file-header__secondary"
                         >
                             by {{ file.creator.name }}
@@ -240,13 +203,18 @@
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { FileState, FileType } from '@kleinkram/shared';
+import CancelUploadDialogOpener from 'components/button-wrapper/cancel-upload-dialog-opener.vue';
 import DeleteFileDialogOpener from 'components/button-wrapper/delete-file-dialog-opener.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
 import EditFileButton from 'components/buttons/edit-file-button.vue';
+import ActionMenu from 'components/common/action-menu.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import TitleSection from 'components/title-section.vue';
-import { formatDate, formatDuration } from 'src/services/date-formating';
+import { formatDuration } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import { categoryTagStyle, getIcon, getTooltip } from 'src/services/generic';
+import { missingRecordingReason } from 'src/services/recording-time';
 import { computed, ref } from 'vue';
 
 const properties = defineProps<{ file: FileWithTopicDto }>();
@@ -257,18 +225,6 @@ const emit = defineEmits([
     'copy-hash',
     'copy-uuid',
 ]);
-
-/**
- * `date` falls back to the upload time for files we could not read a recording
- * start from, so the header only ever shows `recordingStartDate`.
- */
-const recordingStart = computed(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    const start = properties.file?.recordingStartDate ?? undefined;
-    // a start at the Unix epoch is a placeholder, not a recording time
-    if (start === undefined || new Date(start).getTime() <= 0) return;
-    return start;
-});
 
 const duration = computed(() => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -346,7 +302,7 @@ const STATE_LABELS: Record<FileState, string> = {
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
 const stateLabel = computed(() => STATE_LABELS[properties.file?.state] ?? '');
 
-/** colour family of the state pill: done, running, failed or neutral */
+/** color family of the state pill: done, running, failed or neutral */
 const stateTone = computed(() => {
     switch (properties.file.state) {
         case FileState.OK:
@@ -492,10 +448,6 @@ const handleCopyFoxglove = (): void => {
 
 .file-header__secondary {
     color: #525252; /* $text-secondary */
-}
-
-.file-header__muted {
-    color: #6f6f6f;
 }
 
 .file-header__cli {

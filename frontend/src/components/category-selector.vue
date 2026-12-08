@@ -89,7 +89,7 @@
 <script setup lang="ts">
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
-import { Notify, QSelect } from 'quasar';
+import { QSelect } from 'quasar';
 import {
     canCreateMission,
     useCategories,
@@ -98,6 +98,7 @@ import {
 import { getErrorMessage } from 'src/services/error-handling';
 import { categoryTagStyle } from 'src/services/generic';
 import { createCategory } from 'src/services/mutations/categories';
+import { notify } from 'src/services/notify';
 import { computed, ref, useId, watch } from 'vue';
 
 /** uuid of the "+ Create …" option */
@@ -177,12 +178,7 @@ const { mutate: create } = useMutation({
             predicate: (query) => query.queryKey[0] === 'categories',
         });
     },
-    onError: (error: Error) =>
-        Notify.create({
-            message: getErrorMessage(error),
-            color: 'negative',
-            position: 'bottom',
-        }),
+    onError: (error: Error) => notify.error(getErrorMessage(error)),
 });
 
 watch(isCreating, (creating) => {
@@ -221,7 +217,7 @@ const onInputChange = (value: string): void => {
     padding-right: 8px;
 }
 
-/* the selection shows in the checkbox, the label keeps its colour */
+/* the selection shows in the checkbox, the label keeps its color */
 .multi-option__label {
     color: #161616;
 }

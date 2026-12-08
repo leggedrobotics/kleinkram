@@ -171,7 +171,8 @@
 </template>
 
 <script setup lang="ts">
-import { Notify, copyToClipboard as quasarCopy } from 'quasar';
+import { copyToClipboard as quasarCopy } from 'quasar';
+import { notify } from 'src/services/notify';
 import { onMounted } from 'vue';
 
 const properties = defineProps<{
@@ -195,11 +196,11 @@ const formatTime = (nano: bigint): string => {
     const date = new Date(ms);
 
     if (Number.isNaN(date.getTime())) {
-        return 'Invalid Time';
+        return 'Invalid time';
     }
 
     const timePart = date.toISOString().split('T')[1];
-    return timePart?.replace('Z', '') ?? 'Invalid Time';
+    return timePart?.replace('Z', '') ?? 'Invalid time';
 };
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -212,11 +213,7 @@ const fmt = (number_: number | undefined): string => {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function copyRaw(data: any): Promise<void> {
     await quasarCopy(JSON.stringify(data, null, 2));
-    Notify.create({
-        message: 'Payload copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Payload copied');
 }
 
 const loadMore = (): void => {

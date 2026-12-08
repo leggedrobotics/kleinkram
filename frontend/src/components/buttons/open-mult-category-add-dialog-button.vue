@@ -6,10 +6,10 @@
         padding="6px"
         color="white"
         icon="sym_o_category"
-        label="Add Categories"
+        label="Add categories"
         @click="addCategories"
     >
-        <q-tooltip> Add Categories</q-tooltip>
+        <q-tooltip> Add categories</q-tooltip>
     </q-btn>
 </template>
 
@@ -20,12 +20,12 @@ import { canModifyMission, usePermissionsQuery } from 'src/hooks/query-hooks';
 import { computed } from 'vue';
 
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 
 const $q = useQuasar();
 
 const { mission, files } = defineProps<{
-    mission: MissionWithFilesDto;
+    mission: FlatMissionDto;
     files: FileWithTopicDto[];
 }>();
 const { data: permissions } = usePermissionsQuery();

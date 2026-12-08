@@ -101,6 +101,7 @@ export const actionEntityToDto = (action: ActionEntity): ActionDto => {
         hasScript: Boolean(action.scriptObject),
         triggerSource: action.triggerSource,
         triggerUuid: action.triggerUuid,
+        upstreamActionUuid: action.upstreamActionUuid ?? null,
         errorHint: action.errorHint,
         exitCode: action.exit_code,
         severity: action.severity,

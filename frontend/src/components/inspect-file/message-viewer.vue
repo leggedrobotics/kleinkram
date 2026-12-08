@@ -135,7 +135,7 @@
             @click="loadRequired"
         >
             <q-btn
-                label="Load Messages"
+                label="Load messages"
                 icon="sym_o_download"
                 flat
                 dense

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import datetime
+import difflib
 import hashlib
 import logging
 import math
@@ -14,6 +15,7 @@ from pathlib import Path
 from typing import Any
 from typing import Collection
 from typing import Dict
+from typing import Iterable
 from typing import List
 from typing import Optional
 from typing import Sequence
@@ -21,13 +23,14 @@ from typing import Tuple
 from typing import TypeVar
 from uuid import UUID
 
+import dateutil.parser
 import yaml
 from rich.console import Console
 
 from kleinkram._version import __version__
 from kleinkram.errors import FileNameNotSupported
 from kleinkram.errors import FileTypeNotSupported
-from kleinkram.errors import TransferCancelledError
+from kleinkram.errors import TransferCanceledError
 from kleinkram.models import File
 from kleinkram.naming import FILE_EXTENSIONS
 from kleinkram.naming import FILENAME_MAX_LENGTH
@@ -255,13 +258,13 @@ def b64_md5(file: Path, cancel_event: Optional[threading.Event] = None) -> str:
     """Base64 MD5 of a file, as the server stores it.
 
     Hashing a large file takes seconds, so with `cancel_event` it stops
-    between chunks and raises `TransferCancelledError` once the event is set.
+    between chunks and raises `TransferCanceledError` once the event is set.
     """
     hash_md5 = hashlib.md5()
     with open(file, "rb") as f:
         for chunk in iter(lambda: f.read(HASH_CHUNK_SIZE), b""):
             if cancel_event is not None and cancel_event.is_set():
-                raise TransferCancelledError("Transfer cancelled by user")
+                raise TransferCanceledError("Transfer canceled by user")
             hash_md5.update(chunk)
     binary_digest = hash_md5.digest()
     return base64.b64encode(binary_digest).decode("utf-8")
@@ -286,6 +289,56 @@ def load_metadata(path: Path) -> Dict[str, str]:
             return {str(k): _metadata_value_to_string(v) for k, v in yaml.safe_load(f).items()}
     except Exception as e:
         raise ValueError(f"could not parse metadata file: {e}")
+
+
+def parse_metadata_args(args: Iterable[str]) -> Dict[str, str]:
+    """\
+    `KEY=VALUE` pairs as given to `--meta`; a later value for a key wins
+    """
+    ret: Dict[str, str] = {}
+    for arg in args:
+        key, sep, value = arg.partition("=")
+        key = key.strip()
+        if not sep or not key:
+            raise ValueError(f"expected KEY=VALUE, got: {arg!r}")
+        ret = merge_metadata(ret, {key: value})
+    return ret
+
+
+def merge_metadata(base: Dict[str, str], overrides: Dict[str, str]) -> Dict[str, str]:
+    """\
+    `overrides` over `base`, matching keys ignoring case like the server
+    matches them to the project's metadata fields
+    """
+    overridden = {key.lower() for key in overrides}
+    merged = {key: value for key, value in base.items() if key.lower() not in overridden}
+    merged.update(overrides)
+    return merged
+
+
+_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def parse_time_bound(value: str, *, end: bool) -> datetime.datetime:
+    """\
+    a date (`2024-03-14`) or an ISO 8601 time as the bound of a time range
+
+    a date covers the whole UTC day, so as an `end` it is the last instant of
+    that day; a time without an offset is read as UTC
+    """
+    text = value.strip()
+    try:
+        if _DATE_ONLY.fullmatch(text):
+            day = datetime.date.fromisoformat(text)
+            return datetime.datetime.combine(
+                day, datetime.time.max if end else datetime.time.min, tzinfo=datetime.timezone.utc
+            )
+        moment = dateutil.parser.isoparse(text)
+    except ValueError as e:
+        raise ValueError(f"not a date (YYYY-MM-DD) or ISO 8601 time: {value!r}") from e
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=datetime.timezone.utc)
+    return moment
 
 
 MINUTES_PER_HOUR = 60
@@ -337,3 +390,21 @@ def format_bytes(size_bytes: int | float, speed: bool = False) -> str:
 
     unit_suffix = "/s" if speed else ""
     return f"{value:.2f} {units[unit_index]}{unit_suffix}"
+
+
+def close_matches(name: str, candidates: Iterable[str], limit: int = 3) -> List[str]:
+    """\
+    the candidates closest to a mistyped `name`, ignoring case like the server
+
+    a candidate also counts as close when it starts with something close to
+    `name`, so `robtics` finds `Robotics Manipulation`
+    """
+    scores = {}
+    for candidate in candidates:
+        lower, typed = candidate.lower(), name.lower()
+        score = difflib.SequenceMatcher(None, typed, lower).ratio()
+        if len(typed) >= 3:
+            score = max(score, difflib.SequenceMatcher(None, typed, lower[: len(typed)]).ratio())
+        if score >= 0.75 and score > scores.get(candidate, 0):
+            scores[candidate] = score
+    return sorted(scores, key=lambda candidate: (-scores[candidate], candidate))[:limit]

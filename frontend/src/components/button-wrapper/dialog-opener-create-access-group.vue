@@ -1,7 +1,7 @@
 <template>
     <app-create-button
         v-if="canCreate"
-        label="Create Access Group"
+        label="Create access group"
         @click="createAccessGroupDialog"
     />
 </template>

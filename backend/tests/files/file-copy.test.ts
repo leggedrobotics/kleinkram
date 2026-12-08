@@ -579,6 +579,15 @@ describe('Copy Files', () => {
         await copyQueue.pause();
         const copyUuid = await copyFile(user, original.uuid, targetMissionUuid);
 
+        // so that the UI offers to delete it instead
+        const detail = await fetch(`${DEFAULT_URL}/files/${copyUuid}`, {
+            headers: getAuthHeaders(user),
+        });
+        const { pendingVersion } = (await detail.json()) as {
+            pendingVersion: { copying: boolean } | null;
+        };
+        expect(pendingVersion?.copying).toBe(true);
+
         const response = await sendJson(user, 'DELETE', '/files/uploads', {
             uuids: [copyUuid],
             missionUuid: targetMissionUuid,

@@ -4,7 +4,7 @@
             <ButtonGroup>
                 <q-toggle
                     v-model="showArchived"
-                    label="Show Archived"
+                    label="Show archived"
                     color="grey-7"
                     left-label
                     dense
@@ -16,7 +16,7 @@
                 <app-search-bar
                     ref="searchInput"
                     v-model="searchTerm"
-                    placeholder="Search Action Templates..."
+                    placeholder="Search action templates..."
                 >
                     <template #append-start>
                         <div class="row items-center"></div>
@@ -25,7 +25,7 @@
 
                 <app-create-button
                     v-if="canCreateTemplate"
-                    label="New Action"
+                    label="New action"
                     @click="handleCreate"
                 />
             </ButtonGroup>
@@ -54,121 +54,90 @@
                     @click="() => handleRowClick(props.row)"
                 >
                     <q-td
-                        v-for="col in props.cols"
-                        :key="col.name"
+                        key="template"
                         :props="props"
+                        class="template-row__cell"
                     >
-                        <div class="row items-center full-width template-row">
-                            <q-avatar
-                                :color="
-                                    props.row.archived ? 'grey-4' : 'grey-2'
-                                "
-                                :text-color="
-                                    props.row.archived ? 'grey-7' : 'primary'
-                                "
-                                icon="sym_o_terminal"
-                                class="q-mr-md"
+                        <div class="template-row__name text-weight-medium">
+                            {{ props.row.name }}
+                            <q-badge
+                                v-if="props.row.archived"
+                                color="grey"
+                                label="Archived"
+                                class="q-ml-sm"
                             />
-
-                            <div class="column template-row__info">
-                                <div
-                                    class="text-weight-bold template-row__name"
-                                >
-                                    {{ props.row.name }}
-                                    <q-badge
-                                        v-if="props.row.archived"
-                                        color="grey"
-                                        label="Archived"
-                                        class="q-ml-sm"
+                        </div>
+                        <div class="text-caption text-grey-8">
+                            v{{ props.row.version }} ·
+                            {{ props.row.creator?.name ?? 'System' }}
+                        </div>
+                    </q-td>
+                    <q-td key="resources" :props="props">
+                        {{ props.row.cpuCores }}
+                        {{ props.row.cpuCores === 1 ? 'core' : 'cores' }}
+                        <span v-if="props.row.gpuMemory > -1"> · GPU</span>
+                    </q-td>
+                    <q-td key="runs" :props="props">
+                        {{ props.row.executionCount }}
+                    </q-td>
+                    <q-td key="timeout" :props="props">
+                        {{ props.row.maxRuntime }} h
+                    </q-td>
+                    <q-td key="actions" :props="props">
+                        <div class="row no-wrap justify-end items-center">
+                            <q-btn
+                                v-if="!props.row.archived"
+                                flat
+                                no-caps
+                                class="button-border text-black"
+                                icon="sym_o_play_arrow"
+                                label="Run"
+                                aria-label="Run action"
+                                @click.stop="() => handleSelect(props.row)"
+                            />
+                            <q-btn
+                                flat
+                                round
+                                dense
+                                icon="sym_o_more_vert"
+                                class="q-ml-sm"
+                                aria-label="Action template actions"
+                                @click.stop
+                            >
+                                <action-menu>
+                                    <menu-item
+                                        icon="sym_o_history"
+                                        label="Version history"
+                                        @click="
+                                            () => handleRevisions(props.row)
+                                        "
                                     />
-                                </div>
-                                <div class="text-caption text-grey-7">
-                                    v{{ props.row.version }} •
-                                    {{ props.row.creator?.name ?? 'System' }}
-                                </div>
-                            </div>
-
-                            <q-space />
-
-                            <div
-                                class="row q-gutter-x-md text-caption text-grey gt-xs q-mr-lg"
-                            >
-                                <span>
-                                    <q-icon name="sym_o_memory" />
-                                    {{ props.row.cpuCores }} Core
-                                </span>
-                                <span
-                                    v-if="props.row.gpuMemory > -1"
-                                    class="text-deep-purple"
-                                >
-                                    <q-icon name="sym_o_grid_view" />
-                                    GPU
-                                </span>
-                                <span>
-                                    <q-icon name="sym_o_play_circle" />
-                                    {{ props.row.executionCount }} Runs
-                                </span>
-                                <span>
-                                    <q-icon name="sym_o_schedule" />
-                                    {{ props.row.maxRuntime }}h
-                                </span>
-                            </div>
-
-                            <div
-                                class="row q-gutter-x-sm template-row__actions"
-                            >
-                                <q-btn
-                                    flat
-                                    round
-                                    :dense="!$q.screen.xs"
-                                    icon="sym_o_history"
-                                    color="grey-7"
-                                    aria-label="Version history"
-                                    @click.stop="
-                                        () => handleRevisions(props.row)
-                                    "
-                                >
-                                    <q-tooltip>History</q-tooltip>
-                                </q-btn>
-                                <q-btn
-                                    v-if="canCreateTemplate"
-                                    flat
-                                    round
-                                    :dense="!$q.screen.xs"
-                                    icon="sym_o_edit"
-                                    color="grey-7"
-                                    aria-label="Edit action template"
-                                    @click.stop="() => handleEdit(props.row)"
-                                >
-                                    <q-tooltip>Edit</q-tooltip>
-                                </q-btn>
-                                <q-btn
-                                    v-if="!props.row.archived"
-                                    flat
-                                    round
-                                    :dense="!$q.screen.xs"
-                                    icon="sym_o_play_arrow"
-                                    color="primary"
-                                    aria-label="Launch action"
-                                    @click.stop="() => handleSelect(props.row)"
-                                >
-                                    <q-tooltip>Launch</q-tooltip>
-                                </q-btn>
-                                <q-btn
-                                    v-if="
-                                        !props.row.archived && canCreateTemplate
-                                    "
-                                    flat
-                                    round
-                                    :dense="!$q.screen.xs"
-                                    icon="sym_o_delete"
-                                    color="negative"
-                                    aria-label="Delete action template"
-                                    @click.stop="() => confirmDelete(props.row)"
-                                >
-                                    <q-tooltip>Delete</q-tooltip>
-                                </q-btn>
-                            </div>
+                                    <template v-if="canCreateTemplate">
+                                        <q-separator />
+                                        <menu-item
+                                            icon="sym_o_edit"
+                                            label="Edit"
+                                            @click="() => handleEdit(props.row)"
+                                        />
+                                    </template>
+                                    <template
+                                        v-if="
+                                            !props.row.archived &&
+                                            canCreateTemplate
+                                        "
+                                    >
+                                        <q-separator />
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete"
+                                            negative
+                                            @click="
+                                                () => confirmDelete(props.row)
+                                            "
+                                        />
+                                    </template>
+                                </action-menu>
+                            </q-btn>
                         </div>
                     </q-td>
                 </q-tr>
@@ -204,10 +173,13 @@
 <script setup lang="ts">
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import ButtonGroup from 'components/buttons/button-group.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppTable from 'components/common/app-table.vue';
-import { Dialog, Notify } from 'quasar';
+import { Dialog } from 'quasar';
+import { notify } from 'src/services/notify';
 import { useDeleteTemplate } from 'src/composables/use-action-mutations';
 import { useTemplateList } from 'src/composables/use-actions-queries';
 import DeleteActionTemplateDialog from 'src/dialogs/delete-action-template-dialog.vue';
@@ -236,12 +208,32 @@ const searchInput = ref<any>(null);
 import { QTableColumn } from 'quasar';
 
 const columns: QTableColumn[] = [
+    { name: 'template', label: 'Template', field: 'name', align: 'left' },
     {
-        name: 'template',
-        label: 'Action Template',
-        field: 'name',
+        name: 'resources',
+        label: 'Resources',
+        field: 'cpuCores',
         align: 'left',
+        classes: 'gt-xs',
+        headerClasses: 'gt-xs',
     },
+    {
+        name: 'runs',
+        label: 'Runs',
+        field: 'executionCount',
+        align: 'right',
+        classes: 'gt-xs',
+        headerClasses: 'gt-xs',
+    },
+    {
+        name: 'timeout',
+        label: 'Timeout',
+        field: 'maxRuntime',
+        align: 'right',
+        classes: 'gt-xs',
+        headerClasses: 'gt-xs',
+    },
+    { name: 'actions', label: '', field: 'uuid', align: 'right' },
 ];
 
 // --- Keyboard Shortcuts ---
@@ -351,7 +343,7 @@ const emptyState = computed(() => {
             icon: 'sym_o_search_off',
             title: 'No matches found',
             description: `We couldn't find any actions matching "${searchTerm.value}".`,
-            actionLabel: 'Clear Search',
+            actionLabel: 'Clear search',
             action: clearSearch,
         };
     }
@@ -361,7 +353,7 @@ const emptyState = computed(() => {
             icon: 'sym_o_archive',
             title: 'No archived actions',
             description: 'You do not have any archived action templates.',
-            actionLabel: 'View Active Actions',
+            actionLabel: 'View active actions',
             action: (): boolean => (showArchived.value = false),
         };
     }
@@ -372,7 +364,7 @@ const emptyState = computed(() => {
         description: canCreateTemplate.value
             ? 'Create your first action template to start automating your workflow.'
             : 'No action templates have been created yet.',
-        actionLabel: canCreateTemplate.value ? 'Create New Action' : undefined,
+        actionLabel: canCreateTemplate.value ? 'Create new action' : undefined,
         action: handleCreate,
     };
 });
@@ -388,9 +380,7 @@ const confirmDelete = (template: ActionTemplateDto): void => {
             action: () => removeTemplate(template.uuid),
         },
     }).onOk(() => {
-        Notify.create({
-            message: 'Action template deleted or archived successfully',
-            color: 'positive',
+        notify.success('Action template deleted or archived successfully', {
             icon: 'sym_o_delete',
         });
     });
@@ -398,29 +388,18 @@ const confirmDelete = (template: ActionTemplateDto): void => {
 </script>
 
 <style scoped>
-.template-row__info {
-    min-width: 0;
-}
-
-/*
- * On phones the row turns into two lines: the template on the first one and
- * the row actions, with comfortable touch targets, below it.
- */
+/* On phones only the template and its row actions stay; the stats columns hide. */
 @media (max-width: 599px) {
-    .template-row {
-        flex-wrap: wrap;
+    /* takes the width left by the row actions, so long names end in an ellipsis */
+    .template-row__cell {
+        width: 100%;
+        max-width: 0;
     }
 
     .template-row__name {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-    }
-
-    .template-row__actions {
-        width: 100%;
-        justify-content: flex-end;
-        margin-top: 4px;
     }
 
     .store-toolbar {

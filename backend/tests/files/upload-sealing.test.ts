@@ -6,13 +6,16 @@ import {
 } from '@aws-sdk/client-s3';
 import {
     FileEntity,
+    FileEventEntity,
     FileVersionEntity,
     IngestionJobEntity,
     UploadEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { redis } from '@kleinkram/backend-common/consts';
 import environment from '@kleinkram/backend-common/environment';
-import { FileState, QueueState } from '@kleinkram/shared';
+import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
+import Queue from 'bull';
 import { createHash } from 'node:crypto';
 import { DEFAULT_URL } from '../auth/utilities';
 import { getAuthHeaders } from '../utils/api-calls';
@@ -239,6 +242,39 @@ describe('Sealing confirmed uploads', () => {
             .getRepository(UploadEntity)
             .findOneByOrFail({ uuid: upload.fileUUID });
         expect(row.sealedAt).not.toBeNull();
+    });
+
+    test('should queue the file once if the confirm is sent again', async () => {
+        const { user, missionUuid } = await setup();
+        const upload = await reserve(user, missionUuid);
+        await put(upload, upload.fileUUID, 'again: 1');
+        // keeps the first ingestion waiting while the second confirm arrives
+        const fileQueue = new Queue('file-queue', { redis });
+        await fileQueue.pause();
+        try {
+            expect(await confirm(user, upload.fileUUID, 'again: 1')).toBe(201);
+            expect(await confirm(user, upload.fileUUID, 'again: 1')).toBe(201);
+
+            const job = await database
+                .getRepository(IngestionJobEntity)
+                .findOneByOrFail({ displayName: FILENAME });
+            const waiting = await fileQueue.getWaiting();
+            expect(
+                waiting.filter(
+                    ({ data }) =>
+                        (data as { queueUuid?: string }).queueUuid === job.uuid,
+                ),
+            ).toHaveLength(1);
+            const completed = await database
+                .getRepository(FileEventEntity)
+                .countBy({ type: FileEventType.UPLOAD_COMPLETED });
+            expect(completed).toBe(1);
+        } finally {
+            await fileQueue.resume();
+            await fileQueue.close();
+        }
+        const file = await getFile();
+        await waitForIngestion(file.uuid);
     });
 
     test('should answer for the file when asked for the id of an upload', async () => {

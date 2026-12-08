@@ -1,17 +1,24 @@
+import {
+    EARLIEST_RECORDING_MS,
+    isWallClockRecordingMs,
+} from '@kleinkram/shared';
+
 export interface RosTime {
     sec: number;
     nsec: number;
 }
 
 /**
- * Wall-clock bounds of the messages contained in a recording.
+ * Wall-clock bounds of the messages contained in a recording, and its length.
  *
- * Both ends are optional because a file may carry no usable timestamps at all
- * (an empty recording, or a format we cannot index).
+ * Every field is optional because a file may carry no usable timestamps at all
+ * (an empty recording, or a format we cannot index). A recording in simulation
+ * time has a length but no dates.
  */
 export interface RecordingTimes {
     startDate?: Date;
     endDate?: Date;
+    durationSeconds?: number;
 }
 
 export function toNanoseconds(time: RosTime | undefined): bigint | undefined {
@@ -30,38 +37,66 @@ export function getDurationSeconds(
 }
 
 /**
- * Converts a message timestamp to a `Date`, or to `undefined` when it cannot
- * stand for a point in time.
+ * Converts a message timestamp to a `Date`, or to `undefined` when it is no
+ * wall-clock time (see `isWallClockRecordingMs`).
  *
- * A zero timestamp is not a recording from 1970 but the default an empty
- * recording reports (MCAP statistics of a file without messages hold
- * `messageStartTime === messageEndTime === 0n`). A timestamp beyond the range
- * `Date` can represent is a corrupt statistics record; both are unknown rather
- * than a bound we could hand on.
+ * That covers the zero timestamp an empty recording reports (MCAP statistics
+ * of a file without messages hold `messageStartTime === messageEndTime ===
+ * 0n`), simulation time and clocks counting from boot, and timestamps of
+ * corrupt statistics records.
  */
 export function nanosecondsToDate(
     timeNs: bigint | undefined,
 ): Date | undefined {
-    if (timeNs === undefined || timeNs <= 0n) return undefined;
+    if (timeNs === undefined) return undefined;
 
-    const date = new Date(Number(timeNs / 1_000_000n));
-    return Number.isNaN(date.getTime()) ? undefined : date;
+    const ms = Number(timeNs / 1_000_000n);
+    return isWallClockRecordingMs(ms) ? new Date(ms) : undefined;
 }
 
 /**
- * Builds the recording bounds from the raw message timestamps, dropping an end
- * that lies before the start (which some writers emit for single-message or
- * truncated recordings).
+ * Builds the recording bounds from the raw message timestamps.
+ *
+ * Both bounds have to be wall-clock time for the recording to get dates, and
+ * an end before the start (which some writers emit for single-message or
+ * truncated recordings) is dropped. A recording whose bounds both lie before
+ * the window runs in simulation time or on a clock counting from boot: it
+ * keeps its length but gets no dates. Bounds on either side of the window
+ * come from a stray placeholder or corrupt statistics, so they give neither.
+ * A recording whose last timestamp is zero has no messages and no length.
  */
 export function toRecordingTimes(
     startTimeNs: bigint | undefined,
     endTimeNs: bigint | undefined,
 ): RecordingTimes {
     const startDate = nanosecondsToDate(startTimeNs);
-    const endDate = nanosecondsToDate(endTimeNs);
+    if (startDate) {
+        if (endTimeNs === undefined) return { startDate };
+        const endDate = nanosecondsToDate(endTimeNs);
+        if (!endDate) return {};
+        return endDate < startDate
+            ? { startDate }
+            : {
+                  startDate,
+                  endDate,
+                  durationSeconds: nanosecondsToSeconds(
+                      endTimeNs - (startTimeNs ?? 0n),
+                  ),
+              };
+    }
 
-    return {
-        ...(startDate ? { startDate } : {}),
-        ...(endDate && !(startDate && endDate < startDate) ? { endDate } : {}),
-    };
+    const isBeforeWindow =
+        startTimeNs !== undefined &&
+        endTimeNs !== undefined &&
+        endTimeNs > 0n &&
+        endTimeNs >= startTimeNs &&
+        Number(endTimeNs / 1_000_000n) < EARLIEST_RECORDING_MS;
+    return isBeforeWindow
+        ? { durationSeconds: nanosecondsToSeconds(endTimeNs - startTimeNs) }
+        : {};
+}
+
+/** Exact to the microsecond, which a double keeps for over a century. */
+function nanosecondsToSeconds(durationNs: bigint): number {
+    return Number(durationNs / 1000n) / 1_000_000;
 }

@@ -60,22 +60,12 @@
                         />
                     </div>
                     <div class="search-row__actions">
-                        <q-btn
-                            flat
-                            class="bg-button-secondary text-on-color search-row__search"
-                            icon="sym_o_search"
-                            :label="$q.screen.xs ? undefined : 'Search'"
-                            aria-label="Search files"
-                            @click="refresh"
-                        >
-                            <q-tooltip v-if="$q.screen.xs">Search</q-tooltip>
-                        </q-btn>
                         <create-file-dialog-opener
-                            :mission="missionData as MissionWithFilesDto"
+                            :mission="missionData as FlatMissionDto"
                             class="search-row__upload"
                         >
                             <app-create-button
-                                label="Upload File"
+                                label="Upload file"
                                 icon="sym_o_upload"
                                 class="full-width"
                             />
@@ -134,7 +124,8 @@
                     padding="6px"
                     icon="sym_o_download"
                     color="white"
-                    @click="downloadCallback"
+                    :loading="downloading"
+                    @click="downloadSelected"
                 >
                     Download
                 </q-btn>
@@ -182,9 +173,9 @@
 
 <script setup lang="ts">
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
-import type { MissionWithFilesDto } from '@kleinkram/api-dto/types/mission/mission-with-files.dto';
+import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
-import { AccessGroupRights, FileType } from '@kleinkram/shared';
+import { AccessGroupRights, DateField, FileType } from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import OpenMultCategoryAdd from 'components/buttons/open-mult-category-add-dialog-button.vue';
@@ -194,9 +185,10 @@ import AppCreateButton from 'components/common/app-create-button.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import ExplorerPageFilesTable from 'components/explorer-page/explorer-page-files-table.vue';
 import ExplorerPageTableHeader from 'components/explorer-page/explorer-page-table-header.vue';
-import { Notify, useQuasar } from 'quasar';
+import { useQuasar } from 'quasar';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
+import { useDownloadFiles } from 'src/composables/use-download-files';
 import { KEYWORDS, useFilterParser } from 'src/composables/use-filter-parser';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import {
@@ -216,8 +208,8 @@ import {
     useUser,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
-import { _downloadFiles } from 'src/services/generic';
 import { deleteFiles } from 'src/services/mutations/file';
+import { notify } from 'src/services/notify';
 import { computed, inject, onMounted, Ref, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -261,12 +253,10 @@ const missionFileFilter = useMissionFileFilter();
 const { state } = missionFileFilter;
 const showAdvanced = ref(false);
 
-const files = computed(
-    () => missionData.value?.files as FileWithTopicDto[] | undefined,
-);
+const filterText = ref('');
 
 const { provider, filters, contextData, availableCategories } =
-    useMissionFileSearch(projectUuid, files);
+    useMissionFileSearch(projectUuid, missionUuid, filterText);
 
 function toggleAdvanced() {
     showAdvanced.value = !showAdvanced.value;
@@ -303,8 +293,6 @@ const { filterString, parse, validateSyntax } = useFilterParser(
     },
 );
 
-const filterText = ref('');
-
 // Watch for internal filter changes
 // (e.g. from Advanced UI) to update text
 watch(filterString, (newValue) => {
@@ -340,6 +328,7 @@ function refresh(): void {
     const {
         startDates,
         endDates,
+        dateField,
         filter,
         health,
         categories,
@@ -356,6 +345,7 @@ function refresh(): void {
         health: health ?? '',
         startDate: finalStart,
         endDate: finalEnd,
+        dateField: dateField === DateField.RECORDED ? '' : dateField,
         topics: selectedTopics.length > 0 ? selectedTopics.join(',') : '',
         messageDatatypes:
             selectedDatatypes.length > 0 ? selectedDatatypes.join(',') : '',
@@ -378,6 +368,7 @@ watch(
         () => state.categories,
         () => state.startDates,
         () => state.endDates,
+        () => state.dateField,
         () => state.fileTypeFilter,
         () => state.selectedTopics,
         () => state.selectedDatatypes,
@@ -415,12 +406,7 @@ const { mutateAsync: _deleteFiles } = useMutation({
     mutationFn: (update: { fileUUIDs: string[]; missionUUID: string }) =>
         deleteFiles(update.fileUUIDs, update.missionUUID),
     onSuccess: async () => {
-        Notify.create({
-            message: 'Files deleted successfully',
-            color: 'positive',
-            timeout: 2000,
-            position: 'bottom',
-        });
+        notify.success('Files deleted successfully');
         refresh();
         selectedFiles.value = [];
         await Promise.resolve();
@@ -475,29 +461,8 @@ const previewCallback = (): void => {
     });
 };
 
-const downloadCallback = async (): Promise<void> => {
-    try {
-        await _downloadFiles(selectedFiles.value);
-        Notify.create({
-            message: 'Files downloaded successfully',
-            color: 'positive',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    } catch (error_: unknown) {
-        let errorMessage = '';
-        if (error_ instanceof Error) {
-            errorMessage = error_.message;
-        }
-
-        Notify.create({
-            message: `Error downloading files: ${errorMessage}`,
-            color: 'negative',
-            timeout: 2000,
-            position: 'bottom',
-        });
-    }
-};
+const { downloading, download } = useDownloadFiles();
+const downloadSelected = (): Promise<void> => download(selectedFiles.value);
 
 const isDragging = ref(false);
 

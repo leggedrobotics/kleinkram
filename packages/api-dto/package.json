@@ -1,6 +1,6 @@
 {
     "name": "@kleinkram/api-dto",
-    "version": "0.68.1",
+    "version": "0.69.0",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
     "license": "MIT",

@@ -53,6 +53,7 @@
                         left-label
                     />
                     <q-btn
+                        aria-label="Copy shown lines"
                         icon="sym_o_content_copy"
                         flat
                         round
@@ -152,7 +153,6 @@ import {
 } from '@kleinkram/shared';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import {
-    Notify,
     copyToClipboard as quasarCopy,
     QVirtualScroll,
     useQuasar,
@@ -163,6 +163,7 @@ import {
     TEXT_LOG_WINDOW_BYTES,
     TextLogWindow,
 } from 'src/services/log-preview';
+import { notify } from 'src/services/notify';
 import { computed, nextTick, ref, watch } from 'vue';
 
 const $q = useQuasar();
@@ -351,11 +352,7 @@ const formatSize = (bytes: number): string =>
 
 async function copyLines(): Promise<void> {
     await quasarCopy(filteredLines.value.map((line) => line.text).join('\n'));
-    Notify.create({
-        message: 'Lines copied',
-        color: 'positive',
-        timeout: 1000,
-    });
+    notify.success('Lines copied');
 }
 </script>
 

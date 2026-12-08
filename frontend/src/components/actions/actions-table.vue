@@ -60,7 +60,7 @@
                     flat
                     bordered
                     class="cursor-pointer"
-                    @click="() => openAction(itemProps.row.uuid)"
+                    @click="(event) => handleRowClick(event, itemProps.row)"
                 >
                     <q-card-section class="row items-start no-wrap q-pb-xs">
                         <div class="col" style="min-width: 0">
@@ -108,31 +108,23 @@
                                 class="cursor-pointer q-ml-xs"
                                 @click.stop
                             >
-                                <q-menu auto-close>
-                                    <q-list>
-                                        <q-item
-                                            v-ripple
-                                            clickable
-                                            @click="
-                                                () =>
-                                                    openAction(
-                                                        itemProps.row.uuid,
-                                                    )
-                                            "
-                                        >
-                                            <q-item-section>
-                                                View Details
-                                            </q-item-section>
-                                        </q-item>
-
-                                        <q-item
-                                            v-if="
-                                                hasCancelPermission(
-                                                    itemProps.row,
-                                                )
-                                            "
-                                            v-ripple
-                                            clickable
+                                <action-menu>
+                                    <menu-item
+                                        icon="sym_o_open_in_new"
+                                        label="View details"
+                                        @click="
+                                            () => openAction(itemProps.row.uuid)
+                                        "
+                                    />
+                                    <template
+                                        v-if="
+                                            hasCancelPermission(itemProps.row)
+                                        "
+                                    >
+                                        <q-separator />
+                                        <menu-item
+                                            icon="sym_o_cancel"
+                                            label="Cancel action"
                                             :disable="
                                                 !canCancel(itemProps.row.state)
                                             "
@@ -142,22 +134,19 @@
                                                         itemProps.row.uuid,
                                                     )
                                             "
-                                        >
-                                            <q-item-section>
-                                                Cancel Action
-                                            </q-item-section>
-                                        </q-item>
-                                        <DeleteActionDialogOpener
-                                            :action="itemProps.row"
-                                        >
-                                            <q-item v-ripple clickable>
-                                                <q-item-section>
-                                                    Delete Action
-                                                </q-item-section>
-                                            </q-item>
-                                        </DeleteActionDialogOpener>
-                                    </q-list>
-                                </q-menu>
+                                        />
+                                    </template>
+                                    <q-separator />
+                                    <DeleteActionDialogOpener
+                                        :action="itemProps.row"
+                                    >
+                                        <menu-item
+                                            icon="sym_o_delete"
+                                            label="Delete action"
+                                            negative
+                                        />
+                                    </DeleteActionDialogOpener>
+                                </action-menu>
                             </q-btn>
                         </div>
                     </q-card-section>
@@ -232,6 +221,7 @@
         <template #body-cell-Details="props">
             <q-td :props="props">
                 <q-btn
+                    aria-label="Execution actions"
                     flat
                     round
                     dense
@@ -241,41 +231,36 @@
                     class="cursor-pointer"
                     @click.stop
                 >
-                    <q-menu auto-close>
-                        <q-list>
-                            <q-item
-                                v-ripple
-                                clickable
-                                @click="
-                                    () =>
-                                        router.push({
-                                            name: ROUTES.ANALYSIS_DETAILS
-                                                .routeName,
-                                            params: { id: props.row.uuid },
-                                        })
-                                "
-                            >
-                                <q-item-section>View Details</q-item-section>
-                            </q-item>
-
-                            <q-item
-                                v-if="hasCancelPermission(props.row)"
-                                v-ripple
-                                clickable
+                    <action-menu>
+                        <menu-item
+                            icon="sym_o_open_in_new"
+                            label="View details"
+                            @click="
+                                () =>
+                                    router.push({
+                                        name: ROUTES.ANALYSIS_DETAILS.routeName,
+                                        params: { id: props.row.uuid },
+                                    })
+                            "
+                        />
+                        <template v-if="hasCancelPermission(props.row)">
+                            <q-separator />
+                            <menu-item
+                                icon="sym_o_cancel"
+                                label="Cancel action"
                                 :disable="!canCancel(props.row.state)"
                                 @click="() => handleCancel(props.row.uuid)"
-                            >
-                                <q-item-section>Cancel Action</q-item-section>
-                            </q-item>
-                            <DeleteActionDialogOpener :action="props.row">
-                                <q-item v-ripple clickable>
-                                    <q-item-section>
-                                        Delete Action
-                                    </q-item-section>
-                                </q-item>
-                            </DeleteActionDialogOpener>
-                        </q-list>
-                    </q-menu>
+                            />
+                        </template>
+                        <q-separator />
+                        <DeleteActionDialogOpener :action="props.row">
+                            <menu-item
+                                icon="sym_o_delete"
+                                label="Delete action"
+                                negative
+                            />
+                        </DeleteActionDialogOpener>
+                    </action-menu>
                 </q-btn>
             </q-td>
         </template>
@@ -284,9 +269,11 @@
 
 <script setup lang="ts">
 import type { ActionDto } from '@kleinkram/api-dto/types/actions/action.dto';
-import { ActionState, isCancellableActionState } from '@kleinkram/shared';
+import { ActionState, isCancelableActionState } from '@kleinkram/shared';
 import ActionBadge from 'components/action-badge.vue';
+import ActionMenu from 'components/common/action-menu.vue';
 import AppTable from 'components/common/app-table.vue';
+import MenuItem from 'components/common/menu-item.vue';
 import { QTable, useQuasar } from 'quasar';
 import { useCancelAction } from 'src/composables/use-action-mutations';
 import { useActionList } from 'src/composables/use-actions-queries';
@@ -298,7 +285,9 @@ import {
 import ROUTES from 'src/router/routes';
 import { formatDate, formatDuration } from 'src/services/date-formating';
 import { getActionColor } from 'src/services/generic';
+import { notify } from 'src/services/notify';
 import { QueryHandler, TableRequest } from 'src/services/query-handler';
+import { endsTextSelection } from 'src/utils/text-selection';
 import { computed, ref, Ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import DeleteActionDialogOpener from '../button-wrapper/delete-action-dialog-opener.vue';
@@ -308,7 +297,7 @@ const route = useRoute();
 const $q = useQuasar();
 const { mutateAsync: cancelAction } = useCancelAction();
 
-const canCancel = (state: ActionState) => isCancellableActionState(state);
+const canCancel = (state: ActionState) => isCancelableActionState(state);
 
 const { data: permissions } = usePermissionsQuery();
 const { data: currentUser } = useUser();
@@ -318,15 +307,9 @@ const hasCancelPermission = (action: ActionDto): boolean =>
 const handleCancel = async (uuid: string) => {
     try {
         await cancelAction(uuid);
-        $q.notify({
-            type: 'positive',
-            message: 'Action cancellation requested',
-        });
+        notify.success('Action cancellation requested');
     } catch {
-        $q.notify({
-            type: 'negative',
-            message: 'Failed to cancel action',
-        });
+        notify.error('Failed to cancel action');
     }
 };
 
@@ -410,7 +393,7 @@ const columns = [
     },
     {
         name: 'template.image_name',
-        label: 'Docker Image',
+        label: 'Docker image',
         align: 'left',
         sortable: true,
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -425,7 +408,7 @@ const columns = [
     },
     {
         name: 'template.name',
-        label: 'Action Name',
+        label: 'Action name',
         align: 'left',
         sortable: true,
         field: (row: ActionDto) =>
@@ -435,7 +418,7 @@ const columns = [
     },
     {
         name: 'state_cause',
-        label: 'State Reason',
+        label: 'State reason',
         align: 'left',
         sortable: true,
         style:
@@ -448,7 +431,7 @@ const columns = [
     },
     {
         name: 'updatedAt',
-        label: 'Last Update',
+        label: 'Last update',
         align: 'left',
         sortable: true,
         field: (row: ActionDto) =>
@@ -465,7 +448,7 @@ const columns = [
     },
     {
         name: 'createdAt',
-        label: 'Creation Date',
+        label: 'Creation date',
         align: 'left',
         sortable: true,
         field: (row: ActionDto) =>
@@ -474,7 +457,7 @@ const columns = [
     },
     {
         name: 'creator.name',
-        label: 'Submitted By',
+        label: 'Submitted by',
         align: 'left',
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         field: (row: ActionDto) => row.creator.name ?? 'N/A',
@@ -511,10 +494,10 @@ const visibleColumns = computed(() =>
  * sort field and direction are offered as a select plus a toggle button.
  */
 const sortOptions = [
-    { label: 'Creation Date', value: 'createdAt' },
-    { label: 'Last Update', value: 'updatedAt' },
+    { label: 'Creation date', value: 'createdAt' },
+    { label: 'Last update', value: 'updatedAt' },
     { label: 'Status', value: 'state' },
-    { label: 'Action Name', value: 'template.name' },
+    { label: 'Action name', value: 'template.name' },
     { label: 'Mission', value: 'mission.name' },
     { label: 'Duration', value: 'runtime' },
 ];
@@ -538,7 +521,8 @@ const openAction = async (uuid: string): Promise<void> => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const handleRowClick = async (_: Event, row: any): Promise<void> => {
+const handleRowClick = async (event: Event, row: any): Promise<void> => {
+    if (endsTextSelection(event)) return;
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
     await openAction(row.uuid);
 };

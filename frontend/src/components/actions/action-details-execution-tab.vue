@@ -17,7 +17,7 @@
             </div>
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="State Reason"
+                    label="State reason"
                     :model-value="action.stateCause || 'N/A'"
                     readonly
                 />
@@ -29,19 +29,34 @@
                     v-if="action.triggerSource === ActionTriggerSource.MANUAL"
                 >
                     <AppInput
-                        label="Submitted By"
+                        label="Submitted by"
                         :model-value="action.creator?.name"
                         readonly
                     />
                 </template>
                 <template v-else>
                     <AppInput
-                        label="Triggered By"
+                        label="Triggered by"
                         :model-value="triggerSourceLabel"
                         readonly
                     >
                         <template #append>
                             <q-btn
+                                v-if="action.upstreamActionUuid"
+                                flat
+                                round
+                                dense
+                                icon="sym_o_account_tree"
+                                color="grey-7"
+                                aria-label="Open upstream action"
+                                @click.stop="openUpstreamAction"
+                            >
+                                <q-tooltip
+                                    >Open the action it ran after</q-tooltip
+                                >
+                            </q-btn>
+                            <q-btn
+                                aria-label="Go to triggers"
                                 flat
                                 round
                                 dense
@@ -49,7 +64,7 @@
                                 color="grey-7"
                                 @click.stop="goToTriggers"
                             >
-                                <q-tooltip>Go to Triggers</q-tooltip>
+                                <q-tooltip>Go to triggers</q-tooltip>
                             </q-btn>
                         </template>
                     </AppInput>
@@ -57,7 +72,7 @@
             </div>
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Submitted At"
+                    label="Submitted at"
                     :model-value="
                         action.createdAt ? formatDate(action.createdAt) : 'N/A'
                     "
@@ -66,7 +81,7 @@
             </div>
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Last Updated At"
+                    label="Last updated at"
                     :model-value="
                         action.updatedAt ? formatDate(action.updatedAt) : 'N/A'
                     "
@@ -84,6 +99,7 @@
                 >
                     <template #append>
                         <q-btn
+                            aria-label="Go to mission"
                             flat
                             round
                             dense
@@ -91,7 +107,7 @@
                             color="grey-7"
                             @click.stop="openMission"
                         >
-                            <q-tooltip>Go to Mission</q-tooltip>
+                            <q-tooltip>Go to mission</q-tooltip>
                         </q-btn>
                     </template>
                 </AppInput>
@@ -129,7 +145,7 @@
             <!-- Artifacts -->
             <div class="col-12">
                 <div class="text-h6 q-mb-sm">
-                    Artifact Files
+                    Artifact files
                     <span class="text-caption text-grey-6 q-ml-sm">
                         (Artifacts are stored for 3 months)
                     </span>
@@ -137,7 +153,7 @@
                 <div class="row items-center q-gutter-x-md">
                     <q-btn
                         v-if="action.artifacts === ArtifactState.UPLOADED"
-                        label="Download Artifacts"
+                        label="Download artifacts"
                         unelevated
                         class="bg-button-secondary text-on-color"
                         icon="sym_o_download"
@@ -164,16 +180,17 @@
             </div>
 
             <!-- Technical Details -->
-            <div class="col-12 text-h6">Technical Details</div>
+            <div class="col-12 text-h6">Technical details</div>
 
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Docker Image"
+                    label="Docker image"
                     :model-value="action.template.imageName"
                     readonly
                 >
                     <template v-if="dockerHubUrl" #append>
                         <q-btn
+                            aria-label="View on Docker Hub"
                             flat
                             round
                             dense
@@ -195,6 +212,7 @@
                 >
                     <template v-if="action.image.sha" #append>
                         <q-btn
+                            aria-label="Copy image ID"
                             flat
                             round
                             dense
@@ -202,7 +220,7 @@
                             color="grey-7"
                             @click.stop="copyImageSha"
                         >
-                            <q-tooltip>Copy Image ID</q-tooltip>
+                            <q-tooltip>Copy image ID</q-tooltip>
                         </q-btn>
                         <q-btn
                             flat
@@ -210,6 +228,7 @@
                             dense
                             icon="sym_o_help"
                             color="grey-7"
+                            aria-label="About the image ID"
                         >
                             <q-tooltip>
                                 The image ID is a hash of the local image JSON
@@ -221,18 +240,18 @@
             </div>
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Image Source"
+                    label="Image source"
                     :model-value="
                         action.image.source
                             ? action.image.source === ImageSource.PULLED
-                                ? 'Pulled from Registry'
+                                ? 'Pulled from registry'
                                 : action.image.source ===
                                     ImageSource.LOCALLY_BUILT
-                                  ? 'Locally Built (Override)'
+                                  ? 'Locally built (override)'
                                   : action.image.source ===
                                       ImageSource.LOCALLY_BUILT_LOCAL_ONLY
-                                    ? 'Locally Built (Local Only)'
-                                    : 'Cached Locally'
+                                    ? 'Locally built (local only)'
+                                    : 'Cached locally'
                             : 'N/A'
                     "
                     readonly
@@ -251,6 +270,7 @@
                             dense
                             icon="sym_o_info"
                             color="grey-7"
+                            aria-label="About the image source"
                         >
                             <q-tooltip>
                                 <div
@@ -262,7 +282,7 @@
                                     Local image is up to date with remote image
                                     registry.
                                     <div v-if="action.image.localCreatedAt">
-                                        Local Build Time:
+                                        Local build time:
                                         {{
                                             formatDate(
                                                 action.image.localCreatedAt,
@@ -270,7 +290,7 @@
                                         }}
                                     </div>
                                     <div v-if="action.image.remoteCreatedAt">
-                                        Remote Build Time:
+                                        Remote build time:
                                         {{
                                             formatDate(
                                                 action.image.remoteCreatedAt,
@@ -286,7 +306,7 @@
                                 >
                                     <div>Local image is newer than remote.</div>
                                     <div v-if="action.image.localCreatedAt">
-                                        Local Build Time:
+                                        Local build time:
                                         {{
                                             formatDate(
                                                 action.image.localCreatedAt,
@@ -294,7 +314,7 @@
                                         }}
                                     </div>
                                     <div v-if="action.image.remoteCreatedAt">
-                                        Remote Build Time:
+                                        Remote build time:
                                         {{
                                             formatDate(
                                                 action.image.remoteCreatedAt,
@@ -313,7 +333,7 @@
                                         on remote registry.
                                     </div>
                                     <div v-if="action.image.localCreatedAt">
-                                        Local Build Time:
+                                        Local build time:
                                         {{
                                             formatDate(
                                                 action.image.localCreatedAt,
@@ -329,12 +349,13 @@
 
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Repo Digest"
+                    label="Repo digest"
                     :model-value="action.image.repoDigests?.[0] || 'N/A'"
                     readonly
                 >
                     <template v-if="action.image.repoDigests?.[0]" #append>
                         <q-btn
+                            aria-label="Copy repo digest"
                             flat
                             round
                             dense
@@ -342,7 +363,7 @@
                             color="grey-7"
                             @click.stop="copyRepoDigest"
                         >
-                            <q-tooltip>Copy Repo Digest</q-tooltip>
+                            <q-tooltip>Copy repo digest</q-tooltip>
                         </q-btn>
                         <q-btn
                             flat
@@ -350,6 +371,7 @@
                             dense
                             icon="sym_o_help"
                             color="grey-7"
+                            aria-label="About the digest"
                         >
                             <q-tooltip>
                                 The "digest" is a hash of the manifest of the
@@ -362,14 +384,14 @@
 
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Runner CPU Model"
+                    label="Runner CPU model"
                     :model-value="action.worker?.cpuModel || 'N/A'"
                     readonly
                 />
             </div>
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Runner Hostname"
+                    label="Runner hostname"
                     :model-value="action.worker?.hostname || 'N/A'"
                     readonly
                 />
@@ -449,13 +471,16 @@ const stateLabel = computed(() => {
 const triggerSourceLabel = computed(() => {
     switch (props.action.triggerSource) {
         case ActionTriggerSource.CRON: {
-            return 'Cron Schedule';
+            return 'Cron schedule';
         }
         case ActionTriggerSource.WEBHOOK: {
             return 'Webhook';
         }
         case ActionTriggerSource.FILE_EVENT: {
-            return 'File Event';
+            return 'File event';
+        }
+        case ActionTriggerSource.ACTION_COMPLETED: {
+            return 'Completion of another action';
         }
         default: {
             return 'Trigger';
@@ -500,7 +525,7 @@ const artifactStateText = computed(() => {
         return 'Action was unprocessable. No artifacts were generated.';
     }
 
-    // Ended before a container ran (lost access, cancelled while pending, a
+    // Ended before a container ran (lost access, canceled while pending, a
     // failed image pull): there was never anything to upload.
     const neverRan =
         isTerminalActionState(props.action.state) &&
@@ -549,6 +574,14 @@ const openArtifact = (): void => {
     if (props.action.artifactUrl) {
         window.open(props.action.artifactUrl, '_blank');
     }
+};
+
+const openUpstreamAction = async (): Promise<void> => {
+    if (!props.action.upstreamActionUuid) return;
+    await $router.push({
+        name: ROUTES.ANALYSIS_DETAILS.routeName,
+        params: { id: props.action.upstreamActionUuid },
+    });
 };
 
 const openMission = async (): Promise<void> => {

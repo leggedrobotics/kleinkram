@@ -9,6 +9,7 @@ conversion to the internal representation
 from __future__ import annotations
 
 import logging
+import warnings
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,7 @@ import kleinkram.core
 import kleinkram.naming
 import kleinkram.utils
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.file_transfer import DOWNLOAD_CONNECTIONS
 from kleinkram.api.file_transfer import DownloadResult
 from kleinkram.api.file_transfer import McapSlice
 from kleinkram.api.file_transfer import OnFileProgressCb
@@ -161,6 +163,7 @@ def download(
     topics: Optional[Sequence[str]] = None,
     start_time: Optional[int] = None,
     end_time: Optional[int] = None,
+    concurrency: int = DOWNLOAD_CONNECTIONS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -183,6 +186,10 @@ def download(
     window still saves bandwidth, because chunks are ordered by log time, but
     `topics` alone usually does not, since a chunk normally holds several
     topics.
+
+    `concurrency` is the number of connections to the storage server, shared by
+    all files: a large file is fetched in parts over all of them, small files
+    several at a time.
 
     On Ctrl+C, running downloads stop, partial files are removed, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
@@ -215,6 +222,7 @@ def download(
         overwrite=overwrite,
         allow_corrupt_files=allow_corrupt_files,
         mcap_slice=mcap_slice if mcap_slice else None,
+        concurrency=concurrency,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,
         on_file_progress_cb=on_file_progress_cb,
@@ -462,7 +470,7 @@ def upload(
     With `new_version`, such a file is uploaded as a new version of the file in
     the mission instead. Files with unchanged content are still skipped.
 
-    On Ctrl+C, running uploads stop and are cancelled on the server, and
+    On Ctrl+C, running uploads stop and are canceled on the server, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
     available via `kleinkram.errors.get_transfer_result(exc)`.
     """
@@ -701,11 +709,19 @@ def update_file(
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
     """\
-    rename a file or change its recording date
+    rename a file
 
     fields that are not passed keep their current value. To move files to
-    another mission, use `move_files`.
+    another mission, use `move_files`. `date` is deprecated: the server reads
+    a file's recording time from its content and ignores it.
     """
+    if date is not None:
+        warnings.warn(
+            "update_file(date=...) is deprecated, the server reads a file's recording time from its content "
+            "and ignores the date",
+            DeprecationWarning,
+            stacklevel=2,
+        )
     client = client or AuthenticatedClient()
     kleinkram.core.update_file(
         client=client,

@@ -3,7 +3,7 @@
         <div class="row q-col-gutter-md">
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Template Name"
+                    label="Template name"
                     :model-value="template.name"
                     readonly
                 />
@@ -24,7 +24,7 @@
             </div>
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Created At"
+                    label="Created at"
                     :model-value="formatDate(template.createdAt)"
                     readonly
                 />
@@ -32,12 +32,13 @@
 
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Docker Image"
+                    label="Docker image"
                     :model-value="template.imageName"
                     readonly
                 >
                     <template v-if="dockerHubUrl" #append>
                         <q-btn
+                            aria-label="View on Docker Hub"
                             flat
                             round
                             dense
@@ -66,7 +67,7 @@
             </div>
             <div class="col-12 col-sm-6">
                 <AppInput
-                    label="Access Rights"
+                    label="Access rights"
                     :model-value="
                         accessGroupRightsMap[
                             template.accessRights as AccessGroupRights
