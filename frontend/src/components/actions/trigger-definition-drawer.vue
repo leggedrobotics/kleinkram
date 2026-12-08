@@ -288,6 +288,71 @@
                                 </div>
                             </div>
                         </div>
+
+                        <!-- Action Completed Config -->
+                        <div
+                            v-else-if="
+                                localTrigger.type ===
+                                TriggerType.ACTION_COMPLETED
+                            "
+                            class="q-gutter-y-md"
+                        >
+                            <div>
+                                <div class="text-weight-bold q-mb-xs">
+                                    After Template
+                                    <span class="text-negative">*</span>
+                                </div>
+                                <q-select
+                                    :model-value="
+                                        (localTrigger.config as any)
+                                            ?.upstreamTemplateUuid
+                                    "
+                                    :options="upstreamTemplateOptions"
+                                    option-value="uuid"
+                                    option-label="name"
+                                    emit-value
+                                    map-options
+                                    outlined
+                                    dense
+                                    :rules="[
+                                        (val) =>
+                                            !!val ||
+                                            'Upstream template is required',
+                                    ]"
+                                    :loading="isLoadingTemplates"
+                                    @update:model-value="onUpdateUpstream"
+                                />
+                                <div class="text-caption text-grey-7 q-mt-xs">
+                                    Runs after an action of any version of this
+                                    template finishes in the trigger's mission.
+                                </div>
+                            </div>
+                            <div>
+                                <div class="text-weight-bold q-mb-xs">
+                                    When It Ends As
+                                    <span class="text-negative">*</span>
+                                </div>
+                                <q-option-group
+                                    :model-value="
+                                        (localTrigger.config as any)?.states ??
+                                        []
+                                    "
+                                    :options="upstreamStateOptions"
+                                    type="checkbox"
+                                    inline
+                                    @update:model-value="onUpdateStates"
+                                />
+                                <div
+                                    v-if="
+                                        !(localTrigger.config as any)?.states
+                                            ?.length
+                                    "
+                                    class="text-caption text-negative q-mt-xs"
+                                >
+                                    Pick at least one outcome
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </q-form>
             </q-scroll-area>
@@ -317,7 +382,12 @@ import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-
 import type { ActionTriggerDto } from '@kleinkram/api-dto/types/actions/action-trigger.dto';
 import type { CreateActionTriggerDto } from '@kleinkram/api-dto/types/actions/create-action-trigger.dto';
 import type { UpdateActionTriggerDto } from '@kleinkram/api-dto/types/actions/update-action-trigger.dto';
-import { cronToHuman, isValidCron, TriggerType } from '@kleinkram/shared';
+import {
+    ActionState,
+    cronToHuman,
+    isValidCron,
+    TriggerType,
+} from '@kleinkram/shared';
 import { getNameValidationError } from '@kleinkram/validation/frontend';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import { QForm, useQuasar } from 'quasar';
@@ -361,7 +431,41 @@ const triggerTypeOptions = [
     { label: 'Webhook', value: TriggerType.WEBHOOK },
     { label: 'Time Schedule (Cron)', value: TriggerType.TIME },
     { label: 'File Watcher', value: TriggerType.FILE },
+    { label: 'After Another Action', value: TriggerType.ACTION_COMPLETED },
 ];
+
+const upstreamStateOptions = [
+    { label: 'Done', value: ActionState.DONE },
+    { label: 'Failed', value: ActionState.FAILED },
+];
+
+// The trigger matches every version of a template, so each name is offered
+// once, by its latest version.
+const upstreamTemplateOptions = computed(() => {
+    const latest = new Map<string, ActionTemplateDto>();
+    for (const template of allTemplates.value) {
+        const known = latest.get(template.name);
+        if (!known || template.version > known.version) {
+            latest.set(template.name, template);
+        }
+    }
+    const configured = (
+        localTrigger.value.config as { upstreamTemplateUuid?: string }
+    ).upstreamTemplateUuid;
+    const options = [...latest.values()];
+    // keep an older version that is already configured selectable
+    const configuredTemplate = allTemplates.value.find(
+        (template) => template.uuid === configured,
+    );
+    if (configuredTemplate && !options.includes(configuredTemplate)) {
+        return options.map((option) =>
+            option.name === configuredTemplate.name
+                ? configuredTemplate
+                : option,
+        );
+    }
+    return options;
+});
 
 // Computed
 const internalOpen = computed({
@@ -439,6 +543,14 @@ watch(
 
                 break;
             }
+            case TriggerType.ACTION_COMPLETED: {
+                localTrigger.value.config = {
+                    upstreamTemplateUuid: '',
+                    states: [ActionState.DONE],
+                };
+
+                break;
+            }
             // No default
         }
     },
@@ -448,9 +560,23 @@ watch(
 const loadTemplates = async () => {
     isLoadingTemplates.value = true;
     try {
-        const result = await ActionService.listTemplates('', false, 0, 100);
-        allTemplates.value = result.data;
-        templateOptions.value = result.data;
+        // Every version is a row, so one page can leave out whole templates.
+        const pageSize = 100;
+        const templates: ActionTemplateDto[] = [];
+        let count = Infinity;
+        while (templates.length < count) {
+            const page = await ActionService.listTemplates(
+                '',
+                false,
+                templates.length,
+                pageSize,
+            );
+            templates.push(...page.data);
+            count = page.count;
+            if (page.data.length < pageSize) break;
+        }
+        allTemplates.value = templates;
+        templateOptions.value = templates;
     } catch (error) {
         console.error('Failed to load templates', error);
     } finally {
@@ -491,6 +617,14 @@ const onUpdatePatterns = (value: string[] | null) => {
     setConfigField('patterns', value ?? []);
 };
 
+const onUpdateUpstream = (value: string | null) => {
+    setConfigField('upstreamTemplateUuid', value ?? '');
+};
+
+const onUpdateStates = (value: ActionState[]) => {
+    setConfigField('states', value);
+};
+
 const createValue = (
     value: string,
     done: (item: string, mode: 'add' | 'add-unique' | 'toggle') => void,
@@ -507,6 +641,13 @@ const closeDrawer = () => {
 const saveTrigger = async () => {
     const valid = await formReference.value?.validate();
     if (!valid) return;
+    if (
+        localTrigger.value.type === TriggerType.ACTION_COMPLETED &&
+        !(localTrigger.value.config as { states?: ActionState[] }).states
+            ?.length
+    ) {
+        return;
+    }
 
     isSaving.value = true;
     try {

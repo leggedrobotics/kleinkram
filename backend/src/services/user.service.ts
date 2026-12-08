@@ -5,14 +5,22 @@ import {
     userEntityToCurrentAPIUserDto,
     userEntityToDto,
 } from '@/serialization';
+import { EmailLookupLimiter } from '@/services/email-lookup-limiter.service';
+import {
+    KNOWN_USERS_SQL,
+    looksLikeEmail,
+    MANAGED_USERS_SQL,
+    pageAfterExactMatch,
+} from '@/services/known-users';
 import { ACTIVE_MEMBERSHIP } from '@/services/membership-filters';
+import { escapeLike } from '@/services/utilities';
 import {
     ApiKeysDto,
     CurrentAPIUserDto,
     PermissionsDto,
     UserDto,
-    UserSearchResultsDto,
     UsersDto,
+    UserSearchResultsDto,
 } from '@kleinkram/api-dto';
 import { SortOrder } from '@kleinkram/api-dto/types/pagination';
 import {
@@ -68,6 +76,7 @@ export class UserService implements OnModuleInit {
         private apikeyRepository: Repository<ApiKeyEntity>,
         @InjectRepository(MissionAccessViewEntity)
         private missionAccessView: Repository<MissionAccessViewEntity>,
+        private readonly emailLookupLimiter: EmailLookupLimiter,
     ) {}
 
     async onModuleInit(): Promise<void> {
@@ -202,57 +211,62 @@ export class UserService implements OnModuleInit {
     }
 
     /**
-     * Searches users by name or email.
+     * Searches users by name, or by their full email address.
      *
-     * The email of a found user is only returned on an exact email match or
-     * if the requester and the user are both active members of the same
-     * affiliation group (the email-domain groups). Everyone else gets a
-     * masked hint such as "d•••••@ethz.ch" in `emailHint` to tell users with
-     * the same name apart.
+     * Admins search all users by name. Everyone else finds by name only the
+     * users they already work with, colleagues of their affiliation groups
+     * included (see {@link KNOWN_USERS_SQL}), and anyone else by their exact
+     * email address, so nobody can list the instance's users.
+     *
+     * See {@link visibleEmails} for whose email is returned in full; everyone
+     * else gets a masked hint such as "d•••••@ethz.ch" in `emailHint` to tell
+     * users with the same name apart.
      */
     async search(
-        requesterUuid: string,
+        requester: UserEntity,
         search: string,
         skip: number,
         take: number,
     ): Promise<UserSearchResultsDto> {
-        // Ensure the search string is not empty or null or less than 3 characters
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (search === null || search === '' || search.length < 3) {
-            return {
-                users: [],
-                count: 0,
-            };
-        }
-
-        // trim search string to avoid leading/trailing spaces or tabs
         search = search.trim();
+        if (search.length < 3) return { users: [], count: 0 };
 
-        // Use query builder to perform a search on both 'name' and 'email' fields
-        const [users, count] = await this.userRepository
+        const exactMatch = await this.findByExactEmail(requester, search);
+
+        const query = this.userRepository
             .createQueryBuilder('user')
-            .where('(user.name ILIKE :name OR user.email ILIKE :email)', {
-                name: `%${search}%`,
-                email: `%${search}%`,
-            })
+            .where('user.name ILIKE :name', { name: `%${escapeLike(search)}%` })
             .andWhere('user.hidden = :hidden', { hidden: false })
+            .setParameter('requesterUuid', requester.uuid)
             .addSelect('user.email')
-            .skip(skip)
-            .take(take)
-            .getManyAndCount();
-
-        const sharedAffiliation = await this.usersSharingAffiliation(
-            requesterUuid,
-            users.map((u) => u.uuid),
+            .orderBy('user.name', 'ASC')
+            .addOrderBy('user.uuid', 'ASC');
+        if (!this.searchesEveryone(requester)) {
+            query.andWhere(
+                `(user.uuid = :requesterUuid OR user.uuid IN (${KNOWN_USERS_SQL}))`,
+            );
+        }
+        if (exactMatch) {
+            query.andWhere('user.uuid <> :exactUuid', {
+                exactUuid: exactMatch.uuid,
+            });
+        }
+        const [users, count] = await pageAfterExactMatch(
+            query,
+            exactMatch,
+            skip,
+            take,
+        );
+        const visibleEmails = await this.visibleEmails(
+            requester,
+            users,
+            exactMatch?.uuid,
         );
 
         return {
             users: users.map((user) => {
                 const email = user.email ?? null;
-                const visible =
-                    email !== null &&
-                    (email.toLowerCase() === search.toLowerCase() ||
-                        sharedAffiliation.has(user.uuid));
+                const visible = visibleEmails.has(user.uuid);
                 // serialized without the includeEmail group: the full
                 // address is only set below when the rule allows it
                 const dto = userEntityToDto(user);
@@ -266,6 +280,64 @@ export class UserService implements OnModuleInit {
             }),
             count,
         };
+    }
+
+    /** Whether the requester may search all users and groups by name */
+    searchesEveryone(requester: UserEntity): boolean {
+        return requester.role === UserRole.ADMIN;
+    }
+
+    /**
+     * The visible user whose email address is exactly `search`, ignoring
+     * case. Lookups by users other than admins count towards the
+     * {@link EmailLookupLimiter}.
+     */
+    async findByExactEmail(
+        requester: UserEntity,
+        search: string,
+    ): Promise<UserEntity | null> {
+        if (!looksLikeEmail(search)) return null;
+        if (requester.role !== UserRole.ADMIN) {
+            await this.emailLookupLimiter.consume(requester.uuid);
+        }
+        return this.userRepository
+            .createQueryBuilder('user')
+            .addSelect('user.email')
+            .where('LOWER(user.email) = LOWER(:email)', { email: search })
+            .andWhere('user.hidden = :hidden', { hidden: false })
+            .getOne();
+    }
+
+    /**
+     * The users among `users` whose full email the requester may see: all of
+     * them for an admin; otherwise the exact email match, users sharing an
+     * affiliation group with the requester, and users whose access the
+     * requester manages (see {@link MANAGED_USERS_SQL}).
+     */
+    async visibleEmails(
+        requester: UserEntity,
+        users: Pick<UserEntity, 'uuid'>[],
+        exactMatchUuid?: string,
+    ): Promise<Set<string>> {
+        const userUuids = users.map((user) => user.uuid);
+        if (requester.role === UserRole.ADMIN) return new Set(userUuids);
+        const visible = await this.usersSharingAffiliation(
+            requester.uuid,
+            userUuids,
+        );
+        if (exactMatchUuid !== undefined) visible.add(exactMatchUuid);
+        const rest = userUuids.filter((uuid) => !visible.has(uuid));
+        if (rest.length > 0) {
+            const managed: { uuid: string }[] = await this.userRepository
+                .createQueryBuilder('user')
+                .select('user.uuid', 'uuid')
+                .where('user.uuid IN (:...rest)', { rest })
+                .andWhere(`user.uuid IN (${MANAGED_USERS_SQL})`)
+                .setParameter('requesterUuid', requester.uuid)
+                .getRawMany();
+            for (const row of managed) visible.add(row.uuid);
+        }
+        return visible;
     }
 
     /**

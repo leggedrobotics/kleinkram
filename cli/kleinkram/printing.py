@@ -36,6 +36,7 @@ from kleinkram.api.mcap_summary import McapTopic
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
 from kleinkram.core import FileVerificationStatus
+from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
 from kleinkram.models import Diagnostic
@@ -841,6 +842,9 @@ def trigger_info_table(trigger: ActionTrigger) -> Table:
             curr_config = get_config()
             url = curr_config.endpoints[curr_config.selected_endpoint].api + f"/hooks/actions/{trigger.uuid}"
             table.add_row("webhook trigger url", url)
+        case ActionCompletedConfig(upstream_template_uuid=upstream_template_uuid, states=states):
+            table.add_row("runs after template uuid", Text(str(upstream_template_uuid), style="green"))
+            table.add_row("runs after states", ", ".join(state.value for state in states))
     return table
 
 

@@ -28,7 +28,12 @@
                             (you)
                         </span>
                     </div>
-                    <div class="row-grid__type">{{ typeLine(group) }}</div>
+                    <div
+                        class="row-grid__type"
+                        :class="{ 'row-grid__type--email': !!group.email }"
+                    >
+                        {{ typeLine(group) }}
+                    </div>
                 </div>
             </div>
 
@@ -264,7 +269,7 @@ const pickEnd = (group: AccessRightRow): void => {
     });
 };
 
-/** "User" for a user's own group, "12 members, including you" for groups */
+/** The email (or "User") for a user, "12 members, including you" for groups */
 const memberLine = (group: AccessRightRow): string => {
     const count = group.memberCount;
     const members = `${String(count)} ${count === 1 ? 'member' : 'members'}`;
@@ -272,7 +277,7 @@ const memberLine = (group: AccessRightRow): string => {
 };
 
 const typeLine = (group: AccessRightRow): string => {
-    if (isUser(group)) return 'User';
+    if (isUser(group)) return group.email ?? 'User';
     return memberLine(group);
 };
 
@@ -371,6 +376,11 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
     color: #525252;
     font-size: 12px;
     line-height: 16px;
+}
+
+.row-grid__type--email {
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .row-grid__setting {

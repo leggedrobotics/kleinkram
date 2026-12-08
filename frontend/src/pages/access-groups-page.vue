@@ -293,7 +293,7 @@
                                     text-color="grey-9"
                                     class="q-ma-none"
                                 >
-                                    {{ props.row.memberships.length }} members
+                                    {{ props.row.memberCount }} members
                                 </q-chip>
                                 <q-chip
                                     dense
@@ -812,8 +812,7 @@ const accessGroupsColumns: AccessGroupColumn[] = [
         align: 'right',
         classes: 'kk-num',
         headerClasses: 'kk-num',
-        field: (row: AccessGroupDto): string =>
-            row.memberships.length.toString(),
+        field: (row: AccessGroupDto): string => row.memberCount.toString(),
         format: (value: string): string => value,
         sortable: true,
         style: 'width:  10%; max-width: 10%; min-width: 5%;',

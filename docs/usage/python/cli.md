@@ -472,6 +472,8 @@ klein trigger create on-upload --template my-action --project testProject --miss
     --type FILE --file-patterns "*.bag" --file-events UPLOAD
 klein trigger create nightly --template my-action -p testProject -m testMission --type TIME --cron "0 0 * * *"
 klein trigger create from-ci --template my-action -p testProject -m testMission --type WEBHOOK
+klein trigger create report-after-convert --template report -p testProject -m testMission \
+    --type ACTION_COMPLETED --after-template convert --after-states DONE
 klein trigger list --project testProject --mission testMission
 klein trigger info <TRIGGER_UUID>
 klein trigger update <TRIGGER_UUID> --type FILE --file-patterns "*.mcap" --file-events UPLOAD --file-events MOVE
@@ -484,8 +486,10 @@ klein trigger delete <TRIGGER_UUID>
 pass.
 
 A file trigger takes one or more `--file-patterns` (globs on the file name) and `--file-events` (`UPLOAD`, `RENAME`,
-`MOVE`, `DELETE`). A time trigger takes a `--cron` expression. `trigger update` needs `--type` whenever it changes
-these values. See [Action Triggers](../actions/triggers.md).
+`MOVE`, `DELETE`). A time trigger takes a `--cron` expression. An `ACTION_COMPLETED` trigger takes the
+`--after-template` (ID or name; every version counts) whose actions start it when they finish, and one or more
+`--after-states` (`DONE`, `FAILED`; `DONE` by default). `trigger update` needs `--type` whenever it changes these
+values. See [Action Triggers](../actions/triggers.md).
 
 ## Supported File Types
 

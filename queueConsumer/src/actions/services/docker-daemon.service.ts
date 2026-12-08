@@ -1,5 +1,6 @@
 import { ContainerLog } from '@kleinkram/backend-common/entities/action/action.entity';
 import environment from '@kleinkram/backend-common/environment';
+import type { StorageCredentials } from '@kleinkram/backend-common/modules/storage/types';
 import { ImageSource, LogType } from '@kleinkram/shared';
 import { isImageInDockerNamespace } from '@kleinkram/validation';
 import { Injectable } from '@nestjs/common';
@@ -9,6 +10,7 @@ import { inspect } from 'node:util';
 import { Observable } from 'rxjs';
 import logger from '../../logger';
 import { tracing } from '../../tracing';
+import { artifactUploaderEnvironment } from '../helper/artifact-uploader-environment';
 import {
     CapDrop,
     LogConfig,
@@ -48,7 +50,7 @@ export interface ContainerLimits {
     disk_quota: number;
 }
 
-const defaultContainerLimitations: ContainerLimits = {
+export const defaultContainerLimitations: ContainerLimits = {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     max_runtime: 60 * 60 * 1000, // 1 hour
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -563,6 +565,7 @@ export class DockerDaemon {
     async launchArtifactUploadContainer(
         actionUuid: string,
         runnerId: string,
+        credentials: StorageCredentials,
     ): Promise<{
         container: Dockerode.Container;
         repoDigests: string[];
@@ -605,13 +608,12 @@ export class DockerDaemon {
         const containerCreateOptions: Dockerode.ContainerCreateOptions = {
             Image: artifactUploaderImage,
             name: `kleinkram-artifact-uploader-${actionUuid}`,
-            Env: [
-                `KLEINKRAM_ACTION_UUID=${actionUuid}`,
-                `S3_ENDPOINT=${artifactUploaderS3Endpoint()}`,
-                `S3_ACCESS_KEY=${environment.S3_ACCESS_KEY}`,
-                `S3_SECRET_KEY=${environment.S3_SECRET_KEY}`,
-                `S3_ARTIFACTS_BUCKET_NAME=${environment.S3_ARTIFACTS_BUCKET_NAME}`,
-            ],
+            Env: artifactUploaderEnvironment({
+                actionUuid,
+                s3Endpoint: artifactUploaderS3Endpoint(),
+                bucketName: environment.S3_ARTIFACTS_BUCKET_NAME,
+                credentials,
+            }),
 
             HostConfig: {
                 Memory: containerOptions.limits.memory_limit, // memory limit in bytes

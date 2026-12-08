@@ -6,6 +6,8 @@ import {
     userEntityToDto,
 } from '@/serialization';
 import {
+    AccessCandidateDto,
+    AccessCandidatesDto,
     AccessGroupAuditLogsDto,
     AccessGroupDto,
     AccessGroupsDto,
@@ -14,6 +16,7 @@ import {
 import {
     AccessGroupAuditService,
     AccessGroupEntity,
+    ProjectAccessViewEntity,
 } from '@kleinkram/backend-common';
 import { GroupMembershipEntity } from '@kleinkram/backend-common/entities/auth/group-membership.entity';
 import { ProjectAccessEntity } from '@kleinkram/backend-common/entities/auth/project-access.entity';
@@ -28,19 +31,15 @@ import {
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
+import { EntityManager, In, IsNull, Not, Repository } from 'typeorm';
 import {
-    EntityManager,
-    FindOptionsWhere,
-    ILike,
-    In,
-    IsNull,
-    Not,
-    Repository,
-} from 'typeorm';
-import logger from '../logger';
+    KNOWN_USERS_SQL,
+    pageAfterExactMatch,
+    visibleGroupsSql,
+} from './known-users';
 import { ACTIVE_GRANT, ACTIVE_MEMBERSHIP } from './membership-filters';
-import { ProjectGuardService } from './project-guard.service';
-import { UserService } from './user.service';
+import { maskEmail, UserService } from './user.service';
+import { escapeLike } from './utilities';
 
 /**
  * Prefer the live name, then a name snapshot stored by older versions
@@ -56,6 +55,14 @@ const pickName = (
         ? snapshot
         : fallback);
 
+/** Memberships that have not expired */
+const countActive = (memberships?: GroupMembershipEntity[]): number =>
+    memberships?.filter(
+        (membership) =>
+            !membership.expirationDate ||
+            membership.expirationDate.getTime() > Date.now(),
+    ).length ?? 0;
+
 @Injectable()
 export class AccessQueryService {
     constructor(
@@ -69,21 +76,28 @@ export class AccessQueryService {
         private projectRepository: Repository<ProjectEntity>,
         @InjectRepository(ProjectAccessEntity)
         private projectAccessRepository: Repository<ProjectAccessEntity>,
+        @InjectRepository(ProjectAccessViewEntity)
+        private projectAccessViewRepository: Repository<ProjectAccessViewEntity>,
         private readonly configService: ConfigService,
         private readonly accessGroupAuditService: AccessGroupAuditService,
         private readonly userService: UserService,
-        private readonly projectGuardService: ProjectGuardService,
     ) {}
 
+    /**
+     * With `leftGroup`, the requester has just removed themselves and gets the
+     * group as a non-member sees it, even if they may no longer open it.
+     */
     async getAccessGroup(
         uuid: string,
         userUuid: string,
+        { leftGroup = false }: { leftGroup?: boolean } = {},
     ): Promise<AccessGroupDto> {
         const dbuser = await this.userRepository.findOneOrFail({
             where: { uuid: userUuid },
         });
 
         if (
+            !leftGroup &&
             dbuser.role !== UserRole.ADMIN &&
             !(await this.canViewAccessGroup(uuid, dbuser))
         ) {
@@ -135,7 +149,7 @@ export class AccessQueryService {
 
         const rawAccessGroup = await accessGroupQuery.getOneOrFail();
 
-        return {
+        const dto: AccessGroupDto = {
             createdAt: rawAccessGroup.createdAt,
             creator: rawAccessGroup.creator
                 ? userEntityToDto(rawAccessGroup.creator)
@@ -145,6 +159,7 @@ export class AccessQueryService {
                 rawAccessGroup.memberships?.map((membership) =>
                     groupMembershipEntityToDto(membership, includeEmail),
                 ) ?? [],
+            memberCount: countActive(rawAccessGroup.memberships),
             name: rawAccessGroup.name,
             type: rawAccessGroup.type,
             updatedAt: rawAccessGroup.updatedAt,
@@ -163,15 +178,15 @@ export class AccessQueryService {
                           )?.email
                     : undefined,
         };
+        const [visible] = await this.toVisibleDtos(dbuser, [dto]);
+        return visible;
     }
 
     /**
-     * Whether a user who is not an admin may open the access group: its
-     * active members, users who share a project with it, and everyone who may
-     * list all groups (create rights, as `GET /access-groups`) for the groups
-     * that list shows, i.e. those that are not hidden. The list already
-     * returns their members and projects, so the detail page reveals nothing
-     * more to them; member emails stay limited to the group's editors.
+     * Whether a user who is not an admin may open the access group: users who
+     * share a project with it, and everyone who finds it in
+     * `GET /access-groups` (see {@link visibleGroupsSql}). Only its members
+     * see who is in it, and only its editors their email addresses.
      */
     private async canViewAccessGroup(
         uuid: string,
@@ -188,11 +203,14 @@ export class AccessQueryService {
                 .getCount()) > 0;
         if (isMember) return true;
 
-        const isListed = await this.accessGroupRepository.exists({
-            where: { uuid, hidden: false },
-        });
-        if (isListed && (await this.projectGuardService.canCreate(user)))
-            return true;
+        const isListed = await this.accessGroupRepository
+            .createQueryBuilder('accessGroup')
+            .where('accessGroup.uuid = :uuid', { uuid })
+            .andWhere('accessGroup.hidden = :hidden', { hidden: false })
+            .andWhere(visibleGroupsSql('accessGroup'))
+            .setParameter('requesterUuid', user.uuid)
+            .getExists();
+        if (isListed) return true;
 
         const sharedProjectsCount = await this.projectAccessRepository
             .createQueryBuilder('projectAccess')
@@ -258,51 +276,274 @@ export class AccessQueryService {
             .getExists();
     }
 
+    /**
+     * Lists access groups by name. Admins see every group that is not
+     * hidden; everyone else the groups of {@link visibleGroupsSql}.
+     */
     async searchAccessGroup(
+        requester: UserEntity,
         search: string,
         type: AccessGroupType | undefined,
         skip: number,
         take: number,
     ): Promise<AccessGroupsDto> {
-        // we only list the access groups that are not hidden
-        const where: FindOptionsWhere<AccessGroupEntity> = {
-            hidden: false,
-        };
-
+        const query = this.accessGroupRepository
+            .createQueryBuilder('accessGroup')
+            .where('accessGroup.hidden = :hidden', { hidden: false })
+            .setParameter('requesterUuid', requester.uuid)
+            .orderBy('accessGroup.name', 'ASC')
+            .addOrderBy('accessGroup.uuid', 'ASC')
+            .skip(skip)
+            .take(take);
         if (type !== undefined) {
-            where.type = type;
+            query.andWhere('accessGroup.type = :type', { type });
         }
-
         if (search !== '') {
-            where.name = ILike(`%${search}%`);
+            query.andWhere('accessGroup.name ILIKE :name', {
+                name: `%${escapeLike(search)}%`,
+            });
+        }
+        if (requester.role !== UserRole.ADMIN) {
+            query.andWhere(visibleGroupsSql('accessGroup'));
+        }
+        const [found, count] = await query.getManyAndCount();
+
+        const loaded =
+            found.length === 0
+                ? []
+                : await this.accessGroupRepository.find({
+                      where: { uuid: In(found.map((group) => group.uuid)) },
+                      relations: {
+                          memberships: { user: true },
+                          project_accesses: { project: true },
+                          creator: true,
+                      },
+                  });
+        const byUuid = new Map(loaded.map((group) => [group.uuid, group]));
+        const groups = found.flatMap((group) => {
+            const withRelations = byUuid.get(group.uuid);
+            return withRelations ? [withRelations] : [];
+        });
+
+        return {
+            data: await this.toVisibleDtos(
+                requester,
+                groups.map((group) => this.toListDto(group)),
+            ),
+            count,
+            skip,
+            take,
+        };
+    }
+
+    /**
+     * Removes what only members may see from the groups the requester is not
+     * a member of: their member list (the count stays) and the grants on
+     * projects the requester cannot open. Admins see everything.
+     */
+    private async toVisibleDtos(
+        requester: UserEntity,
+        groups: AccessGroupDto[],
+    ): Promise<AccessGroupDto[]> {
+        if (requester.role === UserRole.ADMIN || groups.length === 0) {
+            return groups;
+        }
+        const ownMemberships = await this.groupMembershipRepository
+            .createQueryBuilder('membership')
+            .innerJoin('membership.accessGroup', 'group')
+            .select('group.uuid', 'uuid')
+            .where('membership.user = :userUuid', { userUuid: requester.uuid })
+            .andWhere('group.uuid IN (:...groupUuids)', {
+                groupUuids: groups.map((group) => group.uuid),
+            })
+            .andWhere(ACTIVE_MEMBERSHIP('membership'))
+            .getRawMany<{ uuid: string }>();
+        const ownGroups = new Set(ownMemberships.map((row) => row.uuid));
+
+        const projectUuids = groups.flatMap((group) =>
+            ownGroups.has(group.uuid)
+                ? []
+                : group.projectAccesses.map((project) => project.uuid),
+        );
+        const readableRows =
+            projectUuids.length === 0
+                ? []
+                : await this.projectAccessViewRepository.find({
+                      where: {
+                          userUuid: requester.uuid,
+                          projectUuid: In(projectUuids),
+                      },
+                      select: { projectUuid: true },
+                  });
+        const readable = new Set(readableRows.map((row) => row.projectUuid));
+
+        for (const group of groups) {
+            if (ownGroups.has(group.uuid)) continue;
+            group.memberships = [];
+            group.projectAccesses = group.projectAccesses.filter((project) =>
+                readable.has(project.uuid),
+            );
+        }
+        return groups;
+    }
+
+    /**
+     * The users and groups the requester can give access to a project.
+     *
+     * Admins find every group and user by name. Everyone else finds the
+     * groups of {@link visibleGroupsSql} and the users they already work
+     * with (see {@link KNOWN_USERS_SQL}); any other user only by their exact
+     * email address, which comes first in the list.
+     *
+     * Only what a picker shows is returned: no member lists and no projects.
+     */
+    async searchAccessCandidates(
+        requester: UserEntity,
+        search: string,
+        skip: number,
+        take: number,
+    ): Promise<AccessCandidatesDto> {
+        search = search.trim();
+        const exactUser = await this.userService.findByExactEmail(
+            requester,
+            search,
+        );
+        const exactGroup = exactUser
+            ? await this.accessGroupRepository
+                  .createQueryBuilder('accessGroup')
+                  .innerJoin('accessGroup.memberships', 'membership')
+                  .where('accessGroup.type = :primary', {
+                      primary: AccessGroupType.PRIMARY,
+                  })
+                  .andWhere('membership.user = :userUuid', {
+                      userUuid: exactUser.uuid,
+                  })
+                  .getOne()
+            : null;
+
+        const query = this.accessGroupRepository
+            .createQueryBuilder('accessGroup')
+            .where('accessGroup.hidden = :hidden', { hidden: false })
+            .andWhere('accessGroup.type <> :public', {
+                public: AccessGroupType.PUBLIC,
+            })
+            // a hidden user's primary group is as hidden as the user
+            .andWhere(
+                `("accessGroup"."type" <> :primary OR NOT EXISTS (
+                    SELECT 1 FROM "group_membership" "primaryMembership"
+                    INNER JOIN "user" "primaryUser" ON "primaryUser"."uuid" = "primaryMembership"."userUuid"
+                    WHERE "primaryMembership"."accessGroupUuid" = "accessGroup"."uuid"
+                        AND "primaryMembership"."deletedAt" IS NULL
+                        AND "primaryUser"."hidden" = true
+                ))`,
+                { primary: AccessGroupType.PRIMARY },
+            )
+            .setParameter('requesterUuid', requester.uuid)
+            .orderBy('accessGroup.name', 'ASC')
+            .addOrderBy('accessGroup.uuid', 'ASC');
+        if (search !== '') {
+            query.andWhere('accessGroup.name ILIKE :name', {
+                name: `%${escapeLike(search)}%`,
+            });
+        }
+        if (!this.userService.searchesEveryone(requester)) {
+            query.andWhere(
+                `(
+                    ${visibleGroupsSql('accessGroup')}
+                    OR ("accessGroup"."type" = :primary AND EXISTS (
+                        SELECT 1 FROM "group_membership" "primaryMembership"
+                        WHERE "primaryMembership"."accessGroupUuid" = "accessGroup"."uuid"
+                            AND "primaryMembership"."deletedAt" IS NULL
+                            AND "primaryMembership"."userUuid" IN (${KNOWN_USERS_SQL})
+                    ))
+                )`,
+                { primary: AccessGroupType.PRIMARY },
+            );
+        }
+        if (exactGroup) {
+            query.andWhere('accessGroup.uuid <> :exactGroupUuid', {
+                exactGroupUuid: exactGroup.uuid,
+            });
         }
 
-        const [accessGroups, count] =
-            await this.accessGroupRepository.findAndCount({
-                where,
-                skip,
-                take,
-                relations: {
-                    memberships: {
-                        user: true,
-                    },
-
-                    project_accesses: {
-                        project: true,
-                    },
-
-                    creator: true,
-                },
-            });
-
-        logger.debug(`Search access group with name containing '${search}'`);
-        logger.debug(`Found ${count.toString()} access groups`);
-
-        const data = accessGroups.map((accessGroup) =>
-            this.toListDto(accessGroup),
+        const [groups, count] = await pageAfterExactMatch(
+            query,
+            exactGroup,
+            skip,
+            take,
         );
 
-        return { data, count, skip, take };
+        return {
+            data: await this.toCandidateDtos(requester, groups, exactUser),
+            count,
+        };
+    }
+
+    private async toCandidateDtos(
+        requester: UserEntity,
+        groups: AccessGroupEntity[],
+        exactUser: UserEntity | null,
+    ): Promise<AccessCandidateDto[]> {
+        if (groups.length === 0) return [];
+        const groupUuids = groups.map((group) => group.uuid);
+
+        const counts: { uuid: string; count: string }[] =
+            await this.groupMembershipRepository
+                .createQueryBuilder('membership')
+                .innerJoin('membership.accessGroup', 'group')
+                .select('group.uuid', 'uuid')
+                .addSelect('COUNT(*)', 'count')
+                .where('group.uuid IN (:...groupUuids)', { groupUuids })
+                .andWhere(ACTIVE_MEMBERSHIP('membership'))
+                .groupBy('group.uuid')
+                .getRawMany();
+        const memberCounts = new Map(
+            counts.map((row) => [row.uuid, Number.parseInt(row.count, 10)]),
+        );
+
+        const primaryUuids = groups
+            .filter((group) => group.type === AccessGroupType.PRIMARY)
+            .map((group) => group.uuid);
+        const primaryMemberships =
+            primaryUuids.length === 0
+                ? []
+                : await this.groupMembershipRepository
+                      .createQueryBuilder('membership')
+                      .innerJoinAndSelect('membership.user', 'user')
+                      .innerJoinAndSelect('membership.accessGroup', 'group')
+                      .addSelect('user.email')
+                      .where('group.uuid IN (:...primaryUuids)', {
+                          primaryUuids,
+                      })
+                      .getMany();
+        const userOfGroup = new Map(
+            primaryMemberships.flatMap((membership) =>
+                membership.user && membership.accessGroup
+                    ? [[membership.accessGroup.uuid, membership.user]]
+                    : [],
+            ),
+        );
+        const visibleEmails = await this.userService.visibleEmails(
+            requester,
+            [...userOfGroup.values()],
+            exactUser?.uuid,
+        );
+
+        return groups.map((group) => {
+            const user = userOfGroup.get(group.uuid);
+            const email = user?.email ?? null;
+            return {
+                uuid: group.uuid,
+                name: group.name,
+                type: group.type,
+                memberCount: memberCounts.get(group.uuid) ?? 0,
+                avatarUrl: user?.avatarUrl ?? null,
+                emailHint:
+                    user && visibleEmails.has(user.uuid)
+                        ? email
+                        : maskEmail(email),
+            };
+        });
     }
 
     /**
@@ -369,6 +610,7 @@ export class AccessQueryService {
                 accessGroup.memberships?.map((membership) =>
                     groupMembershipEntityToDto(membership),
                 ) ?? [],
+            memberCount: countActive(accessGroup.memberships),
             createdAt: accessGroup.createdAt,
             updatedAt: accessGroup.updatedAt,
             uuid: accessGroup.uuid,
@@ -391,8 +633,15 @@ export class AccessQueryService {
         };
     }
 
+    /**
+     * The grants of a project. A user's own grant carries their email address
+     * when the requester may see it in full (see
+     * {@link UserService.visibleEmails}); with Delete rights on the project
+     * that is every user granted directly.
+     */
     async getProjectAccesses(
         projectUUID: string,
+        requester: UserEntity,
     ): Promise<ProjectAccessListDto> {
         const [access, count] = await this.projectAccessRepository.findAndCount(
             {
@@ -414,8 +663,42 @@ export class AccessQueryService {
             },
         );
 
+        const userOfGrant = new Map(
+            access.flatMap((grant) => {
+                const user =
+                    grant.accessGroup?.type === AccessGroupType.PRIMARY
+                        ? grant.accessGroup.memberships?.[0]?.user
+                        : undefined;
+                return user ? [[grant.uuid, user]] : [];
+            }),
+        );
+        const users = [...userOfGrant.values()];
+        const visibleEmails = await this.userService.visibleEmails(
+            requester,
+            users,
+        );
+        const shownUuids = users
+            .map((user) => user.uuid)
+            .filter((uuid) => visibleEmails.has(uuid));
+        const shownUsers =
+            shownUuids.length === 0
+                ? []
+                : await this.userRepository
+                      .createQueryBuilder('user')
+                      .select(['user.uuid', 'user.email'])
+                      .where('user.uuid IN (:...shownUuids)', { shownUuids })
+                      .getMany();
+        const emails = new Map(
+            shownUsers.map((user) => [user.uuid, user.email ?? null]),
+        );
+
         return {
-            data: access.map((element) => projectAccessEntityToDto(element)),
+            data: access.map((grant) => {
+                const user = userOfGrant.get(grant.uuid);
+                const dto = projectAccessEntityToDto(grant);
+                dto.email = user ? (emails.get(user.uuid) ?? null) : null;
+                return dto;
+            }),
             count,
             take: count,
             skip: 0,

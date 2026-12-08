@@ -149,6 +149,18 @@ export class ActionDto {
     @IsUUID()
     triggerUuid?: string;
 
+    @ApiProperty({
+        required: false,
+        nullable: true,
+        description:
+            'Action whose completion started this one through an ' +
+            'ACTION_COMPLETED trigger. Null for other actions and once that ' +
+            'action is deleted.',
+    })
+    @IsOptional()
+    @IsUUID()
+    upstreamActionUuid?: string | null;
+
     @ApiProperty({ required: false })
     @IsOptional()
     @IsEnum(ActionErrorHint)

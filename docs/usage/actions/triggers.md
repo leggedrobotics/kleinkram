@@ -6,13 +6,14 @@ and with the [Python SDK](../python/sdk.md#kleinkram-actions).
 
 ![Action Triggers Overview](../../assets/action_triggers_overview.png)
 
-Kleinkram supports three types of triggers:
+Kleinkram supports four types of triggers:
 
 | Trigger Type (in the web app) | Description    | Example Use Case                                                          |
 | ----------------------------- | -------------- | ------------------------------------------------------------------------- |
 | Time Schedule (Cron)          | Schedule-based | Generate a report with summary statistics daily at midnight.              |
 | Webhook                       | Event-based    | Run a verification action as soon as a new docker image version is pushed |
 | File Watcher                  | Data-based     | Run a post-processing action as soon as a new file is uploaded            |
+| After Another Action          | Pipeline       | Build a report once the conversion of the mission's recordings is done    |
 
 Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
 access rights of the user who created the trigger. Deleting the mission deletes its triggers. The only exception is the
@@ -104,6 +105,34 @@ Patterns use [minimatch](https://github.com/isaacs/minimatch) syntax: `*` matche
 character, `{bag,mcap}` one of several alternatives and `[0-9]` one character from a set. Patterns also match files
 whose name starts with a dot.
 :::
+
+## After Another Action
+
+An _After Another Action_ trigger (type `ACTION_COMPLETED` in the API and the CLI) runs its action when another action
+in the trigger's mission finishes. Chaining such triggers builds a pipeline: convert, then validate, then report.
+
+To set one up:
+
+1. On the **Triggers** tab of the **Actions** page, click **New Trigger**.
+2. Enter a name, pick the mission and the action template to run, and select **After Another Action** as the Trigger
+   Type.
+3. Under **After Template**, pick the template whose actions start the trigger. Every version of that template counts,
+   so the trigger keeps working when the template gets a new version.
+4. Under **When It Ends As**, pick **Done**, **Failed** or both. **Done** is the default.
+5. Click **Create Trigger**.
+
+The trigger fires once the upstream action is completely finished, after its artifacts are uploaded. Only actions in
+the trigger's mission start it, however they were started: by hand, through the API or by another trigger.
+
+- The follow-up action gets the UUID of the action it ran after in `KLEINKRAM_UPSTREAM_ACTION_UUID`, and the
+  `KLEINKRAM_FILE_UUID` of that action if it had one and the file is still in the mission (see
+  [Environment Variables](write-actions.md#environment-variables)). The action's API key can read actions of its
+  mission, so it can download the upstream action's artifacts with `kleinkram.download_artifact`.
+- The action details page links to the upstream action next to **Triggered By**.
+- Cancelled actions, and actions that never ran because no worker could take them (_Unprocessable_), start no
+  follow-up.
+- Pipelines may form a cycle, for example an action that starts itself again when it fails. Kleinkram stops a chain
+  after 10 actions started by completion triggers one after another: the tenth starts no further actions.
 
 ## Automatic MCAP Recovery
 

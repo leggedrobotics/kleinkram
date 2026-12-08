@@ -1,4 +1,4 @@
-import { TriggerEvent, TriggerType } from '@kleinkram/shared';
+import { ActionState, TriggerEvent, TriggerType } from '@kleinkram/shared';
 import { ApiProperty } from '@nestjs/swagger';
 import {
     IsDate,
@@ -24,8 +24,26 @@ export interface CorruptedFileConfig {
     patterns?: string[];
 }
 
+/** The final states of an upstream action that start a follow-up. */
+export const ACTION_COMPLETED_STATES = [
+    ActionState.DONE,
+    ActionState.FAILED,
+] as const;
+
+export type ActionCompletedState = (typeof ACTION_COMPLETED_STATES)[number];
+
+export interface ActionCompletedConfig {
+    /** Any version of this template counts as the upstream action. */
+    upstreamTemplateUuid: string;
+    states: ActionCompletedState[];
+}
+
 export type TriggerConfig =
-    WebhookConfig | TimeConfig | FileConfig | CorruptedFileConfig;
+    | WebhookConfig
+    | TimeConfig
+    | FileConfig
+    | CorruptedFileConfig
+    | ActionCompletedConfig;
 
 export class ActionTriggerDto {
     @ApiProperty()
