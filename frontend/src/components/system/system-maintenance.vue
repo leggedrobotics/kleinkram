@@ -81,9 +81,9 @@ const JOBS: Job[] = [
         job: MaintenanceJob.RECALCULATE_HASHES,
         icon: 'sym_o_fingerprint',
         description:
-            'Reads every file from storage to compute its MD5 hash. Puts load on storage for a long time.',
+            'Reads healthy files that have no MD5 hash from storage and stores their hash. Existing hashes are kept.',
         confirm:
-            'Every file is read from storage once. On a large instance this takes hours.',
+            'Every healthy file without a hash is read from storage once. With many such files this takes hours.',
     },
     {
         job: MaintenanceJob.RESET_STORAGE_TAGS,

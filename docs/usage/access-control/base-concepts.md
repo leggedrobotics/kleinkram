@@ -113,7 +113,7 @@ Admins see three more tabs on the System page, each marked _Admin_:
   the config, edit the file (`ACCESS_CONFIG_PATH`) and restart the API. _Show JSON_ and _Copy JSON_ give the file as
   the API read it.
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
-  missing topics again. Jobs that rewrite data of every file ask for confirmation first.
+  missing topics again. Jobs that read or rewrite many files ask for confirmation first.
 - **Audit log**: one stream of the file events, the access group events and the admin changes of the whole instance
   (changed settings, started maintenance jobs), newest first. Filter it by area, event type, actor, time and the name
   of the file, group, mission or project; _Load older entries_ pages back. While _Live_ is on and the list is scrolled

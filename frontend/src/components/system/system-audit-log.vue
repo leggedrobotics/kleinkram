@@ -355,10 +355,23 @@ watch(filterKey, () => {
     fresh.value = [];
 });
 
+/** The server's order: `createdAt`, then `uuid`, both descending */
+const newestFirst = (
+    a: SystemAuditLogEntryDto,
+    b: SystemAuditLogEntryDto,
+): number =>
+    new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime() ||
+    b.uuid.localeCompare(a.uuid);
+
 const rows = computed<SystemAuditLogEntryDto[]>(() => {
     const loaded = data.value?.pages.flatMap((page) => page.data) ?? [];
     const seen = new Set(loaded.map((entry) => entry.uuid));
-    return [...fresh.value.filter((entry) => !seen.has(entry.uuid)), ...loaded];
+    // a refresh can load entries newer than some polled ones, so the two
+    // lists are merged by time rather than stacked
+    return [
+        ...fresh.value.filter((entry) => !seen.has(entry.uuid)),
+        ...loaded,
+    ].toSorted(newestFirst);
 });
 
 // New entries go on top, so polling waits while the reader is further down
