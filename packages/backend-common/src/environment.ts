@@ -1,6 +1,12 @@
 import { normalizeDockerNamespace } from '@kleinkram/validation';
 
 /**
+ * The default of `weed server -master.volumeSizeLimitMB` (30 GiB), which
+ * SeaweedFS runs with when `SEAWEEDFS_VOLUME_SIZE_LIMIT_MB` is unset.
+ */
+const SEAWEEDFS_DEFAULT_VOLUME_SIZE_LIMIT_MB = 30_720;
+
+/**
  * Ensures extracted environment variable is a string
  *
  * @param key - environment variable name
@@ -178,11 +184,11 @@ export default {
     /**
      * Size in MiB at which SeaweedFS stops writing to a volume
      * (`-master.volumeSizeLimitMB`). The master reports it in no metric, so
-     * the storage capacity needs it from here. Defaults to SeaweedFS's 30720.
+     * the storage capacity needs it from here.
      */
     get SEAWEEDFS_VOLUME_SIZE_LIMIT_MB(): number {
         if (asOptionalString('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB') === undefined) {
-            return 30_720;
+            return SEAWEEDFS_DEFAULT_VOLUME_SIZE_LIMIT_MB;
         }
         return asNumber('SEAWEEDFS_VOLUME_SIZE_LIMIT_MB');
     },
