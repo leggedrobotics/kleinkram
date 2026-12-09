@@ -533,6 +533,11 @@ A file trigger takes one or more `--file-patterns` (globs on the file name) and 
 `--after-states` (`DONE`, `FAILED`; `DONE` by default). `trigger update` needs `--type` whenever it changes these
 values. See [Action Triggers](../actions/triggers.md).
 
+`execution download` saves the artifacts as `<template>-<execution id>.tar.gz`, or under the name given with
+`--filename`. `--extract` unpacks the archive into a folder of the same name without `.tar.gz`, next to it. If that
+folder already exists, the command fails before downloading; `--overwrite` replaces the folder and everything in it.
+The old folder stays until the new one is completely extracted.
+
 ## Supported File Types
 
 The Kleinkram CLI supports uploading and verifying all standard file types. See the detailed [Files documentation](../files/files.md) for a comprehensive list of supported data formats and sizes.

@@ -281,7 +281,12 @@ def download_artifacts(
         False,
         "--extract",
         "-x",
-        help="Automatically extract the archive after downloading.",
+        help="Extract the archive into a folder named after it; fails if that folder already exists.",
+    ),
+    overwrite: bool = typer.Option(
+        False,
+        "--overwrite",
+        help="With --extract, replace the extraction folder if it already exists.",
     ),
     filename_flag: Optional[str] = typer.Option(None, "-f", hidden=True),
 ) -> None:
@@ -301,5 +306,6 @@ def download_artifacts(
         output_dir=output_dir,
         filename=filename,
         extract=extract,
+        overwrite=overwrite,
         verbose=get_shared_state().verbose,
     )

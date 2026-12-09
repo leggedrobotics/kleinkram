@@ -1,5 +1,6 @@
 """\
-download_artifact(extract=True) extracts into a folder named after the archive
+download_artifact(extract=True) extracts into a folder named after the archive and
+replaces an existing folder only when asked to
 """
 
 from __future__ import annotations
@@ -79,3 +80,47 @@ def test_extract_rejects_a_filename_without_a_folder_name(fake_execution, tmp_pa
         )
 
     assert downloads == []
+
+
+def _download(tmp_path, **kwargs):
+    return kleinkram.core.download_artifact(
+        client=None, execution_id=uuid4(), output_dir=str(tmp_path), filename="eval.tar.gz", extract=True, **kwargs
+    )
+
+
+def test_extract_refuses_an_existing_folder_before_downloading(fake_execution, tmp_path, monkeypatch):
+    (tmp_path / "eval").mkdir()
+    (tmp_path / "eval" / "mine.txt").write_text("keep")
+    downloads = []
+    monkeypatch.setattr(kleinkram.api.file_transfer, "_url_download", lambda **kwargs: downloads.append(kwargs))
+
+    with pytest.raises(FileExistsError, match="eval"):
+        _download(tmp_path)
+
+    assert downloads == []
+    assert [p.name for p in (tmp_path / "eval").iterdir()] == ["mine.txt"]
+
+
+def test_extract_with_overwrite_replaces_the_existing_folder(fake_execution, tmp_path):
+    (tmp_path / "eval").mkdir()
+    (tmp_path / "eval" / "stale.txt").write_text("from an earlier execution")
+
+    path = _download(tmp_path, overwrite=True)
+
+    assert Path(path) == tmp_path / "eval"
+    assert sorted(p.name for p in (tmp_path / "eval").iterdir()) == ["result.txt"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["eval", "eval.tar.gz"]
+
+
+def test_extract_with_overwrite_keeps_the_old_folder_if_the_archive_is_broken(fake_execution, tmp_path, monkeypatch):
+    (tmp_path / "eval").mkdir()
+    (tmp_path / "eval" / "old.txt").write_text("old")
+    monkeypatch.setattr(
+        kleinkram.api.file_transfer, "_url_download", lambda *, path, **_kwargs: Path(path).write_bytes(b"not a tar")
+    )
+
+    with pytest.raises(ValueError, match="Failed to extract"):
+        _download(tmp_path, overwrite=True)
+
+    assert (tmp_path / "eval" / "old.txt").read_text() == "old"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["eval", "eval.tar.gz"]

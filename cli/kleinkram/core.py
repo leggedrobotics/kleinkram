@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import tarfile
 import tempfile
 import time
@@ -34,6 +35,7 @@ from typing import Sequence
 from typing import Tuple
 from typing import Union
 from uuid import UUID
+from uuid import uuid4
 
 import httpx
 from tqdm import tqdm
@@ -114,6 +116,18 @@ def _extraction_folder_name(archive_path: str) -> str:
     return os.path.basename(archive_path).removesuffix(".tar.gz")
 
 
+def _extraction_path(archive_path: str) -> str:
+    parent_dir = os.path.dirname(os.path.abspath(archive_path))
+    return os.path.join(parent_dir, _extraction_folder_name(archive_path))
+
+
+def _remove_path(path: str) -> None:
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
+
+
 def download_artifact(
     *,
     client: AuthenticatedClient,
@@ -121,6 +135,7 @@ def download_artifact(
     output_dir: Optional[str] = None,
     filename: Optional[str] = None,
     extract: bool = False,
+    overwrite: bool = False,
     verbose: bool = False,
 ) -> str:
     """
@@ -130,7 +145,8 @@ def download_artifact(
         execution_id: The ID of the execution to download artifacts for.
         output_dir: Directory to save the artifacts to (optional).
         filename: Custom filename for the downloaded artifact (optional, must end with .tar.gz).
-        extract: Automatically extract the archive after downloading.
+        extract: Extract the archive into a folder named after it, next to the archive.
+        overwrite: Replace that folder if it already exists; otherwise raise FileExistsError.
         verbose: Print progress and extraction info.
 
     Returns:
@@ -167,6 +183,13 @@ def download_artifact(
         raise ValueError(f"Output directory {output_dir} does not exist or is not a directory.")
 
     filepath = Path(os.path.join(output_dir, filename) if output_dir else filename)
+    extract_path = _extraction_path(str(filepath))
+
+    # checked before the download so that a name clash costs no transfer
+    if extract and not overwrite and os.path.lexists(extract_path):
+        raise FileExistsError(
+            f"{extract_path} already exists; remove it, choose another filename or pass overwrite to replace it."
+        )
 
     if verbose:
         print(f"Artifact size: {execution.artifact_size} bytes")
@@ -183,30 +206,34 @@ def download_artifact(
     if verbose:
         print(f"\nSuccessfully downloaded to {filepath}")
 
-    # Extraction Logic
-    if extract:
-        try:
-            parent_dir = os.path.dirname(os.path.abspath(str(filepath)))
-            extract_path = os.path.join(parent_dir, _extraction_folder_name(str(filepath)))
+    if not extract:
+        return str(filepath)
 
-            if verbose:
-                print(f"Extracting to: {extract_path}...")
+    if verbose:
+        print(f"Extracting to: {extract_path}...")
 
-            with tarfile.open(filepath, "r:gz") as tar:
-                if hasattr(tarfile, "data_filter"):
-                    tar.extractall(path=extract_path, filter="data")
-                else:
-                    tar.extractall(path=extract_path)
+    # extracting next to the target and renaming it keeps the old folder until the new one is complete
+    staging_path = os.path.join(os.path.dirname(extract_path), f".{os.path.basename(extract_path)}.{uuid4().hex[:8]}.part")
+    os.mkdir(staging_path)
+    try:
+        with tarfile.open(filepath, "r:gz") as tar:
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(path=staging_path, filter="data")
+            else:
+                tar.extractall(path=staging_path)
+        if overwrite and os.path.lexists(extract_path):
+            _remove_path(extract_path)
+        os.rename(staging_path, extract_path)
+    except tarfile.TarError as e:
+        raise ValueError(f"Failed to extract archive: {e}") from e
+    finally:
+        if os.path.exists(staging_path):
+            shutil.rmtree(staging_path)
 
-            if verbose:
-                print("Successfully extracted.")
+    if verbose:
+        print("Successfully extracted.")
 
-            return extract_path
-
-        except tarfile.TarError as e:
-            raise ValueError(f"Failed to extract archive: {e}")
-
-    return str(filepath)
+    return extract_path
 
 
 def download(
