@@ -231,6 +231,27 @@ def test_create_update_delete_project():
 
 
 @pytest.mark.slow
+def test_update_project_one_field_at_a_time():
+    project_name = token_hex(8)
+
+    client = AuthenticatedClient()
+    project_id = kleinkram.api.routes._create_project(client, project_name, "test")
+
+    kleinkram.core.update_project(client=client, project_id=project_id, description="new desc")
+    project = list_projects(project_ids=[project_id])[0]
+    assert project.name == project_name
+    assert project.description == "new desc"
+
+    new_name = token_hex(8)
+    kleinkram.core.update_project(client=client, project_id=project_id, new_name=new_name)
+    project = list_projects(project_ids=[project_id])[0]
+    assert project.name == new_name
+    assert project.description == "new desc"
+
+    kleinkram.core.delete_project(client=client, project_id=project_id)
+
+
+@pytest.mark.slow
 def test_download(mission, tmp_path):
     client = AuthenticatedClient()
 

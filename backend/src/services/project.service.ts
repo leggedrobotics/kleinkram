@@ -794,40 +794,35 @@ export class ProjectService {
         const current = await this.projectRepository.findOneOrFail({
             where: { uuid },
         });
-        if (project.name !== current.name) {
-            const nameError = getNameValidationError(
-                project.name,
-                'Project name',
-            );
+        const { name, description } = project;
+        if (name !== undefined && name !== current.name) {
+            const nameError = getNameValidationError(name, 'Project name');
             if (nameError) throw new BadRequestException(nameError);
+
+            const exists = await this.projectRepository.exists({
+                where: { name: ILike(name), uuid: Not(uuid) },
+            });
+            if (exists) {
+                throw new ConflictException(
+                    'Project with that name already exists',
+                );
+            }
         }
 
-        const exists = await this.projectRepository.exists({
-            where: { name: ILike(project.name), uuid: Not(uuid) },
-        });
-        if (exists) {
-            throw new ConflictException(
-                'Project with that name already exists',
-            );
-        }
+        const changes = Object.fromEntries(
+            Object.entries({
+                name,
+                description,
+                autoConvert: project.autoConvert,
+                foxglovePreviewEnabled: project.foxglovePreviewEnabled,
+                autoRecoverMcap: project.autoRecoverMcap,
+            }).filter(([, value]) => value !== undefined),
+        );
 
         await this.dataSource.transaction(async (manager) => {
-            await manager.update(ProjectEntity, uuid, {
-                name: project.name,
-                description: project.description,
-                ...(project.autoConvert === undefined
-                    ? {}
-                    : { autoConvert: project.autoConvert }),
-                ...(project.foxglovePreviewEnabled === undefined
-                    ? {}
-                    : {
-                          foxglovePreviewEnabled:
-                              project.foxglovePreviewEnabled,
-                      }),
-                ...(project.autoRecoverMcap === undefined
-                    ? {}
-                    : { autoRecoverMcap: project.autoRecoverMcap }),
-            });
+            if (Object.keys(changes).length > 0) {
+                await manager.update(ProjectEntity, uuid, changes);
+            }
             // The trigger is what dispatches, the column only remembers the
             // choice: both change together.
             if (project.autoRecoverMcap !== undefined) {
