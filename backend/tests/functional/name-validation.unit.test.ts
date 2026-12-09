@@ -227,6 +227,9 @@ describe('File name validation in requests', () => {
             }),
         ).toEqual([]);
         expect(
+            await validate(UpdateProject, { description: 'description' }),
+        ).toEqual([]);
+        expect(
             await validate(CreateProject, {
                 name: '-demo',
                 description: 'description',

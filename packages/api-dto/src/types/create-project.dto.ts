@@ -30,12 +30,11 @@ const normalizeUuidValues = (entry: unknown): unknown =>
           )
         : entry;
 
-/** Fields shared by creating and updating a project, everything but the name. */
+/**
+ * Fields shared by creating and updating a project, everything but the name
+ * and the description.
+ */
 export class ProjectFieldsDto {
-    @IsNotEmpty()
-    @IsString()
-    description!: string;
-
     @IsOptionalStrictBoolean()
     autoConvert?: boolean;
 
@@ -108,14 +107,25 @@ export class CreateProject extends ProjectFieldsDto {
     @IsNotEmpty()
     @IsValidName('Project name')
     name!: string;
+
+    @IsNotEmpty()
+    @IsString()
+    description!: string;
 }
 
 /**
- * The name is checked by the server only if it changes, so a project named
- * before the naming rules can still be edited without renaming it.
+ * Every field is optional: the server changes only the fields the body
+ * names. The name is checked by the server only if it changes, so a project
+ * named before the naming rules can still be edited without renaming it.
  */
 export class UpdateProject extends ProjectFieldsDto {
+    @IsOptional()
     @IsString()
     @IsNotEmpty()
-    name!: string;
+    name?: string;
+
+    @IsOptional()
+    @IsString()
+    @IsNotEmpty()
+    description?: string;
 }
