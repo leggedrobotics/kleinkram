@@ -5,7 +5,6 @@ import { ImageSource, LogType } from '@kleinkram/shared';
 import { isImageInDockerNamespace } from '@kleinkram/validation';
 import { Injectable } from '@nestjs/common';
 import Dockerode, { Image } from 'dockerode';
-import process from 'node:process';
 import { inspect } from 'node:util';
 import { Observable } from 'rxjs';
 import logger from '../../logger';
@@ -19,6 +18,7 @@ import {
     SecurityOpt,
 } from '../helper/container-configs';
 import { redactEnvironment } from '../helper/redact-environment';
+import { dockerHubAuth } from '../helper/registry-auth';
 import { ImageResolutionService } from './image-resolution.service';
 
 export interface ContainerLimits {
@@ -308,26 +308,14 @@ export class DockerDaemon {
             throw new Error('No docker image specified');
         }
 
-        const DOCKER_HUB_PASSWORD = process.env.DOCKER_HUB_PASSWORD;
-        const DOCKER_HUB_USERNAME = process.env.DOCKER_HUB_USERNAME;
-
-        if (
-            DOCKER_HUB_PASSWORD === undefined ||
-            DOCKER_HUB_USERNAME === undefined
-        ) {
+        const authconfig = dockerHubAuth();
+        if (authconfig === undefined) {
             throw new Error('Docker Hub credentials not set');
         }
 
         // pull the image from the docker hub
         logger.info(`Pulling image: ${dockerImage}`);
-        const pullStream = await this.docker.pull(dockerImage, {
-            authconfig: {
-                auth: '',
-                serveraddress: 'https://index.docker.io/v1',
-                username: DOCKER_HUB_USERNAME,
-                password: DOCKER_HUB_PASSWORD,
-            },
-        });
+        const pullStream = await this.docker.pull(dockerImage, { authconfig });
         return new Promise((result) => {
             this.docker.modem.followProgress(pullStream, result);
         });
