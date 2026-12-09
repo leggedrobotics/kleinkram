@@ -50,6 +50,23 @@ the same project.
 In the middleware (`backend/src/routing/middlewares/api-key-resolver-middleware.service.ts`), before the JWT is checked & resolved, the Api key is checked. If an Api key is present,
 the user is resolved to the user the key represents. Written into the request object is `req.user = {user: User, apiKey: ApiKey}`.
 
+### Key Format and Storage
+
+The helpers in `packages/backend-common/src/entities/auth/api-key.helpers.ts` issue and check keys:
+
+- A key is a prefix (`kka_` for action keys, `kkp_` reserved for personal keys), 30 random base62 characters (about
+  178 bits) and a 6-character base62 CRC32 of the random part. The queue consumer generates the key with
+  `issueApiKey` and keeps the plaintext only in memory, to pass it to the container and mask it in the logs.
+- The `apikey` table stores `keyDigest`, the SHA-256 of the key, and `displayHint` (`kka_…a1b2`). The partial unique
+  index `unique_apikey_digest_active` on `keyDigest` serves the lookup. The keys are random, so a fast hash is enough
+  and needs no salt or pepper; a per-row salt would rule out the indexed lookup.
+- `findUserByAPIKey` first checks the format with `isWellFormedApiKey` (prefix and checksum), answering `401` without
+  a query when it does not match, then looks the key up by its digest. The index compares digests, not keys, so the
+  lookup needs no constant-time comparison.
+- Keys issued before the prefix existed are UUIDs. Their digest is the SHA-256 of the lowercase UUID, which the
+  migration `1798200000000` computed from the stored value, and `isWellFormedApiKey` still accepts them. They expire
+  with their action.
+
 Each guard is responsible for detecting whether an Api key is present and if so, whether the key grants the required rights.
 
 Files or other entities that are created with an Api key have as the creator the user the key represents.

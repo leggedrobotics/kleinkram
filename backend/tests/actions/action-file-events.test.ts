@@ -3,7 +3,9 @@ import {
     ActionEntity,
     ActionTemplateEntity,
     ApiKeyEntity,
+    ApiKeyPrefix,
     FileEntity,
+    issueApiKey,
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
@@ -125,7 +127,10 @@ describe('Action File Events', () => {
 
         // 5. Create Action API Key
         const apikeyRepo = database.getRepository(ApiKeyEntity);
+        const issuedKey = issueApiKey(ApiKeyPrefix.ACTION);
         const apikeyEntity = apikeyRepo.create({
+            keyDigest: issuedKey.keyDigest,
+            displayHint: issuedKey.displayHint,
             // eslint-disable-next-line @typescript-eslint/naming-convention
             key_type: KeyTypes.ACTION,
             mission: mission,
@@ -134,7 +139,7 @@ describe('Action File Events', () => {
             user: user,
         });
         await apikeyRepo.save(apikeyEntity);
-        const actionKey = apikeyEntity.apikey;
+        const actionKey = issuedKey.plaintext;
 
         // 4. Create a File directly in DB
         // Reuse the file created earlier

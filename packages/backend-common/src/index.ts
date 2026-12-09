@@ -12,6 +12,7 @@ export * from './entities/auth/access-group-event.entity';
 export * from './entities/auth/access-group.entity';
 export * from './entities/auth/account.entity';
 export * from './entities/auth/api-key.entity';
+export * from './entities/auth/api-key.helpers';
 export * from './entities/auth/group-membership.entity';
 export * from './entities/auth/mission-access.entity';
 export * from './entities/auth/project-access.entity';

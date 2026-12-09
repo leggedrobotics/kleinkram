@@ -19,8 +19,7 @@ export class APIKeyResolverMiddleware implements NestMiddleware {
     ): Promise<void> {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         if (request.cookies !== undefined) {
-            const key = request.cookies[CookieNames.CLI_KEY] as
-                string | undefined;
+            const key: unknown = request.cookies[CookieNames.CLI_KEY];
 
             if (key !== undefined) {
                 request.user = await this.userService.findUserByAPIKey(key);
@@ -28,8 +27,7 @@ export class APIKeyResolverMiddleware implements NestMiddleware {
         }
 
         if (!request.user) {
-            const headerKey = request.headers['x-api-key'] as
-                string | undefined;
+            const headerKey: unknown = request.headers['x-api-key'];
             if (headerKey) {
                 request.user =
                     await this.userService.findUserByAPIKey(headerKey);

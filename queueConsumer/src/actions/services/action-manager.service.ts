@@ -3,7 +3,10 @@ import {
     AccessControlService,
     ActionEntity,
     ApiKeyEntity,
+    ApiKeyPrefix,
     Image,
+    issueApiKey,
+    maskApiKeys,
 } from '@kleinkram/backend-common';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
@@ -267,7 +270,10 @@ export class ActionManagerService implements OnModuleInit {
             });
         }
 
+        const issued = issueApiKey(ApiKeyPrefix.ACTION);
         const apiKey = this.apikeyRepository.create({
+            keyDigest: issued.keyDigest,
+            displayHint: issued.displayHint,
             mission: { uuid: action.mission.uuid },
             rights: action.template.accessRights,
 
@@ -278,6 +284,7 @@ export class ActionManagerService implements OnModuleInit {
         });
         return new DisposableAPIKey(
             await this.apikeyRepository.save(apiKey),
+            issued.plaintext,
             this.apikeyRepository,
         );
     }
@@ -460,7 +467,7 @@ export class ActionManagerService implements OnModuleInit {
 
             // eslint-disable-next-line @typescript-eslint/naming-convention
             const sanitize = (string_: string): string =>
-                maskSecret(string_, apikey.apikey);
+                maskApiKeys(maskSecret(string_, apikey.apikey));
 
             let lastStatsUpdate = 0;
             const statsUpdateInterval = 2000;

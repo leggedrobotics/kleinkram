@@ -1,6 +1,8 @@
 import {
     ApiKeyEntity,
+    ApiKeyPrefix,
     FileEntity,
+    issueApiKey,
     MissionEntity,
 } from '@kleinkram/backend-common';
 import {
@@ -558,7 +560,10 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
         // Create an API key
         const apiKeyRepo = database.getRepository(ApiKeyEntity);
+        const issuedKey = issueApiKey(ApiKeyPrefix.ACTION);
         const key = apiKeyRepo.create({
+            keyDigest: issuedKey.keyDigest,
+            displayHint: issuedKey.displayHint,
             // eslint-disable-next-line @typescript-eslint/naming-convention
             key_type: KeyTypes.ACTION,
             mission: mission,

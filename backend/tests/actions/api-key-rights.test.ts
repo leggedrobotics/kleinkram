@@ -6,6 +6,8 @@ import {
     ActionEntity,
     ActionTemplateEntity,
     ApiKeyEntity,
+    ApiKeyPrefix,
+    issueApiKey,
     MissionEntity,
     ProjectEntity,
     UserEntity,
@@ -170,7 +172,10 @@ describe('Verify Action Access Rights', () => {
         await actionRepo.save(action);
 
         const apiKeyRepo = database.getRepository(ApiKeyEntity);
+        const issuedKey = issueApiKey(ApiKeyPrefix.ACTION);
         const apiKeyEntity = apiKeyRepo.create({
+            keyDigest: issuedKey.keyDigest,
+            displayHint: issuedKey.displayHint,
             // eslint-disable-next-line @typescript-eslint/naming-convention
             key_type: KeyTypes.ACTION,
             mission: mission,
@@ -180,7 +185,7 @@ describe('Verify Action Access Rights', () => {
             user: globalThis.creator,
         });
         await apiKeyRepo.save(apiKeyEntity);
-        const apiKey = apiKeyEntity.apikey;
+        const apiKey = issuedKey.plaintext;
 
         // 2. Try to DELETE the mission using the Action API Key
         const deleteResponse = await fetch(
@@ -224,7 +229,10 @@ describe('Verify Action Access Rights', () => {
         await actionRepo.save(action);
 
         const apiKeyRepo = database.getRepository(ApiKeyEntity);
+        const issuedKey = issueApiKey(ApiKeyPrefix.ACTION);
         const apiKeyEntity = apiKeyRepo.create({
+            keyDigest: issuedKey.keyDigest,
+            displayHint: issuedKey.displayHint,
             // eslint-disable-next-line @typescript-eslint/naming-convention
             key_type: KeyTypes.ACTION,
             mission: mission,
@@ -234,7 +242,7 @@ describe('Verify Action Access Rights', () => {
             user: globalThis.creator,
         });
         await apiKeyRepo.save(apiKeyEntity);
-        const apiKey = apiKeyEntity.apikey;
+        const apiKey = issuedKey.plaintext;
 
         // 2. Try to GET the mission using the Action API Key
         const getResponse = await fetch(

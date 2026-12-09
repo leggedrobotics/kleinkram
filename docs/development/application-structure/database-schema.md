@@ -287,22 +287,27 @@ column.
 
 Defined in: `auth/api-key.entity.ts`
 
+A key that authenticates requests on behalf of `user`. Only the
+SHA-256 digest of the key is stored (see `api-key.helpers.ts`); the key
+itself is handed out once when it is issued.
+
 ### Indices
 
-| Index Definition                                                                              |
-| :-------------------------------------------------------------------------------------------- |
-| `@Index('unique_apikey_active', ['apikey'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| Index Definition                                                                                        |
+| :------------------------------------------------------------------------------------------------------ |
+| `@Index('unique_apikey_digest_active', ['keyDigest'], { where: '"deletedAt" IS NULL', unique: true, })` |
 
 ### Columns
 
-| Column     | Type                                    | Constraints                     | Description |
-| :--------- | :-------------------------------------- | :------------------------------ | :---------- |
-| `apikey`   | `uuid`                                  | Not Null                        |             |
-| `key_type` | `enum`                                  | Not Null                        |             |
-| `mission`  | [MissionEntity](#missionentity-mission) | FK, On Delete CASCADE, Nullable |             |
-| `action`   | [ActionEntity](#actionentity-action)    | OneToOne                        |             |
-| `user`     | [UserEntity](#userentity-user)          | FK, On Delete CASCADE, Nullable |             |
-| `rights`   | `enum`                                  | Not Null                        |             |
+| Column        | Type                                    | Constraints                     | Description                                                   |
+| :------------ | :-------------------------------------- | :------------------------------ | :------------------------------------------------------------ |
+| `keyDigest`   | `bytea`                                 | Not Null                        | SHA-256 of the key; the lookup key for authentication.        |
+| `displayHint` | `varchar(16)`                           | Not Null                        | Prefix and last four characters of the key, e.g. `kka_…a1b2`. |
+| `key_type`    | `enum`                                  | Not Null                        |                                                               |
+| `mission`     | [MissionEntity](#missionentity-mission) | FK, On Delete CASCADE, Nullable |                                                               |
+| `action`      | [ActionEntity](#actionentity-action)    | OneToOne                        |                                                               |
+| `user`        | [UserEntity](#userentity-user)          | FK, On Delete CASCADE, Nullable |                                                               |
+| `rights`      | `enum`                                  | Not Null                        |                                                               |
 
 ---
 

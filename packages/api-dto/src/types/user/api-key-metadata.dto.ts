@@ -25,6 +25,14 @@ export class ApiKeyMetadataDto {
     @Transform(({ value, obj }) => obj.key_type ?? value)
     keyType!: KeyTypes;
 
+    @ApiProperty({
+        description:
+            'Prefix and last four characters of the key, e.g. `kka_…a1b2`. Kleinkram stores only a hash of the key, so the key itself cannot be shown again.',
+    })
+    @IsString()
+    @Expose()
+    displayHint!: string;
+
     @ApiProperty({ enum: AccessGroupRights })
     @IsEnum(AccessGroupRights)
     @Expose()

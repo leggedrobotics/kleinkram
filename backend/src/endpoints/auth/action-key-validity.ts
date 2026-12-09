@@ -36,6 +36,10 @@ export const actionKeyRejection = (
     const action = apiKey.action;
     // A deleted action, or one that was never linked to the key.
     if (!action) return 'action key has no action';
+    // The column is nullable and a deleted mission loads as null; the guards
+    // read `apiKey.mission.uuid` without checking.
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+    if (!apiKey.mission) return 'action key has no mission';
 
     if (isTerminalActionState(action.state)) {
         return 'action key belongs to a finished action';

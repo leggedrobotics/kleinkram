@@ -14,7 +14,7 @@ import {
     SubmitActionMulti,
     SubmitScriptActionDto,
 } from '@kleinkram/api-dto';
-import { ApiKeyEntity } from '@kleinkram/backend-common';
+import { apiKeyDigest, ApiKeyEntity } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
@@ -645,7 +645,7 @@ export class ActionService {
                 const key: ApiKeyEntity = await manager.findOneOrFail(
                     ApiKeyEntity,
                     {
-                        where: { apikey: apiKey },
+                        where: { keyDigest: apiKeyDigest(apiKey) },
                         relations: {
                             action: true,
                         },
