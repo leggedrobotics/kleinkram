@@ -1,3 +1,4 @@
+import { appVersion } from '@/app-version';
 import { ActionTriggerDto } from '@kleinkram/api-dto';
 import {
     AccessGroupEntity,
@@ -20,7 +21,11 @@ import {
     getAuthHeaders,
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
-import { createMockWorker, setupDatabaseHooks } from '../utils/test-helpers';
+import {
+    createActionApiKey,
+    createMockWorker,
+    setupDatabaseHooks,
+} from '../utils/test-helpers';
 
 const jsonHeaders = (user: UserEntity): Record<string, string> => ({
     ...getAuthHeaders(user),
@@ -172,14 +177,19 @@ const deleteTrigger = (user: UserEntity, uuid: string): Promise<number> =>
         headers: getAuthHeaders(user),
     }).then((response) => response.status);
 
-async function listedTriggers(user: UserEntity): Promise<string[]> {
+async function listTriggers(user: UserEntity): Promise<ActionTriggerDto[]> {
     const response = await fetch(`${DEFAULT_URL}/triggers`, {
         headers: getAuthHeaders(user),
     });
     expect(response.status).toBe(200);
     const body = (await response.json()) as
         ActionTriggerDto[] | { data: ActionTriggerDto[] };
-    return (Array.isArray(body) ? body : body.data).map((t) => t.uuid);
+    return Array.isArray(body) ? body : body.data;
+}
+
+async function listedTriggers(user: UserEntity): Promise<string[]> {
+    const triggers = await listTriggers(user);
+    return triggers.map((t) => t.uuid);
 }
 
 describe('Creator rights on triggers', () => {
@@ -236,6 +246,55 @@ describe('Creator rights on triggers', () => {
         await grantOnProject(context, colleague, AccessGroupRights.WRITE);
 
         expect(await deleteTrigger(colleague, trigger)).toBe(403);
+    }, 30_000);
+
+    test('if an API key is scoped to another mission, it cannot delete the trigger', async () => {
+        const context = await setup();
+        const trigger = await createTrigger(context);
+        const otherMission = await createMissionUsingPost(
+            {
+                name: unique('creator_rights_other_mission'),
+                projectUUID: context.projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            context.owner,
+        );
+        // the key's owner is an admin, the key itself has Delete elsewhere
+        const apiKey = await createActionApiKey({
+            missionUuid: otherMission,
+            userUuid: context.owner.uuid,
+            rights: AccessGroupRights.DELETE,
+        });
+
+        const response = await fetch(`${DEFAULT_URL}/triggers/${trigger}`, {
+            method: 'DELETE',
+            headers: {
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'x-api-key': apiKey.apikey,
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'kleinkram-client-version': appVersion,
+            },
+        });
+
+        expect(response.status).toBe(403);
+    }, 30_000);
+
+    test('should return the project of the mission with the trigger', async () => {
+        const context = await setup();
+        const trigger = await createTrigger(context);
+
+        const response = await fetch(`${DEFAULT_URL}/triggers/${trigger}`, {
+            headers: getAuthHeaders(context.creator),
+        });
+        expect(response.status).toBe(200);
+        const dto = (await response.json()) as ActionTriggerDto;
+        expect(dto.projectUuid).toBe(context.projectUuid);
+
+        const listed = await listTriggers(context.creator);
+        expect(listed.find((t) => t.uuid === trigger)?.projectUuid).toBe(
+            context.projectUuid,
+        );
     }, 30_000);
 });
 

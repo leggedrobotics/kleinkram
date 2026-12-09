@@ -49,7 +49,7 @@ export class CanModifyTriggerGuard extends BaseGuard {
     }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { user, request } = await this.getUser(context);
+        const { user, apiKey, request } = await this.getUser(context);
 
         const params = request.params as { uuid?: string } | undefined;
         const triggerUUID = params?.uuid;
@@ -72,6 +72,16 @@ export class CanModifyTriggerGuard extends BaseGuard {
                 ? AccessGroupRights.WRITE
                 : this.othersNeed;
         if (required === undefined) return false;
+
+        // A key acts only within its own mission and with its own rights,
+        // whatever its owner may do elsewhere.
+        if (apiKey) {
+            return this.missionGuardService.canKeyAccessMission(
+                apiKey,
+                trigger.missionUuid,
+                required,
+            );
+        }
         return this.missionGuardService.canAccessMission(
             user,
             trigger.missionUuid,
