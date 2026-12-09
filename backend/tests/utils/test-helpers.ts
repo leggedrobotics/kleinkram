@@ -2,6 +2,8 @@ import {
     ActionEntity,
     ActionTemplateEntity,
     ApiKeyEntity,
+    ApiKeyPrefix,
+    issueApiKey,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
@@ -101,7 +103,7 @@ export const createActionApiKey = async (options: {
     userUuid: string;
     rights: AccessGroupRights;
     state?: ActionState;
-}): Promise<ApiKeyEntity> => {
+}): Promise<ApiKeyEntity & { apikey: string }> => {
     const user = { uuid: options.userUuid } as UserEntity;
 
     const template = await database.getRepository(ActionTemplateEntity).save(
@@ -128,8 +130,11 @@ export const createActionApiKey = async (options: {
     );
 
     const apiKeyRepository = database.getRepository(ApiKeyEntity);
-    return apiKeyRepository.save(
+    const issued = issueApiKey(ApiKeyPrefix.ACTION);
+    const saved = await apiKeyRepository.save(
         apiKeyRepository.create({
+            keyDigest: issued.keyDigest,
+            displayHint: issued.displayHint,
             // eslint-disable-next-line @typescript-eslint/naming-convention
             key_type: KeyTypes.ACTION,
             mission: { uuid: options.missionUuid },
@@ -138,4 +143,6 @@ export const createActionApiKey = async (options: {
             user,
         }),
     );
+    // the plaintext is not stored, so the caller gets it next to the entity
+    return Object.assign(saved, { apikey: issued.plaintext });
 };

@@ -303,7 +303,7 @@ The following environment variables are available within the Docker container du
 
 | Environment Variable             | Description                                          |
 | -------------------------------- | ---------------------------------------------------- |
-| `KLEINKRAM_API_KEY`              | API key for Kleinkram API authentication             |
+| `KLEINKRAM_API_KEY`              | API key for Kleinkram API authentication (`kka_…`)   |
 | `KLEINKRAM_PROJECT_UUID`         | UUID of the project the action is running within     |
 | `KLEINKRAM_MISSION_UUID`         | UUID of the mission the action is                    |
 | `KLEINKRAM_ACTION_UUID`          | UUID of the currently running action                 |

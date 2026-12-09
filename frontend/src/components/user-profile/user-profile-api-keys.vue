@@ -34,6 +34,11 @@
                         </div>
 
                         <div class="api-key-card__row">
+                            <span class="api-key-card__label">Key</span>
+                            <code>{{ props.row.displayHint }}</code>
+                        </div>
+
+                        <div class="api-key-card__row">
                             <span class="api-key-card__label">Rights</span>
                             <span>{{ rightsLabel(props.row.rights) }}</span>
                         </div>
@@ -97,6 +102,12 @@
                     <span class="text-subtitle1"> No API Tokens Found </span>
                 </div>
             </div>
+        </template>
+
+        <template #body-cell-displayHint="props">
+            <q-td :props="props">
+                <code>{{ props.value }}</code>
+            </q-td>
         </template>
 
         <template #body-cell-missionName="props">
@@ -264,6 +275,13 @@ const columns: QTableColumn<ApiKeyMetadataDto>[] = [
         format: (value: string) => value,
         sortable: true,
         style: 'width: 100px',
+    },
+    {
+        name: 'displayHint',
+        label: 'Key',
+        align: 'left',
+        field: (row) => row.displayHint,
+        style: 'width: 120px',
     },
     {
         name: 'rights',

@@ -2,8 +2,10 @@ import {
     AccessGroupEntity,
     ActionTemplateEntity,
     ApiKeyEntity,
+    ApiKeyPrefix,
     CategoryEntity,
     FileEntity,
+    issueApiKey,
     MissionEntity,
     ProjectEntity,
     UserEntity,
@@ -326,7 +328,10 @@ describe('Comprehensive Soft Delete Behavior', () => {
             admin,
         );
 
+        const issuedKey = issueApiKey(ApiKeyPrefix.ACTION);
         const apiKeyData = {
+            keyDigest: issuedKey.keyDigest,
+            displayHint: issuedKey.displayHint,
             key_type: KeyTypes.ACTION,
             mission: { uuid: missionUuid } as MissionEntity,
             rights: AccessGroupRights.READ,
@@ -336,18 +341,17 @@ describe('Comprehensive Soft Delete Behavior', () => {
         // 1. Create ApiKey
         const key = apiKeyRepo.create(apiKeyData);
         await apiKeyRepo.save(key);
-        const apikeyValue = key.apikey;
 
         // 2. Soft-delete
         await apiKeyRepo.softRemove(key);
 
-        // 3. Re-create with SAME value (using manual assignment for test)
-        const key2 = apiKeyRepo.create({ ...apiKeyData, apikey: apikeyValue });
+        // 3. Re-create with the SAME digest
+        const key2 = apiKeyRepo.create(apiKeyData);
         await apiKeyRepo.save(key2);
 
         // 4. Verify
         const allKeys = await apiKeyRepo.find({
-            where: { apikey: apikeyValue },
+            where: { keyDigest: issuedKey.keyDigest },
             withDeleted: true,
         });
         expect(allKeys.length).toBe(2);

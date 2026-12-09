@@ -377,6 +377,25 @@ table newest first.
   the index over 1,000,000 rows takes about 0.3 s on a laptop, so on most instances the lock lasts well below a second.
 - The old backend keeps working against the migrated schema; it does not know `system_event` and never writes to it.
 
+### Hashed API Keys (`1798000000000`)
+
+`1798000000000-hash-api-keys.ts` replaces the plaintext column `apikey."apikey"` with `keyDigest` (`bytea`, the
+SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the unique index `unique_apikey_active` with
+`unique_apikey_digest_active` on `keyDigest`, again only over keys that are not revoked.
+
+- The digest of every existing key is computed in SQL from the lowercase UUID (`sha256(convert_to("apikey"::text,
+'UTF8'))`), the same value the API computes from the key a client sends. Actions that run during the deploy keep
+  their key.
+- One `UPDATE` touches every row of `apikey`, one per action run, revoked keys included, under an `ACCESS EXCLUSIVE`
+  lock until the transaction commits: no action can start and no action request can authenticate meanwhile. On a
+  laptop the migration takes about 7.5 s for 1,000,000 keys. Dropping the column only changes the catalog, and the new
+  index covers only the live keys.
+- The migration is not compatible with the backend and queue consumer that are still running: the old backend looks
+  keys up in the dropped column, so action requests fail, and the old queue consumer cannot create keys, so actions
+  fail at start. Run the migration right before the deploy and deploy the API and the queue consumers together.
+- `down` cannot restore the keys. It gives every key a new random `apikey` and revokes the keys that are still live,
+  so running actions lose access.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

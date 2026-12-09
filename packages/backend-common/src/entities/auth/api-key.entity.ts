@@ -3,17 +3,26 @@ import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
 import { AccessGroupRights, KeyTypes } from '@kleinkram/shared';
-import { Column, Entity, Generated, Index, ManyToOne, OneToOne } from 'typeorm';
+import { Column, Entity, Index, ManyToOne, OneToOne } from 'typeorm';
 
-@Index('unique_apikey_active', ['apikey'], {
+/**
+ * A key that authenticates requests on behalf of {@link user}. Only the
+ * SHA-256 digest of the key is stored (see `api-key.helpers.ts`); the key
+ * itself is handed out once when it is issued.
+ */
+@Index('unique_apikey_digest_active', ['keyDigest'], {
     where: '"deletedAt" IS NULL',
     unique: true,
 })
 @Entity({ name: 'apikey' })
 export class ApiKeyEntity extends BaseEntity {
-    @Column()
-    @Generated('uuid')
-    apikey!: string;
+    /** SHA-256 of the key; the lookup key for authentication. */
+    @Column({ type: 'bytea', select: false })
+    keyDigest!: Buffer;
+
+    /** Prefix and last four characters of the key, e.g. `kka_…a1b2`. */
+    @Column({ type: 'varchar', length: 16 })
+    displayHint!: string;
 
     @Column({ type: 'enum', enum: KeyTypes })
 

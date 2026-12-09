@@ -443,7 +443,7 @@ describe('Verify Action (Templates & Runs)', () => {
             'constructor',
             '__proto__',
             // a SQL expression that would leak data through the sort order
-            "(SELECT CASE WHEN substr(apikey.apikey::text,1,1)='a' THEN action.createdAt END FROM apikey LIMIT 1)",
+            '(SELECT CASE WHEN substr(apikey."displayHint",1,1)=\'k\' THEN action.createdAt END FROM apikey LIMIT 1)',
         ]) {
             const response = await fetch(
                 `${DEFAULT_URL}/actions?take=10&skip=0&sortBy=${encodeURIComponent(sortBy)}&sortDirection=ASC`,
