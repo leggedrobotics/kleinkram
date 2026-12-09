@@ -312,7 +312,8 @@ def get_file_listing(
     options: ListingOptions = ListingOptions(),
 ) -> Listing[File]:
     params = {**_file_query_to_params(file_query), **_listing_options_to_params(options)}
-    listing = limited_request(client, FILE_ENDPOINT, params=params, limit=limit)
+    with _unmatched_names_as_not_found(file_query.mission_query, exact_match=False):
+        listing = limited_request(client, FILE_ENDPOINT, params=params, limit=limit)
     return Listing(entries=[_parse_file(FileObject(f)) for f in listing.entries], total=listing.total)
 
 
@@ -325,7 +326,28 @@ def get_mission_listing(
 ) -> Listing[Mission]:
     params = {**_mission_query_to_params(mission_query), **_listing_options_to_params(options)}
     listing = limited_request(client, MISSION_ENDPOINT, params=params, limit=limit)
+    if not listing.entries:
+        _raise_if_names_match_nothing(client, mission_query)
     return Listing(entries=[_parse_mission(MissionObject(m)) for m in listing.entries], total=listing.total)
+
+
+def _raise_if_names_match_nothing(client: AuthenticatedClient, mission_query: MissionQuery) -> None:
+    """\
+    the server answers a mission listing whose names match nothing with an empty
+    list, which an empty project or a recording time range also give; asked
+    without the range, the names tell them apart
+
+    the file listing checks the project names because the project listing
+    takes no API keys, which actions log in with
+    """
+    project_query = mission_query.project_query
+    if project_query.patterns:
+        names_only = MissionQuery(project_query=ProjectQuery(patterns=project_query.patterns))
+        with _unmatched_names_as_not_found(names_only, exact_match=False):
+            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(names_only), limit=1)
+    if mission_query.patterns or mission_query.ids:
+        if next(get_missions(client, mission_query, max_entries=1), None) is None:
+            raise mission_not_found(mission_query)
 
 
 def get_project_listing(client: AuthenticatedClient, project_query: ProjectQuery, *, limit: Optional[int]) -> Listing[Project]:
