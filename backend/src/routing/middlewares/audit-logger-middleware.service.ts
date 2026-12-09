@@ -1,35 +1,31 @@
+import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { ActionService } from '@/services/action.service';
-import { CookieNames } from '@kleinkram/shared';
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { NextFunction, Request, Response } from 'express';
 import logger from '../../logger';
 
+/** `GET /files/:uuid/download`; the size of the file goes into the entry. */
+const DOWNLOAD_ROUTE =
+    /^\/files\/(?<fileUuid>[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/download(?:\?|$)/i;
+
 /**
+ * Records every request an action makes with its API key in the action's
+ * audit log, whether the key came as a cookie or in the `x-api-key` header.
  *
- * Logger middleware for audit logging.
- * Logs every authenticated request made to the application.
- *
+ * Runs after {@link APIKeyResolverMiddleware}, so the key it resolved is on
+ * the request; a request without a key has no `request.user` yet.
  */
 @Injectable()
 export class AuditLoggerMiddleware implements NestMiddleware {
     constructor(private actionService: ActionService) {}
 
     use(request: Request, _: Response, next: NextFunction): void {
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (!request.cookies) {
-            next(); // pass on to the next middleware function
-            return;
-        }
-
-        const key: unknown = request.cookies[CookieNames.CLI_KEY];
-        if (typeof key !== 'string') {
-            next(); // pass on to the next middleware function
-            return;
-        }
-
-        // Pass control to the next function immediately.
-        // The request will continue to the controller and return a response.
+        // The request continues to the controller while the entry is written.
         next();
+
+        const actionUuid = (request.user as AuthHeader | undefined)?.apiKey
+            ?.action?.uuid;
+        if (actionUuid === undefined) return;
 
         const auditLog = {
             method: request.method,
@@ -37,23 +33,13 @@ export class AuditLoggerMiddleware implements NestMiddleware {
             message: '',
         };
 
-        logger.debug(
-            `AuditLoggerMiddleware: ${JSON.stringify(auditLog, undefined, 2)}`,
-        );
-
-        let fileUuid: string | undefined;
-        if (
-            request.originalUrl.includes('/files/download') &&
-            request.query.uuid
-        ) {
-            fileUuid = request.query.uuid as string;
-        }
+        const fileUuid =
+            request.method === 'GET'
+                ? DOWNLOAD_ROUTE.exec(request.originalUrl)?.groups?.fileUuid
+                : undefined;
 
         this.actionService
-            .writeAuditLog(key, auditLog, fileUuid)
-            .then(() => {
-                logger.debug(`Audit log written for ${auditLog.url}`);
-            })
+            .writeAuditLog(actionUuid, auditLog, fileUuid)
             .catch((error: unknown) => {
                 logger.error('Failed to write audit log', error);
             });

@@ -14,7 +14,6 @@ import {
     SubmitActionMulti,
     SubmitScriptActionDto,
 } from '@kleinkram/api-dto';
-import { apiKeyDigest, ApiKeyEntity } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
@@ -48,12 +47,7 @@ import { randomUUID } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import {
-    Brackets,
-    EntityManager,
-    Repository,
-    SelectQueryBuilder,
-} from 'typeorm';
+import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
 import { addSort } from './utilities';
 
@@ -92,8 +86,6 @@ export class ActionService {
         private actionRepository: Repository<ActionEntity>,
         @InjectRepository(UserEntity)
         private userRepository: Repository<UserEntity>,
-        @InjectRepository(ApiKeyEntity)
-        private apikeyRepository: Repository<ApiKeyEntity>,
         @InjectRepository(MissionEntity)
         private missionRepository: Repository<MissionEntity>,
 
@@ -635,51 +627,49 @@ export class ActionService {
         await this.actionDispatcher.stopAction(actionUUID, actorUuid);
     }
 
+    /**
+     * Appends `auditLog` to the audit log of the action. The entry is appended
+     * in SQL, so requests of one action that arrive at the same time do not
+     * overwrite each other's entries.
+     */
     async writeAuditLog(
-        apiKey: string,
+        actionUuid: string,
         auditLog: { method: string; url: string; message?: string },
         fileUuid?: string,
     ): Promise<void> {
-        await this.apikeyRepository.manager.transaction(
-            async (manager: EntityManager): Promise<void> => {
-                const key: ApiKeyEntity = await manager.findOneOrFail(
-                    ApiKeyEntity,
+        if (fileUuid) {
+            try {
+                // the size lives on the active version, which is
+                // eager-loaded with the file
+                const file = await this.actionRepository.manager.findOne(
+                    FileEntity,
                     {
-                        where: { keyDigest: apiKeyDigest(apiKey) },
-                        relations: {
-                            action: true,
-                        },
+                        where: [
+                            { uuid: fileUuid },
+                            { activeVersionUuid: fileUuid },
+                        ],
                     },
                 );
-
-                const action: ActionEntity | undefined = key.action;
-                if (action === undefined) return;
-
-                if (fileUuid) {
-                    try {
-                        // the size lives on the active version, which is
-                        // eager-loaded with the file
-                        const file = await manager.findOne(FileEntity, {
-                            where: [
-                                { uuid: fileUuid },
-                                { activeVersionUuid: fileUuid },
-                            ],
-                        });
-                        if (file?.size && file.size > 0) {
-                            auditLog.message = `Downloaded ${file.size.toString()}`;
-                        }
-                    } catch (error) {
-                        logger.warn(
-                            `Failed to fetch file size for audit log: ${String(error)}`,
-                        );
-                    }
+                if (file?.size && file.size > 0) {
+                    auditLog.message = `Downloaded ${file.size.toString()}`;
                 }
+            } catch (error) {
+                logger.warn(
+                    `Failed to fetch file size for audit log: ${String(error)}`,
+                );
+            }
+        }
 
-                action.auditLogs ??= [];
-                action.auditLogs.push(auditLog);
-                await manager.save(action);
-            },
-        );
+        await this.actionRepository
+            .createQueryBuilder()
+            .update(ActionEntity)
+            .set({
+                auditLogs: () =>
+                    `(coalesce("auditLogs"::jsonb, '[]'::jsonb) || :entry::jsonb)::json`,
+            })
+            .setParameter('entry', JSON.stringify([auditLog]))
+            .where('uuid = :actionUuid', { actionUuid })
+            .execute();
     }
 
     private buildBaseActionQuery(): SelectQueryBuilder<ActionEntity> {
