@@ -4,6 +4,7 @@ import {
     AuthService,
     createNewUser,
     EXTERNAL_LOGIN_REFUSED_MESSAGE,
+    STORED_EMAIL_UNVERIFIED_MESSAGE,
     UNVERIFIED_EMAIL_MESSAGE,
 } from '@/services/auth.service';
 import {
@@ -705,6 +706,75 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
                     ],
                 }),
             ).rejects.toThrow(UNVERIFIED_EMAIL_MESSAGE);
+        });
+
+        test('should refuse an existing user whose stored email the provider does not verify', async () => {
+            await createExistingUser(
+                'github-stored-unverified',
+                'olga@leggedrobotics.com',
+                Providers.GITHUB,
+            );
+
+            await expect(
+                authServiceFor(baseConfig).validateAndCreateUserByGitHub({
+                    id: 'github-stored-unverified',
+                    displayName: 'Olga',
+                    photos: [{ value: '' }],
+                    emails: [
+                        {
+                            value: 'olga@leggedrobotics.com',
+                            primary: true,
+                            verified: false,
+                        },
+                        {
+                            value: 'olga@gmail.com',
+                            primary: false,
+                            verified: true,
+                        },
+                    ],
+                }),
+            ).rejects.toThrow(STORED_EMAIL_UNVERIFIED_MESSAGE);
+        });
+
+        test('should let an existing user log in whose stored email is a verified secondary address', async () => {
+            const existing = await createExistingUser(
+                'github-stored-secondary',
+                'pablo@leggedrobotics.com',
+                Providers.GITHUB,
+            );
+
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGitHub({
+                id: 'github-stored-secondary',
+                displayName: 'Pablo',
+                photos: [{ value: '' }],
+                emails: [
+                    { value: 'pablo@gmail.com', primary: true, verified: true },
+                    {
+                        value: 'pablo@leggedrobotics.com',
+                        primary: false,
+                        verified: true,
+                    },
+                ],
+            });
+
+            expect(user.uuid).toBe(existing.uuid);
+        });
+
+        test('should match the stored email of an existing user regardless of case', async () => {
+            const existing = await createExistingUser(
+                'google-stored-case',
+                'quinn@leggedrobotics.com',
+            );
+
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGoogle(
+                googleProfile('google-stored-case', 'Quinn@LeggedRobotics.com'),
+            );
+
+            expect(user.uuid).toBe(existing.uuid);
         });
 
         test('should let an existing user with an email on another domain log in', async () => {

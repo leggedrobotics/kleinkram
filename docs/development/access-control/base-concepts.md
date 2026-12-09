@@ -110,6 +110,10 @@ verified address wins, otherwise the first verified one. Without a verified addr
 The selected email is matched against `emails` for the affiliation groups on every login, links a first login to an
 existing user with that email and no linked account, and becomes the email of a new user.
 
+The email stored for a user cannot change, and the affiliation sync on every start reads it. A login of an existing
+user is therefore refused unless the provider still reports the stored email (case-insensitive) as verified, even if
+another verified address of the account would be selected.
+
 ### Restricting Sign-In to Internal Users
 
 By default anyone with a Google or GitHub account can sign in; users whose email matches no entry in `emails` get an

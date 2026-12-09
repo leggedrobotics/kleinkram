@@ -46,6 +46,16 @@ export const UNVERIFIED_EMAIL_MESSAGE =
 const isVerified = (email: ProviderEmail): boolean =>
     email.verified === true || email.verified === 'true';
 
+export const STORED_EMAIL_UNVERIFIED_MESSAGE =
+    'Your login provider has not verified the email address of your Kleinkram account. Verify it with your provider (GitHub or Google) and try again, or contact your administrator if you no longer use that address.';
+
+const isVerifiedBy = (emails: ProviderEmail[], address: string): boolean =>
+    emails.some(
+        (email) =>
+            isVerified(email) &&
+            email.value.toLowerCase() === address.toLowerCase(),
+    );
+
 /**
  * The email address to use for a login.
  *
@@ -199,19 +209,31 @@ export class AuthService implements OnModuleInit {
         }
 
         if (account?.user !== undefined) {
+            const stored = await this.userRepository.findOne({
+                where: { uuid: account.user.uuid },
+                select: { uuid: true, email: true },
+            });
             // the email stored for the user must be allowed as well: it is
             // the one checked when the session is refreshed
-            if (!externalUsersAllowed(this.config)) {
-                const stored = await this.userRepository.findOne({
-                    where: { uuid: account.user.uuid },
-                    select: { uuid: true, email: true },
-                });
-                if (!isInternalEmail(this.config, stored?.email)) {
-                    logger.info(
-                        `Refused ${provider} login of user ${account.user.uuid}: email not on an allowed domain`,
-                    );
-                    throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
-                }
+            if (
+                !externalUsersAllowed(this.config) &&
+                !isInternalEmail(this.config, stored?.email)
+            ) {
+                logger.info(
+                    `Refused ${provider} login of user ${account.user.uuid}: email not on an allowed domain`,
+                );
+                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+            }
+            // the stored email keeps deciding the affiliation groups (also
+            // on every start), so the provider must still vouch for it
+            if (
+                stored?.email !== undefined &&
+                !isVerifiedBy(profile.emails, stored.email)
+            ) {
+                logger.info(
+                    `Refused ${provider} login of user ${account.user.uuid}: stored email not verified by the provider`,
+                );
+                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
             }
             return syncAffiliationAndReturn(
                 this.affiliationGroupService,
