@@ -296,7 +296,14 @@ const bytesPerStorageUnit = (bytes: number) =>
         STORAGE_UNITS.length - 1,
     );
 
-const roundLabel = (value: number) => String(Number(value.toFixed(2)));
+/**
+ * An axis label with as many decimals as the gridline step needs, so that
+ * a fitted axis over very low usage does not label every gridline `0`.
+ */
+const axisLabel = (value: number, step: number) => {
+    const decimals = Math.max(0, Math.ceil(-Math.log10(step)) + 1);
+    return String(Number(value.toFixed(decimals)));
+};
 
 /** 1, 2, 2.5 or 5 times a power of ten, at least `value`. */
 const niceStep = (value: number) => {
@@ -496,7 +503,11 @@ const charts = computed(() => {
                 `Limit ${memoryLimitValue} ${memoryLimitUnit}`,
                 (value: number) => humanStorageSize(value),
                 memoryAxisUnit,
-                (value: number) => roundLabel(value / memoryUnitBytes),
+                (value: number) =>
+                    axisLabel(
+                        value / memoryUnitBytes,
+                        memoryScale.step / memoryUnitBytes,
+                    ),
             ),
         },
         {
@@ -512,7 +523,7 @@ const charts = computed(() => {
                 `Limit ${cores}`,
                 (value: number) => `${formatCores(value)} cores`,
                 'cores',
-                (value: number) => roundLabel(value / 100),
+                (value: number) => axisLabel(value / 100, cpuScale.step / 100),
             ),
         },
     ];
