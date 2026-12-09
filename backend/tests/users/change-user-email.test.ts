@@ -247,7 +247,7 @@ describe('Change user email (admin)', () => {
         });
     });
 
-    test('should let the user sign in with a provider account that verified the new address', async () => {
+    test('should let the user sign in again without regaining the groups of a still verified old address', async () => {
         const user = await createUser('gh-signin', 'signin@leggedrobotics.com');
         await serviceFor(baseConfig).changeEmail(
             admin,
@@ -268,7 +268,7 @@ describe('Change user email (admin)', () => {
                 {
                     value: 'signin@leggedrobotics.com',
                     primary: true,
-                    verified: false,
+                    verified: true,
                 },
                 { value: 'signin@gmail.com', primary: false, verified: true },
             ],
@@ -325,6 +325,16 @@ describe('Change user email (admin)', () => {
         expect(await groupsOf(user.uuid)).toEqual([RSL_GROUP]);
     });
 
+    test('if an admin changes their own email, should refuse the request', async () => {
+        await expect(
+            serviceFor(baseConfig).changeEmail(
+                admin,
+                admin.uuid,
+                'email-admin@gmail.com',
+            ),
+        ).rejects.toThrow(BadRequestException);
+    });
+
     test('if the user does not exist, should answer not found', async () => {
         await expect(
             serviceFor(baseConfig).changeEmail(
@@ -359,5 +369,55 @@ describe('Change user email (admin)', () => {
         expect(await storedEmail(target.uuid)).toBe(
             'forbidden@leggedrobotics.com',
         );
+    });
+});
+
+describe('Access group list for admins', () => {
+    setupDatabaseHooks();
+
+    test('if an admin lists the users, should include their emails', async () => {
+        const admin = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'list-admin@example.com',
+                'List Admin',
+                UserRole.ADMIN,
+            ),
+        );
+        await mockDatabaseUser('listed@leggedrobotics.com', 'Listed Person');
+
+        const response = await fetch(
+            `${DEFAULT_URL}/access-groups?type=PRIMARY&search=Listed%20Person&skip=0&take=10`,
+            { headers: new HeaderCreator(admin).getHeaders() },
+        );
+
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as {
+            data: { memberships: { user: { email: string | null } }[] }[];
+        };
+        expect(body.data[0]?.memberships[0]?.user.email).toBe(
+            'listed@leggedrobotics.com',
+        );
+    });
+
+    test('if a user who is not an admin lists the users, should leave the emails out', async () => {
+        const caller = await getUserFromDatabase(
+            await mockDatabaseUser('list-caller@leggedrobotics.com'),
+        );
+        await mockDatabaseUser('hidden@ethz.ch', 'Hidden Person');
+
+        const response = await fetch(
+            `${DEFAULT_URL}/access-groups?type=PRIMARY&search=Hidden%20Person&skip=0&take=10`,
+            { headers: new HeaderCreator(caller).getHeaders() },
+        );
+
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as {
+            data: { memberships: { user: { email: string | null } }[] }[];
+        };
+        for (const group of body.data) {
+            for (const membership of group.memberships) {
+                expect(membership.user.email).toBeNull();
+            }
+        }
     });
 });

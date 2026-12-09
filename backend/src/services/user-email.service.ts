@@ -51,6 +51,12 @@ export class UserEmailService {
         requestedEmail: string,
     ): Promise<void> {
         const email = requestedEmail.trim();
+        if (userUuid === admin.uuid) {
+            // a typo would sign the admin out with no way back in
+            throw new BadRequestException(
+                'Admins cannot change their own email. Ask another admin.',
+            );
+        }
         const config = this.accessConfig;
         if (!externalUsersAllowed(config) && !isInternalEmail(config, email)) {
             throw new BadRequestException(
@@ -103,6 +109,12 @@ export class UserEmailService {
                     email,
                     manager,
                 );
+                await this.sessionService.revokeAllOfUser(
+                    userUuid,
+                    'admin',
+                    undefined,
+                    manager,
+                );
             });
         } catch (error: unknown) {
             if (
@@ -117,7 +129,6 @@ export class UserEmailService {
             throw error;
         }
 
-        await this.sessionService.revokeAllOfUser(userUuid, 'admin');
         logger.info(
             `Admin ${admin.uuid} changed the email of user ${userUuid}`,
         );

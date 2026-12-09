@@ -13,7 +13,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { IsNull, Not, Repository } from 'typeorm';
+import { EntityManager, IsNull, Not, Repository } from 'typeorm';
 import logger from '../logger';
 import { signingKey } from './signing-keys';
 
@@ -353,8 +353,9 @@ export class SessionService {
         userUuid: string,
         reason: SessionRevokeReason,
         keepSessionUuid?: string,
+        manager: EntityManager = this.sessionRepository.manager,
     ): Promise<number> {
-        const result = await this.sessionRepository.update(
+        const result = await manager.getRepository(SessionEntity).update(
             {
                 userUuid,
                 revokedAt: IsNull(),

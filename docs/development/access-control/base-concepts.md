@@ -160,10 +160,11 @@ an existing user is therefore refused unless the provider still reports the stor
 verified, even if another verified address of the account would be selected.
 
 Only admins change a stored email, with `PUT /users/:uuid/email` (`UserEmailService`). The column is `update: false`
-in `UserEntity`, so no other `save` can change it. The service checks that no other user has the address
-(case-insensitive), re-syncs the user's affiliation memberships with
+in `UserEntity`, so no other `save` can change it. The service refuses an admin's own email and checks that no other user has the
+address (case-insensitive), re-syncs the user's affiliation memberships with
 `AffiliationGroupService.syncUserAffiliationGroups` in the same transaction, writes a `USER_EMAIL_CHANGED` system event
-and revokes every session of the user.
+and revokes every session of the user, all in one transaction. Admins see the member emails in `GET /access-groups`,
+which the dialog uses for the current address and the group preview.
 
 ### Restricting Sign-In to Internal Users
 

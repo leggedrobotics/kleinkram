@@ -219,7 +219,10 @@
                                             "
                                         />
                                         <menu-item
-                                            v-if="tab === 'users' && isAdmin"
+                                            v-if="
+                                                tab === 'users' &&
+                                                canChangeEmail(props.row)
+                                            "
                                             icon="sym_o_alternate_email"
                                             label="Change email"
                                             @click="
@@ -402,7 +405,9 @@
                                 @click="() => rowClick(undefined, props.row)"
                             />
                             <menu-item
-                                v-if="tab === 'users' && isAdmin"
+                                v-if="
+                                    tab === 'users' && canChangeEmail(props.row)
+                                "
                                 icon="sym_o_alternate_email"
                                 label="Change email"
                                 @click="() => openChangeEmail(props.row)"
@@ -511,6 +516,10 @@ const tab = computed({
 const { data: permissions } = usePermissionsQuery();
 const canCreate = computed(() => canCreateProject(permissions.value));
 const isAdmin = computed(() => permissions.value?.role === UserRole.ADMIN);
+const { data: me } = useUser();
+/** Admins change the email of other users; their own needs another admin. */
+const canChangeEmail = (row: AccessGroupDto): boolean =>
+    isAdmin.value && row.memberships[0]?.user.uuid !== me.value?.uuid;
 
 const { data: accessConfig } = useQuery({
     queryKey: ['accessConfig'],
