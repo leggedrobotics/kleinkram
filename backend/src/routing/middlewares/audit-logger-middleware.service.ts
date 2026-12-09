@@ -1,10 +1,10 @@
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
-import { ActionService } from '@/services/action.service';
+import { ActionService, AuditedDownload } from '@/services/action.service';
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { NextFunction, Request, Response } from 'express';
 import logger from '../../logger';
 
-/** `GET /files/:uuid/download`; the size of the file goes into the entry. */
+/** `GET /files/:uuid/download`; the downloaded size goes into the entry. */
 const DOWNLOAD_ROUTE =
     /^\/files\/(?<fileUuid>[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})\/download(?:\?|$)/i;
 
@@ -19,29 +19,49 @@ const DOWNLOAD_ROUTE =
 export class AuditLoggerMiddleware implements NestMiddleware {
     constructor(private actionService: ActionService) {}
 
-    use(request: Request, _: Response, next: NextFunction): void {
-        // The request continues to the controller while the entry is written.
-        next();
-
+    use(request: Request, response: Response, next: NextFunction): void {
         const actionUuid = (request.user as AuthHeader | undefined)?.apiKey
             ?.action?.uuid;
-        if (actionUuid === undefined) return;
+        if (actionUuid !== undefined) {
+            // Written once the response is out: only a granted download may
+            // put details of the file into a log the action can read.
+            response.once('close', () => {
+                this.record(actionUuid, request, response.statusCode);
+            });
+        }
+        next();
+    }
 
+    private record(
+        actionUuid: string,
+        request: Request,
+        statusCode: number,
+    ): void {
         const auditLog = {
             method: request.method,
             url: request.originalUrl,
             message: '',
         };
 
-        const fileUuid =
-            request.method === 'GET'
-                ? DOWNLOAD_ROUTE.exec(request.originalUrl)?.groups?.fileUuid
-                : undefined;
-
         this.actionService
-            .writeAuditLog(actionUuid, auditLog, fileUuid)
+            .writeAuditLog(
+                actionUuid,
+                auditLog,
+                statusCode < 400 ? grantedDownload(request) : undefined,
+            )
             .catch((error: unknown) => {
                 logger.error('Failed to write audit log', error);
             });
     }
 }
+
+const grantedDownload = (request: Request): AuditedDownload | undefined => {
+    if (request.method !== 'GET') return undefined;
+    const fileUuid = DOWNLOAD_ROUTE.exec(request.originalUrl)?.groups?.fileUuid;
+    if (fileUuid === undefined) return undefined;
+    const { versionUuid } = request.query;
+    return {
+        fileUuid,
+        versionUuid: typeof versionUuid === 'string' ? versionUuid : undefined,
+    };
+};

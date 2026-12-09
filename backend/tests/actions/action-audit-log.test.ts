@@ -1,4 +1,5 @@
 import { appVersion } from '@/app-version';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import {
     ActionEntity,
     FileEntity,
@@ -8,7 +9,13 @@ import {
     buildFile,
     insertFile,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
-import { AccessGroupRights, FileType } from '@kleinkram/shared';
+import {
+    confirmVersion,
+    reserveVersion,
+    settleVersion,
+} from '@kleinkram/backend-common/entities/file/file-version.transitions';
+import environment from '@kleinkram/backend-common/environment';
+import { AccessGroupRights, FileState, FileType } from '@kleinkram/shared';
 import { randomUUID } from 'node:crypto';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
@@ -18,6 +25,59 @@ import {
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
 import { createActionApiKey, setupDatabaseHooks } from '../utils/test-helpers';
+
+const s3Client = new S3Client({
+    endpoint: `http://${environment.S3_ENDPOINT || 'localhost'}:9000`,
+    forcePathStyle: true,
+    region: 'us-east-1',
+    credentials: {
+        accessKeyId: environment.S3_ACCESS_KEY,
+        secretAccessKey: environment.S3_SECRET_KEY,
+    },
+});
+
+const putObject = async (key: string, size: number): Promise<void> => {
+    await s3Client.send(
+        new PutObjectCommand({
+            Bucket: environment.S3_DATA_BUCKET_NAME,
+            Key: key,
+            Body: Buffer.alloc(size),
+        }),
+    );
+};
+
+/** A file whose bytes are in storage, so a download link can be issued. */
+const createStoredFile = async (
+    missionUuid: string,
+    creatorUuid: string,
+    size: number,
+): Promise<FileEntity> => {
+    const file = await insertFile(
+        database.manager,
+        buildFile({
+            filename: `audit_${randomUUID().slice(0, 8)}.bag`,
+            mission: { uuid: missionUuid },
+            creator: { uuid: creatorUuid },
+            date: new Date(),
+            type: FileType.BAG,
+            size,
+            state: FileState.OK,
+        }),
+    );
+    await putObject(file.storageUuid, size);
+    return file;
+};
+
+/** Makes a new version of this size the current one. */
+const addVersion = async (file: FileEntity, size: number): Promise<void> => {
+    const manager = database.manager;
+    const version = await reserveVersion(manager, file.uuid, {
+        type: FileType.BAG,
+    });
+    await putObject(version.uuid, size);
+    await confirmVersion(manager, version, { size });
+    expect(await settleVersion(manager, version.uuid)).toBe(true);
+};
 
 interface AuditLogEntry {
     method: string;
@@ -63,6 +123,7 @@ describe('Action audit log', () => {
     setupDatabaseHooks();
 
     let owner: UserEntity;
+    let projectUuid: string;
     let missionUuid: string;
     let key: string;
     let actionUuid: string;
@@ -73,7 +134,7 @@ describe('Action audit log', () => {
             'user',
         ));
         const suffix = randomUUID().slice(0, 8);
-        const projectUuid = await createProjectUsingPost(
+        projectUuid = await createProjectUsingPost(
             {
                 name: `audit_log_${suffix}`,
                 description: 'Action audit log test project',
@@ -149,24 +210,61 @@ describe('Action audit log', () => {
     }, 20_000);
 
     test('should record the size of a downloaded file', async () => {
-        const file = await insertFile(
-            database.getRepository(FileEntity).manager,
-            buildFile({
-                filename: 'audit_download.bag',
-                mission: { uuid: missionUuid },
-                creator: { uuid: owner.uuid },
-                date: new Date(),
-                type: FileType.BAG,
-                size: 4096,
-            }),
-        );
+        const file = await createStoredFile(missionUuid, owner.uuid, 4096);
 
-        await request(`/files/${file.uuid}/download?expires=true`, {
+        const response = await request(
+            `/files/${file.uuid}/download?expires=true&preview_only=false`,
             // eslint-disable-next-line @typescript-eslint/naming-convention
-            'x-api-key': key,
-        });
+            { 'x-api-key': key },
+        );
+        expect(response.status).toBe(200);
 
         const entries = await waitForAuditLog(actionUuid, 1);
         expect(entries[0]?.message).toBe('Downloaded 4096');
+    }, 20_000);
+
+    test('should record the size of the version a download asked for', async () => {
+        const file = await createStoredFile(missionUuid, owner.uuid, 4096);
+        const firstVersionUuid = file.storageUuid;
+        await addVersion(file, 512);
+
+        const response = await request(
+            `/files/${file.uuid}/download?expires=true&preview_only=false&versionUuid=${firstVersionUuid}`,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            { 'x-api-key': key },
+        );
+        expect(response.status).toBe(200);
+
+        const entries = await waitForAuditLog(actionUuid, 1);
+        expect(entries[0]?.message).toBe('Downloaded 4096');
+    }, 20_000);
+
+    test('if the download of a file outside the mission is denied, should record the request without its size', async () => {
+        const otherMissionUuid = await createMissionUsingPost(
+            {
+                name: `audit_log_other_${randomUUID().slice(0, 8)}`,
+                projectUUID: projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            owner,
+        );
+        const file = await createStoredFile(otherMissionUuid, owner.uuid, 4096);
+
+        const response = await request(
+            `/files/${file.uuid}/download?expires=true&preview_only=false`,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            { 'x-api-key': key },
+        );
+        expect(response.status).toBe(403);
+
+        const entries = await waitForAuditLog(actionUuid, 1);
+        expect(entries).toEqual([
+            {
+                method: 'GET',
+                url: `/files/${file.uuid}/download?expires=true&preview_only=false`,
+                message: '',
+            },
+        ]);
     }, 20_000);
 });

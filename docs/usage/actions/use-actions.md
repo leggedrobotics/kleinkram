@@ -126,6 +126,6 @@ Artifacts are kept for 3 months (90 days) before being automatically deleted by 
 
 Every action has an audit log with one entry per request the action makes to the Kleinkram API with its API key,
 whether the key is sent as the `x-api-key` header or by the CLI and SDK. Each entry holds the method and the path; a
-file download also records the size of the file. Audit logs provide transparency and help with debugging.
+download the action was allowed to make also records the size of the file version it downloaded. Audit logs provide transparency and help with debugging.
 
 ![Action Audit Logs](../../assets/action-audit-logs.png)
