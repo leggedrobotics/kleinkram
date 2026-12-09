@@ -283,172 +283,236 @@ const stats = computed(() => {
     ];
 });
 
+// Samples are drawn as dots only while they are few enough to tell apart.
+const MAX_SAMPLES_WITH_DOTS = 60;
+
+const STORAGE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+
+/** Bytes in the unit `humanStorageSize` picks for this value. */
+const bytesPerStorageUnit = (bytes: number) =>
+    1024 **
+    Math.min(
+        Math.max(0, Math.floor(Math.log(bytes) / Math.log(1024))),
+        STORAGE_UNITS.length - 1,
+    );
+
+const roundLabel = (value: number) => String(Number(value.toFixed(2)));
+
+/** 1, 2, 2.5 or 5 times a power of ten, at least `value`. */
+const niceStep = (value: number) => {
+    const magnitude = 10 ** Math.floor(Math.log10(value));
+    const step = [1, 2, 2.5, 5, 10].find(
+        (factor) => factor * magnitude >= value,
+    );
+    return (step ?? 10) * magnitude;
+};
+
+interface AxisScale {
+    max: number;
+    step: number;
+    limitOnScale: boolean;
+}
+
+/**
+ * While the usage comes within half of the limit, the axis runs up to the
+ * limit and the limit is drawn as a line, with gridlines at its quarters.
+ * Lower usage gets an axis fitted to the data, so that a run using a tenth
+ * of its memory does not show up as a flat line; the tiles above still say
+ * how far it is from the limit.
+ */
+const axisScale = (
+    data: [number, number][],
+    limit: number,
+    unitOf: (value: number) => number,
+): AxisScale => {
+    const dataMax = Math.max(0, ...data.map(([, value]) => value));
+    if (dataMax === 0 || dataMax >= limit / 2) {
+        const step = limit / 4;
+        return {
+            max: Math.max(limit, Math.ceil(dataMax / step) * step),
+            step,
+            limitOnScale: true,
+        };
+    }
+    // Rounded in the unit the axis is labeled in, not in raw values.
+    const unit = unitOf(dataMax * 1.1);
+    const step = niceStep((dataMax * 1.1) / 4 / unit) * unit;
+    return {
+        max: Math.ceil((dataMax * 1.1) / step) * step,
+        step,
+        limitOnScale: false,
+    };
+};
+
+const limitMeta = (label: string, scale: AxisScale) =>
+    scale.limitOnScale ? `limit ${label}` : `limit ${label}, off scale`;
+
 const baseChartOption = (
     color: string,
     name: string,
     data: [number, number][],
+    scale: AxisScale,
     limit: number,
     limitLabel: string,
     formatValue: (value: number) => string,
     axisUnit: string,
     formatAxisValue: (value: number) => string,
-) => {
-    // Gridlines are placed at quarters of the limit, and the axis only grows
-    // past the limit in whole steps. That keeps the labels on round values and
-    // makes the limit line land on a gridline even when the action went over.
-    const step = limit / 4;
-    const dataMax = Math.max(0, ...data.map(([, value]) => value));
-    const axisMax = Math.max(limit, Math.ceil(dataMax / step) * step);
-
-    return {
-        grid: { top: 16, left: 4, right: 12, bottom: 4, containLabel: true },
-        tooltip: {
-            trigger: 'axis',
-            backgroundColor: '#ffffff',
-            borderColor: BORDER_SUBTLE,
-            borderWidth: 1,
-            padding: [6, 10],
-            textStyle: { color: TEXT_PRIMARY, fontSize: 12 },
-            extraCssText:
-                'border-radius: 4px; box-shadow: 0 2px 6px #16161614;',
-            axisPointer: {
-                type: 'line',
-                lineStyle: { color: '#8d8d8d', type: 'dashed' },
-            },
-            formatter: (parameters: unknown) => {
-                const list = (
-                    Array.isArray(parameters) ? parameters : [parameters]
-                ) as TooltipParameter[];
-                const point = list[0];
-                if (!point) return '';
-                return `${formatDuration(point.value[0])}<br/>${point.marker} ${
-                    point.seriesName
-                }: ${formatValue(point.value[1])}`;
-            },
+) => ({
+    // Samples arrive every few seconds while the action runs; the chart
+    // shows each update as it is instead of tweening to it.
+    animation: false,
+    grid: { top: 16, left: 4, right: 12, bottom: 4, containLabel: true },
+    tooltip: {
+        trigger: 'axis',
+        backgroundColor: '#ffffff',
+        borderColor: BORDER_SUBTLE,
+        borderWidth: 1,
+        padding: [6, 10],
+        textStyle: { color: TEXT_PRIMARY, fontSize: 12 },
+        extraCssText: 'border-radius: 4px; box-shadow: 0 2px 6px #16161614;',
+        axisPointer: {
+            type: 'line',
+            lineStyle: { color: '#8d8d8d', type: 'dashed' },
         },
-        xAxis: {
-            type: 'value',
-            min: 0,
-            max: Math.max(duration.value, 1),
-            axisLine: { lineStyle: { color: BORDER_SUBTLE } },
-            axisTick: { show: false },
-            splitLine: { show: false },
-            axisLabel: {
-                color: TEXT_SECONDARY,
-                fontSize: 11,
-                formatter: (value: number) => formatDuration(value),
-            },
+        formatter: (parameters: unknown) => {
+            const list = (
+                Array.isArray(parameters) ? parameters : [parameters]
+            ) as TooltipParameter[];
+            const point = list[0];
+            if (!point) return '';
+            return `${formatDuration(point.value[0])}<br/>${point.marker} ${
+                point.seriesName
+            }: ${formatValue(point.value[1])}`;
         },
-        yAxis: {
-            type: 'value',
-            min: 0,
-            max: axisMax,
-            interval: step,
-            name: axisUnit,
-            nameTextStyle: {
-                color: TEXT_SECONDARY,
-                fontSize: 11,
-                align: 'left',
-            },
-            nameGap: 8,
-            axisLine: { show: false },
-            axisTick: { show: false },
-            splitLine: { lineStyle: { color: BORDER_SUBTLE, type: 'dashed' } },
-            axisLabel: {
-                color: TEXT_SECONDARY,
-                fontSize: 11,
-                formatter: (value: number) => formatAxisValue(value),
-            },
+    },
+    xAxis: {
+        type: 'value',
+        min: 0,
+        max: Math.max(duration.value, 1),
+        axisLine: { lineStyle: { color: BORDER_SUBTLE } },
+        axisTick: { show: false },
+        splitLine: { show: false },
+        axisLabel: {
+            color: TEXT_SECONDARY,
+            fontSize: 11,
+            formatter: (value: number) => formatDuration(value),
         },
-        series: [
-            {
-                name,
-                type: 'line',
-                data,
-                smooth: 0.25,
-                showSymbol: false,
-                lineStyle: { width: 2, color },
-                itemStyle: { color },
-                areaStyle: {
-                    color: {
-                        type: 'linear',
-                        x: 0,
-                        y: 0,
-                        x2: 0,
-                        y2: 1,
-                        colorStops: [
-                            { offset: 0, color: `${color}33` },
-                            { offset: 1, color: `${color}00` },
-                        ],
-                    },
-                },
-                markLine: {
-                    silent: true,
-                    symbol: 'none',
-                    lineStyle: { color: '#8d8d8d', type: 'dashed', width: 1 },
-                    label: {
-                        formatter: limitLabel,
-                        color: TEXT_SECONDARY,
-                        fontSize: 11,
-                        position: 'insideEndTop',
-                        // The label sits on top of the curve, so it needs a
-                        // background to stay readable.
-                        backgroundColor: '#ffffff',
-                        padding: [2, 4],
-                    },
-                    data: [{ yAxis: limit }],
-                },
-            },
-        ],
-    };
-};
+    },
+    yAxis: {
+        type: 'value',
+        min: 0,
+        max: scale.max,
+        interval: scale.step,
+        name: axisUnit,
+        nameTextStyle: {
+            color: TEXT_SECONDARY,
+            fontSize: 11,
+            align: 'left',
+        },
+        nameGap: 8,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        splitLine: { lineStyle: { color: BORDER_SUBTLE } },
+        axisLabel: {
+            color: TEXT_SECONDARY,
+            fontSize: 11,
+            formatter: (value: number) => formatAxisValue(value),
+        },
+    },
+    series: [
+        {
+            name,
+            type: 'line',
+            data,
+            // Straight segments between the measured samples: a smoothed
+            // curve would draw values between them that were never measured.
+            smooth: false,
+            showSymbol: data.length <= MAX_SAMPLES_WITH_DOTS,
+            symbol: 'emptyCircle',
+            symbolSize: 5,
+            lineStyle: { width: 1.5, color },
+            itemStyle: { color },
+            areaStyle: { color, opacity: 0.08 },
+            markLine: scale.limitOnScale
+                ? {
+                      silent: true,
+                      symbol: 'none',
+                      lineStyle: {
+                          color: '#8d8d8d',
+                          type: 'dashed',
+                          width: 1,
+                      },
+                      label: {
+                          formatter: limitLabel,
+                          color: TEXT_SECONDARY,
+                          fontSize: 11,
+                          position: 'insideEndTop',
+                          // The label sits on top of the curve, so it needs
+                          // a background to stay readable.
+                          backgroundColor: '#ffffff',
+                          padding: [2, 4],
+                      },
+                      data: [{ yAxis: limit }],
+                  }
+                : undefined,
+        },
+    ],
+});
 
 const charts = computed(() => {
     const [memoryLimitValue, memoryLimitUnit] = splitStorageSize(
         memoryLimitBytes.value,
     );
-    const memoryLimitValueNumber = Number(memoryLimitValue);
     const [peakValue, peakUnit] = splitStorageSize(
         resourceUsage.value?.maxMemoryBytes ?? 0,
     );
+    const cores = `${String(cpuCoresLimit.value)} core${cpuCoresLimit.value > 1 ? 's' : ''}`;
 
-    // The memory axis is scaled to the limit, so every gridline shares the
-    // unit of the limit and only the number has to be drawn on the axis.
-    const formatMemoryAxisValue = (value: number) => {
-        const scaled =
-            (value / memoryLimitBytes.value) * memoryLimitValueNumber;
-        return scaled < 0.05 ? '0' : scaled.toFixed(1);
-    };
+    const memoryData = samples.value.map((s): [number, number] => [s.t, s.m]);
+    const memoryScale = axisScale(
+        memoryData,
+        memoryLimitBytes.value,
+        bytesPerStorageUnit,
+    );
+    // Every gridline shares the unit of the axis maximum, so only the
+    // number has to be drawn on the axis.
+    const [, memoryAxisUnit] = splitStorageSize(memoryScale.max);
+    const memoryUnitBytes = bytesPerStorageUnit(memoryScale.max);
+
+    const cpuData = samples.value.map((s): [number, number] => [s.t, s.c]);
+    const cpuScale = axisScale(cpuData, cpuLimitPercent.value, () => 100);
 
     return [
         {
             title: 'Memory',
             color: MEMORY_COLOR,
-            meta: `peak ${peakValue} ${peakUnit} · limit ${memoryLimitValue} ${memoryLimitUnit}`,
+            meta: `peak ${peakValue} ${peakUnit} · ${limitMeta(`${memoryLimitValue} ${memoryLimitUnit}`, memoryScale)}`,
             option: baseChartOption(
                 MEMORY_COLOR,
                 'Memory',
-                samples.value.map((s): [number, number] => [s.t, s.m]),
+                memoryData,
+                memoryScale,
                 memoryLimitBytes.value,
                 `Limit ${memoryLimitValue} ${memoryLimitUnit}`,
                 (value: number) => humanStorageSize(value),
-                memoryLimitUnit,
-                formatMemoryAxisValue,
+                memoryAxisUnit,
+                (value: number) => roundLabel(value / memoryUnitBytes),
             ),
         },
         {
             title: 'CPU',
             color: CPU_COLOR,
-            meta: `peak ${formatCores(resourceUsage.value?.maxCpuPercent ?? 0)} · limit ${String(cpuCoresLimit.value)} core${cpuCoresLimit.value > 1 ? 's' : ''}`,
+            meta: `peak ${formatCores(resourceUsage.value?.maxCpuPercent ?? 0)} · ${limitMeta(cores, cpuScale)}`,
             option: baseChartOption(
                 CPU_COLOR,
                 'CPU',
-                samples.value.map((s): [number, number] => [s.t, s.c]),
+                cpuData,
+                cpuScale,
                 cpuLimitPercent.value,
-                `Limit ${String(cpuCoresLimit.value)} core${cpuCoresLimit.value > 1 ? 's' : ''}`,
+                `Limit ${cores}`,
                 (value: number) => `${formatCores(value)} cores`,
                 'cores',
-                (value: number) => (value / 100).toFixed(1),
+                (value: number) => roundLabel(value / 100),
             ),
         },
     ];
