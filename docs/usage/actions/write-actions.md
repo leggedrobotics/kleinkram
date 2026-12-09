@@ -243,7 +243,9 @@ klein execution diagnostics <execution-id>
 
 Every change of state is recorded with a timestamp and a reason. The **State history** on the action detail page shows
 them in order, for example _Submitted by Jane Doe_, _Pulling the image and starting the container_, _The action
-container is running_, _Canceled by John Doe_. The API returns the same list from `GET /actions/{uuid}/state-history`.
+container is running_, _Canceled by John Doe_, together with how long the action spent in each state. A bar above the
+list shows those durations at a glance, e.g. whether a run waited in the queue, spent its time pulling the image, or
+ran. The API returns the same list from `GET /actions/{uuid}/state-history`.
 
 Next to the human-readable `stateCause`, the API returns a stable `stateCauseCode`. Match on the code rather than the
 text, which may be reworded:
