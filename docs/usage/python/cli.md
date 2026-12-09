@@ -132,6 +132,10 @@ Every resource has a `list` command. The positional arguments filter by name, ID
 A table shows the newest 20 entries, and a line on stderr says how many there are in total. `-n`/`--limit` sets the
 number of entries, `-n 0` lists all of them. With `--no-verbose` a `list` command prints every ID unless `-n` is given.
 
+A table always prints IDs in full. When the terminal is too narrow for the whole table, it hides the less important
+columns (for files: `categories`, `size`, `project`, `recorded`, `mission`, in this order) and names them in a line
+on stderr. When even the name and the ID do not fit, the entries are printed one below the other, one line per field.
+
 ```bash
 # List the projects your user has access to
 klein project list

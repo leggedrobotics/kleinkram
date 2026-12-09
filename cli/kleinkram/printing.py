@@ -23,9 +23,12 @@ import httpx
 import typer
 from rich.console import Console
 from rich.console import Group
+from rich.console import RenderableType
 from rich.live import Live
 from rich.panel import Panel
+from rich.rule import Rule
 from rich.spinner import Spinner
+from rich.table import Column
 from rich.table import Table
 from rich.text import Text
 
@@ -83,6 +86,129 @@ FILE_VERIFICATION_STATUS_STYLES = {
 def _add_placeholder_row(table: Table, skipped: int) -> None:
     first_column = f"... ({skipped} more)"
     table.add_row(first_column, *["..." for _ in range(len(table.columns) - 1)])
+
+
+# Narrowest a wrapping column gets before columns are hidden; below that, names
+# break into fragments too short to read.
+WRAPPED_COLUMN_MIN_WIDTH = 10
+
+# Columns each listing hides, in this order, when the terminal is too narrow for
+# the full identifiers. The columns never listed here are the ones a reader needs
+# to pick a row and copy its identifier.
+PROJECTS_HIDE_ORDER = ("description",)
+MISSIONS_HIDE_ORDER = ("size", "files", "project", "recorded")
+FILES_HIDE_ORDER = ("categories", "size", "project", "recorded", "mission")
+EXECUTIONS_HIDE_ORDER = ("created", "project", "template", "mission")
+TRIGGERS_HIDE_ORDER = ("type", "template name")
+TEMPLATES_HIDE_ORDER = ("Command", "Image Name", "Version")
+
+
+def _cell_width(cell: object) -> int:
+    plain = cell.plain if isinstance(cell, Text) else str(cell)
+    return max((Text(line).cell_len for line in plain.splitlines()), default=0)
+
+
+def _column_widths(column: Column) -> Tuple[int, int]:
+    """\
+    the width that fits every cell on one line, and the narrowest width the
+    column may get; a `no_wrap` column, like an identifier, never gets narrower
+    """
+    natural = max([_cell_width(column.header), *(_cell_width(cell) for cell in column._cells)])
+    if column.no_wrap:
+        return natural, natural
+    return natural, min(natural, column.min_width or WRAPPED_COLUMN_MIN_WIDTH)
+
+
+def _table_width(widths: Sequence[int]) -> int:
+    # a border and one space of padding on each side of every column, plus the closing border
+    return sum(widths) + 3 * len(widths) + 1
+
+
+def _pin_widths(columns: Sequence[Column], sizes: Mapping[int, Tuple[int, int]], width: int) -> None:
+    """\
+    starts every column at its narrowest width and hands out the rest of the
+    terminal one character at a time to the columns that still wrap
+    """
+    widths = {id(column): sizes[id(column)][1] for column in columns}
+    slack = width - _table_width(list(widths.values()))
+    growing = [column for column in columns if widths[id(column)] < sizes[id(column)][0]]
+    while slack > 0 and growing:
+        for column in list(growing):
+            if slack == 0:
+                break
+            widths[id(column)] += 1
+            slack -= 1
+            if widths[id(column)] == sizes[id(column)][0]:
+                growing.remove(column)
+    for column in columns:
+        column.width = widths[id(column)]
+
+
+def _table_as_records(table: Table) -> Group:
+    """\
+    one block of `header  value` lines per row, for terminals too narrow for
+    even the columns a listing never hides
+    """
+    parts: List[RenderableType] = []
+    for index in range(table.row_count):
+        record = Table.grid(padding=(0, 2))
+        record.add_column(style="bold", no_wrap=True)
+        record.add_column(overflow="fold")
+        for column in table.columns:
+            cell = column._cells[index]
+            if _cell_width(cell) == 0:
+                continue
+            if not isinstance(cell, Text):
+                cell = Text(str(cell), style=column.style or "")
+            record.add_row(column.header, cell)
+        parts.append(Rule(f"{table.title} {index + 1}/{table.row_count}", align="left", style="dim"))
+        parts.append(record)
+    return Group(*parts)
+
+
+def fit_table(table: Table, width: int, *, hide_order: Sequence[str]) -> Tuple[RenderableType, List[str]]:
+    """\
+    fits a listing into `width` columns without cutting identifiers: hides the
+    columns in `hide_order` one by one until the rest fit at their narrowest,
+    and prints one record per row when even that is too wide
+
+    returns what to print and the headers of the hidden columns
+    """
+    if table.row_count == 0:
+        return table, []
+
+    sizes = {id(column): _column_widths(column) for column in table.columns}
+    if _table_width([sizes[id(column)][0] for column in table.columns]) <= width:
+        return table, []
+
+    columns = list(table.columns)
+    hidden: List[str] = []
+    for header in [None, *hide_order]:
+        if header is not None:
+            remaining = [column for column in columns if column.header != header]
+            if len(remaining) == len(columns):
+                continue
+            columns = remaining
+            hidden.append(header)
+        if _table_width([sizes[id(column)][1] for column in columns]) <= width:
+            table.columns = columns
+            table.expand = False
+            _pin_widths(columns, sizes, width)
+            return table, hidden
+
+    return _table_as_records(table), []
+
+
+def print_listing_table(table: Table, *, hide_order: Sequence[str]) -> None:
+    console = Console()
+    renderable, hidden = fit_table(table, console.width, hide_order=hide_order)
+    console.print(renderable)
+    if hidden:
+        Console(stderr=True).print(
+            f"{', '.join(hidden)} hidden, terminal too narrow",
+            style="dim",
+            highlight=False,
+        )
 
 
 def file_state_to_text(file_state: FileState) -> Text:
@@ -218,7 +344,7 @@ def format_duration(seconds: Optional[float]) -> str:
 
 def projects_to_table(projects: Sequence[Project]) -> Table:
     table = Table(title="projects", expand=True)
-    table.add_column("id", style="green", min_width=36)
+    table.add_column("id", style="green", no_wrap=True)
     table.add_column("name")
     table.add_column("description", overflow="fold")
 
@@ -235,7 +361,7 @@ def missions_to_table(missions: Sequence[Mission], *, server_order: bool = False
     table = Table(title="missions", expand=True)
     table.add_column("project")
     table.add_column("name")
-    table.add_column("id", style="green", min_width=36)
+    table.add_column("id", style="green", no_wrap=True)
     table.add_column("recorded", no_wrap=True)
     table.add_column("files")
     table.add_column("size")
@@ -274,7 +400,7 @@ def files_to_table(
     table.add_column("project", overflow="fold")
     table.add_column("mission", overflow="fold")
     table.add_column("name", overflow="fold")
-    table.add_column("id", style="green", min_width=36)
+    table.add_column("id", style="green", no_wrap=True)
     table.add_column("state")
     table.add_column("recorded", no_wrap=True)
     table.add_column("size")
@@ -687,8 +813,7 @@ def print_files(files: Sequence[File], *, pprint: bool, server_order: bool = Fal
     either using pprint or as a list for piping
     """
     if pprint:
-        table = files_to_table(files, server_order=server_order)
-        Console().print(table)
+        print_listing_table(files_to_table(files, server_order=server_order), hide_order=FILES_HIDE_ORDER)
     else:
         for file in files:
             stream = sys.stdout if file.state == FileState.OK else sys.stderr
@@ -701,8 +826,7 @@ def print_missions(missions: Sequence[Mission], *, pprint: bool, server_order: b
     either using pprint or as a list for piping
     """
     if pprint:
-        table = missions_to_table(missions, server_order=server_order)
-        Console().print(table)
+        print_listing_table(missions_to_table(missions, server_order=server_order), hide_order=MISSIONS_HIDE_ORDER)
     else:
         for mission in missions:
             print(mission.id)
@@ -714,8 +838,7 @@ def print_projects(projects: Sequence[Project], *, pprint: bool) -> None:
     either using pprint or as a list for piping
     """
     if pprint:
-        table = projects_to_table(projects)
-        Console().print(table)
+        print_listing_table(projects_to_table(projects), hide_order=PROJECTS_HIDE_ORDER)
     else:
         for project in projects:
             print(project.id)
@@ -785,8 +908,7 @@ def executions_to_table(executions: Sequence[Execution]) -> Table:
     table.add_column("project", overflow="fold")
     table.add_column("mission", overflow="fold")
     table.add_column("template", overflow="fold")
-    # displaying full UUID on one line is proritized to enable easy copy-pasting
-    table.add_column("execution id", min_width=36)
+    table.add_column("execution id", no_wrap=True)
     table.add_column("status")
     table.add_column("created", overflow="fold")
 
@@ -833,8 +955,7 @@ def print_executions_table(executions: Sequence[Execution], *, pprint: bool) -> 
     either using pprint or as a list for piping
     """
     if pprint:
-        table = executions_to_table(executions)
-        Console().print(table)
+        print_listing_table(executions_to_table(executions), hide_order=EXECUTIONS_HIDE_ORDER)
     else:
         for execution in executions:
             print(execution.uuid)
@@ -897,7 +1018,7 @@ def print_diagnostics(diagnostics: Sequence[Diagnostic], *, truncated: bool, ppr
 
 def triggers_to_table(triggers: Sequence[ActionTrigger]) -> Table:
     table = Table(title="action triggers", expand=True)
-    table.add_column("uuid", style="green", min_width=36)
+    table.add_column("uuid", style="green", no_wrap=True)
     table.add_column("name")
     table.add_column("template name")
     table.add_column("type")
@@ -941,8 +1062,7 @@ def print_triggers_table(triggers: Sequence[ActionTrigger], *, pprint: bool) -> 
     either using pprint or as a list of UUIDs for piping
     """
     if pprint:
-        table = triggers_to_table(triggers)
-        Console().print(table)
+        print_listing_table(triggers_to_table(triggers), hide_order=TRIGGERS_HIDE_ORDER)
     else:
         for trigger in triggers:
             print(trigger.uuid)
@@ -1015,7 +1135,7 @@ def action_templates_to_table(templates: Sequence[ActionTemplate]) -> Table:
 
     table.add_column("Name", style="cyan", no_wrap=True)
     table.add_column("Version", style="blue")
-    table.add_column("ID (UUID)", style="magenta")
+    table.add_column("ID (UUID)", style="magenta", no_wrap=True)
     table.add_column("Image Name", style="green")
     table.add_column("Command", style="cyan")
 
@@ -1036,8 +1156,7 @@ def print_templates_table(templates: Sequence[ActionTemplate], *, pprint: bool) 
         return
 
     if pprint:
-        table = action_templates_to_table(templates)
-        Console().print(table)
+        print_listing_table(action_templates_to_table(templates), hide_order=TEMPLATES_HIDE_ORDER)
     else:
         for template in templates:
             print(template.uuid)
