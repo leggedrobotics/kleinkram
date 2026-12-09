@@ -171,6 +171,28 @@ const updateTrigger = (user: UserEntity, uuid: string): Promise<number> =>
         body: JSON.stringify({ description: 'changed' }),
     }).then((response) => response.status);
 
+const moveTrigger = (
+    user: UserEntity,
+    uuid: string,
+    missionUuid: string,
+): Promise<number> =>
+    fetch(`${DEFAULT_URL}/triggers/${uuid}`, {
+        method: 'PATCH',
+        headers: jsonHeaders(user),
+        body: JSON.stringify({ missionUuid }),
+    }).then((response) => response.status);
+
+async function readTriggerDto(
+    user: UserEntity,
+    uuid: string,
+): Promise<ActionTriggerDto> {
+    const response = await fetch(`${DEFAULT_URL}/triggers/${uuid}`, {
+        headers: getAuthHeaders(user),
+    });
+    expect(response.status).toBe(200);
+    return (await response.json()) as ActionTriggerDto;
+}
+
 const deleteTrigger = (user: UserEntity, uuid: string): Promise<number> =>
     fetch(`${DEFAULT_URL}/triggers/${uuid}`, {
         method: 'DELETE',
@@ -246,6 +268,53 @@ describe('Creator rights on triggers', () => {
         await grantOnProject(context, colleague, AccessGroupRights.WRITE);
 
         expect(await deleteTrigger(colleague, trigger)).toBe(403);
+    }, 30_000);
+
+    test('if the creator has no Write on the target mission, they cannot move their trigger there', async () => {
+        const context = await setup();
+        const trigger = await createTrigger(context);
+        // a project of its own, which grants the creator nothing
+        const otherProject = await createProjectUsingPost(
+            {
+                name: unique('creator_rights_target'),
+                description: 'Creator rights test project',
+                requiredMetadataTypes: [],
+            },
+            context.owner,
+        );
+        const target = await createMissionUsingPost(
+            {
+                name: unique('creator_rights_target_mission'),
+                projectUUID: otherProject,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            context.owner,
+        );
+
+        expect(await moveTrigger(context.creator, trigger, target)).toBe(403);
+
+        const stored = await readTriggerDto(context.creator, trigger);
+        expect(stored.missionUuid).toBe(context.missionUuid);
+    }, 30_000);
+
+    test('should let the creator with Write on both missions move their trigger', async () => {
+        const context = await setup();
+        const trigger = await createTrigger(context);
+        const target = await createMissionUsingPost(
+            {
+                name: unique('creator_rights_target_mission'),
+                projectUUID: context.projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            context.owner,
+        );
+
+        expect(await moveTrigger(context.creator, trigger, target)).toBe(200);
+
+        const stored = await readTriggerDto(context.creator, trigger);
+        expect(stored.missionUuid).toBe(target);
     }, 30_000);
 
     test('if an API key is scoped to another mission, it cannot delete the trigger', async () => {

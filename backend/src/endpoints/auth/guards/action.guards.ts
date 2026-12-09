@@ -11,6 +11,7 @@ import {
     SCRIPT_RUNNER_TEMPLATE_NAME,
     UserRole,
 } from '@kleinkram/shared';
+import { normalizeUuid } from '@kleinkram/validation';
 import {
     BadRequestException,
     ExecutionContext,
@@ -32,8 +33,9 @@ interface ActionBody {
 
 /**
  * Guards changing a trigger: only its creator, while they hold Write on the
- * mission, the right it took to create it. A trigger runs its actions as its
- * creator, so nobody else may change what it runs.
+ * mission, the right it took to create it, and on the mission they move it
+ * to. A trigger runs its actions as its creator, so nobody else may change
+ * what it runs.
  */
 @Injectable()
 export class CanModifyTriggerGuard extends BaseGuard {
@@ -73,20 +75,37 @@ export class CanModifyTriggerGuard extends BaseGuard {
                 : this.othersNeed;
         if (required === undefined) return false;
 
-        // A key acts only within its own mission and with its own rights,
-        // whatever its owner may do elsewhere.
-        if (apiKey) {
-            return this.missionGuardService.canKeyAccessMission(
-                apiKey,
-                trigger.missionUuid,
-                required,
-            );
+        // Moving a trigger creates it in the target mission, which takes
+        // Write there, as creating it does.
+        const checks: [string, AccessGroupRights][] = [
+            [trigger.missionUuid, required],
+        ];
+        const body = request.body as { missionUuid?: unknown } | undefined;
+        if (body?.missionUuid !== undefined) {
+            if (typeof body.missionUuid !== 'string') return false;
+            const target = normalizeUuid(body.missionUuid);
+            if (target !== trigger.missionUuid) {
+                checks.push([target, AccessGroupRights.WRITE]);
+            }
         }
-        return this.missionGuardService.canAccessMission(
-            user,
-            trigger.missionUuid,
-            required,
-        );
+
+        for (const [missionUuid, rights] of checks) {
+            // A key acts only within its own mission and with its own
+            // rights, whatever its owner may do elsewhere.
+            const allowed = apiKey
+                ? this.missionGuardService.canKeyAccessMission(
+                      apiKey,
+                      missionUuid,
+                      rights,
+                  )
+                : await this.missionGuardService.canAccessMission(
+                      user,
+                      missionUuid,
+                      rights,
+                  );
+            if (!allowed) return false;
+        }
+        return true;
     }
 }
 
