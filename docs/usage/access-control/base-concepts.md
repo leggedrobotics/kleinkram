@@ -79,6 +79,18 @@ The email of an existing account must stay verified with your provider as well, 
 affiliation groups. If your provider no longer reports it as verified, for example after you removed it from your
 GitHub account, the sign-in is refused: verify the address again or ask your administrator for help.
 
+### Organizations on Google Workspace
+
+An instance can require that an affiliation domain signs in with Google accounts managed by the organization's Google
+Workspace (`google_hosted_domain` in the access config, see
+[Access Control](../../development/access-control/base-concepts.md#google-workspace-accounts)). Use this when your
+organization runs Google Workspace and offboards people by suspending their Workspace account: a personal Google
+account or a GitHub account with the same company address then gets no affiliation groups (and, on an instance
+restricted to internal users, cannot sign in). Sign in with your work Google account to join these groups.
+
+Kleinkram sessions that are already running stay valid until they expire or are signed out. When someone leaves,
+an admin should also sign out all of their Kleinkram sessions (see [Sessions](../python/setup.md#sessions)).
+
 ### Instances Restricted to Internal Users
 
 An instance can be limited to its own organization (`allow_external_users: false` in its access config, see

@@ -61,11 +61,12 @@ The account is used to authenticate the user.
 
 ### Columns
 
-| Column     | Type                           | Constraints | Description |
-| :--------- | :----------------------------- | :---------- | :---------- |
-| `provider` | `enum`                         | Not Null    |             |
-| `user`     | [UserEntity](#userentity-user) | OneToOne    |             |
-| `oauthID`  | `varchar`                      | Not Null    |             |
+| Column         | Type                           | Constraints | Description                                                                                                                                                                                                                                                               |
+| :------------- | :----------------------------- | :---------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `provider`     | `enum`                         | Not Null    |                                                                                                                                                                                                                                                                           |
+| `user`         | [UserEntity](#userentity-user) | OneToOne    |                                                                                                                                                                                                                                                                           |
+| `oauthID`      | `varchar`                      | Not Null    |                                                                                                                                                                                                                                                                           |
+| `hostedDomain` | `varchar`                      | Nullable    | The `hd` claim of the last Google login: the primary domain of the Google Workspace organization that manages the account. `null` for personal Google accounts and other providers. Stored so that the sync of the affiliation groups applies the same rule as the login. |
 
 ---
 

@@ -6,7 +6,7 @@ import {
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { emailMatchesDomain } from '../access-config';
+import { affiliationGroupUuidsFor, LoginIdentity } from '../access-config';
 import { AccessGroupEntity } from '../entities/auth/access-group.entity';
 import { GroupMembershipEntity } from '../entities/auth/group-membership.entity';
 import { UserEntity } from '../entities/user/user.entity';
@@ -62,7 +62,8 @@ export class AffiliationGroupService {
     /**
      * Sync affiliation groups and memberships with the access group config.
      * Creates missing groups, updates names, soft-deletes stale groups,
-     * and reconciles user memberships based on email patterns.
+     * and reconciles user memberships with the entries of `emails`, using
+     * each user's email and the Google hosted domain of their last login.
      *
      * @param config
      * @param userRepository
@@ -97,6 +98,7 @@ export class AffiliationGroupService {
         const users = await userRepository
             .createQueryBuilder('user')
             .addSelect('user.email')
+            .leftJoinAndSelect('user.account', 'account')
             .leftJoinAndSelect('user.memberships', 'membership')
             .leftJoinAndSelect('membership.accessGroup', 'accessGroup')
             .getMany();
@@ -106,15 +108,10 @@ export class AffiliationGroupService {
         for (const user of users) {
             if (!user.email) continue;
 
-            // Compute expected affiliation group UUIDs from config
-            const expectedUuids = new Set<string>();
-            for (const emailConfig of config.emails) {
-                if (emailMatchesDomain(user.email, emailConfig.email)) {
-                    for (const uuid of emailConfig.access_groups) {
-                        expectedUuids.add(uuid);
-                    }
-                }
-            }
+            const expectedUuids = affiliationGroupUuidsFor(config, {
+                email: user.email,
+                googleHostedDomain: user.account?.hostedDomain ?? null,
+            });
 
             const currentAffiliationMemberships = (
                 user.memberships ?? []
@@ -231,18 +228,20 @@ export class AffiliationGroupService {
     }
 
     /**
-     * Add user to affiliation groups based on their email address.
+     * Add user to the affiliation groups whose entries in `emails` match
+     * the login.
      *
      * @param config
      * @param user
-     * @param overrideEmail Override email if user entity email is unset
+     * @param login the login; defaults to the user's email without a
+     *   Google hosted domain
      */
     async addToAffiliationGroups(
         config: AccessGroupConfig,
         user: UserEntity,
-        overrideEmail?: string,
+        login?: LoginIdentity,
     ): Promise<void> {
-        const resolvingEmail = overrideEmail ?? user.email;
+        const resolvingEmail = login?.email ?? user.email;
 
         if (!resolvingEmail) {
             this.logger.warn(
@@ -251,41 +250,36 @@ export class AffiliationGroupService {
             return;
         }
 
+        const groupUuids = affiliationGroupUuidsFor(config, {
+            email: resolvingEmail,
+            googleHostedDomain: login?.googleHostedDomain ?? null,
+        });
         await Promise.all(
-            // eslint-disable-next-line @typescript-eslint/await-thenable
-            config.emails.map((_config) => {
-                if (emailMatchesDomain(resolvingEmail, _config.email)) {
-                    return Promise.all(
-                        _config.access_groups.map(async (uuid) => {
-                            const group =
-                                await this.accessGroupRepository.findOneOrFail({
-                                    where: { uuid },
-                                });
+            [...groupUuids].map(async (uuid) => {
+                const group = await this.accessGroupRepository.findOneOrFail({
+                    where: { uuid },
+                });
 
-                            const existingMembership =
-                                await this.groupMembershipRepository.findOne({
-                                    where: {
-                                        user: { uuid: user.uuid },
-                                        accessGroup: { uuid: group.uuid },
-                                    },
-                                    relations: {
-                                        accessGroup: true,
-                                        user: true,
-                                    },
-                                });
+                const existingMembership =
+                    await this.groupMembershipRepository.findOne({
+                        where: {
+                            user: { uuid: user.uuid },
+                            accessGroup: { uuid: group.uuid },
+                        },
+                        relations: {
+                            accessGroup: true,
+                            user: true,
+                        },
+                    });
 
-                            if (!existingMembership) {
-                                const affiliationGroup =
-                                    this.groupMembershipRepository.create({
-                                        user: { uuid: user.uuid },
-                                        accessGroup: { uuid: group.uuid },
-                                    });
-                                return this.groupMembershipRepository.save(
-                                    affiliationGroup,
-                                );
-                            }
-                            return;
-                        }),
+                if (!existingMembership) {
+                    const affiliationGroup =
+                        this.groupMembershipRepository.create({
+                            user: { uuid: user.uuid },
+                            accessGroup: { uuid: group.uuid },
+                        });
+                    return this.groupMembershipRepository.save(
+                        affiliationGroup,
                     );
                 }
                 return;

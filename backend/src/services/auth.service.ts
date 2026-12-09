@@ -2,8 +2,9 @@ import { AuthFlowException } from '@/types/auth-flow-exception';
 import {
     AffiliationGroupService,
     externalUsersAllowed,
-    isEmailAllowedToSignIn,
-    isInternalEmail,
+    isInternalLogin,
+    isLoginAllowedToSignIn,
+    LoginIdentity,
 } from '@kleinkram/backend-common';
 import { AccountEntity } from '@kleinkram/backend-common/entities/auth/account.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -18,16 +19,23 @@ async function syncAffiliationAndReturn(
     affiliationGroupService: AffiliationGroupService,
     config: AccessGroupConfig,
     user: UserEntity,
-    email: unknown,
+    login: LoginIdentity,
 ): Promise<UserEntity> {
-    const resolvedEmail = typeof email === 'string' ? email : undefined;
-    await affiliationGroupService.addToAffiliationGroups(
-        config,
-        user,
-        resolvedEmail,
-    );
+    await affiliationGroupService.addToAffiliationGroups(config, user, login);
     return user;
 }
+
+/**
+ * The `hd` claim of a Google profile, from the userinfo response the
+ * server fetched itself. Only accounts managed by a Google Workspace or
+ * Cloud Identity organization have it.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const hostedDomainOf = (json: any): string | null => {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+    const hd: unknown = json?.hd;
+    return typeof hd === 'string' && hd !== '' ? hd : null;
+};
 
 /** An email address as an OAuth provider reports it. */
 export interface ProviderEmail {
@@ -63,15 +71,18 @@ const isVerifiedBy = (emails: ProviderEmail[], address: string): boolean =>
  * affiliation groups and which existing user the login is linked to, so an
  * address the user only claims must not be enough. The primary verified
  * address wins, otherwise the first verified one. With
- * `allow_external_users: false` the address must also be on one of the
- * configured domains. `undefined` if no address qualifies.
+ * `allow_external_users: false` the login must also match an entry of
+ * `emails` (its domain and, where the entry requires one, the Google hosted
+ * domain). `undefined` if no address qualifies.
  *
  * @param config the access group config
  * @param emails the addresses the provider reported
+ * @param googleHostedDomain the `hd` claim of a Google login
  */
 export const selectLoginEmail = (
     config: AccessGroupConfig,
     emails: ProviderEmail[],
+    googleHostedDomain: string | null = null,
 ): string | undefined => {
     const verifiedByPrimary = [
         ...emails.filter((email) => email.primary === true),
@@ -79,7 +90,7 @@ export const selectLoginEmail = (
     ].filter((email) => isVerified(email));
     if (externalUsersAllowed(config)) return verifiedByPrimary[0]?.value;
     return verifiedByPrimary.find((email) =>
-        isInternalEmail(config, email.value),
+        isInternalLogin(config, { email: email.value, googleHostedDomain }),
     )?.value;
 };
 
@@ -123,6 +134,7 @@ export class AuthService implements OnModuleInit {
             username: displayName,
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
             picture: photos?.[0]?.value ?? '',
+            hostedDomain: null,
         });
     }
 
@@ -141,6 +153,9 @@ export class AuthService implements OnModuleInit {
             username: displayName,
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             picture: photo ?? '',
+            // fake users can carry an `hd` like Google accounts of a
+            // Workspace organization
+            hostedDomain: hostedDomainOf(profile),
         });
     }
 
@@ -157,14 +172,16 @@ export class AuthService implements OnModuleInit {
             username: displayName,
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
             picture: photos?.[0]?.value ?? '',
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+            hostedDomain: hostedDomainOf(profile?._json),
         });
     }
 
     /**
      * Signs in the user of an OAuth account, creating the user on the first
      * login. Only users with an email the provider verified get in; with
-     * `allow_external_users: false` in the access config, that email must
-     * also be on one of the configured domains.
+     * `allow_external_users: false` in the access config, the login must
+     * also match an entry of `emails`.
      */
     private async validateAndCreateUser(
         provider: Providers,
@@ -173,6 +190,7 @@ export class AuthService implements OnModuleInit {
             emails: ProviderEmail[];
             username: string;
             picture: string;
+            hostedDomain: string | null;
         },
     ): Promise<UserEntity> {
         const account = await this.accountRepository.findOne({
@@ -189,7 +207,24 @@ export class AuthService implements OnModuleInit {
             );
         }
 
-        const email = selectLoginEmail(this.config, profile.emails);
+        // the session checks and the sync of the affiliation groups read the
+        // stored hosted domain; a changed one is cleared before the login
+        // can be refused, which only ever takes access away, and the new
+        // one is stored once the login passed
+        const hostedDomainChanged =
+            account !== null && account.hostedDomain !== profile.hostedDomain;
+        if (hostedDomainChanged && account.hostedDomain !== null) {
+            await this.accountRepository.update(
+                { uuid: account.uuid },
+                { hostedDomain: null },
+            );
+        }
+
+        const email = selectLoginEmail(
+            this.config,
+            profile.emails,
+            profile.hostedDomain,
+        );
         if (email === undefined) {
             if (externalUsersAllowed(this.config)) {
                 if (profile.emails.length === 0) {
@@ -217,7 +252,10 @@ export class AuthService implements OnModuleInit {
             // the one checked when the session is refreshed
             if (
                 !externalUsersAllowed(this.config) &&
-                !isInternalEmail(this.config, stored?.email)
+                !isInternalLogin(this.config, {
+                    email: stored?.email,
+                    googleHostedDomain: profile.hostedDomain,
+                })
             ) {
                 logger.info(
                     `Refused ${provider} login of user ${account.user.uuid}: email not on an allowed domain`,
@@ -235,13 +273,22 @@ export class AuthService implements OnModuleInit {
                 );
                 throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
             }
+            if (hostedDomainChanged && profile.hostedDomain !== null) {
+                await this.accountRepository.update(
+                    { uuid: account.uuid },
+                    { hostedDomain: profile.hostedDomain },
+                );
+            }
             // the stored email decides the groups, as on every start; another
             // verified address of the account must not add its domain's groups
             return syncAffiliationAndReturn(
                 this.affiliationGroupService,
                 this.config,
                 account.user,
-                stored?.email ?? email,
+                {
+                    email: stored?.email ?? email,
+                    googleHostedDomain: profile.hostedDomain,
+                },
             );
         }
 
@@ -251,6 +298,7 @@ export class AuthService implements OnModuleInit {
             email,
             profile.username,
             profile.picture,
+            profile.hostedDomain,
         );
     }
 
@@ -265,6 +313,7 @@ export class AuthService implements OnModuleInit {
      * @param email The email address of the user
      * @param username The name of the user
      * @param picture The URL of the user's profile picture
+     * @param hostedDomain The `hd` claim of a Google login
      */
     async create(
         oauthID: string,
@@ -272,6 +321,7 @@ export class AuthService implements OnModuleInit {
         email: string,
         username: string,
         picture: string,
+        hostedDomain: string | null = null,
     ): Promise<UserEntity> {
         return createNewUser(
             this.config,
@@ -284,6 +334,7 @@ export class AuthService implements OnModuleInit {
                 email,
                 username,
                 picture,
+                hostedDomain,
             },
         );
     }
@@ -309,9 +360,15 @@ export const createNewUser = async (
         email: string;
         username: string;
         picture: string;
+        /** the `hd` claim of a Google login */
+        hostedDomain?: string | null;
     },
 ): Promise<UserEntity> => {
-    if (!isEmailAllowedToSignIn(config, options.email)) {
+    const login: LoginIdentity = {
+        email: options.email,
+        googleHostedDomain: options.hostedDomain ?? null,
+    };
+    if (!isLoginAllowedToSignIn(config, login)) {
         throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
     }
 
@@ -332,6 +389,7 @@ export const createNewUser = async (
     const account: AccountEntity = accountRepository.create({
         oauthID: options.oauthID,
         provider: options.provider,
+        hostedDomain: login.googleHostedDomain ?? null,
     });
 
     // if the user exists but has no linked account
@@ -345,7 +403,7 @@ export const createNewUser = async (
             affiliationGroupService,
             config,
             existingUser,
-            options.email,
+            login,
         );
         return existingUser;
     }
@@ -385,7 +443,7 @@ export const createNewUser = async (
 
     await affiliationGroupService.createPrimaryGroup(user);
 
-    await affiliationGroupService.addToAffiliationGroups(config, user);
+    await affiliationGroupService.addToAffiliationGroups(config, user, login);
 
     return await userRepository.findOneOrFail({
         where: { uuid: user.uuid },
