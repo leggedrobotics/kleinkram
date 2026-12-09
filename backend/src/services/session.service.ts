@@ -233,6 +233,34 @@ export class SessionService {
     }
 
     /**
+     * Ends a session just created by a login if the user's email changed
+     * since the login checked it. The share lock waits for an email change
+     * in progress, whose session revocation may not have seen this session.
+     *
+     * @returns whether the session stays
+     */
+    async confirmLoginEmail(
+        session: SessionEntity,
+        checkedEmail: string | undefined,
+    ): Promise<boolean> {
+        return this.sessionRepository.manager.transaction(async (manager) => {
+            const user = await manager.findOne(UserEntity, {
+                where: { uuid: session.userUuid },
+                select: { uuid: true, email: true },
+                lock: { mode: 'pessimistic_read' },
+            });
+            if (user !== null && user.email === checkedEmail) return true;
+            await manager
+                .getRepository(SessionEntity)
+                .update(
+                    { uuid: session.uuid },
+                    { revokedAt: new Date(), revokedReason: 'admin' },
+                );
+            return false;
+        });
+    }
+
+    /**
      * Exchanges a refresh token for a new access token (and, where the
      * client supports it, a new refresh token).
      *
@@ -354,7 +382,6 @@ export class SessionService {
         return (result.affected ?? 0) > 0;
     }
 
-    /** Ends all sessions of a user, except `keepSessionUuid` if given. */
     /** Whether an admin ended a session of the user at or after `since`. */
     async wasRevokedByAdminSince(
         userUuid: string,
@@ -369,6 +396,7 @@ export class SessionService {
         });
     }
 
+    /** Ends all sessions of a user, except `keepSessionUuid` if given. */
     async revokeAllOfUser(
         userUuid: string,
         reason: SessionRevokeReason,

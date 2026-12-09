@@ -293,8 +293,11 @@ export class AffiliationGroupService {
         config: AccessGroupConfig,
         user: UserEntity,
         login?: LoginIdentity,
+        manager: EntityManager = this.groupMembershipRepository.manager,
     ): Promise<void> {
         const resolvingEmail = login?.email ?? user.email;
+        const accessGroups = manager.getRepository(AccessGroupEntity);
+        const memberships = manager.getRepository(GroupMembershipEntity);
 
         if (!resolvingEmail) {
             this.logger.warn(
@@ -309,31 +312,27 @@ export class AffiliationGroupService {
         });
         await Promise.all(
             [...groupUuids].map(async (uuid) => {
-                const group = await this.accessGroupRepository.findOneOrFail({
+                const group = await accessGroups.findOneOrFail({
                     where: { uuid },
                 });
 
-                const existingMembership =
-                    await this.groupMembershipRepository.findOne({
-                        where: {
-                            user: { uuid: user.uuid },
-                            accessGroup: { uuid: group.uuid },
-                        },
-                        relations: {
-                            accessGroup: true,
-                            user: true,
-                        },
-                    });
+                const existingMembership = await memberships.findOne({
+                    where: {
+                        user: { uuid: user.uuid },
+                        accessGroup: { uuid: group.uuid },
+                    },
+                    relations: {
+                        accessGroup: true,
+                        user: true,
+                    },
+                });
 
                 if (!existingMembership) {
-                    const affiliationGroup =
-                        this.groupMembershipRepository.create({
-                            user: { uuid: user.uuid },
-                            accessGroup: { uuid: group.uuid },
-                        });
-                    return this.groupMembershipRepository.save(
-                        affiliationGroup,
-                    );
+                    const affiliationGroup = memberships.create({
+                        user: { uuid: user.uuid },
+                        accessGroup: { uuid: group.uuid },
+                    });
+                    return memberships.save(affiliationGroup);
                 }
                 return;
             }),

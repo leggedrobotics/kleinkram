@@ -2,6 +2,7 @@ import { AuthService, createNewUser } from '@/services/auth.service';
 import { SessionService } from '@/services/session.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
 import { UserEmailService } from '@/services/user-email.service';
+import { AuthFlowException } from '@/types/auth-flow-exception';
 import {
     AccessGroupEntity,
     AccountEntity,
@@ -83,6 +84,19 @@ const groupsOf = async (userUuid: string): Promise<string[]> => {
     return memberships
         .map((membership) => membership.accessGroup?.uuid)
         .filter((uuid) => uuid === RSL_GROUP || uuid === ETH_GROUP);
+};
+
+/** Waits until some query waits for a row lock. */
+const waitForBlockedQuery = async (): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+        const rows = (await database.query(
+            'SELECT 1 FROM pg_locks WHERE NOT granted',
+        )) as unknown[];
+        if (rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('no query waited for the lock');
 };
 
 const storedEmail = async (userUuid: string): Promise<string | undefined> => {
@@ -276,6 +290,96 @@ describe('Change user email (admin)', () => {
 
         expect(signedIn.uuid).toBe(user.uuid);
         expect(await groupsOf(user.uuid)).toEqual([]);
+    });
+
+    test('if an admin changes the email during a login, should refuse the login without restoring the old groups', async () => {
+        const user = await createUser('gh-race', 'race@leggedrobotics.com');
+        const change = database.createQueryRunner();
+        await change.connect();
+        await change.startTransaction();
+        try {
+            // the steps of an email change, held open until the login waits
+            await change.query(
+                'SELECT uuid FROM "user" WHERE uuid = $1 FOR UPDATE',
+                [user.uuid],
+            );
+            await change.query('UPDATE "user" SET email = $1 WHERE uuid = $2', [
+                'race@gmail.com',
+                user.uuid,
+            ]);
+            await change.query(
+                'DELETE FROM group_membership WHERE "userUuid" = $1 AND "accessGroupUuid" = $2',
+                [user.uuid, RSL_GROUP],
+            );
+
+            const login = new AuthService(
+                database.getRepository(AccountEntity),
+                database.getRepository(UserEntity),
+                affiliationGroupService,
+                configServiceFor(baseConfig),
+            ).validateAndCreateUserByGitHub({
+                id: 'gh-race',
+                displayName: user.name,
+                photos: [{ value: '' }],
+                emails: [
+                    {
+                        value: 'race@leggedrobotics.com',
+                        primary: true,
+                        verified: true,
+                    },
+                ],
+            });
+            const outcome = login
+                .then(() => 'signed in')
+                .catch((error: unknown) => error);
+            // a login that takes no lock finishes before the change commits
+            await Promise.race([waitForBlockedQuery(), outcome]);
+            await change.commitTransaction();
+
+            expect(await outcome).toBeInstanceOf(AuthFlowException);
+        } finally {
+            if (change.isTransactionActive) await change.rollbackTransaction();
+            await change.release();
+        }
+        expect(await groupsOf(user.uuid)).toEqual([]);
+    });
+
+    test('if the email changed after a login checked it, should end the new session', async () => {
+        const user = await createUser('gh-late', 'late@leggedrobotics.com');
+        const sessions = sessionServiceFor(baseConfig);
+        const { session } = await sessions.create(user, {
+            kind: SessionKind.WEB,
+        });
+        await database.query('UPDATE "user" SET email = $1 WHERE uuid = $2', [
+            'late@gmail.com',
+            user.uuid,
+        ]);
+
+        expect(
+            await sessions.confirmLoginEmail(
+                session,
+                'late@leggedrobotics.com',
+            ),
+        ).toBe(false);
+        const stored = await database
+            .getRepository(SessionEntity)
+            .findOneByOrFail({ uuid: session.uuid });
+        expect(stored.revokedAt).not.toBeNull();
+    });
+
+    test('if the email is unchanged after a login, should keep the new session', async () => {
+        const user = await createUser('gh-kept', 'kept@leggedrobotics.com');
+        const sessions = sessionServiceFor(baseConfig);
+        const { session } = await sessions.create(user, {
+            kind: SessionKind.WEB,
+        });
+
+        expect(
+            await sessions.confirmLoginEmail(
+                session,
+                'kept@leggedrobotics.com',
+            ),
+        ).toBe(true);
     });
 
     test('if another user has the address in any case, should refuse with a conflict', async () => {

@@ -166,6 +166,10 @@ address (case-insensitive), re-syncs the user's affiliation memberships with
 and revokes every session of the user, all in one transaction. Admins see the member emails in `GET /access-groups`,
 which the dialog uses for the current address and the group preview.
 
+The change locks the user row. A login reads the stored email with a share lock while it checks it and syncs the
+groups, so a login running during a change waits for it and then checks the new address. After creating the session,
+the login reads the stored email again (`SessionService.confirmLoginEmail`) and ends the session if it changed.
+
 ### Restricting Sign-In to Internal Users
 
 By default anyone with a Google or GitHub account can sign in; users whose email matches no entry in `emails` get an

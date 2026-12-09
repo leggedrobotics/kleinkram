@@ -1,9 +1,10 @@
 import { SessionService } from '@/services/session.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
 import {
+    AccountEntity,
     AffiliationGroupService,
     externalUsersAllowed,
-    isInternalEmail,
+    isInternalLogin,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { AccessGroupConfig } from '@kleinkram/shared';
@@ -58,11 +59,6 @@ export class UserEmailService {
             );
         }
         const config = this.accessConfig;
-        if (!externalUsersAllowed(config) && !isInternalEmail(config, email)) {
-            throw new BadRequestException(
-                'This instance only accepts users with an email address of an allowed domain.',
-            );
-        }
 
         try {
             await this.dataSource.transaction(async (manager) => {
@@ -73,6 +69,23 @@ export class UserEmailService {
                     lock: { mode: 'pessimistic_write' },
                 });
                 if (!user) throw new NotFoundException('User not found');
+                if (!externalUsersAllowed(config)) {
+                    // sessions check the email with the hosted domain of the
+                    // last Google login
+                    const account = await manager.findOne(AccountEntity, {
+                        where: { user: { uuid: userUuid } },
+                        select: { uuid: true, hostedDomain: true },
+                    });
+                    const login = {
+                        email,
+                        googleHostedDomain: account?.hostedDomain ?? null,
+                    };
+                    if (!isInternalLogin(config, login)) {
+                        throw new BadRequestException(
+                            'This instance only accepts users with an email address of an allowed domain.',
+                        );
+                    }
+                }
                 const previous = user.email ?? '';
                 if (previous.toLowerCase() === email.toLowerCase()) {
                     throw new BadRequestException(
