@@ -1,3 +1,4 @@
+import { OidcProfile } from '@/services/oidc';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import {
     AffiliationGroupService,
@@ -49,13 +50,13 @@ export const EXTERNAL_LOGIN_REFUSED_MESSAGE =
     'This Kleinkram instance only accepts accounts with a verified email address of an allowed domain. Contact your administrator if you think this is wrong.';
 
 export const UNVERIFIED_EMAIL_MESSAGE =
-    'Your login provider has not verified any email address of your account. Verify your email address with your provider (GitHub or Google) and try again.';
+    'Your login provider has not verified any email address of your account. Verify your email address with your provider and try again.';
 
 const isVerified = (email: ProviderEmail): boolean =>
     email.verified === true || email.verified === 'true';
 
 export const STORED_EMAIL_UNVERIFIED_MESSAGE =
-    'Your login provider has not verified the email address of your Kleinkram account. Verify it with your provider (GitHub or Google) and try again, or contact your administrator if you no longer use that address.';
+    'Your login provider has not verified the email address of your Kleinkram account. Verify it with your provider and try again, or contact your administrator if you no longer use that address.';
 
 const isVerifiedBy = (emails: ProviderEmail[], address: string): boolean =>
     emails.some(
@@ -174,6 +175,26 @@ export class AuthService implements OnModuleInit {
             picture: photos?.[0]?.value ?? '',
             // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
             hostedDomain: hostedDomainOf(profile?._json),
+        });
+    }
+
+    async validateAndCreateUserByOidc(
+        profile: OidcProfile,
+    ): Promise<UserEntity> {
+        return this.validateAndCreateUser(Providers.OIDC, {
+            oauthID: profile.oauthID,
+            emails:
+                profile.email === undefined
+                    ? []
+                    : [
+                          {
+                              value: profile.email,
+                              verified: profile.emailVerified,
+                          },
+                      ],
+            username: profile.name,
+            picture: profile.picture,
+            hostedDomain: null,
         });
     }
 
