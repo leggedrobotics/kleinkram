@@ -240,6 +240,47 @@ export default {
     },
 
     /**
+     * Issuer of the OpenID Connect provider, exactly as its discovery
+     * document states it. OIDC login is on when this, `OIDC_CLIENT_ID` and
+     * `OIDC_CLIENT_SECRET` are set.
+     */
+    get OIDC_ISSUER(): string | undefined {
+        return asOptionalString('OIDC_ISSUER');
+    },
+
+    get OIDC_CLIENT_ID(): string | undefined {
+        return asOptionalString('OIDC_CLIENT_ID');
+    },
+
+    get OIDC_CLIENT_SECRET(): string | undefined {
+        return asOptionalString('OIDC_CLIENT_SECRET');
+    },
+
+    /**
+     * How the API authenticates at the token endpoint of the OpenID Connect
+     * provider: `client_secret_basic` (default) or `client_secret_post`.
+     */
+    get OIDC_TOKEN_ENDPOINT_AUTH_METHOD(): string | undefined {
+        return asOptionalString('OIDC_TOKEN_ENDPOINT_AUTH_METHOD');
+    },
+
+    /** name of the provider on the login button */
+    get OIDC_DISPLAY_NAME(): string {
+        return asOptionalString('OIDC_DISPLAY_NAME') ?? 'SSO';
+    },
+
+    /**
+     * Whether an email without the `email_verified` claim counts as
+     * verified, for providers that only issue addresses they verified but
+     * do not send the claim. An `email_verified` of `false` never counts.
+     */
+    get OIDC_ASSUME_EMAIL_VERIFIED(): boolean {
+        return asOptionalString('OIDC_ASSUME_EMAIL_VERIFIED') === undefined
+            ? false
+            : asBoolean('OIDC_ASSUME_EMAIL_VERIFIED');
+    },
+
+    /**
      * Root secret from which the keys for access tokens, refresh tokens and
      * Foxglove links are derived. Changing it signs every user out.
      */

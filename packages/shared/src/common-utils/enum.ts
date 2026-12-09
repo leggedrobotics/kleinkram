@@ -209,6 +209,8 @@ export enum FileType {
 export enum Providers {
     GOOGLE = 'google',
     GITHUB = 'github',
+    /** the OpenID Connect provider configured with `OIDC_ISSUER` */
+    OIDC = 'oidc',
     FakeOAuth = 'fake-oauth', // for local dev only
 }
 

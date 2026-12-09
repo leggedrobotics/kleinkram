@@ -72,11 +72,11 @@ On top of that, affiliation groups can be used to
 
 ### Which Email Address Counts
 
-Kleinkram only uses an email address that your login provider (GitHub or Google) has verified. That address decides
+Kleinkram only uses an email address that your login provider (GitHub, Google or your organization's single sign-on) has verified. That address decides
 your affiliation groups and becomes the email of your Kleinkram account. If your GitHub account has several verified
 addresses, the primary one is used; if the primary address is unverified, the first verified one is used instead. If
 your provider reports no verified address at all, the sign-in is refused with the message _"Your login provider has not
-verified any email address of your account"_: verify your email address with GitHub or Google and sign in again.
+verified any email address of your account"_: verify your email address with your login provider and sign in again.
 
 The email of an existing account must stay verified with your provider as well, because it keeps deciding your
 affiliation groups. If your provider no longer reports it as verified, for example after you removed it from your
@@ -92,7 +92,8 @@ Admins change the email of another user in **Access control → Users**: open th
 - signs the user out of every browser and CLI login,
 - records the old and the new address in the audit log on the System page.
 
-The user signs in again with a GitHub or Google account where the new address is verified. On an instance restricted
+The user signs in again with an account at a login provider (GitHub, Google or single sign-on) where the new address is
+verified. On an instance restricted
 to internal users, the new address must be on one of the allowed domains.
 
 ### Organizations on Google Workspace

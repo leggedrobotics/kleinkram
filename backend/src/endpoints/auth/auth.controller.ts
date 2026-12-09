@@ -27,6 +27,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
+import { OidcAuthGuard, oidcSettingsFromEnvironment } from './oidc.strategy';
 import { UserOnly } from './roles.decorator';
 
 @Controller('auth')
@@ -42,6 +43,8 @@ export class AuthController {
         return {
             google: !!env.GOOGLE_CLIENT_ID && !!env.GOOGLE_CLIENT_SECRET,
             github: !!env.GITHUB_CLIENT_ID && !!env.GITHUB_CLIENT_SECRET,
+            oidc: oidcSettingsFromEnvironment() !== undefined,
+            oidcDisplayName: env.OIDC_DISPLAY_NAME,
             fakeOauth: env.VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT,
         };
     }
@@ -65,6 +68,23 @@ export class AuthController {
     async googleAuth(): Promise<void> {
         // Initiates the Google OAuth flow
         // OAuth is handled by the AuthGuard
+    }
+
+    @Get('oidc')
+    @UseGuards(OidcAuthGuard)
+    async oidcAuth(): Promise<void> {
+        // Initiates the OpenID Connect flow
+        // OAuth is handled by the OidcAuthGuard
+    }
+
+    @Get('oidc/callback')
+    @UseGuards(OidcAuthGuard)
+    @OutputDto(null)
+    async oidcAuthCallback(
+        @Req() request: Request,
+        @Res() response: Response,
+    ): Promise<void> {
+        await this.handleAuthRedirect(request, response);
     }
 
     @Get('github/callback')

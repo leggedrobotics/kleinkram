@@ -256,7 +256,7 @@ Users 1 and 2 carry `"hd": "leggedrobotics.com"` like Google accounts of a Works
 [Google Workspace accounts](./access-control/base-concepts.md#google-workspace-accounts) locally.
 
 ::: tip
-The `--user` parameter only works with the `fake-oauth` provider. Using it with other providers (Google, GitHub) will result in an error.
+The `--user` parameter only works with the `fake-oauth` provider. Using it with other providers (Google, GitHub, OIDC) will result in an error.
 :::
 
 ::: info

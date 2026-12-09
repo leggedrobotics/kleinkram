@@ -400,6 +400,18 @@ writes it when changing the email of a user from **Access control → Users**.
 - The old backend keeps working against the migrated schema; it never writes the new value.
 - `down` deletes the `USER_EMAIL_CHANGED` events before it recreates the enum without the value.
 
+### Account Provider OIDC (`1798200000000`)
+
+`1798200000000-account-provider-oidc.ts` adds the value `oidc` to `account_provider_enum`, for accounts of the
+OpenID Connect provider (see [Sign-In with OpenID Connect](../self-hosting.md#sign-in-with-openid-connect)).
+
+- `ALTER TYPE … ADD VALUE` only changes the catalog and does not rewrite or lock `account` for longer than
+  milliseconds, whatever the number of accounts.
+- The value is added with `IF NOT EXISTS`, so the migration also runs where it was added by hand.
+- The old backend keeps working against the migrated schema; it never reads accounts with the new value.
+- Reverting deletes the OIDC accounts (their users stay and can sign in with another provider using the same email)
+  and rebuilds the type, which rewrites `account` under an `ACCESS EXCLUSIVE` lock.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

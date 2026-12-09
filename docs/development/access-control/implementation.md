@@ -1,6 +1,7 @@
 # Implementation
 
-Users log in with Google or GitHub (OAuth); local development and the tests also have a fake OAuth provider
+Users log in with Google, GitHub (OAuth) or an OpenID Connect provider; local development and the tests also have a
+fake OAuth provider
 (`backend/src/endpoints/auth/*.strategy.ts`). Api keys are only used for actions.
 
 ## User Authentication
