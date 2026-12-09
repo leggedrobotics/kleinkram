@@ -118,7 +118,7 @@ def _render(width: int) -> tuple[str, list[str]]:
     return console.export_text(), hidden
 
 
-@pytest.mark.parametrize("width", [200, 120, 80, 60, 50])
+@pytest.mark.parametrize("width", [200, 120, 80, 60, 50, 45, 40])
 def test_fit_table_prints_every_file_id_whole(width):
     text, _ = _render(width)
     for file_id in FILE_IDS:
@@ -142,3 +142,9 @@ def test_fit_table_prints_records_if_no_column_is_left_to_hide():
     assert hidden == []
     assert "files 1/2" in text
     assert "categories" in text
+
+
+def test_fit_table_puts_record_values_below_their_headers_if_they_do_not_fit_beside_them():
+    text, _ = _render(45)
+    lines = [line.rstrip() for line in text.splitlines()]
+    assert lines[lines.index("id") + 1] == str(FILE_IDS[0])

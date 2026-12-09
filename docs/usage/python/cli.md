@@ -134,7 +134,7 @@ number of entries, `-n 0` lists all of them. With `--no-verbose` a `list` comman
 
 A table always prints IDs in full. When the terminal is too narrow for the whole table, it hides the less important
 columns (for files: `categories`, `size`, `project`, `recorded`, `mission`, in this order) and names them in a line
-on stderr. When even the name and the ID do not fit, the entries are printed one below the other, one line per field.
+on stderr. When even the name and the ID do not fit, the entries are printed one below the other, field by field.
 
 ```bash
 # List the projects your user has access to

@@ -144,23 +144,38 @@ def _pin_widths(columns: Sequence[Column], sizes: Mapping[int, Tuple[int, int]],
         column.width = widths[id(column)]
 
 
-def _table_as_records(table: Table) -> Group:
+def _table_as_records(table: Table, width: int) -> Group:
     """\
     one block of `header  value` lines per row, for terminals too narrow for
-    even the columns a listing never hides
+    even the columns a listing never hides; each value goes below its header
+    when a header and an identifier do not fit on one line
     """
+    header_width = max(_cell_width(column.header) for column in table.columns)
+    identifier_width = max(
+        (_column_widths(column)[0] for column in table.columns if column.no_wrap),
+        default=0,
+    )
+    stacked = header_width + 2 + identifier_width > width
+
     parts: List[RenderableType] = []
     for index in range(table.row_count):
         record = Table.grid(padding=(0, 2))
-        record.add_column(style="bold", no_wrap=True)
         record.add_column(overflow="fold")
+        if not stacked:
+            record.columns[0].style = "bold"
+            record.columns[0].no_wrap = True
+            record.add_column(overflow="fold")
         for column in table.columns:
             cell = column._cells[index]
             if _cell_width(cell) == 0:
                 continue
             if not isinstance(cell, Text):
                 cell = Text(str(cell), style=column.style or "")
-            record.add_row(column.header, cell)
+            if stacked:
+                record.add_row(Text(str(column.header), style="bold"))
+                record.add_row(cell)
+            else:
+                record.add_row(column.header, cell)
         parts.append(Rule(f"{table.title} {index + 1}/{table.row_count}", align="left", style="dim"))
         parts.append(record)
     return Group(*parts)
@@ -196,7 +211,7 @@ def fit_table(table: Table, width: int, *, hide_order: Sequence[str]) -> Tuple[R
             _pin_widths(columns, sizes, width)
             return table, hidden
 
-    return _table_as_records(table), []
+    return _table_as_records(table, width), []
 
 
 def print_listing_table(table: Table, *, hide_order: Sequence[str]) -> None:
