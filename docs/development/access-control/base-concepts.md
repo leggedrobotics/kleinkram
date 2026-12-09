@@ -100,6 +100,21 @@ login) with `?state=cli-port-<port>`, `cli-no-redirect` or `cli-direct` when it 
 with the login and does not take it from the callback. Logins started in two tabs at the same time share the cookie and
 each keep their own `state`.
 
+### Login Email
+
+`selectLoginEmail` in `backend/src/services/auth.service.ts` picks the email of a login from the addresses the provider
+reports. Only addresses the provider marks as verified are considered: GitHub reports all addresses of the account with
+their `primary` and `verified` flags (`GET /user/emails`), Google reports one address with `email_verified`. The primary
+verified address wins, otherwise the first verified one. Without a verified address the login is refused.
+
+On a first login, the selected email links the login to an existing user with that email and no linked account, or
+becomes the email of a new user, and is matched against `emails` for the affiliation groups. On every later login the
+affiliation groups follow the stored email of the user, as they do on every start.
+
+The email stored for a user cannot change, and the affiliation sync on every start reads it. A login of an existing
+user is therefore refused unless the provider still reports the stored email (case-insensitive) as verified, even if
+another verified address of the account would be selected.
+
 ### Restricting Sign-In to Internal Users
 
 By default anyone with a Google or GitHub account can sign in; users whose email matches no entry in `emails` get an
@@ -133,7 +148,7 @@ The option is optional and defaults to `true` (no restriction). With `false`, `e
   email. Google accounts are checked against their email address, which must be verified
   (`email_verified`).
 - **Login of an existing user:** the email stored for the user must be on an allowed domain, and the provider must still
-  report a verified address on an allowed domain. A user who removed the work address from their GitHub account can no
+  report it as verified. A user who removed the work address from their GitHub account can no
   longer sign in.
 - **Running sessions:** refreshing a session and every request with an access token check the stored email again, so
   after the backend restarts with the restriction, sessions of external users end at once (the API answers `401`).

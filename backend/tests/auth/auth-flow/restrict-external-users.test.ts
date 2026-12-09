@@ -3,6 +3,8 @@ import {
     AuthService,
     createNewUser,
     EXTERNAL_LOGIN_REFUSED_MESSAGE,
+    STORED_EMAIL_UNVERIFIED_MESSAGE,
+    UNVERIFIED_EMAIL_MESSAGE,
 } from '@/services/auth.service';
 import {
     InvalidSessionError,
@@ -85,6 +87,14 @@ const googleProfile = (
     photos: [{ value: '' }],
 });
 
+const storedEmail = async (user: UserEntity): Promise<string | undefined> => {
+    const stored = await database.getRepository(UserEntity).findOneOrFail({
+        where: { uuid: user.uuid },
+        select: { uuid: true, email: true },
+    });
+    return stored.email;
+};
+
 const userCount = (email: string) =>
     database.getRepository(UserEntity).count({ where: { email } });
 
@@ -160,6 +170,25 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
             ).rejects.toThrow(EXTERNAL_LOGIN_REFUSED_MESSAGE);
 
             expect(await userCount('mallory@leggedrobotics.com')).toBe(0);
+        });
+
+        test('should refuse a GitHub user without any verified email', async () => {
+            await expect(
+                authServiceFor(restrictedConfig).validateAndCreateUserByGitHub({
+                    id: 'github-restricted-unverified',
+                    displayName: 'Zed',
+                    photos: [{ value: '' }],
+                    emails: [
+                        {
+                            value: 'zed@leggedrobotics.com',
+                            primary: true,
+                            verified: false,
+                        },
+                    ],
+                }),
+            ).rejects.toThrow(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+
+            expect(await userCount('zed@leggedrobotics.com')).toBe(0);
         });
 
         test('should not match a domain that only ends with an allowed domain', async () => {
@@ -416,14 +445,14 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
             const user = await authServiceFor(
                 baseConfig,
             ).validateAndCreateUserByGoogle(
-                googleProfile('google-unrestricted', 'oscar@gmail.com', false),
+                googleProfile('google-unrestricted', 'oscar@gmail.com'),
             );
 
             expect(user.uuid).toBeDefined();
             expect(await userCount('oscar@gmail.com')).toBe(1);
         });
 
-        test('should use the primary GitHub email as before', async () => {
+        test('should use the primary GitHub email if it is verified', async () => {
             const user = await authServiceFor(
                 baseConfig,
             ).validateAndCreateUserByGitHub({
@@ -439,18 +468,268 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
                     {
                         value: 'peggy@gmail.com',
                         primary: true,
-                        verified: false,
+                        verified: true,
                     },
                 ],
             });
 
-            const stored = await database
-                .getRepository(UserEntity)
-                .findOneOrFail({
-                    where: { uuid: user.uuid },
-                    select: { uuid: true, email: true },
+            expect(await storedEmail(user)).toBe('peggy@gmail.com');
+        });
+
+        test('should use a verified GitHub email if the primary one is not verified', async () => {
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGitHub({
+                id: 'github-unverified-primary',
+                displayName: 'Rupert',
+                photos: [{ value: '' }],
+                emails: [
+                    {
+                        value: 'rupert@leggedrobotics.com',
+                        primary: true,
+                        verified: false,
+                    },
+                    {
+                        value: 'rupert@gmail.com',
+                        primary: false,
+                        verified: true,
+                    },
+                ],
+            });
+
+            expect(await storedEmail(user)).toBe('rupert@gmail.com');
+        });
+
+        test('should accept a verified flag sent as the string "true"', async () => {
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGoogle(
+                googleProfile(
+                    'google-string-verified',
+                    'sybil@gmail.com',
+                    'true',
+                ),
+            );
+
+            expect(await storedEmail(user)).toBe('sybil@gmail.com');
+        });
+
+        test('should refuse a user without a verified email', async () => {
+            await expect(
+                authServiceFor(baseConfig).validateAndCreateUserByGoogle(
+                    googleProfile(
+                        'google-no-verified',
+                        'victor@gmail.com',
+                        false,
+                    ),
+                ),
+            ).rejects.toThrow(UNVERIFIED_EMAIL_MESSAGE);
+
+            expect(await userCount('victor@gmail.com')).toBe(0);
+        });
+
+        test('should not add a user to the affiliation groups of an unverified email', async () => {
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGitHub({
+                id: 'github-unverified-affiliation',
+                displayName: 'Walter',
+                photos: [{ value: '' }],
+                emails: [
+                    {
+                        value: 'walter@leggedrobotics.com',
+                        primary: true,
+                        verified: false,
+                    },
+                    {
+                        value: 'walter@gmail.com',
+                        primary: false,
+                        verified: true,
+                    },
+                ],
+            });
+
+            const memberships = await database
+                .getRepository(GroupMembershipEntity)
+                .count({
+                    where: {
+                        user: { uuid: user.uuid },
+                        accessGroup: { uuid: GROUP_UUID },
+                    },
                 });
-            expect(stored.email).toBe('peggy@gmail.com');
+            expect(memberships).toBe(0);
+        });
+
+        test('should not link an unverified email to an existing user without an account', async () => {
+            const userRepository = database.getRepository(UserEntity);
+            const existing = await userRepository.save(
+                userRepository.create({
+                    email: 'xena@leggedrobotics.com',
+                    name: 'Xena',
+                }),
+            );
+
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGitHub({
+                id: 'github-unverified-link',
+                displayName: 'Mallory',
+                photos: [{ value: '' }],
+                emails: [
+                    {
+                        value: 'xena@leggedrobotics.com',
+                        primary: true,
+                        verified: false,
+                    },
+                    {
+                        value: 'mallory@gmail.com',
+                        primary: false,
+                        verified: true,
+                    },
+                ],
+            });
+
+            expect(user.uuid).not.toBe(existing.uuid);
+            expect(
+                await database
+                    .getRepository(AccountEntity)
+                    .count({ where: { user: { uuid: existing.uuid } } }),
+            ).toBe(0);
+        });
+
+        test('should refuse an existing user whose provider no longer reports a verified email', async () => {
+            await createExistingUser(
+                'github-unverified-returning',
+                'yara@gmail.com',
+                Providers.GITHUB,
+            );
+
+            await expect(
+                authServiceFor(baseConfig).validateAndCreateUserByGitHub({
+                    id: 'github-unverified-returning',
+                    displayName: 'Yara',
+                    photos: [{ value: '' }],
+                    emails: [
+                        {
+                            value: 'yara@leggedrobotics.com',
+                            primary: true,
+                            verified: false,
+                        },
+                    ],
+                }),
+            ).rejects.toThrow(UNVERIFIED_EMAIL_MESSAGE);
+        });
+
+        test('should refuse an existing user whose stored email the provider does not verify', async () => {
+            await createExistingUser(
+                'github-stored-unverified',
+                'olga@leggedrobotics.com',
+                Providers.GITHUB,
+            );
+
+            await expect(
+                authServiceFor(baseConfig).validateAndCreateUserByGitHub({
+                    id: 'github-stored-unverified',
+                    displayName: 'Olga',
+                    photos: [{ value: '' }],
+                    emails: [
+                        {
+                            value: 'olga@leggedrobotics.com',
+                            primary: true,
+                            verified: false,
+                        },
+                        {
+                            value: 'olga@gmail.com',
+                            primary: false,
+                            verified: true,
+                        },
+                    ],
+                }),
+            ).rejects.toThrow(STORED_EMAIL_UNVERIFIED_MESSAGE);
+        });
+
+        test('should let an existing user log in whose stored email is a verified secondary address', async () => {
+            const existing = await createExistingUser(
+                'github-stored-secondary',
+                'pablo@leggedrobotics.com',
+                Providers.GITHUB,
+            );
+
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGitHub({
+                id: 'github-stored-secondary',
+                displayName: 'Pablo',
+                photos: [{ value: '' }],
+                emails: [
+                    { value: 'pablo@gmail.com', primary: true, verified: true },
+                    {
+                        value: 'pablo@leggedrobotics.com',
+                        primary: false,
+                        verified: true,
+                    },
+                ],
+            });
+
+            expect(user.uuid).toBe(existing.uuid);
+        });
+
+        test('should match the stored email of an existing user regardless of case', async () => {
+            const existing = await createExistingUser(
+                'google-stored-case',
+                'quinn@leggedrobotics.com',
+            );
+
+            const user = await authServiceFor(
+                baseConfig,
+            ).validateAndCreateUserByGoogle(
+                googleProfile('google-stored-case', 'Quinn@LeggedRobotics.com'),
+            );
+
+            expect(user.uuid).toBe(existing.uuid);
+        });
+
+        test('should not add an existing user to the affiliation groups of another verified address', async () => {
+            const existing = await createExistingUser(
+                'github-other-verified',
+                'uma@gmail.com',
+                Providers.GITHUB,
+            );
+
+            await authServiceFor(baseConfig).validateAndCreateUserByGitHub({
+                id: 'github-other-verified',
+                displayName: 'Uma',
+                photos: [{ value: '' }],
+                emails: [
+                    {
+                        value: 'uma@leggedrobotics.com',
+                        primary: true,
+                        verified: true,
+                    },
+                    { value: 'uma@gmail.com', primary: false, verified: true },
+                ],
+            });
+
+            const memberships = await database
+                .getRepository(GroupMembershipEntity)
+                .count({
+                    where: {
+                        user: { uuid: existing.uuid },
+                        accessGroup: { uuid: GROUP_UUID },
+                    },
+                });
+            expect(memberships).toBe(0);
+        });
+
+        test('should refuse an address without a verified flag', async () => {
+            await expect(
+                authServiceFor(baseConfig).validateAndCreateUserByGitHub({
+                    id: 'github-no-flag',
+                    displayName: 'Vera',
+                    photos: [{ value: '' }],
+                    emails: [{ value: 'vera@gmail.com', primary: true }],
+                }),
+            ).rejects.toThrow(UNVERIFIED_EMAIL_MESSAGE);
         });
 
         test('should let an existing user with an email on another domain log in', async () => {
