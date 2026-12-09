@@ -10,7 +10,11 @@ and issues a JWT access token as a cookie. The CLI gets its session through a de
 
 Within the JWT is the user UUID and the session id. Upon each request, the backend checks the JWT, checks that the
 session is still active (so a logout or a revoked session takes effect at once) and retrieves the user from the
-database.
+database. A JWT without a session id is rejected, and only HS256 is accepted.
+
+The backend derives one key per purpose from `JWT_SECRET` with HKDF-SHA256 (`backend/src/services/signing-keys.ts`):
+`kleinkram:access-token` signs the JWT, `kleinkram:refresh-token` authenticates refresh tokens and
+`kleinkram:foxglove-link` signs Foxglove links. A value signed for one purpose is never accepted for another.
 Using this User, using guards, each endpoint validates whether the user has the required rights to access the endpoint.
 
 Common guards are:
