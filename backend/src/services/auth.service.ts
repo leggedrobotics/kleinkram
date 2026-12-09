@@ -55,6 +55,9 @@ export const UNVERIFIED_EMAIL_MESSAGE =
 const isVerified = (email: ProviderEmail): boolean =>
     email.verified === true || email.verified === 'true';
 
+export const EMAIL_CHANGED_DURING_LOGIN_MESSAGE =
+    'The email address of your Kleinkram account changed while you were signing in. Sign in again.';
+
 export const STORED_EMAIL_UNVERIFIED_MESSAGE =
     'Your login provider has not verified the email address of your Kleinkram account. Verify it with your provider and try again, or contact your administrator if you no longer use that address.';
 
@@ -265,51 +268,13 @@ export class AuthService implements OnModuleInit {
         }
 
         if (account?.user !== undefined) {
-            const stored = await this.userRepository.findOne({
-                where: { uuid: account.user.uuid },
-                select: { uuid: true, email: true },
-            });
-            // the email stored for the user must be allowed as well: it is
-            // the one checked when the session is refreshed
-            if (
-                !externalUsersAllowed(this.config) &&
-                !isInternalLogin(this.config, {
-                    email: stored?.email,
-                    googleHostedDomain: profile.hostedDomain,
-                })
-            ) {
-                logger.info(
-                    `Refused ${provider} login of user ${account.user.uuid}: email not on an allowed domain`,
-                );
-                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
-            }
-            // the stored email keeps deciding the affiliation groups (also
-            // on every start), so the provider must still vouch for it
-            if (
-                stored?.email !== undefined &&
-                !isVerifiedBy(profile.emails, stored.email)
-            ) {
-                logger.info(
-                    `Refused ${provider} login of user ${account.user.uuid}: stored email not verified by the provider`,
-                );
-                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
-            }
-            if (hostedDomainChanged && profile.hostedDomain !== null) {
-                await this.accountRepository.update(
-                    { uuid: account.uuid },
-                    { hostedDomain: profile.hostedDomain },
-                );
-            }
-            // the stored email decides the groups, as on every start; another
-            // verified address of the account must not add its domain's groups
-            return syncAffiliationAndReturn(
-                this.affiliationGroupService,
-                this.config,
+            return this.signInExistingUser(
+                provider,
+                account,
                 account.user,
-                {
-                    email: stored?.email ?? email,
-                    googleHostedDomain: profile.hostedDomain,
-                },
+                profile,
+                hostedDomainChanged,
+                email,
             );
         }
 
@@ -321,6 +286,70 @@ export class AuthService implements OnModuleInit {
             profile.picture,
             profile.hostedDomain,
         );
+    }
+
+    /**
+     * The stored email of an existing user decides the login, not the
+     * address selected from the provider. The share lock keeps an admin's
+     * email change from committing between the checks and the group sync.
+     */
+    private async signInExistingUser(
+        provider: Providers,
+        account: AccountEntity,
+        user: UserEntity,
+        profile: { emails: ProviderEmail[]; hostedDomain: string | null },
+        hostedDomainChanged: boolean,
+        selectedEmail: string,
+    ): Promise<UserEntity> {
+        return this.userRepository.manager.transaction(async (manager) => {
+            const stored = await manager.findOne(UserEntity, {
+                where: { uuid: user.uuid },
+                select: { uuid: true, email: true },
+                lock: { mode: 'pessimistic_read' },
+            });
+            // the email stored for the user must be allowed as well: it is
+            // the one checked when the session is refreshed
+            if (
+                !externalUsersAllowed(this.config) &&
+                !isInternalLogin(this.config, {
+                    email: stored?.email,
+                    googleHostedDomain: profile.hostedDomain,
+                })
+            ) {
+                logger.info(
+                    `Refused ${provider} login of user ${user.uuid}: email not on an allowed domain`,
+                );
+                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+            }
+            // the stored email keeps deciding the affiliation groups (also
+            // on every start), so the provider must still vouch for it
+            if (
+                stored?.email !== undefined &&
+                !isVerifiedBy(profile.emails, stored.email)
+            ) {
+                logger.info(
+                    `Refused ${provider} login of user ${user.uuid}: stored email not verified by the provider`,
+                );
+                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
+            }
+            if (hostedDomainChanged && profile.hostedDomain !== null) {
+                await manager.update(
+                    AccountEntity,
+                    { uuid: account.uuid },
+                    { hostedDomain: profile.hostedDomain },
+                );
+            }
+            const groupEmail = stored?.email ?? selectedEmail;
+            await this.affiliationGroupService.addToAffiliationGroups(
+                this.config,
+                user,
+                { email: groupEmail, googleHostedDomain: profile.hostedDomain },
+                manager,
+            );
+            // the session created next checks that this is still the email
+            user.email = groupEmail;
+            return user;
+        });
     }
 
     /**
@@ -419,6 +448,7 @@ export const createNewUser = async (
             `Linking account ${account.uuid} to existing user ${existingUser.uuid}`,
         );
         account.user = existingUser;
+        existingUser.email = options.email;
         await accountRepository.save(account);
         await syncAffiliationAndReturn(
             affiliationGroupService,

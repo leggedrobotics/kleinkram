@@ -761,7 +761,7 @@ effect on the next request.
 
 Defined in: `system/system-event.entity.ts`
 
-Instance-wide changes by admins: settings and maintenance jobs.
+Instance-wide changes by admins: settings, maintenance jobs and user email changes.
 
 ### Indices
 
@@ -771,13 +771,13 @@ Instance-wide changes by admins: settings and maintenance jobs.
 
 ### Columns
 
-| Column      | Type                                   | Constraints                      | Description                                                                                        |
-| :---------- | :------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------- |
-| `uuid`      | `uuid`                                 | PK, Not Null                     |                                                                                                    |
-| `createdAt` | `timestamptz`                          | Not Null                         |                                                                                                    |
-| `type`      | `enum`                                 | Not Null                         |                                                                                                    |
-| `details`   | `jsonb`                                | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }` or `{ job: 'RECALCULATE_HASHES' }` |
-| `actor`     | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable |                                                                                                    |
+| Column      | Type                                   | Constraints                      | Description                                                                                                                            |
+| :---------- | :------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`      | `uuid`                                 | PK, Not Null                     |                                                                                                                                        |
+| `createdAt` | `timestamptz`                          | Not Null                         |                                                                                                                                        |
+| `type`      | `enum`                                 | Not Null                         |                                                                                                                                        |
+| `details`   | `jsonb`                                | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }` |
+| `actor`     | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable |                                                                                                                                        |
 
 ---
 

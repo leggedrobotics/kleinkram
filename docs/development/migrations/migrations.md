@@ -390,9 +390,19 @@ Google login, which entries with `google_hosted_domain` in the access config mat
 - The column is added with `IF NOT EXISTS`, so the migration also runs where it was added by hand.
 - The old backend keeps working against the migrated schema; it does not read or write the column.
 
-### Account Provider OIDC (`1798100000000`)
+### User Email Changed Event (`1798100000000`)
 
-`1798100000000-account-provider-oidc.ts` adds the value `oidc` to `account_provider_enum`, for accounts of the
+`1798100000000-user-email-changed-event.ts` adds the value `USER_EMAIL_CHANGED` to `system_event_type_enum`. An admin
+writes it when changing the email of a user from **Access control → Users**.
+
+- Adding an enum value only changes the catalog. It takes no table lock and runs instantly on any instance.
+- `ADD VALUE IF NOT EXISTS` lets the migration run where the value was added by hand.
+- The old backend keeps working against the migrated schema; it never writes the new value.
+- `down` deletes the `USER_EMAIL_CHANGED` events before it recreates the enum without the value.
+
+### Account Provider OIDC (`1798200000000`)
+
+`1798200000000-account-provider-oidc.ts` adds the value `oidc` to `account_provider_enum`, for accounts of the
 OpenID Connect provider (see [Sign-In with OpenID Connect](../self-hosting.md#sign-in-with-openid-connect)).
 
 - `ALTER TYPE … ADD VALUE` only changes the catalog and does not rewrite or lock `account` for longer than

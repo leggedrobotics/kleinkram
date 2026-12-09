@@ -1,4 +1,6 @@
 import { OutputDto } from '@/decorators';
+import logger from '@/logger';
+import { EMAIL_CHANGED_DURING_LOGIN_MESSAGE } from '@/services/auth.service';
 import { loginRouteOf } from '@/services/oauth-login-state.service';
 import {
     AccessTokenPayload,
@@ -7,6 +9,7 @@ import {
     isSessionRefreshToken,
     SessionService,
 } from '@/services/session.service';
+import { AuthFlowException } from '@/types/auth-flow-exception';
 import { AvailableProvidersDto } from '@kleinkram/api-dto';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -137,6 +140,14 @@ export class AuthController {
                       ...describeBrowser(request.headers['user-agent']),
                   },
         );
+        if (
+            !(await this.sessionService.confirmLoginEmail(session, user.email))
+        ) {
+            logger.info(
+                `Refused login of user ${user.uuid}: email changed during the login`,
+            );
+            throw new AuthFlowException(EMAIL_CHANGED_DURING_LOGIN_MESSAGE);
+        }
 
         if (route.kind === 'cli-legacy-port') {
             response.redirect(

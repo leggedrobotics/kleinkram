@@ -4,8 +4,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * Adds the provider `oidc`, the OpenID Connect provider configured with
  * `OIDC_ISSUER`.
  */
-export class AccountProviderOidc1798100000000 implements MigrationInterface {
-    name = 'AccountProviderOidc1798100000000';
+export class AccountProviderOidc1798200000000 implements MigrationInterface {
+    name = 'AccountProviderOidc1798200000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(

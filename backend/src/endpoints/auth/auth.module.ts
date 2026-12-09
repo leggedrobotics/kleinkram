@@ -83,6 +83,8 @@ import { OidcAuthGuard, OidcLoginService } from './oidc.strategy';
         // used by the CLI device login and the user endpoints
         AuthService,
         SessionService,
+        // used to re-sync a user's groups after an admin changed the email
+        AffiliationGroupService,
         // Re-exported (this module is @Global) so that `AuthModuleOptions` can be
         // resolved wherever a guard derived from passport's `AuthGuard()` mixin is
         // used. @nestjs/core v12 reads the mixin's `@Optional()` constructor marker
