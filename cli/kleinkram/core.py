@@ -110,6 +110,10 @@ COPY_POLL_BATCH_SIZE = 100
 COPY_POLL_MAX_ERRORS = 5
 
 
+def _extraction_folder_name(archive_path: str) -> str:
+    return os.path.basename(archive_path).removesuffix(".tar.gz")
+
+
 def download_artifact(
     *,
     client: AuthenticatedClient,
@@ -153,6 +157,8 @@ def download_artifact(
     if filename:
         if not filename.endswith(".tar.gz"):
             raise ValueError(f"Filename must end with .tar.gz, got: {filename}")
+        if extract and _extraction_folder_name(filename) in ("", ".", ".."):
+            raise ValueError(f"Filename must have a name before .tar.gz to extract into, got: {filename}")
 
     if not filename:
         filename = f"{execution.template_name}-{execution_id}.tar.gz"
@@ -180,10 +186,8 @@ def download_artifact(
     # Extraction Logic
     if extract:
         try:
-            base_name = os.path.basename(str(filepath))
-            folder_name = base_name.removesuffix(".tar.gz")
             parent_dir = os.path.dirname(os.path.abspath(str(filepath)))
-            extract_path = os.path.join(parent_dir, folder_name)
+            extract_path = os.path.join(parent_dir, _extraction_folder_name(str(filepath)))
 
             if verbose:
                 print(f"Extracting to: {extract_path}...")

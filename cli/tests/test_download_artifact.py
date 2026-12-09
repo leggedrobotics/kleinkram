@@ -66,3 +66,16 @@ def test_extract_keeps_artifacts_with_a_shared_prefix_apart(fake_execution, tmp_
 
     assert (tmp_path / "eval.v1" / "result.txt").read_bytes() == b"eval.v1.tar.gz"
     assert (tmp_path / "eval.v2" / "result.txt").read_bytes() == b"eval.v2.tar.gz"
+
+
+@pytest.mark.parametrize("filename", [".tar.gz", "..tar.gz", "...tar.gz"])
+def test_extract_rejects_a_filename_without_a_folder_name(fake_execution, tmp_path, monkeypatch, filename):
+    downloads = []
+    monkeypatch.setattr(kleinkram.api.file_transfer, "_url_download", lambda **kwargs: downloads.append(kwargs))
+
+    with pytest.raises(ValueError, match="name before .tar.gz"):
+        kleinkram.core.download_artifact(
+            client=None, execution_id=uuid4(), output_dir=str(tmp_path), filename=filename, extract=True
+        )
+
+    assert downloads == []
