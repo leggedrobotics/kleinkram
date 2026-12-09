@@ -166,7 +166,6 @@ export const addAccessConstraintsToTriggerQuery = (
     query: SelectQueryBuilder<ActionTriggerEntity>,
     userUUID: string,
 ): SelectQueryBuilder<ActionTriggerEntity> => {
-    const tok = uuidv4().replaceAll('-', '');
     const missionUUIDQuery = missionAccessUUIDQuery(query, userUUID);
     const projectUUIDQuery = projectAccessUUIDQuery(query, userUUID);
     const userIsAdminSubQuery = getUserIsAdminSubQuery(query, userUUID);
@@ -174,7 +173,6 @@ export const addAccessConstraintsToTriggerQuery = (
     const accessBracket = new Brackets((qb) => {
         qb.where(`mission.uuid IN (${missionUUIDQuery.getQuery()})`);
         qb.orWhere(`project.uuid IN (${projectUUIDQuery.getQuery()})`);
-        qb.orWhere(`trigger.creatorUuid = :creatorUserUUID_${tok}`);
     });
 
     query.andWhere(
@@ -188,7 +186,6 @@ export const addAccessConstraintsToTriggerQuery = (
         ...userIsAdminSubQuery.getParameters(),
         ...missionUUIDQuery.getParameters(),
         ...projectUUIDQuery.getParameters(),
-        [`creatorUserUUID_${tok}`]: userUUID,
     });
 
     return query;

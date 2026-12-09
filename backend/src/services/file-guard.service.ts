@@ -12,6 +12,36 @@ import { FindOptionsRelations, In, Repository } from 'typeorm';
 import logger from '../logger';
 import { ProjectGuardService } from './project-guard.service';
 
+/**
+ * The rights the creator of a file needs for an operation that requires
+ * `rights`: the Create it took to upload the file, held on its mission now.
+ */
+export function creatorRights(rights: AccessGroupRights): AccessGroupRights {
+    return Math.min(rights, AccessGroupRights.CREATE);
+}
+
+/** The highest right any of its files needs, per mission. */
+function rightsPerMission(
+    files: FileEntity[],
+    requiredFor: (file: FileEntity) => AccessGroupRights,
+): Map<string, { projectUuid: string; rights: AccessGroupRights }> {
+    const missions = new Map<
+        string,
+        { projectUuid: string; rights: AccessGroupRights }
+    >();
+    for (const file of files) {
+        if (file.mission?.project === undefined)
+            throw new Error('File has no mission or project');
+        const required = requiredFor(file);
+        const mission = missions.get(file.mission.uuid);
+        missions.set(file.mission.uuid, {
+            projectUuid: file.mission.project.uuid,
+            rights: Math.max(mission?.rights ?? required, required),
+        });
+    }
+    return missions;
+}
+
 @Injectable()
 export class FileGuardService {
     constructor(
@@ -59,14 +89,13 @@ export class FileGuardService {
         if (file.mission.project === undefined)
             throw new Error('File has no project');
 
-        if (file.creator?.uuid === user.uuid) {
-            return true;
-        }
+        const required =
+            file.creator?.uuid === user.uuid ? creatorRights(rights) : rights;
         const canAccessProject =
             await this.projectGuardService.canAccessProject(
                 user,
                 file.mission.project.uuid,
-                rights,
+                required,
             );
         if (canAccessProject) {
             return true;
@@ -74,7 +103,7 @@ export class FileGuardService {
         return this.missionGuardService.canAccessMission(
             user,
             file.mission.uuid,
-            rights,
+            required,
         );
     }
 
@@ -148,6 +177,7 @@ export class FileGuardService {
         user: UserEntity,
         fileUUIDs: string[],
         rights: AccessGroupRights = AccessGroupRights.READ,
+        { creatorRightsApply = true }: { creatorRightsApply?: boolean } = {},
     ): Promise<boolean> {
         if (fileUUIDs.length === 0) return false;
         if (user.role === UserRole.ADMIN) return true;
@@ -158,41 +188,71 @@ export class FileGuardService {
         });
         if (!files) return false;
 
-        // project uuid of every mission that holds a file the user did not create
-        const missions = new Map<string, string>();
-        for (const file of files) {
-            if (file.creator?.uuid === user.uuid) continue;
-            if (file.mission?.project === undefined)
-                throw new Error('File has no mission or project');
-            missions.set(file.mission.uuid, file.mission.project.uuid);
+        const missions = rightsPerMission(files, (file) =>
+            creatorRightsApply && file.creator?.uuid === user.uuid
+                ? creatorRights(rights)
+                : rights,
+        );
+
+        // the highest right any of its missions needs, per project
+        const projects = new Map<string, AccessGroupRights>();
+        for (const { projectUuid, rights: required } of missions.values()) {
+            projects.set(
+                projectUuid,
+                Math.max(projects.get(projectUuid) ?? required, required),
+            );
         }
 
-        for (const projectUuid of new Set(missions.values())) {
+        for (const [projectUuid, required] of projects) {
             if (
                 await this.projectGuardService.canAccessProject(
                     user,
                     projectUuid,
-                    rights,
+                    required,
                 )
             ) {
-                for (const [missionUuid, project] of missions) {
-                    if (project === projectUuid) missions.delete(missionUuid);
+                for (const [missionUuid, mission] of missions) {
+                    if (mission.projectUuid === projectUuid)
+                        missions.delete(missionUuid);
                 }
             }
         }
 
-        for (const missionUuid of missions.keys()) {
+        for (const [missionUuid, mission] of missions) {
             if (
                 !(await this.missionGuardService.canAccessMission(
                     user,
                     missionUuid,
-                    rights,
+                    mission.rights,
                 ))
             ) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Moving files takes them out of their missions, so it needs Delete there
+     * whoever created them, and Create on the target mission.
+     */
+    async canMoveFiles(
+        user: UserEntity,
+        fileUUIDs: string[],
+        targetMissionUuid: string,
+    ): Promise<boolean> {
+        const canDeleteFiles = await this.canAccessFiles(
+            user,
+            fileUUIDs,
+            AccessGroupRights.DELETE,
+            { creatorRightsApply: false },
+        );
+        if (!canDeleteFiles) return false;
+        return this.missionGuardService.canAccessMission(
+            user,
+            targetMissionUuid,
+            AccessGroupRights.CREATE,
+        );
     }
 
     /** Like {@link canKeyAccessFile} for many files at once. */

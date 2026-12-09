@@ -23,7 +23,11 @@ import type { StorageUploadersDto } from '@kleinkram/api-dto/types/storage-uploa
 import type { ApiKeysDto } from '@kleinkram/api-dto/types/user/api-keys.dto';
 import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-api-user.dto';
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
-import { AccessGroupRights, UserRole } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    rightsRequiredToRunAction,
+    UserRole,
+} from '@kleinkram/shared';
 import {
     ThrowOnError,
     useQuery,
@@ -268,8 +272,8 @@ export const resolveLaunchTargets = (
 };
 
 /**
- * Canceling an action: admins, its creator, or anyone with the template's
- * access rights on the mission (CancelActionGuard in the backend).
+ * Canceling an action: admins, or anyone with the rights to launch it on the
+ * mission, its creator included (CancelActionGuard in the backend).
  */
 export const canCancelAction = (
     action: {
@@ -282,13 +286,12 @@ export const canCancelAction = (
 ): boolean => {
     if (!permissions) return false;
     if (permissions.role === UserRole.ADMIN) return true;
-    if (userUuid !== undefined && action.creator.uuid === userUuid) return true;
     return (
         getEffectiveMissionRights(
             action.mission.uuid,
             action.mission.project.uuid,
             permissions,
-        ) >= action.template.accessRights
+        ) >= rightsRequiredToRunAction(action.template.accessRights)
     );
 };
 
@@ -305,8 +308,8 @@ export const canModifyProject = (
 
 /**
  * Rights on a set of files, as the backend's FileGuardService checks them:
- * admins and each file's creator always pass, everyone else needs `rights`
- * on the files' mission or project.
+ * admins pass, everyone needs `rights` on the files' mission or project, and
+ * for files they created only the Create it took to upload them.
  */
 export const canModifyFiles = (
     files: { creator?: { uuid: string } | null }[],
@@ -318,15 +321,33 @@ export const canModifyFiles = (
 ): boolean => {
     if (!permissions || files.length === 0) return false;
     if (permissions.role === UserRole.ADMIN) return true;
-    if (
-        getEffectiveMissionRights(missionUuid, projectUuid, permissions) >=
-        rights
-    ) {
-        return true;
-    }
+    const held = getEffectiveMissionRights(
+        missionUuid,
+        projectUuid,
+        permissions,
+    );
+    if (held >= rights) return true;
     return (
+        held >= AccessGroupRights.CREATE &&
         userUuid !== undefined &&
         files.every((file) => file.creator?.uuid === userUuid)
+    );
+};
+
+/**
+ * Moving files out of a mission needs Delete there, also for their creator
+ * (FileGuardService.canMoveFiles in the backend).
+ */
+export const canMoveFilesOutOf = (
+    missionUuid: string | undefined,
+    projectUuid: string | undefined,
+    permissions: PermissionsDto | null | undefined,
+): boolean => {
+    if (!permissions) return false;
+    if (permissions.role === UserRole.ADMIN) return true;
+    return (
+        getEffectiveMissionRights(missionUuid, projectUuid, permissions) >=
+        AccessGroupRights.DELETE
     );
 };
 

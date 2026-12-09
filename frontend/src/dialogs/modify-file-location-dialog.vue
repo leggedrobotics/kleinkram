@@ -34,10 +34,16 @@
                         text-color="grey-9"
                         class="button-border"
                         :options="[
-                            { label: 'Move', value: 'move' },
+                            { label: 'Move', value: 'move', disable: !canMove },
                             { label: 'Copy', value: 'copy' },
                         ]"
                     />
+                    <div
+                        v-if="!canMove"
+                        class="text-caption text-grey-7 q-mt-xs"
+                    >
+                        Moving files needs Delete rights on this mission.
+                    </div>
                     <div class="text-caption text-grey-7 q-mt-xs">
                         <template v-if="mode === 'move'">
                             The files leave
@@ -307,7 +313,11 @@ import SelectMissionMetadata from 'components/select-mission-metadata.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { canCreateMission, usePermissionsQuery } from 'src/hooks/query-hooks';
+import {
+    canCreateMission,
+    canMoveFilesOutOf,
+    usePermissionsQuery,
+} from 'src/hooks/query-hooks';
 import { getDialogErrorMessage } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { copyFiles, moveFiles } from 'src/services/mutations/file';
@@ -370,6 +380,20 @@ const onProjectChange = (value: string | null | undefined): void => {
 };
 
 const { data: permissions } = usePermissionsQuery();
+const canMove = computed(() =>
+    canMoveFilesOutOf(
+        props.mission.uuid,
+        props.mission.project.uuid,
+        permissions.value,
+    ),
+);
+watch(
+    canMove,
+    (allowed) => {
+        if (!allowed) mode.value = 'copy';
+    },
+    { immediate: true },
+);
 const missionOptions = computed(() => {
     const options = missions.value.map((m) => ({ uuid: m.uuid, name: m.name }));
     if (

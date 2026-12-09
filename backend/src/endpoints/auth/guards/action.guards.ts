@@ -30,11 +30,20 @@ interface ActionBody {
     missionUUIDs?: string[];
 }
 
+/**
+ * Guards changing a trigger: only its creator, while they hold Write on the
+ * mission, the right it took to create it. A trigger runs its actions as its
+ * creator, so nobody else may change what it runs.
+ */
 @Injectable()
 export class CanModifyTriggerGuard extends BaseGuard {
+    /** The rights on the mission that let others than the creator pass. */
+    protected readonly othersNeed: AccessGroupRights | undefined = undefined;
+
     constructor(
         @InjectRepository(ActionTriggerEntity)
         private actionTriggerRepository: Repository<ActionTriggerEntity>,
+        private missionGuardService: MissionGuardService,
     ) {
         super();
     }
@@ -58,8 +67,26 @@ export class CanModifyTriggerGuard extends BaseGuard {
             return false;
         }
 
-        return trigger.creatorUuid === user.uuid;
+        const required =
+            trigger.creatorUuid === user.uuid
+                ? AccessGroupRights.WRITE
+                : this.othersNeed;
+        if (required === undefined) return false;
+        return this.missionGuardService.canAccessMission(
+            user,
+            trigger.missionUuid,
+            required,
+        );
     }
+}
+
+/**
+ * Guards deleting a trigger: its creator as for changing it, and anyone with
+ * Delete on the mission, so the triggers of users who left can be removed.
+ */
+@Injectable()
+export class CanDeleteTriggerGuard extends CanModifyTriggerGuard {
+    protected override readonly othersNeed = AccessGroupRights.DELETE;
 }
 
 /**
@@ -128,7 +155,7 @@ export class CanReadTriggerGuard extends BaseGuard {
 
         const trigger = await this.actionTriggerRepository.findOne({
             where: { uuid: triggerUUID },
-            select: { uuid: true, creatorUuid: true, missionUuid: true },
+            select: { uuid: true, missionUuid: true },
         });
 
         // Project triggers (the MCAP recovery) are managed by Kleinkram
@@ -152,10 +179,6 @@ export class CanReadTriggerGuard extends BaseGuard {
             ) {
                 throw new ForbiddenException('Forbidden resource');
             }
-            return true;
-        }
-
-        if (trigger.creatorUuid === user.uuid) {
             return true;
         }
 
@@ -383,7 +406,11 @@ export class DeleteActionGuard extends BaseActionModificationGuard {
     }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
-        const validationResult = await this.validateAndGetAction(context);
+        const validationResult = await this.validateAndGetAction(context, {
+            mission: true,
+            creator: true,
+            template: true,
+        });
         if (!validationResult) {
             return false;
         }
@@ -395,15 +422,16 @@ export class DeleteActionGuard extends BaseActionModificationGuard {
                 "can't delete action unless its DONE, FAILED, UNPROCESSABLE or CANCELED",
             );
         }
-        if (action.creator.uuid === user.uuid) {
-            return true;
-        }
+        if (action.template === undefined)
+            throw new BadRequestException('Action does not have a template');
 
-        const missionUUID = action.mission.uuid;
+        // its creator, while they still have the rights it took to launch it
         return this.missionGuardService.canAccessMission(
             user,
-            missionUUID,
-            AccessGroupRights.DELETE,
+            action.mission.uuid,
+            action.creator.uuid === user.uuid
+                ? rightsRequiredToRunAction(action.template.accessRights)
+                : AccessGroupRights.DELETE,
         );
     }
 }
@@ -437,11 +465,7 @@ export class CancelActionGuard extends BaseActionModificationGuard {
             return true;
         }
 
-        if (action.creator.uuid === user.uuid) {
-            return true;
-        }
-
-        // Whoever could have launched the action may also stop it.
+        // Whoever could launch the action may stop it, its creator included.
         const missionUUID = action.mission.uuid;
         return this.missionGuardService.canAccessMission(
             user,
