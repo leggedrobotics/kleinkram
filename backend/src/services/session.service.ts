@@ -13,7 +13,13 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { EntityManager, IsNull, Not, Repository } from 'typeorm';
+import {
+    EntityManager,
+    IsNull,
+    MoreThanOrEqual,
+    Not,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { signingKey } from './signing-keys';
 
@@ -349,6 +355,20 @@ export class SessionService {
     }
 
     /** Ends all sessions of a user, except `keepSessionUuid` if given. */
+    /** Whether an admin ended a session of the user at or after `since`. */
+    async wasRevokedByAdminSince(
+        userUuid: string,
+        since: Date,
+    ): Promise<boolean> {
+        return this.sessionRepository.exists({
+            where: {
+                userUuid,
+                revokedReason: 'admin',
+                revokedAt: MoreThanOrEqual(since),
+            },
+        });
+    }
+
     async revokeAllOfUser(
         userUuid: string,
         reason: SessionRevokeReason,

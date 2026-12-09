@@ -6,7 +6,9 @@ Users log in with Google or GitHub (OAuth); local development and the tests also
 ## User Authentication
 
 The user logs in with their OAuth provider, which validates the login, upon which the backend starts a login session
-and issues a JWT access token as a cookie. The CLI gets its session through a device login (`klein login`).
+and issues a JWT access token as a cookie. The CLI gets its session through a device login (`klein login`). A device
+login the user approved is refused when the CLI collects it if an admin ended the user's sessions after the approval
+(sign out everywhere, email change).
 
 Within the JWT is the user UUID and the session id. Upon each request, the backend checks the JWT, checks that the
 session is still active (so a logout or a revoked session takes effect at once) and retrieves the user from the
