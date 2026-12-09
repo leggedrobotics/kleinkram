@@ -296,7 +296,23 @@ const bytesPerStorageUnit = (bytes: number) =>
         STORAGE_UNITS.length - 1,
     );
 
-const roundLabel = (value: number) => String(Number(value.toFixed(2)));
+/** The fewest decimals that write `step` exactly, e.g. 2 for 0.25, 1 for 12.5. */
+const decimalsOf = (step: number) => {
+    for (let decimals = 0; decimals < 6; decimals++) {
+        if (Math.abs(Number(step.toFixed(decimals)) - step) <= step * 1e-6) {
+            return decimals;
+        }
+    }
+    return 6;
+};
+
+/**
+ * An axis label with as many decimals as the gridline step needs, so that
+ * neither a fitted axis over very low usage nor a step like 12.5 GB loses
+ * the digits that tell the gridlines apart.
+ */
+const axisLabel = (value: number, step: number) =>
+    String(Number(value.toFixed(decimalsOf(step))));
 
 /** 1, 2, 2.5 or 5 times a power of ten, at least `value`. */
 const niceStep = (value: number) => {
@@ -496,7 +512,11 @@ const charts = computed(() => {
                 `Limit ${memoryLimitValue} ${memoryLimitUnit}`,
                 (value: number) => humanStorageSize(value),
                 memoryAxisUnit,
-                (value: number) => roundLabel(value / memoryUnitBytes),
+                (value: number) =>
+                    axisLabel(
+                        value / memoryUnitBytes,
+                        memoryScale.step / memoryUnitBytes,
+                    ),
             ),
         },
         {
@@ -512,7 +532,7 @@ const charts = computed(() => {
                 `Limit ${cores}`,
                 (value: number) => `${formatCores(value)} cores`,
                 'cores',
-                (value: number) => roundLabel(value / 100),
+                (value: number) => axisLabel(value / 100, cpuScale.step / 100),
             ),
         },
     ];
