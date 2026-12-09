@@ -896,6 +896,29 @@
                             }}</span>
                         </div>
                         <div
+                            v-else-if="props.row.type === 'PROMOTE_USER'"
+                            class="row items-center q-gutter-x-sm"
+                        >
+                            <span class="text-grey-7">Let</span>
+                            <span class="text-weight-bold">{{
+                                props.row.details.userName ||
+                                props.row.details.userUuid
+                            }}</span>
+                            <span class="text-grey-7">edit the group</span>
+                        </div>
+                        <div
+                            v-else-if="props.row.type === 'DEMOTE_USER'"
+                            class="row items-center q-gutter-x-sm"
+                        >
+                            <span class="text-grey-7"
+                                >Took editing the group away from</span
+                            >
+                            <span class="text-weight-bold">{{
+                                props.row.details.userName ||
+                                props.row.details.userUuid
+                            }}</span>
+                        </div>
+                        <div
                             v-else-if="props.row.type === 'ADD_PROJECT'"
                             class="row items-center q-gutter-x-sm"
                         >
