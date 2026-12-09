@@ -1,16 +1,12 @@
 import { OutputDto } from '@/decorators';
 import { loginRouteOf } from '@/services/oauth-login-state.service';
 import {
-    ACCESS_TOKEN_LIFETIME,
     AccessTokenPayload,
     describeBrowser,
     InvalidSessionError,
-    isLegacyRefreshToken,
     isSessionRefreshToken,
-    LegacyTokenPayload,
     SessionService,
 } from '@/services/session.service';
-import { UserService } from '@/services/user.service';
 import { AvailableProvidersDto } from '@kleinkram/api-dto';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -28,7 +24,6 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
-import { InvalidJwtTokenException } from './jwt.strategy';
 import { UserOnly } from './roles.decorator';
 
 @Controller('auth')
@@ -36,7 +31,6 @@ export class AuthController {
     constructor(
         private readonly sessionService: SessionService,
         private readonly jwtService: JwtService,
-        private userService: UserService,
     ) {}
 
     @Get('available-providers')
@@ -238,50 +232,7 @@ export class AuthController {
             }
         }
 
-        // refresh tokens from before sessions existed: they keep working
-        // until they expire (7 days), without becoming revocable
-        try {
-            const payload =
-                this.jwtService.verify<LegacyTokenPayload>(refreshToken);
-
-            // only real refresh tokens from before sessions: not access
-            // tokens of a session (they would shed the session check), and
-            // not 30 minute access tokens (each would mint the next one)
-            if (!isLegacyRefreshToken(payload)) {
-                return response
-                    .status(401)
-                    .json({ message: 'Invalid refresh token' });
-            }
-
-            const user = await this.userService.findOneByUUID(
-                payload.uuid,
-                { uuid: true, email: true, role: true },
-                {},
-            );
-
-            // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-            if (!user) {
-                return response
-                    .status(401)
-                    .json({ message: 'Invalid refresh token' });
-            }
-
-            if (!(await this.sessionService.userMaySignIn(user.uuid))) {
-                clearAuthCookies(response);
-                return response
-                    .status(401)
-                    .json({ message: 'Session ended, please log in again' });
-            }
-
-            const newAuthToken = this.jwtService.sign(
-                { uuid: user.uuid },
-                { expiresIn: ACCESS_TOKEN_LIFETIME },
-            );
-            setAuthCookie(response, newAuthToken);
-            return response.status(200).json({ message: 'Token refreshed' });
-        } catch {
-            throw InvalidJwtTokenException;
-        }
+        return response.status(401).json({ message: 'Invalid refresh token' });
     }
 
     /**

@@ -1,4 +1,3 @@
-import { AuthController } from '@/endpoints/auth/auth.controller';
 import { JwtStrategy } from '@/endpoints/auth/jwt.strategy';
 import {
     AuthService,
@@ -9,7 +8,7 @@ import {
     InvalidSessionError,
     SessionService,
 } from '@/services/session.service';
-import { UserService } from '@/services/user.service';
+import { signingKey } from '@/services/signing-keys';
 import {
     AccessGroupEntity,
     AccountEntity,
@@ -18,7 +17,6 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
-import env from '@kleinkram/backend-common/environment';
 import {
     AccessGroupConfig,
     CookieNames,
@@ -29,7 +27,6 @@ import {
 import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import type { Request, Response } from 'express';
 import { database } from '../../utils/database-utilities';
 import { setupDatabaseHooks } from '../../utils/test-helpers';
 
@@ -54,7 +51,7 @@ const configServiceFor = (config: AccessGroupConfig): ConfigService =>
         },
     }) as unknown as ConfigService;
 
-const jwtService = new JwtService({ secret: env.JWT_SECRET });
+const jwtService = new JwtService({ secret: signingKey('access-token') });
 
 const sessionServiceFor = (config: AccessGroupConfig): SessionService =>
     new SessionService(
@@ -63,73 +60,19 @@ const sessionServiceFor = (config: AccessGroupConfig): SessionService =>
         configServiceFor(config),
     );
 
-/** only what JwtStrategy and AuthController use of the UserService */
-const userServiceStub = {
-    findOneByUUID: (uuid: string) =>
-        database.getRepository(UserEntity).findOneOrFail({ where: { uuid } }),
-} as unknown as UserService;
-
-/** a token signed before sessions existed: no `sid` */
-const legacyToken = (userUuid: string, expiresIn: '30m' | '7d') =>
-    jwtService.sign({ uuid: userUuid }, { expiresIn });
-
-interface RecordedResponse {
-    status?: number;
-    clearedCookies: string[];
-    setCookies: string[];
-}
-
-/** a minimal express response that records status and cookies */
-const recordingResponse = (): {
-    response: Response;
-    recorded: RecordedResponse;
-} => {
-    const recorded: RecordedResponse = { clearedCookies: [], setCookies: [] };
-    const response = {
-        status(code: number) {
-            recorded.status = code;
-            return response;
-        },
-        json() {
-            return response;
-        },
-        cookie(name: string, value: string) {
-            (value === '' ? recorded.clearedCookies : recorded.setCookies).push(
-                name,
-            );
-            return response;
-        },
-    };
-    return { response: response as unknown as Response, recorded };
-};
-
-const refreshWithLegacyToken = async (
+/** validates the access token of a new session as the API does */
+const validateSessionAccessToken = async (
     config: AccessGroupConfig,
-    refreshToken: string,
-): Promise<RecordedResponse> => {
-    const controller = new AuthController(
-        sessionServiceFor(config),
-        jwtService,
-        userServiceStub,
-    );
-    const { response, recorded } = recordingResponse();
-    await controller.refreshToken(
-        {
-            cookies: { [CookieNames.REFRESH_TOKEN]: refreshToken },
-            headers: {},
-        } as unknown as Request,
-        response,
-    );
-    return recorded;
+    user: UserEntity,
+): Promise<unknown> => {
+    const { session } = await sessionServiceFor(baseConfig).create(user, {
+        kind: SessionKind.WEB,
+    });
+    return new JwtStrategy(sessionServiceFor(config)).validate({
+        uuid: user.uuid,
+        sid: session.uuid,
+    });
 };
-
-const validateLegacyAccessToken = (
-    config: AccessGroupConfig,
-    userUuid: string,
-): Promise<unknown> =>
-    new JwtStrategy(userServiceStub, sessionServiceFor(config)).validate(
-        jwtService.decode(legacyToken(userUuid, '30m')),
-    );
 
 const googleProfile = (
     id: string,
@@ -433,69 +376,38 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
         });
     });
 
-    describe('tokens from before sessions', () => {
-        test('should reject the legacy access token of a user with an email on another domain', async () => {
+    describe('access tokens', () => {
+        test('should reject the access token of a user with an email on another domain', async () => {
             const user = await createExistingUser(
-                'google-legacy-access-external',
+                'google-access-external',
                 'kim@gmail.com',
             );
 
             await expect(
-                validateLegacyAccessToken(restrictedConfig, user.uuid),
+                validateSessionAccessToken(restrictedConfig, user),
             ).rejects.toThrow(UnauthorizedException);
+        });
 
-            // unchanged without the restriction
+        test('should accept the access token of a user with an email on another domain without the restriction', async () => {
+            const user = await createExistingUser(
+                'google-access-external-unrestricted',
+                'kim@gmail.com',
+            );
+
             await expect(
-                validateLegacyAccessToken(baseConfig, user.uuid),
+                validateSessionAccessToken(baseConfig, user),
             ).resolves.toMatchObject({ user: { uuid: user.uuid } });
         });
 
-        test('should accept the legacy access token of a user with an email on an allowed domain', async () => {
+        test('should accept the access token of a user with an email on an allowed domain', async () => {
             const user = await createExistingUser(
-                'google-legacy-access-internal',
+                'google-access-internal',
                 'liam@leggedrobotics.com',
             );
 
             await expect(
-                validateLegacyAccessToken(restrictedConfig, user.uuid),
+                validateSessionAccessToken(restrictedConfig, user),
             ).resolves.toMatchObject({ user: { uuid: user.uuid } });
-        });
-
-        test('should refuse a legacy refresh of a user with an email on another domain and clear both cookies', async () => {
-            const user = await createExistingUser(
-                'google-legacy-refresh-external',
-                'mia@gmail.com',
-            );
-
-            const recorded = await refreshWithLegacyToken(
-                restrictedConfig,
-                legacyToken(user.uuid, '7d'),
-            );
-
-            expect(recorded.status).toBe(401);
-            expect(recorded.setCookies).toEqual([]);
-            expect(recorded.clearedCookies).toEqual(
-                expect.arrayContaining([
-                    CookieNames.AUTH_TOKEN,
-                    CookieNames.REFRESH_TOKEN,
-                ]),
-            );
-        });
-
-        test('should refresh a legacy token of a user with an email on an allowed domain', async () => {
-            const user = await createExistingUser(
-                'google-legacy-refresh-internal',
-                'noah@leggedrobotics.com',
-            );
-
-            const recorded = await refreshWithLegacyToken(
-                restrictedConfig,
-                legacyToken(user.uuid, '7d'),
-            );
-
-            expect(recorded.status).toBe(200);
-            expect(recorded.setCookies).toEqual([CookieNames.AUTH_TOKEN]);
-            expect(recorded.clearedCookies).toEqual([]);
         });
     });
 

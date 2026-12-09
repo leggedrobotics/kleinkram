@@ -5,7 +5,6 @@ import {
 } from '@kleinkram/backend-common';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import env from '@kleinkram/backend-common/environment';
 import { AccessGroupConfig, CookieNames, SessionKind } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -16,6 +15,7 @@ import { isUUID } from 'class-validator';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { IsNull, Not, Repository } from 'typeorm';
 import logger from '../logger';
+import { signingKey } from './signing-keys';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -516,7 +516,7 @@ export class SessionService {
     }
 
     private mac(sessionUuid: string, generation: number, secret: string) {
-        return createHmac('sha256', env.JWT_SECRET)
+        return createHmac('sha256', signingKey('refresh-token'))
             .update(`${sessionUuid}.${String(generation)}.${secret}`)
             .digest('base64url');
     }
@@ -558,25 +558,6 @@ export class SessionService {
     }
 }
 
-/** Claims of a JWT from before sessions existed (refresh or access token). */
-export interface LegacyTokenPayload extends AccessTokenPayload {
-    iat?: number;
-    exp?: number;
-}
-
-/** Old refresh tokens lived 7 days, access tokens 30 to 60 minutes. */
-const LEGACY_REFRESH_MIN_LIFETIME_S = 24 * 60 * 60;
-
-/**
- * Whether a JWT is a refresh token issued before sessions existed. Such
- * tokens keep working until they expire (at most 7 days after the update).
- */
-export const isLegacyRefreshToken = (payload: LegacyTokenPayload): boolean =>
-    payload.sid === undefined &&
-    payload.iat !== undefined &&
-    payload.exp !== undefined &&
-    payload.exp - payload.iat >= LEGACY_REFRESH_MIN_LIFETIME_S;
-
-/** Whether a refresh token uses the session format (and not a legacy JWT). */
+/** Whether a refresh token has the format of a session refresh token. */
 export const isSessionRefreshToken = (token: string): boolean =>
     token.startsWith(`${TOKEN_PREFIX}.`);

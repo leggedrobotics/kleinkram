@@ -12,6 +12,7 @@ import { AdminOnlyGuard, LoggedInUserGuard } from './guards';
 import { JwtStrategy } from './jwt.strategy';
 
 import { ProjectGuardService } from '@/services/project-guard.service';
+import { signingKey } from '@/services/signing-keys';
 import {
     AccessGroupEntity,
     AccountEntity,
@@ -24,7 +25,6 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
-import env from '@kleinkram/backend-common/environment';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
 
@@ -53,8 +53,9 @@ import { MissionGuardService } from './mission-guard.service';
         PassportModule.register({ defaultStrategy: 'jwt' }),
         JwtModule.registerAsync({
             useFactory: () => ({
-                secret: env.JWT_SECRET,
-                signOptions: { expiresIn: '60m' },
+                secret: signingKey('access-token'),
+                signOptions: { expiresIn: '60m', algorithm: 'HS256' },
+                verifyOptions: { algorithms: ['HS256'] },
             }),
         }),
     ],
