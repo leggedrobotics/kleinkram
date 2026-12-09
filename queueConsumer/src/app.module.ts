@@ -80,6 +80,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
                 username: configService.getOrThrow<string>('database.username'),
                 password: configService.getOrThrow<string>('database.password'),
                 database: configService.getOrThrow<string>('database.database'),
+                poolSize: env.DB_POOL_SIZE ?? 10,
                 entities: [
                     IngestionJobEntity,
                     FileEventEntity,
