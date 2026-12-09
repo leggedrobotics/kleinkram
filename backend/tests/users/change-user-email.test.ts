@@ -56,6 +56,19 @@ const restrictedConfig: AccessGroupConfig = {
     allow_external_users: false,
 };
 
+const workspaceConfig: AccessGroupConfig = {
+    ...baseConfig,
+    emails: [
+        { email: 'leggedrobotics.com', access_groups: [RSL_GROUP] },
+        {
+            email: 'ethz.ch',
+            access_groups: [ETH_GROUP],
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            google_hosted_domain: 'ethz.ch',
+        },
+    ],
+};
+
 const configServiceFor = (config: AccessGroupConfig): ConfigService =>
     ({
         get: (key: string) => (key === 'accessConfig' ? config : undefined),
@@ -193,6 +206,33 @@ describe('Change user email (admin)', () => {
         );
 
         expect(await groupsOf(user.uuid)).toEqual([ETH_GROUP]);
+    });
+
+    test('if the domain requires Google Workspace and the account belongs to it, should add the user to its groups', async () => {
+        const user = await createUser('gh-hd', 'hd@leggedrobotics.com');
+        await database
+            .getRepository(AccountEntity)
+            .update({ oauthID: 'gh-hd' }, { hostedDomain: 'ethz.ch' });
+
+        await serviceFor(workspaceConfig).changeEmail(
+            admin,
+            user.uuid,
+            'hd@ethz.ch',
+        );
+
+        expect(await groupsOf(user.uuid)).toEqual([ETH_GROUP]);
+    });
+
+    test('if the domain requires Google Workspace and the account does not belong to it, should not add the user to its groups', async () => {
+        const user = await createUser('gh-no-hd', 'nohd@leggedrobotics.com');
+
+        await serviceFor(workspaceConfig).changeEmail(
+            admin,
+            user.uuid,
+            'nohd@ethz.ch',
+        );
+
+        expect(await groupsOf(user.uuid)).toEqual([]);
     });
 
     test('should keep the new affiliation groups on the next start', async () => {

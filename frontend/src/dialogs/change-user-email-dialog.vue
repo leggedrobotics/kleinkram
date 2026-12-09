@@ -70,6 +70,13 @@
                         None
                     </span>
                 </div>
+                <div
+                    v-if="preview.dependsOnGoogle"
+                    class="text-grey-7 change-email__none"
+                >
+                    Groups that require a Google Workspace account are not
+                    shown.
+                </div>
             </div>
 
             <p class="change-email__note">
@@ -89,7 +96,10 @@
 </template>
 
 <script setup lang="ts">
-import type { AccessConfigDto } from '@kleinkram/api-dto/types/access-config.dto';
+import type {
+    AccessConfigDomainDto,
+    AccessConfigDto,
+} from '@kleinkram/api-dto/types/access-config.dto';
 import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
@@ -116,12 +126,20 @@ const unchanged = computed(
 );
 const firstName = computed(() => user.name.split(' ')[0] ?? user.name);
 
+const domainsOf = (email: string): AccessConfigDomainDto[] => {
+    const lower = email.toLowerCase();
+    return (config?.domains ?? []).filter((domain) =>
+        lower.endsWith(`@${domain.domain.toLowerCase()}`),
+    );
+};
+
+// entries with a Google hosted domain also depend on the user's Google
+// account, which the dialog does not know
 const groupsOf = (email: string): Set<string> => {
     const names = new Set<string>();
     if (!config) return names;
-    const lower = email.toLowerCase();
-    for (const domain of config.domains) {
-        if (!lower.endsWith(`@${domain.domain.toLowerCase()}`)) continue;
+    for (const domain of domainsOf(email)) {
+        if (domain.googleHostedDomain !== undefined) continue;
         for (const uuid of domain.groupUuids) {
             const group = config.groups.find((g) => g.uuid === uuid);
             if (group) names.add(group.name);
@@ -137,10 +155,15 @@ const preview = computed(() => {
     const leaves = [...before.difference(after)];
     const joins = [...after.difference(before)];
     const stays = [...after.intersection(before)];
+    const dependsOnGoogle = [
+        ...domainsOf(user.email),
+        ...domainsOf(trimmed.value),
+    ].some((domain) => domain.googleHostedDomain !== undefined);
     return {
         leaves,
         joins,
         stays,
+        dependsOnGoogle,
         isEmpty: leaves.length + joins.length + stays.length === 0,
     };
 });

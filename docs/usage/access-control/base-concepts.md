@@ -84,7 +84,8 @@ GitHub account, the sign-in is refused: verify the address again or ask an admin
 Admins change the email of another user in **Access control → Users**: open the ⋯ menu of the user and choose
 **Change email**. An admin's own email is changed by another admin. The dialog shows which affiliation groups the user leaves and joins with the new address. Saving the change
 
-- moves the user into the affiliation groups of the new address and out of all others,
+- moves the user into the affiliation groups of the new address and out of all others; for domains that require Google
+  Workspace, the Google account of the user's last sign-in decides, and the dialog leaves those groups out,
 - signs the user out of every browser and CLI login,
 - records the old and the new address in the audit log on the System page.
 
