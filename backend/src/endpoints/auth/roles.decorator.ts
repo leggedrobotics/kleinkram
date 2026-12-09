@@ -28,7 +28,9 @@ import {
     DeleteActionGuard,
     DeleteMetadataGuard,
     FileAccessGuard,
+    FilesAccessGuard,
     LoggedInUserGuard,
+    MAX_FILES_METADATA_KEY,
     MissionAccessGuard,
     MoveFilesGuard,
     MoveMissionToProjectGuard,
@@ -224,6 +226,28 @@ export function CanReadFile(source: AccessSource = fromParameter()) {
             type: ForbiddenException,
             description:
                 'User does not have Read permissions on the specified project.',
+        }),
+    );
+}
+
+/**
+ * Requires READ rights on every file of a list in the request body.
+ *
+ * @param key the body property that holds the file uuids
+ * @param maxFiles the most files one request may list; checked before any
+ *   access check, so an oversized list costs no queries
+ */
+export function CanReadFiles(key: string, maxFiles: number) {
+    return applyDecorators(
+        SetMetadata('accessRight', AccessGroupRights.READ),
+        SetMetadata(ACCESS_SOURCE_METADATA_KEY, fromBody(key)),
+        SetMetadata(MAX_FILES_METADATA_KEY, maxFiles),
+        UseGuards(FilesAccessGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                'User does not have Read permissions on one of the files.',
         }),
     );
 }

@@ -18,7 +18,13 @@ export {
 } from './mission.guards';
 
 // File guards
-export { CopyFilesGuard, FileAccessGuard, MoveFilesGuard } from './file.guards';
+export {
+    CopyFilesGuard,
+    FileAccessGuard,
+    FilesAccessGuard,
+    MAX_FILES_METADATA_KEY,
+    MoveFilesGuard,
+} from './file.guards';
 
 // Queue guards
 export { QueueItemAccessGuard } from './queue.guards';

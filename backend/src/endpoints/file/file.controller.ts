@@ -45,6 +45,8 @@ import {
     FileVersionResponseDto,
     FileWithTopicDto,
     FoxgloveLinkResponseDto,
+    FoxgloveLinksDto,
+    FoxgloveLinksResponseDto,
     IsUploadingDto,
     KeepFileVersionDto,
     MoveFilesResponseDto,
@@ -96,6 +98,7 @@ import {
     CanDeleteQueueItem,
     CanMoveFiles,
     CanReadFile,
+    CanReadFiles,
     CanReadMission,
     CanWriteFile,
     fromBody,
@@ -106,7 +109,11 @@ import {
 
 import { FoxgloveService } from '@/services/foxglove.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
-import { FileSource, MaintenanceJob } from '@kleinkram/shared';
+import {
+    FileSource,
+    MaintenanceJob,
+    MAX_FOXGLOVE_LINK_BATCH_SIZE,
+} from '@kleinkram/shared';
 
 @Controller(['files'])
 export class FileController {
@@ -608,6 +615,25 @@ export class FileController {
             auth.user,
         );
         return { url };
+    }
+
+    @Post('foxglove-links')
+    @HttpCode(HttpStatus.OK)
+    @CanReadFiles('fileUuids', MAX_FOXGLOVE_LINK_BATCH_SIZE)
+    @ApiOkResponse({
+        description:
+            'Signed links that open the files in Foxglove Studio, all in one request.',
+        type: FoxgloveLinksResponseDto,
+    })
+    async getFoxgloveLinks(
+        @Body() body: FoxgloveLinksDto,
+        @AddUser() auth: AuthHeader,
+    ): Promise<FoxgloveLinksResponseDto> {
+        const links = await this.foxgloveService.generateFoxgloveLinks(
+            body.fileUuids,
+            auth.user,
+        );
+        return { links };
     }
 
     @Post('import/drive')
