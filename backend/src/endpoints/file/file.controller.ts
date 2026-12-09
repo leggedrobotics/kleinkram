@@ -4,6 +4,7 @@ import {
     ApiOkResponse,
     OutputDto,
 } from '@/decorators';
+import { recordDownloadedVersion } from '@/routing/middlewares/audit-logger-middleware.service';
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
 import { FileQueryService } from '@/services/file-query.service';
 import { FileStorageService } from '@/services/file-storage.service';
@@ -81,9 +82,11 @@ import {
     Post,
     Put,
     Query,
+    Res,
 } from '@nestjs/common';
 import { ApiCreatedResponse as SwaggerApiCreatedResponse } from '@nestjs/swagger';
 import { plainToInstance } from 'class-transformer';
+import { Response } from 'express';
 import logger from '../../logger';
 import { ParameterUuid } from '../../validation/parameter-decorators';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
@@ -199,9 +202,10 @@ export class FileController {
         )
         versionUuid: string | undefined,
         @AddUser() auth: AuthHeader,
+        @Res({ passthrough: true }) response: Response,
     ): Promise<DownloadResponseDto> {
         logger.debug(`download ${uuid}: expires=${expires.toString()}`);
-        const url = await this.fileStorageService.generateDownload(
+        const link = await this.fileStorageService.generateDownload(
             uuid,
             expires,
             previewOnly,
@@ -209,7 +213,8 @@ export class FileController {
             auth.apiKey?.action,
             versionUuid,
         );
-        return { url };
+        recordDownloadedVersion(response, link.versionUuid);
+        return { url: link.url };
     }
 
     @Post(':uuid/recover')
