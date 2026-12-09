@@ -25,8 +25,13 @@ with:
 
 - the redirect URI `https://<api host>/auth/oidc/callback`,
 - the scopes `openid`, `email` and `profile`,
-- client authentication with the secret in the request body (`client_secret_post`),
+- client authentication with the client secret in an HTTP Basic header (`client_secret_basic`),
 - PKCE with `S256`, if the provider asks.
+
+For a client that only accepts the secret in the request body, set
+`OIDC_TOKEN_ENDPOINT_AUTH_METHOD=client_secret_post`. That also helps when a provider refuses a client ID or secret with
+special characters in the Basic header: the API URL-encodes them there, as RFC 6749 requires, and not every provider
+decodes them.
 
 Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` in `.env` (see
 [Environment Variables](./environment-variables.md#authentication-configuration)). `OIDC_ISSUER` must be exactly the

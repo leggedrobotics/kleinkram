@@ -256,6 +256,14 @@ export default {
         return asOptionalString('OIDC_CLIENT_SECRET');
     },
 
+    /**
+     * How the API authenticates at the token endpoint of the OpenID Connect
+     * provider: `client_secret_basic` (default) or `client_secret_post`.
+     */
+    get OIDC_TOKEN_ENDPOINT_AUTH_METHOD(): string | undefined {
+        return asOptionalString('OIDC_TOKEN_ENDPOINT_AUTH_METHOD');
+    },
+
     /** name of the provider on the login button */
     get OIDC_DISPLAY_NAME(): string {
         return asOptionalString('OIDC_DISPLAY_NAME') ?? 'SSO';
