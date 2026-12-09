@@ -5,6 +5,7 @@ import Dockerode from 'dockerode';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import logger from '../../logger';
+import { dockerHubAuth, RegistryAuth } from '../helper/registry-auth';
 
 const execAsync = promisify(execFile);
 
@@ -13,6 +14,12 @@ export interface ImageResolutionResult {
     localCreatedAt?: Date;
     remoteCreatedAt?: Date;
     shouldPull: boolean;
+}
+
+export interface LocalImage {
+    createdAt?: Date;
+    /** `RepoDigests` of the local image, e.g. `rslethz/kleinkram@sha256:…`. */
+    digests: string[];
 }
 
 interface DockerImageInspect {
@@ -24,106 +31,96 @@ interface DistributionInspect {
     Descriptor?: { digest?: string };
 }
 
-@Injectable()
-export class ImageResolutionService {
-    async resolveImage(
-        docker: Dockerode,
-        imageTag: string,
-    ): Promise<ImageResolutionResult> {
-        // Parallelize fetching metadata to reduce latency
-        const [local, remoteDigest] = await Promise.all([
-            this.getLocalImageMetadata(docker, imageTag),
-            this.getRemoteImageDigest(docker, imageTag).catch(
-                (error: unknown): undefined => {
-                    const message =
-                        error instanceof Error ? error.message : String(error);
-                    logger.warn(`Remote registry check failed: ${message}`);
-                    return;
-                },
-            ),
-        ]);
-
-        // Pass pure data to a decision engine
-        return this.decideResolution(imageTag, local, remoteDigest);
+/**
+ * Decides whether the runner pulls an image or runs its local copy.
+ *
+ * Docker records a `RepoDigest` only for images that came from a registry,
+ * so a local image without one was built on this host. A pulled copy is
+ * replaced whenever the registry's digest differs; a local build is kept
+ * unless the registry has a newer image. The local copy is also used when
+ * the registry cannot be asked, so a registry outage does not stop actions.
+ */
+export const decideResolution = async (
+    local: LocalImage,
+    remoteDigest: string | undefined,
+    fetchRemoteCreatedAt: () => Promise<Date | undefined>,
+): Promise<ImageResolutionResult> => {
+    if (!local.createdAt) {
+        logger.info('Local image missing. Pulling...');
+        return { source: ImageSource.PULLED, shouldPull: true };
     }
 
-    /**
-     * Pure decision logic. Easy to unit test.
-     * Flattens nested logic into linear guard clauses.
-     */
-    private async decideResolution(
-        imageTag: string,
-        local: { createdAt?: Date; digests: string[] },
-        remoteDigest?: string,
-    ): Promise<ImageResolutionResult> {
-        // CASE 1: No local image -> Must Pull
-        if (!local.createdAt) {
-            logger.info('Local image missing. Pulling...');
-            return {
-                source: ImageSource.PULLED,
-                shouldPull: true,
-                localCreatedAt: undefined,
-                remoteCreatedAt: undefined,
-            };
-        }
+    if (!remoteDigest) {
+        logger.info('Remote digest unavailable. Using local-only fallback.');
+        return {
+            source: ImageSource.LOCALLY_BUILT_LOCAL_ONLY,
+            shouldPull: false,
+            localCreatedAt: local.createdAt,
+        };
+    }
 
-        // CASE 2: Remote unavailable -> Use Local Only
-        if (!remoteDigest) {
-            logger.info(
-                'Remote digest unavailable. Using local-only fallback.',
-            );
-            return {
-                source: ImageSource.LOCALLY_BUILT_LOCAL_ONLY,
-                shouldPull: false,
-                localCreatedAt: local.createdAt,
-                remoteCreatedAt: undefined,
-            };
-        }
+    if (local.digests.some((digest) => digest.endsWith(`@${remoteDigest}`))) {
+        logger.debug('Local digest matches remote. Using cached.');
+        return {
+            source: ImageSource.CACHED,
+            shouldPull: false,
+            localCreatedAt: local.createdAt,
+            remoteCreatedAt: local.createdAt,
+        };
+    }
 
-        // CASE 3: Digests Match -> Use Cached
-        // Note: RepoDigests are usually "image@sha256:...", so we check inclusion
-        const isMatch = local.digests.some((d) => d.includes(remoteDigest));
-        if (isMatch) {
-            logger.debug('Local digest matches remote. Using cached.');
-            return {
-                source: ImageSource.CACHED,
-                shouldPull: false,
-                localCreatedAt: local.createdAt,
-                remoteCreatedAt: local.createdAt, // assume synced
-            };
-        }
-
-        // CASE 4: Digest Mismatch -> Check Timestamps
-        logger.info('Digest mismatch detected. Checking timestamps...');
-        const remoteCreatedAt = await this.fetchRemoteCreationDate(imageTag);
-
-        // If remote is strictly newer, pull.
-        if (remoteCreatedAt && remoteCreatedAt > local.createdAt) {
-            logger.info('Remote image is newer. Pulling...');
-            return {
-                source: ImageSource.PULLED,
-                shouldPull: true,
-                localCreatedAt: local.createdAt,
-                remoteCreatedAt,
-            };
-        }
-
-        // CASE 5: Local is newer or timestamps inconclusive -> Prefer Local
+    if (local.digests.length > 0) {
         logger.info(
-            'Local image is newer or remote date unknown. Keeping local.',
+            'Registry has a different image than the local copy. Pulling...',
         );
         return {
-            source: ImageSource.LOCALLY_BUILT,
-            shouldPull: false,
+            source: ImageSource.PULLED,
+            shouldPull: true,
+            localCreatedAt: local.createdAt,
+        };
+    }
+
+    const remoteCreatedAt = await fetchRemoteCreatedAt();
+    if (remoteCreatedAt && remoteCreatedAt > local.createdAt) {
+        logger.info('Remote image is newer than the local build. Pulling...');
+        return {
+            source: ImageSource.PULLED,
+            shouldPull: true,
             localCreatedAt: local.createdAt,
             remoteCreatedAt,
         };
     }
 
+    logger.info('Local build is newer or remote date unknown. Keeping local.');
+    return {
+        source: ImageSource.LOCALLY_BUILT,
+        shouldPull: false,
+        localCreatedAt: local.createdAt,
+        remoteCreatedAt,
+    };
+};
+
+@Injectable()
+export class ImageResolutionService {
+    async resolveImage(
+        docker: Dockerode,
+        imageTag: string,
+        auth: RegistryAuth | undefined = dockerHubAuth(),
+    ): Promise<ImageResolutionResult> {
+        const [local, remoteDigest] = await Promise.all([
+            this.getLocalImageMetadata(docker, imageTag),
+            this.getRemoteImageDigest(docker, imageTag, auth),
+        ]);
+
+        return decideResolution(local, remoteDigest, () =>
+            this.fetchRemoteCreationDate(imageTag),
+        );
+    }
+
     private async getLocalImageMetadata(
         docker: Dockerode,
         imageTag: string,
-    ): Promise<{ createdAt?: Date; digests: string[] }> {
+    ): Promise<LocalImage> {
         try {
             const image = docker.getImage(imageTag);
             const inspectData = (await image.inspect()) as DockerImageInspect;
@@ -136,34 +133,34 @@ export class ImageResolutionService {
         }
     }
 
+    /**
+     * The digest the registry has under this tag. Without the login, Docker
+     * Hub answers 401 for an image in a private repository.
+     */
     private async getRemoteImageDigest(
         docker: Dockerode,
         imageTag: string,
+        auth: RegistryAuth | undefined,
     ): Promise<string | undefined> {
         try {
-            const data = await this.dockerDial<DistributionInspect>(docker, {
-                path: `/distribution/${imageTag}/json`,
-                method: 'GET',
-                statusCodes: {
-                    /* eslint-disable @typescript-eslint/naming-convention */
-                    '200': true,
-                    '401': true,
-                    '403': true,
-                    '404': false,
-                    /* eslint-enable @typescript-eslint/naming-convention */
-                },
-            });
-            return data.Descriptor?.digest;
-        } catch {
-            logger.debug(`Failed to fetch remote digest for ${imageTag}`);
+            const data = (await docker
+                .getImage(imageTag)
+                .distribution({ authconfig: auth })) as DistributionInspect;
+            const digest = data.Descriptor?.digest;
+            if (!digest) {
+                logger.warn(`Registry returned no digest for ${imageTag}`);
+            }
+            return digest;
+        } catch (error: unknown) {
+            const message =
+                error instanceof Error ? error.message : String(error);
+            logger.warn(
+                `Could not get the registry digest of ${imageTag}: ${message}`,
+            );
             return undefined;
         }
     }
 
-    /**
-     * Encapsulates external binary dependencies (Crane).
-     * This isolates the "fragile" part of the system.
-     */
     private async fetchRemoteCreationDate(
         imageTag: string,
     ): Promise<Date | undefined> {
@@ -180,27 +177,5 @@ export class ImageResolutionService {
             );
             return undefined;
         }
-    }
-
-    /**
-     * Generic wrapper for Dockerode's modem.dial to promisify and type-check it.
-     */
-    private dockerDial<T>(
-        docker: Dockerode,
-        options: Parameters<Dockerode['modem']['dial']>[0],
-    ): Promise<T> {
-        return new Promise((resolve, reject) => {
-            docker.modem.dial(options, (error: unknown, data: unknown) => {
-                if (error) {
-                    reject(
-                        error instanceof Error
-                            ? error
-                            : new Error('Unknown Docker modem error'),
-                    );
-                    return;
-                }
-                resolve(data as T);
-            });
-        });
     }
 }

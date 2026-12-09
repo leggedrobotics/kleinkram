@@ -87,7 +87,8 @@ steps occur behind the scenes:
 
 1. The action is queued for execution.
 2. When a runner is available, the action starts executing. During execution:
-    - The specified Docker image is pulled (if not already cached on the runner).
+    - The specified Docker image is pulled, unless the runner already has the image the registry holds under that tag.
+      If the registry cannot be reached, the runner uses its local copy.
     - The action's container is started with the defined resource limits (CPU, Memory).
     - The action's entrypoint/command is executed.
 3. Any output files placed in `/out` are saved as artifacts.
