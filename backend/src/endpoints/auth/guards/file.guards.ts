@@ -1,4 +1,8 @@
-import { resolveAccessUuid } from '@/endpoints/auth/access-source';
+import {
+    ACCESS_SOURCE_METADATA_KEY,
+    AccessSource,
+    resolveAccessUuid,
+} from '@/endpoints/auth/access-source';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { FileGuardService } from '@/services/file-guard.service';
 import { AccessGroupRights } from '@kleinkram/shared';
@@ -53,6 +57,51 @@ export class FileAccessGuard extends BaseGuard {
         return this.fileGuardService.canAccessFile(
             user,
             fileUUID,
+            requiredRight,
+        );
+    }
+}
+
+/**
+ * Requires the rights of the route on every file the request body lists under
+ * the key of the route's `fromBody` access source.
+ */
+@Injectable()
+export class FilesAccessGuard extends BaseGuard {
+    constructor(
+        private fileGuardService: FileGuardService,
+        private reflector: Reflector,
+    ) {
+        super();
+    }
+
+    async canActivate(context: ExecutionContext): Promise<boolean> {
+        const { user, apiKey, request } = await this.getUser(context);
+
+        const requiredRight =
+            this.reflector.get<AccessGroupRights | undefined>(
+                'accessRight',
+                context.getHandler(),
+            ) ?? AccessGroupRights.READ;
+        const source = this.reflector.get<AccessSource | undefined>(
+            ACCESS_SOURCE_METADATA_KEY,
+            context.getHandler(),
+        );
+        if (source?.from !== 'body') return false;
+
+        const fileUUIDs = readUuidArray(request.body, source.key);
+        if (!fileUUIDs || fileUUIDs.length === 0) return false;
+
+        if (apiKey) {
+            return this.fileGuardService.canKeyAccessFiles(
+                apiKey,
+                fileUUIDs,
+                requiredRight,
+            );
+        }
+        return this.fileGuardService.canAccessFiles(
+            user,
+            fileUUIDs,
             requiredRight,
         );
     }

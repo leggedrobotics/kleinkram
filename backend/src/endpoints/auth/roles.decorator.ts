@@ -28,6 +28,7 @@ import {
     DeleteActionGuard,
     DeleteMetadataGuard,
     FileAccessGuard,
+    FilesAccessGuard,
     LoggedInUserGuard,
     MissionAccessGuard,
     MoveFilesGuard,
@@ -224,6 +225,25 @@ export function CanReadFile(source: AccessSource = fromParameter()) {
             type: ForbiddenException,
             description:
                 'User does not have Read permissions on the specified project.',
+        }),
+    );
+}
+
+/**
+ * Requires READ rights on every file of a list in the request body.
+ *
+ * @param key the body property that holds the file uuids
+ */
+export function CanReadFiles(key: string) {
+    return applyDecorators(
+        SetMetadata('accessRight', AccessGroupRights.READ),
+        SetMetadata(ACCESS_SOURCE_METADATA_KEY, fromBody(key)),
+        UseGuards(FilesAccessGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                'User does not have Read permissions on one of the files.',
         }),
     );
 }

@@ -8,6 +8,7 @@ import {
 import {
     DeleteMetadataGuard,
     FileAccessGuard,
+    FilesAccessGuard,
     MissionAccessGuard,
     ProjectAccessGuard,
     QueueItemAccessGuard,
@@ -32,6 +33,7 @@ const ENDPOINTS_DIRECTORY = path.join(
 const SOURCE_AWARE_GUARDS = new Set<unknown>([
     MissionAccessGuard,
     FileAccessGuard,
+    FilesAccessGuard,
     ProjectAccessGuard,
     DeleteMetadataGuard,
 ]);
@@ -58,6 +60,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['FileController.exists', fromQuery('uuid')],
     ['FileController.getEvents', fromParameter('uuid')],
     ['FileController.getFoxgloveLink', fromParameter('uuid')],
+    ['FileController.getFoxgloveLinks', fromBody('fileUuids')],
     ['FileController.importFromDrive', fromBody('missionUUID')],
     ['FileController.restoreVersion', fromParameter('uuid')],
     ['FileController.keepVersion', fromParameter('uuid')],

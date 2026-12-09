@@ -3,7 +3,11 @@ import type { DownloadResponseDto } from '@kleinkram/api-dto/types/file/download
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FilesDto } from '@kleinkram/api-dto/types/file/files.dto';
-import type { FoxgloveLinkResponseDto } from '@kleinkram/api-dto/types/file/foxglove-link-response.dto';
+import type {
+    FoxgloveLinkResponseDto,
+    FoxgloveLinksDto,
+    FoxgloveLinksResponseDto,
+} from '@kleinkram/api-dto/types/file/foxglove-link-response.dto';
 import type { IsUploadingDto } from '@kleinkram/api-dto/types/file/is-uploading.dto';
 import type { ExistingFilenamesResponseDto } from '@kleinkram/api-dto/types/file/transfer-files.dto';
 import type { StorageInsightsDto } from '@kleinkram/api-dto/types/storage-insights.dto';
@@ -255,6 +259,16 @@ export async function getFoxgloveLink(fileUuid: string): Promise<string> {
         `files/${fileUuid}/foxglove-link`,
     );
     return response.data.url;
+}
+
+/** Foxglove links of several files in one request, in the order of the uuids. */
+export async function getFoxgloveLinks(fileUuids: string[]): Promise<string[]> {
+    const body: FoxgloveLinksDto = { fileUuids };
+    const response = await axios.post<FoxgloveLinksResponseDto>(
+        'files/foxglove-links',
+        body,
+    );
+    return response.data.links.map((link) => link.url);
 }
 
 /**

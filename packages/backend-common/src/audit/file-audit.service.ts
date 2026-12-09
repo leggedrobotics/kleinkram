@@ -39,6 +39,39 @@ export class FileAuditService {
     }
 
     /**
+     * Like {@link log}, one event per file, for files the caller already
+     * loaded with their mission: a single insert for all of them.
+     */
+    async logFiles(
+        action: AuditActionType,
+        files: FileEntity[],
+        context: Pick<AuditContext, 'actor' | 'action' | 'details'>,
+        isSuccess: boolean,
+    ): Promise<void> {
+        if (files.length === 0) return;
+        try {
+            await this.eventRepo.save(
+                files.map((file) =>
+                    this.eventRepo.create({
+                        type: action,
+                        file,
+                        filenameSnapshot: file.filename,
+                        details: { ...context.details, success: isSuccess },
+                        ...(file.mission ? { mission: file.mission } : {}),
+                        ...(context.actor ? { actor: context.actor } : {}),
+                        ...(context.action ? { action: context.action } : {}),
+                    }),
+                ),
+            );
+        } catch (databaseError) {
+            this.logger.error(
+                // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+                `Failed to save audit log for ${action}: ${databaseError}`,
+            );
+        }
+    }
+
+    /**
      * Like {@link log}, but as part of the caller's transaction: the event is
      * only stored if the transaction commits, and a failure is thrown so the
      * transaction rolls back.

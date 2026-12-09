@@ -6,7 +6,7 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import { AccessGroupRights, UserRole } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { FindOptionsRelations, In, Repository } from 'typeorm';
 import logger from '../logger';
 import { ProjectGuardService } from './project-guard.service';
 
@@ -137,23 +137,108 @@ export class FileGuardService {
         );
     }
 
+    /**
+     * Like {@link canAccessFile} for many files at once. The rights are
+     * checked once per project and mission, not once per file, so the cost
+     * does not grow with the number of files of a mission.
+     */
     async canAccessFiles(
         user: UserEntity,
         fileUUIDs: string[],
         rights: AccessGroupRights = AccessGroupRights.READ,
-    ) {
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-        if (!fileUUIDs || !user) {
-            logger.error(
-                `FileGuard: File UUIDs (${fileUUIDs.toString()}) or User (${user.uuid}) not provided. Requesting ${rights.toString()} access.`,
-            );
-            return false;
+    ): Promise<boolean> {
+        if (fileUUIDs.length === 0) return false;
+        if (user.role === UserRole.ADMIN) return true;
+
+        const files = await this.findFiles(fileUUIDs, {
+            mission: { project: true },
+            creator: true,
+        });
+        if (!files) return false;
+
+        // project uuid of every mission that holds a file the user did not create
+        const missions = new Map<string, string>();
+        for (const file of files) {
+            if (file.creator?.uuid === user.uuid) continue;
+            if (file.mission?.project === undefined)
+                throw new Error('File has no mission or project');
+            missions.set(file.mission.uuid, file.mission.project.uuid);
         }
-        for (const fileUUID of fileUUIDs) {
-            if (!(await this.canAccessFile(user, fileUUID, rights))) {
+
+        for (const projectUuid of new Set(missions.values())) {
+            if (
+                await this.projectGuardService.canAccessProject(
+                    user,
+                    projectUuid,
+                    rights,
+                )
+            ) {
+                for (const [missionUuid, project] of missions) {
+                    if (project === projectUuid) missions.delete(missionUuid);
+                }
+            }
+        }
+
+        for (const missionUuid of missions.keys()) {
+            if (
+                !(await this.missionGuardService.canAccessMission(
+                    user,
+                    missionUuid,
+                    rights,
+                ))
+            ) {
                 return false;
             }
         }
         return true;
+    }
+
+    /** Like {@link canKeyAccessFile} for many files at once. */
+    async canKeyAccessFiles(
+        apiKey: ApiKeyEntity,
+        fileUUIDs: string[],
+        rights: AccessGroupRights = AccessGroupRights.READ,
+    ): Promise<boolean> {
+        if (fileUUIDs.length === 0 || apiKey.rights < rights) return false;
+        const files = await this.findFiles(fileUUIDs, { mission: true });
+        return (
+            files?.every((file) => {
+                if (file.mission === undefined)
+                    throw new Error('File has no mission');
+                return file.mission.uuid === apiKey.mission.uuid;
+            }) ?? false
+        );
+    }
+
+    /**
+     * The files the uuids name, or `undefined` if one of them names none. A
+     * uuid may also name an upload or a version, as for a single file.
+     */
+    private async findFiles(
+        uuids: string[],
+        relations: FindOptionsRelations<FileEntity>,
+    ): Promise<FileEntity[] | undefined> {
+        const requested = [...new Set(uuids)];
+        const files = await this.fileRepository.find({
+            where: { uuid: In(requested) },
+            relations,
+        });
+
+        const found = new Set(files.map((file) => file.uuid));
+        const others = requested.filter((uuid) => !found.has(uuid));
+        if (others.length === 0) return files;
+
+        const resolved = await Promise.all(
+            others.map((uuid) =>
+                resolveUploadedFileUuid(this.fileRepository.manager, uuid),
+            ),
+        );
+        const more = await this.fileRepository.find({
+            where: { uuid: In([...new Set(resolved)]) },
+            relations,
+        });
+        const foundMore = new Set(more.map((file) => file.uuid));
+        if (!resolved.every((uuid) => foundMore.has(uuid))) return undefined;
+        return [...files, ...more];
     }
 }

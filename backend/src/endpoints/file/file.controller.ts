@@ -45,6 +45,8 @@ import {
     FileVersionResponseDto,
     FileWithTopicDto,
     FoxgloveLinkResponseDto,
+    FoxgloveLinksDto,
+    FoxgloveLinksResponseDto,
     IsUploadingDto,
     KeepFileVersionDto,
     MoveFilesResponseDto,
@@ -96,6 +98,7 @@ import {
     CanDeleteQueueItem,
     CanMoveFiles,
     CanReadFile,
+    CanReadFiles,
     CanReadMission,
     CanWriteFile,
     fromBody,
@@ -608,6 +611,25 @@ export class FileController {
             auth.user,
         );
         return { url };
+    }
+
+    @Post('foxglove-links')
+    @HttpCode(HttpStatus.OK)
+    @CanReadFiles('fileUuids')
+    @ApiOkResponse({
+        description:
+            'Signed links that open the files in Foxglove Studio, all in one request.',
+        type: FoxgloveLinksResponseDto,
+    })
+    async getFoxgloveLinks(
+        @Body() body: FoxgloveLinksDto,
+        @AddUser() auth: AuthHeader,
+    ): Promise<FoxgloveLinksResponseDto> {
+        const links = await this.foxgloveService.generateFoxgloveLinks(
+            body.fileUuids,
+            auth.user,
+        );
+        return { links };
     }
 
     @Post('import/drive')
