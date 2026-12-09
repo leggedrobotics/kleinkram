@@ -308,14 +308,14 @@ export class DockerDaemon {
             throw new Error('No docker image specified');
         }
 
+        // Without a login, Docker Hub still serves public images.
         const authconfig = dockerHubAuth();
-        if (authconfig === undefined) {
-            throw new Error('Docker Hub credentials not set');
-        }
 
-        // pull the image from the docker hub
         logger.info(`Pulling image: ${dockerImage}`);
-        const pullStream = await this.docker.pull(dockerImage, { authconfig });
+        const pullStream = await this.docker.pull(
+            dockerImage,
+            authconfig ? { authconfig } : {},
+        );
         return new Promise((result) => {
             this.docker.modem.followProgress(pullStream, result);
         });
