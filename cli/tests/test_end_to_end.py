@@ -35,6 +35,10 @@ def api(e2e_login):
         return False
 
 
+# `os.system` returns the wait status: exit code 1 shifted into the high byte
+NOT_FOUND = 1 << 8
+
+
 def run_cmd(command, *, verbose=VERBOSE):
     msg = ("\n", "#" * 50, "\n\n", "running command:", Text(command, style="bold"))
     Console().print(*msg)
@@ -91,29 +95,29 @@ def test_list_missions(api, project, mission):
 
     # Legacy commands
     assert run_cmd(f"{CLI} list missions -p {project.name} {mission.name}") == 0
-    assert run_cmd(f"{CLI} list missions -p {project.name} {secrets.token_hex(8)}") == 0
+    assert run_cmd(f"{CLI} list missions -p {project.name} {secrets.token_hex(8)}") == NOT_FOUND
     assert run_cmd(f"{CLI} list missions -p {project.name} {mission.id}") == 0
-    assert run_cmd(f"{CLI} list missions {secrets.token_hex(8)}") == 0
+    assert run_cmd(f"{CLI} list missions {secrets.token_hex(8)}") == NOT_FOUND
     assert run_cmd(f"{CLI} list missions {mission.id}") == 0
     assert run_cmd(f"{CLI} list missions {mission.name}") == 0
 
     assert run_cmd(f"{CLI} list missions -p {project.name}") == 0
     assert run_cmd(f"{CLI} list missions -p {project.id}") == 0
-    assert run_cmd(f"{CLI} list missions -p {secrets.token_hex(8)}") == 0
+    assert run_cmd(f"{CLI} list missions -p {secrets.token_hex(8)}") == NOT_FOUND
     assert run_cmd(f"{CLI} list missions") == 0
     assert run_cmd(f'{CLI} list missions -p "*" "*"') == 0
 
     # New commands
     assert run_cmd(f"{CLI} mission list -p {project.name} {mission.name}") == 0
-    assert run_cmd(f"{CLI} mission list -p {project.name} {secrets.token_hex(8)}") == 0
+    assert run_cmd(f"{CLI} mission list -p {project.name} {secrets.token_hex(8)}") == NOT_FOUND
     assert run_cmd(f"{CLI} mission list -p {project.name} {mission.id}") == 0
-    assert run_cmd(f"{CLI} mission list {secrets.token_hex(8)}") == 0
+    assert run_cmd(f"{CLI} mission list {secrets.token_hex(8)}") == NOT_FOUND
     assert run_cmd(f"{CLI} mission list {mission.id}") == 0
     assert run_cmd(f"{CLI} mission list {mission.name}") == 0
 
     assert run_cmd(f"{CLI} mission list -p {project.name}") == 0
     assert run_cmd(f"{CLI} mission list -p {project.id}") == 0
-    assert run_cmd(f"{CLI} mission list -p {secrets.token_hex(8)}") == 0
+    assert run_cmd(f"{CLI} mission list -p {secrets.token_hex(8)}") == NOT_FOUND
     assert run_cmd(f"{CLI} mission list") == 0
     assert run_cmd(f'{CLI} mission list -p "*" "*"') == 0
 
