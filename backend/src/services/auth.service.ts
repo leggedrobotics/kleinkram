@@ -235,11 +235,13 @@ export class AuthService implements OnModuleInit {
                 );
                 throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
             }
+            // the stored email decides the groups, as on every start; another
+            // verified address of the account must not add its domain's groups
             return syncAffiliationAndReturn(
                 this.affiliationGroupService,
                 this.config,
                 account.user,
-                email,
+                stored?.email ?? email,
             );
         }
 

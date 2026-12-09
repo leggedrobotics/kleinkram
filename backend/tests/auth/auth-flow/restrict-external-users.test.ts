@@ -777,6 +777,49 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
             expect(user.uuid).toBe(existing.uuid);
         });
 
+        test('should not add an existing user to the affiliation groups of another verified address', async () => {
+            const existing = await createExistingUser(
+                'github-other-verified',
+                'uma@gmail.com',
+                Providers.GITHUB,
+            );
+
+            await authServiceFor(baseConfig).validateAndCreateUserByGitHub({
+                id: 'github-other-verified',
+                displayName: 'Uma',
+                photos: [{ value: '' }],
+                emails: [
+                    {
+                        value: 'uma@leggedrobotics.com',
+                        primary: true,
+                        verified: true,
+                    },
+                    { value: 'uma@gmail.com', primary: false, verified: true },
+                ],
+            });
+
+            const memberships = await database
+                .getRepository(GroupMembershipEntity)
+                .count({
+                    where: {
+                        user: { uuid: existing.uuid },
+                        accessGroup: { uuid: GROUP_UUID },
+                    },
+                });
+            expect(memberships).toBe(0);
+        });
+
+        test('should refuse an address without a verified flag', async () => {
+            await expect(
+                authServiceFor(baseConfig).validateAndCreateUserByGitHub({
+                    id: 'github-no-flag',
+                    displayName: 'Vera',
+                    photos: [{ value: '' }],
+                    emails: [{ value: 'vera@gmail.com', primary: true }],
+                }),
+            ).rejects.toThrow(UNVERIFIED_EMAIL_MESSAGE);
+        });
+
         test('should let an existing user with an email on another domain log in', async () => {
             const existing = await createExistingUser(
                 'google-unrestricted-existing',

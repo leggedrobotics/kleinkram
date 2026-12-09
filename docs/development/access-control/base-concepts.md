@@ -107,8 +107,9 @@ reports. Only addresses the provider marks as verified are considered: GitHub re
 their `primary` and `verified` flags (`GET /user/emails`), Google reports one address with `email_verified`. The primary
 verified address wins, otherwise the first verified one. Without a verified address the login is refused.
 
-The selected email is matched against `emails` for the affiliation groups on every login, links a first login to an
-existing user with that email and no linked account, and becomes the email of a new user.
+On a first login, the selected email links the login to an existing user with that email and no linked account, or
+becomes the email of a new user, and is matched against `emails` for the affiliation groups. On every later login the
+affiliation groups follow the stored email of the user, as they do on every start.
 
 The email stored for a user cannot change, and the affiliation sync on every start reads it. A login of an existing
 user is therefore refused unless the provider still reports the stored email (case-insensitive) as verified, even if
@@ -147,7 +148,7 @@ The option is optional and defaults to `true` (no restriction). With `false`, `e
   email. Google accounts are checked against their email address, which must be verified
   (`email_verified`).
 - **Login of an existing user:** the email stored for the user must be on an allowed domain, and the provider must still
-  report a verified address on an allowed domain. A user who removed the work address from their GitHub account can no
+  report it as verified. A user who removed the work address from their GitHub account can no
   longer sign in.
 - **Running sessions:** refreshing a session and every request with an access token check the stored email again, so
   after the backend restarts with the restriction, sessions of external users end at once (the API answers `401`).
