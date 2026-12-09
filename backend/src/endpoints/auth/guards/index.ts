@@ -22,6 +22,7 @@ export {
     CopyFilesGuard,
     FileAccessGuard,
     FilesAccessGuard,
+    MAX_FILES_METADATA_KEY,
     MoveFilesGuard,
 } from './file.guards';
 

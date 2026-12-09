@@ -7,7 +7,13 @@ import {
     buildFile,
     insertFile,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
-import { AccessGroupRights, FileEventType, FileType } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    FileEventType,
+    FileType,
+    MAX_FOXGLOVE_LINK_BATCH_SIZE,
+} from '@kleinkram/shared';
+import { randomUUID } from 'node:crypto';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -193,5 +199,17 @@ describe('Foxglove links for several files', () => {
 
         expect(response.status).toBe(400);
         expect(await foxgloveEvents()).toHaveLength(0);
+    });
+
+    test('if the request lists more files than the limit, should answer 400', async () => {
+        const { reader } = await setupUsers();
+        const fileUuids = Array.from(
+            { length: MAX_FOXGLOVE_LINK_BATCH_SIZE + 1 },
+            () => randomUUID(),
+        );
+
+        const response = await requestLinks(reader, fileUuids);
+
+        expect(response.status).toBe(400);
     });
 });

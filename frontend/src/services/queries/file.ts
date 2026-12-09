@@ -18,6 +18,7 @@ import {
     FileState,
     FileType,
     HealthStatus,
+    MAX_FOXGLOVE_LINK_BATCH_SIZE,
 } from '@kleinkram/shared';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
@@ -261,14 +262,30 @@ export async function getFoxgloveLink(fileUuid: string): Promise<string> {
     return response.data.url;
 }
 
-/** Foxglove links of several files in one request, in the order of the uuids. */
+/**
+ * Foxglove links of several files, in the order of the uuids, in as few
+ * requests as the server's batch limit allows.
+ */
 export async function getFoxgloveLinks(fileUuids: string[]): Promise<string[]> {
-    const body: FoxgloveLinksDto = { fileUuids };
-    const response = await axios.post<FoxgloveLinksResponseDto>(
-        'files/foxglove-links',
-        body,
-    );
-    return response.data.links.map((link) => link.url);
+    const urls: string[] = [];
+    for (
+        let start = 0;
+        start < fileUuids.length;
+        start += MAX_FOXGLOVE_LINK_BATCH_SIZE
+    ) {
+        const body: FoxgloveLinksDto = {
+            fileUuids: fileUuids.slice(
+                start,
+                start + MAX_FOXGLOVE_LINK_BATCH_SIZE,
+            ),
+        };
+        const response = await axios.post<FoxgloveLinksResponseDto>(
+            'files/foxglove-links',
+            body,
+        );
+        urls.push(...response.data.links.map((link) => link.url));
+    }
+    return urls;
 }
 
 /**

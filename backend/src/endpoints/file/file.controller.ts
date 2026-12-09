@@ -109,7 +109,11 @@ import {
 
 import { FoxgloveService } from '@/services/foxglove.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
-import { FileSource, MaintenanceJob } from '@kleinkram/shared';
+import {
+    FileSource,
+    MaintenanceJob,
+    MAX_FOXGLOVE_LINK_BATCH_SIZE,
+} from '@kleinkram/shared';
 
 @Controller(['files'])
 export class FileController {
@@ -615,7 +619,7 @@ export class FileController {
 
     @Post('foxglove-links')
     @HttpCode(HttpStatus.OK)
-    @CanReadFiles('fileUuids')
+    @CanReadFiles('fileUuids', MAX_FOXGLOVE_LINK_BATCH_SIZE)
     @ApiOkResponse({
         description:
             'Signed links that open the files in Foxglove Studio, all in one request.',

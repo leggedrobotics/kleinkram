@@ -1,3 +1,4 @@
+import { MAX_FOXGLOVE_LINK_BATCH_SIZE } from '@kleinkram/shared';
 import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -9,9 +10,6 @@ import {
     IsUUID,
     ValidateNested,
 } from 'class-validator';
-
-/** Enough for every file of a large mission, small enough for one request. */
-export const MAX_FOXGLOVE_LINK_BATCH_SIZE = 1000;
 
 export class FoxgloveLinkResponseDto {
     @ApiProperty()

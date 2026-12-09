@@ -1,6 +1,8 @@
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 import { resolveUploadedFileUuid } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { AccessGroupRights, UserRole } from '@kleinkram/shared';
@@ -228,11 +230,7 @@ export class FileGuardService {
         const others = requested.filter((uuid) => !found.has(uuid));
         if (others.length === 0) return files;
 
-        const resolved = await Promise.all(
-            others.map((uuid) =>
-                resolveUploadedFileUuid(this.fileRepository.manager, uuid),
-            ),
-        );
+        const resolved = await this.resolveFileUuids(others);
         const more = await this.fileRepository.find({
             where: { uuid: In([...new Set(resolved)]) },
             relations,
@@ -240,5 +238,31 @@ export class FileGuardService {
         const foundMore = new Set(more.map((file) => file.uuid));
         if (!resolved.every((uuid) => foundMore.has(uuid))) return undefined;
         return [...files, ...more];
+    }
+
+    /**
+     * The file uuid of every uuid naming an upload or a version, like
+     * `resolveUploadedFileUuid` for a single one, in two queries for all.
+     */
+    private async resolveFileUuids(uuids: string[]): Promise<string[]> {
+        const manager = this.fileRepository.manager;
+        const uploads = await manager.find(UploadEntity, {
+            where: { uuid: In(uuids) },
+            relations: { file: true },
+            loadEagerRelations: false,
+        });
+        const versions = await manager.find(FileVersionEntity, {
+            where: { uuid: In(uuids) },
+            select: { uuid: true, fileUuid: true },
+        });
+        const byUpload = new Map(
+            uploads.map((upload) => [upload.uuid, upload.file?.uuid]),
+        );
+        const byVersion = new Map(
+            versions.map((version) => [version.uuid, version.fileUuid]),
+        );
+        return uuids.map(
+            (uuid) => byUpload.get(uuid) ?? byVersion.get(uuid) ?? uuid,
+        );
     }
 }
