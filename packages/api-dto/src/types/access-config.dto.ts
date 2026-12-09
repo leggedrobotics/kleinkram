@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
     IsBoolean,
     IsInt,
+    IsOptional,
     IsString,
     IsUUID,
     ValidateNested,
@@ -37,6 +38,16 @@ export class AccessConfigDomainDto {
     })
     @IsUUID('all', { each: true })
     groupUuids!: string[];
+
+    @ApiProperty({
+        required: false,
+        example: 'leggedrobotics.com',
+        description:
+            'If set, only Google logins of accounts managed by the Google Workspace organization with this primary domain match (`google_hosted_domain`)',
+    })
+    @IsOptional()
+    @IsString()
+    googleHostedDomain?: string;
 }
 
 /** The access group config the API read at start-up, for admins. */

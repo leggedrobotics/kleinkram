@@ -377,6 +377,19 @@ table newest first.
   the index over 1,000,000 rows takes about 0.3 s on a laptop, so on most instances the lock lasts well below a second.
 - The old backend keeps working against the migrated schema; it does not know `system_event` and never writes to it.
 
+### Account Hosted Domain (`1798000000000`)
+
+`1798000000000-account-hosted-domain.ts` adds the nullable column `account."hostedDomain"`: the `hd` claim of the last
+Google login, which entries with `google_hosted_domain` in the access config match (see
+[Google Workspace Accounts](../access-control/base-concepts.md#google-workspace-accounts)).
+
+- Existing accounts start with `null` and get their hosted domain at their next Google login. Until then they do not
+  match entries with `google_hosted_domain`; entries without it are not affected.
+- Adding a nullable column without a default only changes the catalog: the `ACCESS EXCLUSIVE` lock on `account` lasts
+  milliseconds, whatever the number of accounts.
+- The column is added with `IF NOT EXISTS`, so the migration also runs where it was added by hand.
+- The old backend keeps working against the migrated schema; it does not read or write the column.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

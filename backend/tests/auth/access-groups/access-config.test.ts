@@ -1,8 +1,9 @@
 import {
     emailMatchesDomain,
     externalUsersAllowed,
-    isEmailAllowedToSignIn,
+    isLoginAllowedToSignIn,
     loadAccessConfig,
+    loginMatchesEntry,
 } from '@kleinkram/backend-common';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -121,6 +122,46 @@ describe('Access config loading', () => {
         );
         expect(() => loadAccessConfig(file)).toThrow(/bare mail domain/);
     });
+
+    test.each([
+        ['empty', ''],
+        ['an address', 'admin@example.com'],
+        ['a number', 1],
+    ])('fails if google_hosted_domain is %s', (_, hostedDomain) => {
+        const file = writeConfig(
+            JSON.stringify({
+                emails: [
+                    {
+                        email: 'example.com',
+                        google_hosted_domain: hostedDomain,
+                        access_groups: [],
+                    },
+                ],
+                access_groups: [],
+            }),
+        );
+        expect(() => loadAccessConfig(file)).toThrow(
+            /"google_hosted_domain" of "example.com" must be a bare domain/,
+        );
+    });
+
+    test('accepts google_hosted_domain on an email entry', () => {
+        const file = writeConfig(
+            JSON.stringify({
+                emails: [
+                    {
+                        email: 'example.com',
+                        google_hosted_domain: 'example.com',
+                        access_groups: [],
+                    },
+                ],
+                access_groups: [],
+            }),
+        );
+        expect(loadAccessConfig(file).emails[0]?.google_hosted_domain).toBe(
+            'example.com',
+        );
+    });
 });
 
 describe('Access config allow_external_users', () => {
@@ -148,19 +189,29 @@ describe('Access config allow_external_users', () => {
     test('should allow external users if the option is absent', () => {
         const loaded = load(config);
         expect(externalUsersAllowed(loaded)).toBe(true);
-        expect(isEmailAllowedToSignIn(loaded, 'eve@gmail.com')).toBe(true);
+        expect(isLoginAllowedToSignIn(loaded, { email: 'eve@gmail.com' })).toBe(
+            true,
+        );
     });
 
     test('should restrict sign-in to the configured domains if set to false', () => {
         const loaded = load({ ...config, allow_external_users: false });
         expect(externalUsersAllowed(loaded)).toBe(false);
-        expect(isEmailAllowedToSignIn(loaded, 'alice@example.com')).toBe(true);
-        expect(isEmailAllowedToSignIn(loaded, 'Alice@EXAMPLE.com')).toBe(true);
-        expect(isEmailAllowedToSignIn(loaded, 'eve@gmail.com')).toBe(false);
-        expect(isEmailAllowedToSignIn(loaded, 'eve@sub.example.com')).toBe(
+        expect(
+            isLoginAllowedToSignIn(loaded, { email: 'alice@example.com' }),
+        ).toBe(true);
+        expect(
+            isLoginAllowedToSignIn(loaded, { email: 'Alice@EXAMPLE.com' }),
+        ).toBe(true);
+        expect(isLoginAllowedToSignIn(loaded, { email: 'eve@gmail.com' })).toBe(
             false,
         );
-        expect(isEmailAllowedToSignIn(loaded, undefined)).toBe(false);
+        expect(
+            isLoginAllowedToSignIn(loaded, { email: 'eve@sub.example.com' }),
+        ).toBe(false);
+        expect(isLoginAllowedToSignIn(loaded, { email: undefined })).toBe(
+            false,
+        );
     });
 
     test.each([['"false"'], [0], [null]])(
@@ -203,5 +254,54 @@ describe('emailMatchesDomain', () => {
         expect(emailMatchesDomain('eve@example.com.evil', 'example.com')).toBe(
             false,
         );
+    });
+});
+
+describe('loginMatchesEntry', () => {
+    const entry = { email: 'alias.example.com', access_groups: [] };
+    const workspaceEntry = { ...entry, google_hosted_domain: 'example.com' };
+
+    test('should match by email domain alone if the entry sets no hosted domain', () => {
+        expect(
+            loginMatchesEntry(entry, {
+                email: 'alice@alias.example.com',
+                googleHostedDomain: null,
+            }),
+        ).toBe(true);
+    });
+
+    test('should match if the hosted domain equals the one of the entry, ignoring case', () => {
+        expect(
+            loginMatchesEntry(workspaceEntry, {
+                email: 'alice@alias.example.com',
+                googleHostedDomain: 'Example.COM',
+            }),
+        ).toBe(true);
+    });
+
+    test('should not match without a hosted domain if the entry requires one', () => {
+        expect(
+            loginMatchesEntry(workspaceEntry, {
+                email: 'alice@alias.example.com',
+            }),
+        ).toBe(false);
+    });
+
+    test('should not match if the hosted domain differs', () => {
+        expect(
+            loginMatchesEntry(workspaceEntry, {
+                email: 'alice@alias.example.com',
+                googleHostedDomain: 'other.com',
+            }),
+        ).toBe(false);
+    });
+
+    test('should not match a matching hosted domain with an email on another domain', () => {
+        expect(
+            loginMatchesEntry(workspaceEntry, {
+                email: 'alice@gmail.com',
+                googleHostedDomain: 'example.com',
+            }),
+        ).toBe(false);
     });
 });

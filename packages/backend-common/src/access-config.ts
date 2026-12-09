@@ -1,4 +1,8 @@
-import { AccessGroupConfig, AccessGroupRights } from '@kleinkram/shared';
+import {
+    AccessGroupConfig,
+    AccessGroupEmailEntry,
+    AccessGroupRights,
+} from '@kleinkram/shared';
 import * as fs from 'node:fs';
 import env from './environment';
 
@@ -94,26 +98,46 @@ export function validateAccessConfig(
 
     const groupUuids = new Set(config.access_groups.map((g) => g.uuid));
     for (const emailEntry of config.emails) {
-        if (
-            typeof emailEntry.email !== 'string' ||
-            emailEntry.email === '' ||
-            emailEntry.email.includes('@')
-        ) {
+        validateEmailEntry(emailEntry, groupUuids);
+    }
+}
+
+const isBareDomain = (value: unknown): value is string =>
+    typeof value === 'string' && value !== '' && !value.includes('@');
+
+/**
+ * Validate an entry of `emails`.
+ *
+ * @param emailEntry the entry
+ * @param groupUuids UUIDs of the groups in `access_groups`
+ */
+function validateEmailEntry(
+    emailEntry: AccessGroupEmailEntry,
+    groupUuids: Set<string>,
+): void {
+    if (!isBareDomain(emailEntry.email)) {
+        throw new TypeError(
+            `Invalid access config: ${JSON.stringify(emailEntry.email)} must be a bare mail domain (e.g. "example.com")`,
+        );
+    }
+    if (
+        emailEntry.google_hosted_domain !== undefined &&
+        !isBareDomain(emailEntry.google_hosted_domain)
+    ) {
+        throw new TypeError(
+            `Invalid access config: "google_hosted_domain" of ${JSON.stringify(emailEntry.email)} must be a bare domain (e.g. "example.com"), got ${JSON.stringify(emailEntry.google_hosted_domain)}`,
+        );
+    }
+    if (!Array.isArray(emailEntry.access_groups)) {
+        throw new TypeError(
+            'Invalid access config: each entry in "emails" must have an "access_groups" array',
+        );
+    }
+    for (const uuid of emailEntry.access_groups) {
+        if (!groupUuids.has(uuid)) {
             throw new TypeError(
-                `Invalid access config: ${JSON.stringify(emailEntry.email)} must be a bare mail domain (e.g. "example.com")`,
+                `Invalid access config: UUID "${uuid}" in "emails" is not defined in "access_groups"`,
             );
-        }
-        if (!Array.isArray(emailEntry.access_groups)) {
-            throw new TypeError(
-                'Invalid access config: each entry in "emails" must have an "access_groups" array',
-            );
-        }
-        for (const uuid of emailEntry.access_groups) {
-            if (!groupUuids.has(uuid)) {
-                throw new TypeError(
-                    `Invalid access config: UUID "${uuid}" in "emails" is not defined in "access_groups"`,
-                );
-            }
         }
     }
 }
@@ -128,8 +152,58 @@ export const emailMatchesDomain = (email: string, domain: string): boolean =>
     email.toLowerCase().endsWith(`@${domain.toLowerCase()}`);
 
 /**
- * Whether users whose email is on none of the domains in `emails` can sign
- * in (`allow_external_users`, default `true`).
+ * What a login is matched against the entries in `emails`.
+ *
+ * `googleHostedDomain` is the `hd` claim of a Google login: the primary
+ * domain of the Google Workspace organization that manages the account.
+ * It is `null` for personal Google accounts and for other providers.
+ */
+export interface LoginIdentity {
+    email: string | null | undefined;
+    googleHostedDomain?: string | null;
+}
+
+/**
+ * Whether the login matches the entry: its email is on the entry's domain
+ * and, if the entry sets `google_hosted_domain`, the account is managed by
+ * that Google organization.
+ *
+ * @param entry an entry of `emails`
+ * @param login the login to check
+ */
+export const loginMatchesEntry = (
+    entry: AccessGroupEmailEntry,
+    login: LoginIdentity,
+): boolean => {
+    if (typeof login.email !== 'string') return false;
+    if (!emailMatchesDomain(login.email, entry.email)) return false;
+    if (entry.google_hosted_domain === undefined) return true;
+    return (
+        typeof login.googleHostedDomain === 'string' &&
+        login.googleHostedDomain.toLowerCase() ===
+            entry.google_hosted_domain.toLowerCase()
+    );
+};
+
+/**
+ * UUIDs of the affiliation groups the login joins.
+ *
+ * @param config the access group config
+ * @param login the login to check
+ */
+export const affiliationGroupUuidsFor = (
+    config: AccessGroupConfig,
+    login: LoginIdentity,
+): Set<string> =>
+    new Set(
+        config.emails
+            .filter((entry) => loginMatchesEntry(entry, login))
+            .flatMap((entry) => entry.access_groups),
+    );
+
+/**
+ * Whether users whose login matches no entry in `emails` can sign in
+ * (`allow_external_users`, default `true`).
  *
  * @param config the access group config
  */
@@ -137,27 +211,25 @@ export const externalUsersAllowed = (config: AccessGroupConfig): boolean =>
     config.allow_external_users !== false;
 
 /**
- * Whether the email is on one of the domains listed in `emails`.
+ * Whether the login matches one of the entries in `emails`.
  *
  * @param config the access group config
- * @param email the user's email address
+ * @param login the login to check
  */
-export const isInternalEmail = (
+export const isInternalLogin = (
     config: AccessGroupConfig,
-    email: string | null | undefined,
-): boolean =>
-    typeof email === 'string' &&
-    config.emails.some((entry) => emailMatchesDomain(email, entry.email));
+    login: LoginIdentity,
+): boolean => config.emails.some((entry) => loginMatchesEntry(entry, login));
 
 /**
- * Whether a user with this email may sign in (and keep a session): always
- * if `allow_external_users` is not `false`, otherwise only for emails on
- * one of the domains in `emails`.
+ * Whether a user with this login may sign in (and keep a session): always
+ * if `allow_external_users` is not `false`, otherwise only if the login
+ * matches one of the entries in `emails`.
  *
  * @param config the access group config
- * @param email the user's email address
+ * @param login the login to check
  */
-export const isEmailAllowedToSignIn = (
+export const isLoginAllowedToSignIn = (
     config: AccessGroupConfig,
-    email: string | null | undefined,
-): boolean => externalUsersAllowed(config) || isInternalEmail(config, email);
+    login: LoginIdentity,
+): boolean => externalUsersAllowed(config) || isInternalLogin(config, login);

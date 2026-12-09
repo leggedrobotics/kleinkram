@@ -54,7 +54,9 @@ klein claim
 All variables are described in [Environment Variables](./environment-variables.md).
 
 `access_config.json` maps email domains to access groups and decides whether users outside them may sign in; see
-[Access Control](./access-control/base-concepts.md#restricting-sign-in-to-internal-users).
+[Access Control](./access-control/base-concepts.md#restricting-sign-in-to-internal-users). For an organization on
+Google Workspace, also set `google_hosted_domain` on its entry; see
+[Google Workspace Accounts](./access-control/base-concepts.md#google-workspace-accounts).
 
 The stack publishes its ports on `BIND_ADDRESS` (`127.0.0.1` by default), for the reverse proxy on the same host:
 
