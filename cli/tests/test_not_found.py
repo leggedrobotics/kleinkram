@@ -40,6 +40,8 @@ from kleinkram.errors import ProjectNotFound
 from kleinkram.errors import TemplateNotFound
 from kleinkram.utils import close_matches
 
+UNKNOWN_ID = uuid4()
+
 # what the fake server holds: project -> mission -> files
 SERVER = {
     "project_000": {"run_01": ["f1.bag", "f2.bag"], "run_02": ["a.mcap"], "calib": []},
@@ -341,6 +343,11 @@ def listing_server(server, monkeypatch, tmp_path):
 
     def limited_request(_client, endpoint, params=None, limit=None, exact_match=False):
         if endpoint == kleinkram.api.routes.FILE_ENDPOINT:
+            # the fake server holds no ids
+            if params.get("projectUuids"):
+                raise NoMatchingResources(
+                    "The following Project UUIDs do not exist or you do not have access: " + ", ".join(params["projectUuids"])
+                )
             projects = params.get("projectPatterns", [])
             missions = params.get("missionPatterns", [])
             for kind, patterns, names in [
@@ -373,7 +380,9 @@ def listing_server(server, monkeypatch, tmp_path):
             ["mission", "list", "-p", "project_000", "rnu_01"],
             "Error: No mission 'rnu_01' in project 'project_000'. Did you mean: run_01?",
         ),
+        (["mission", "list", "-p", str(UNKNOWN_ID)], f"Error: No project with id {UNKNOWN_ID}."),
         (["file", "list", "-p", "project_00x"], "Error: No project 'project_00x'. Did you mean: project_000, project_001?"),
+        (["file", "list", "-p", str(UNKNOWN_ID)], f"Error: No project with id {UNKNOWN_ID}."),
         (
             ["file", "list", "-p", "project_000", "-m", "rnu_01"],
             "Error: No mission 'rnu_01' in project 'project_000'. Did you mean: run_01?",

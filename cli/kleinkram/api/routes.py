@@ -194,8 +194,9 @@ def _execution_query_to_params(query: ExecutionQuery) -> Dict[str, Any]:
 @contextmanager
 def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool) -> Iterator[None]:
     """\
-    the server answers a listing whose project or mission names match nothing
-    with a 404 naming the kind; raise the `NotFound` for that part of the query
+    the server answers a listing whose project or mission names or ids match
+    nothing with a 404 naming the kind; raise the `NotFound` for that part of
+    the query
     """
     try:
         yield
@@ -205,11 +206,17 @@ def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool
         if message.startswith("The following Project patterns"):
             missing = _patterns_named_in(message, project_query.patterns)
             raise project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match) from e
+        if message.startswith("The following Project UUIDs"):
+            missing_ids = _ids_named_in(message, project_query.ids)
+            raise project_not_found(ProjectQuery(ids=missing_ids), exact_match=exact_match) from e
         if message.startswith("The following Mission patterns"):
             missing = _patterns_named_in(message, mission_query.patterns)
             raise mission_not_found(
                 MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match
             ) from e
+        if message.startswith("The following Mission UUIDs"):
+            missing_ids = _ids_named_in(message, mission_query.ids)
+            raise mission_not_found(MissionQuery(ids=missing_ids), exact_match=exact_match) from e
         raise
 
 
@@ -220,6 +227,11 @@ def _patterns_named_in(message: str, patterns: List[str]) -> List[str]:
     """
     named = message.partition(": ")[2].split(", ")
     return [pattern for pattern in patterns if pattern in named] or patterns
+
+
+def _ids_named_in(message: str, ids: List[UUID]) -> List[UUID]:
+    named = message.partition(": ")[2].split(", ")
+    return [id_ for id_ in ids if str(id_) in named] or ids
 
 
 def get_files(
@@ -337,14 +349,14 @@ def _raise_if_names_match_nothing(client: AuthenticatedClient, mission_query: Mi
     list, which an empty project or a recording time range also give; asked
     without the range, the names tell them apart
 
-    the file listing checks the project names because the project listing
-    takes no API keys, which actions log in with
+    the file listing checks the projects because the project listing takes no
+    API keys, which actions log in with
     """
     project_query = mission_query.project_query
-    if project_query.patterns:
-        names_only = MissionQuery(project_query=ProjectQuery(patterns=project_query.patterns))
-        with _unmatched_names_as_not_found(names_only, exact_match=False):
-            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(names_only), limit=1)
+    if project_query.patterns or project_query.ids:
+        projects_only = MissionQuery(project_query=project_query)
+        with _unmatched_names_as_not_found(projects_only, exact_match=False):
+            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(projects_only), limit=1)
     if mission_query.patterns or mission_query.ids:
         if next(get_missions(client, mission_query, max_entries=1), None) is None:
             raise mission_not_found(mission_query)
