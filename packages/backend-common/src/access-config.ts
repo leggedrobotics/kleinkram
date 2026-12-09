@@ -105,6 +105,10 @@ export function validateAccessConfig(
 const isBareDomain = (value: unknown): value is string =>
     typeof value === 'string' && value !== '' && !value.includes('@');
 
+/** a DNS name of at least two labels, e.g. "example.com" */
+const DOMAIN_NAME =
+    /^(?=.{1,253}$)(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/i;
+
 /**
  * Validate an entry of `emails`.
  *
@@ -122,10 +126,11 @@ function validateEmailEntry(
     }
     if (
         emailEntry.google_hosted_domain !== undefined &&
-        !isBareDomain(emailEntry.google_hosted_domain)
+        (typeof emailEntry.google_hosted_domain !== 'string' ||
+            !DOMAIN_NAME.test(emailEntry.google_hosted_domain))
     ) {
         throw new TypeError(
-            `Invalid access config: "google_hosted_domain" of ${JSON.stringify(emailEntry.email)} must be a bare domain (e.g. "example.com"), got ${JSON.stringify(emailEntry.google_hosted_domain)}`,
+            `Invalid access config: "google_hosted_domain" of ${JSON.stringify(emailEntry.email)} must be a domain name (e.g. "example.com"), got ${JSON.stringify(emailEntry.google_hosted_domain)}`,
         );
     }
     if (!Array.isArray(emailEntry.access_groups)) {

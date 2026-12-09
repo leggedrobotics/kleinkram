@@ -126,6 +126,9 @@ describe('Access config loading', () => {
     test.each([
         ['empty', ''],
         ['an address', 'admin@example.com'],
+        ['a URL', 'https://example.com'],
+        ['padded with spaces', ' example.com '],
+        ['a single label', 'localhost'],
         ['a number', 1],
     ])('fails if google_hosted_domain is %s', (_, hostedDomain) => {
         const file = writeConfig(
@@ -141,7 +144,7 @@ describe('Access config loading', () => {
             }),
         );
         expect(() => loadAccessConfig(file)).toThrow(
-            /"google_hosted_domain" of "example.com" must be a bare domain/,
+            /"google_hosted_domain" of "example.com" must be a domain name/,
         );
     });
 

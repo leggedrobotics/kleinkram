@@ -193,6 +193,17 @@ export class AuthService implements OnModuleInit {
             );
         }
 
+        // stored before the login can be refused: the hosted domain can
+        // change between logins (an account removed from its organization),
+        // and the session checks and the sync of the affiliation groups
+        // read the stored one
+        if (account !== null && account.hostedDomain !== profile.hostedDomain) {
+            await this.accountRepository.update(
+                { uuid: account.uuid },
+                { hostedDomain: profile.hostedDomain },
+            );
+        }
+
         const email = selectLoginEmail(
             this.config,
             profile.emails,
@@ -211,15 +222,6 @@ export class AuthService implements OnModuleInit {
         }
 
         if (account?.user !== undefined) {
-            // the hosted domain can change between logins (an account
-            // removed from its organization); the session checks and the
-            // sync of the affiliation groups read the stored one
-            if (account.hostedDomain !== profile.hostedDomain) {
-                await this.accountRepository.update(
-                    { uuid: account.uuid },
-                    { hostedDomain: profile.hostedDomain },
-                );
-            }
             // the email stored for the user must be allowed as well: it is
             // the one checked when the session is refreshed
             if (!externalUsersAllowed(this.config)) {
