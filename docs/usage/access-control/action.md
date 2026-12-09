@@ -4,12 +4,15 @@
 
 The valid operations that can be performed on an action are:
 
-| **Operation** | **Description**              | **Access Level**                                                                              |
-| ------------- | ---------------------------- | --------------------------------------------------------------------------------------------- |
-| view          | View an existing Action      | <Read />                                                                                      |
-| launch        | Launch an Action             | <Write hint="Or the template's access rights, if those are higher (e.g. Delete)"/>            |
-| stop          | Stop a queued/running Action | <Write hint="Or the template's access rights, if those are higher (e.g. Delete)"/> <Creator/> |
-| delete        | Delete a finished Action     | <Delete /> <Creator/>                                                                         |
+| **Operation** | **Description**              | **Access Level**                                                                   |
+| ------------- | ---------------------------- | ---------------------------------------------------------------------------------- |
+| view          | View an existing Action      | <Read />                                                                           |
+| launch        | Launch an Action             | <Write hint="Or the template's access rights, if those are higher (e.g. Delete)"/> |
+| stop          | Stop a queued/running Action | <Write hint="Or the template's access rights, if those are higher (e.g. Delete)"/> |
+| delete        | Delete a finished Action     | <Delete /> <Creator hint="While they can still launch it"/>                        |
+
+Whoever could launch an action can also stop it. The creator of a finished action can delete it while they hold the
+rights it takes to launch it.
 
 Running an action counts as a write operation on the mission, so launching one needs at least <Write/> on the
 mission, even when the template only asks for <Read/>.
@@ -55,17 +58,19 @@ on that mission. A trigger launches actions as its creator, so creating one
 needs the same <Write /> access as launching an action. The valid operations
 are:
 
-| **Operation** | **Description**                | **Access Level**    |
-| ------------- | ------------------------------ | ------------------- |
-| view          | View a single Trigger          | <Read /> <Creator/> |
-| list          | List the Triggers of a Mission | <Read />            |
-| create        | Create a new Trigger           | <Write />           |
-| update        | Change an existing Trigger     | <Creator/>          |
-| delete        | Delete a Trigger               | <Creator/>          |
+| **Operation** | **Description**                | **Access Level**                                   |
+| ------------- | ------------------------------ | -------------------------------------------------- |
+| view          | View a single Trigger          | <Read />                                           |
+| list          | List the Triggers of a Mission | <Read />                                           |
+| create        | Create a new Trigger           | <Write />                                          |
+| update        | Change an existing Trigger     | <Creator hint="While they hold Write"/>            |
+| delete        | Delete a Trigger               | <Delete /> <Creator hint="While they hold Write"/> |
 
-Listing triggers without naming a mission returns every trigger you can reach —
-those in missions you can read, those in projects you can read, and those you
-created yourself. Admins see all of them.
+Only the creator of a trigger can change it, because it launches actions as them. Moving a trigger to another mission
+also needs <Write/> there. Once they lose <Write/> on the
+mission, its actions fail; anyone with <Delete/> on the mission can then delete the trigger.
+
+Listing triggers without naming a mission returns every trigger in a mission you can read. Admins see all of them.
 
 ### API Keys
 

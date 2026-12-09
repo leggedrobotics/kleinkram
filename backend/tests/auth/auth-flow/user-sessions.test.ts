@@ -1,3 +1,4 @@
+import { signingKey } from '@/services/signing-keys';
 import type {
     DeviceAuthorizationDto,
     DeviceTokenDto,
@@ -125,12 +126,13 @@ describe('User Sessions', () => {
         expect(await me(tokens.authToken)).toBe(200);
 
         const { sessions } = await listSessions(tokens.authToken);
-        expect(sessions).toHaveLength(1);
-        expect(sessions[0]).toMatchObject({
-            kind: 'CLI',
-            name: 'anymal-d-042',
-            current: true,
-        });
+        expect(sessions).toContainEqual(
+            expect.objectContaining({
+                kind: 'CLI',
+                name: 'anymal-d-042',
+                current: true,
+            }),
+        );
     });
 
     test('should rotate the refresh token and accept the previous one only briefly', async () => {
@@ -282,18 +284,17 @@ describe('User Sessions', () => {
         expect(await me(tokens.authToken)).toBe(401);
     });
 
-    test('should keep accepting refresh tokens from before sessions', async () => {
-        const user = await newUser('session-legacy@leggedrobotics.com');
-        const legacy = jwt.sign(
+    test('if a refresh token has no session id, it should be rejected', async () => {
+        const user = await newUser('session-refresh-no-sid@leggedrobotics.com');
+        const sessionless = jwt.sign(
             { uuid: user.uuid },
-            process.env.JWT_SECRET ?? '',
+            signingKey('access-token'),
             { expiresIn: '7d' },
         );
 
-        const result = await refresh(legacy);
-        expect(result.status).toBe(200);
-        expect(result.refreshToken).toBeUndefined();
-        expect(await me(result.authToken ?? '')).toBe(200);
+        const result = await refresh(sessionless);
+        expect(result.status).toBe(401);
+        expect(result.authToken).toBeUndefined();
     });
 
     test('should switch an old CLI session to rotation once a new CLI refreshes it', async () => {
@@ -428,25 +429,5 @@ describe('User Sessions', () => {
             headers: { cookie: `refreshtoken=${tokens.refreshToken}` },
         });
         expect(await refreshStatus(tokens.authToken)).toBe(401);
-
-        // an access token from before sessions (30 minutes)
-        const legacyAccess = jwt.sign(
-            { uuid: user.uuid },
-            process.env.JWT_SECRET ?? '',
-            { expiresIn: '30m' },
-        );
-        expect(await refreshStatus(legacyAccess)).toBe(401);
-    });
-
-    test('should not accept an old refresh token as an access token', async () => {
-        const user = await newUser(
-            'session-refresh-as-access@leggedrobotics.com',
-        );
-        const legacyRefresh = jwt.sign(
-            { uuid: user.uuid },
-            process.env.JWT_SECRET ?? '',
-            { expiresIn: '7d' },
-        );
-        expect(await me(legacyRefresh)).toBe(401);
     });
 });

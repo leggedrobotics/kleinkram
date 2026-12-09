@@ -20,7 +20,10 @@ automatically includes the permissions of all lower levels (e.g., <Read/>).
 
 Few resources are viewable to any authenticated user. In this documentation, they are marked as <Any/>.
 
-For some resources the creator has more rights. These operations are marked with <Creator/>.
+For some resources the creator has more rights. These operations are marked with <Creator/>. The creator keeps
+these rights only while they hold, on the mission, the right it took to create the resource: <Create/> for a file,
+<Write/> for a trigger, and the rights to launch it for an action. Someone who was removed from a project, or whose
+access group expired, has no more rights on what they created there than anyone else.
 
 Access rights are granted on **projects**. A user's rights on a project apply to all its missions, files and actions.
 Access cannot be granted on a single mission. To give someone access to one mission only, put it in a project of its own.
@@ -66,6 +69,43 @@ On top of that, affiliation groups can be used to
   all new projects by default (unless explicitly changed))
 - can restrict or allow global access rights (e.g. all users not part of the `RoboticsCorp` affiliation group are not
   allowed create new projects or creation of new access groups)
+
+### Which Email Address Counts
+
+Kleinkram only uses an email address that your login provider (GitHub or Google) has verified. That address decides
+your affiliation groups and becomes the email of your Kleinkram account. If your GitHub account has several verified
+addresses, the primary one is used; if the primary address is unverified, the first verified one is used instead. If
+your provider reports no verified address at all, the sign-in is refused with the message _"Your login provider has not
+verified any email address of your account"_: verify your email address with GitHub or Google and sign in again.
+
+The email of an existing account must stay verified with your provider as well, because it keeps deciding your
+affiliation groups. If your provider no longer reports it as verified, for example after you removed it from your
+GitHub account, the sign-in is refused: verify the address again or ask an admin to change the email of your account.
+
+### Changing the Email of a User
+
+Admins change the email of another user in **Access control → Users**: open the ⋯ menu of the user and choose
+**Change email**. An admin's own email is changed by another admin. The dialog shows which affiliation groups the user leaves and joins with the new address. Saving the change
+
+- moves the user into the affiliation groups of the new address and out of all others; for domains that require Google
+  Workspace, the Google account of the user's last sign-in decides, and the dialog leaves those groups out,
+- signs the user out of every browser and CLI login,
+- records the old and the new address in the audit log on the System page.
+
+The user signs in again with a GitHub or Google account where the new address is verified. On an instance restricted
+to internal users, the new address must be on one of the allowed domains.
+
+### Organizations on Google Workspace
+
+An instance can require that an affiliation domain signs in with Google accounts managed by the organization's Google
+Workspace (`google_hosted_domain` in the access config, see
+[Access Control](../../development/access-control/base-concepts.md#google-workspace-accounts)). Use this when your
+organization runs Google Workspace and offboards people by suspending their Workspace account: a personal Google
+account or a GitHub account with the same company address then gets no affiliation groups (and, on an instance
+restricted to internal users, cannot sign in). Sign in with your work Google account to join these groups.
+
+Kleinkram sessions that are already running stay valid until they expire or are signed out. When someone leaves,
+an admin should also sign out all of their Kleinkram sessions (see [Sessions](../python/setup.md#sessions)).
 
 ### Instances Restricted to Internal Users
 
@@ -115,7 +155,7 @@ Admins see three more tabs on the System page, each marked _Admin_:
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
   missing topics again. Jobs that read or rewrite many files ask for confirmation first.
 - **Audit log**: one stream of the file events, the access group events and the admin changes of the whole instance
-  (changed settings, started maintenance jobs), newest first. Filter it by area, event type, actor, time and the name
+  (changed settings, started maintenance jobs, changed user emails), newest first. Filter it by area, event type, actor, time and the name
   of the file, group, mission or project; _Load older entries_ pages back. While _Live_ is on and the list is scrolled
   to the top, new entries appear every 10 seconds. _Export CSV_ saves the loaded entries.
 

@@ -15,6 +15,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as crypto from 'node:crypto';
 import { In, Repository } from 'typeorm';
 import logger from '../logger';
+import { signingKey } from './signing-keys';
 
 const FOXGLOVE_TYPES = new Set([FileType.MCAP, FileType.BAG]);
 const FOXGLOVE_EXTENSIONS = ['.mcap', '.bag'];
@@ -47,7 +48,7 @@ const assertOpensInFoxglove = (file: FileEntity): void => {
  */
 @Injectable()
 export class FoxgloveService {
-    private readonly LINK_SECRET = environment.JWT_SECRET;
+    private readonly LINK_KEY = signingKey('foxglove-link');
     private readonly BASE_URL = environment.BACKEND_URL;
 
     constructor(
@@ -112,12 +113,15 @@ export class FoxgloveService {
         });
         // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
         const dataToSign = `${uuid}:${file.filename}:${expires}:${userUuid}`;
-        const expectedSignature = crypto
-            .createHmac('sha256', this.LINK_SECRET)
-            .update(dataToSign)
-            .digest('hex');
-
-        if (signature !== expectedSignature)
+        const expected = Buffer.from(this.generateSignature(dataToSign));
+        // a query parameter can be missing or repeated (an array)
+        const given = Buffer.from(
+            typeof signature === 'string' ? signature : '',
+        );
+        if (
+            expected.length !== given.length ||
+            !crypto.timingSafeEqual(expected, given)
+        )
             throw new BadRequestException('Invalid signature');
 
         return await this.dataStorage.getPresignedDownloadUrl(
@@ -128,7 +132,7 @@ export class FoxgloveService {
 
     private generateSignature(data: string): string {
         return crypto
-            .createHmac('sha256', this.LINK_SECRET)
+            .createHmac('sha256', this.LINK_KEY)
             .update(data)
             .digest('hex');
     }

@@ -20,7 +20,7 @@ import {
 import { QueryClient } from '@tanstack/vue-query';
 import { AxiosError } from 'axios';
 import pLimit from 'p-limit';
-import { Dialog } from 'quasar';
+import { Dialog, throttle } from 'quasar';
 import SparkMD5 from 'spark-md5';
 import RenameFilesDialog from 'src/components/rename-files-dialog.vue';
 import ExistingFilesDialog from 'src/dialogs/existing-files-dialog.vue';
@@ -497,6 +497,14 @@ async function _createFileAction(
         predicate: (query) => query.queryKey[0] === 'files',
     });
 
+    // Not awaited: invalidateQueries resolves only once the lists have loaded
+    // again, and the upload slot would stay idle until then. One reload every
+    // few seconds is enough to show progress.
+    const invalidateFileLists = throttle(
+        () => void queryClient.invalidateQueries({ queryKey: ['files'] }),
+        2500,
+        true,
+    );
     const limit = pLimit(5);
     let failedUploads = 0;
 
@@ -582,13 +590,7 @@ async function _createFileAction(
                             }`,
                         );
                     } finally {
-                        await queryClient.invalidateQueries({
-                            queryKey: ['files'],
-                        });
-                        // a new version changes a file that may be cached
-                        await queryClient.invalidateQueries({
-                            queryKey: ['file'],
-                        });
+                        invalidateFileLists();
                     }
                     return;
                 });
@@ -596,12 +598,19 @@ async function _createFileAction(
         ),
     );
 
+    // the invalidation below covers the end state of the batch
+    invalidateFileLists.cancel();
+
     // each failed file already has its own message
     if (failedUploads === 0)
         notify.success(`Files for mission ${selectedMission.name} uploaded`);
     await queryClient.invalidateQueries({
         predicate: (query) =>
             (query.queryKey[0] === 'files' &&
+                query.queryKey[1] === selectedMission.uuid) ||
+            // a new version changes a file that may be cached
+            query.queryKey[0] === 'file' ||
+            (query.queryKey[0] === 'mission' &&
                 query.queryKey[1] === selectedMission.uuid) ||
             (query.queryKey[0] === 'missions' &&
                 query.queryKey[1] === selectedProject.uuid) ||

@@ -21,6 +21,7 @@ import { Response } from 'express';
 import { ApiCreatedResponse, ApiOkResponse, OutputDto } from '../../decorators';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
+    CanDeleteTrigger,
     CanModifyTrigger,
     CanReadTrigger,
     CanWriteMissionByBody,
@@ -96,7 +97,7 @@ export class TriggerController {
     }
 
     @Delete(':uuid')
-    @CanModifyTrigger()
+    @CanDeleteTrigger()
     @OutputDto(null)
     async remove(@ParameterUuid('uuid') uuid: string): Promise<void> {
         return this.triggerService.delete(uuid);

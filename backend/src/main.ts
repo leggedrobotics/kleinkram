@@ -61,7 +61,22 @@ function saveEndpointsAsJson(app: INestApplication, filename: string): void {
     }
 }
 
+/**
+ * Reads the secrets before Nest builds any module, so that a missing or weak
+ * one is the first error in the log.
+ */
+function readSecrets(): void {
+    const getters: (() => string)[] = [
+        () => environment.JWT_SECRET,
+        () => environment.DB_PASSWORD,
+        () => environment.S3_SECRET_KEY,
+    ];
+    for (const read of getters) read();
+}
+
 async function bootstrap(): Promise<void> {
+    readSecrets();
+
     const app = await NestFactory.create<NestExpressApplication>(AppModule, {
         logger: new NestLoggerWrapper(),
     });
@@ -190,4 +205,9 @@ bootstrap().catch((error: unknown) => {
     } else {
         logger.error(error);
     }
+
+    // the Redis and database clients keep the event loop busy, so the process
+    // has to end itself to report the failed start to Docker
+    // eslint-disable-next-line unicorn/no-process-exit
+    process.exit(1);
 });
