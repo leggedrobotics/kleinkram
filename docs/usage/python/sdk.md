@@ -351,7 +351,7 @@ archived = kleinkram.delete_template(template_id)  # True if it was archived bec
 execution_id = kleinkram.launch_execution("my-action", project_name="testProject", mission_name="testMission")
 execution = kleinkram.get_execution(execution_id)
 executions = kleinkram.list_executions(mission_uuid="...")      # also project_uuid=, template_name=
-path = kleinkram.download_artifact(execution_id, output_dir="./artifacts", extract=True)
+path = kleinkram.download_artifact(execution_id, output_dir="./artifacts", extract=True)  # overwrite=True replaces the folder
 kleinkram.delete_execution(execution_id)
 
 # run a single Python file, see "Run a Single Python File"

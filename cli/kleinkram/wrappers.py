@@ -260,6 +260,7 @@ def download_artifact(
     extract: bool = False,
     verbose: bool = False,
     *,
+    overwrite: bool = False,
     client: Optional[AuthenticatedClient] = None,
 ) -> str:
     """
@@ -269,8 +270,9 @@ def download_artifact(
         execution_id: The ID of the execution to download artifacts for.
         output_dir: Directory to save the artifacts to (optional, defaults to current directory).
         filename: Filename to save the artifact as (optional, must end in .tar.gz).
-        extract: Automatically extract the archive after downloading.
+        extract: Extract the archive into a folder named after it, next to the archive.
         verbose: Print progress and extraction info.
+        overwrite: Replace that folder if it already exists; otherwise raise FileExistsError.
 
     Returns:
         The path where the artifact was saved (or extracted).
@@ -282,6 +284,7 @@ def download_artifact(
         output_dir=str(output_dir) if output_dir else None,
         filename=filename,
         extract=extract,
+        overwrite=overwrite,
         verbose=verbose,
     )
 

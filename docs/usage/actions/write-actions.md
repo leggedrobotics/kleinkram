@@ -60,8 +60,8 @@ To persist data beyond the lifetime of the action, Kleinkram provides two approa
 When the action's container has stopped, Kleinkram packs the `/out` directory into a single `<execution-id>.tar.gz`
 archive and stores it with the execution. This happens whether the action succeeded or failed, but not when the
 execution was canceled. Inside the archive, the files are in an `out/` directory. Download the archive from the
-execution page, with `klein execution download <EXECUTION_ID>` (`--extract` unpacks it), or with
-`kleinkram.download_artifact()`. Artifacts are deleted after 90 days.
+execution page, with `klein execution download <EXECUTION_ID>` (`--extract` unpacks it, see the
+[CLI reference](../python/cli.md#kleinkram-actions)), or with `kleinkram.download_artifact()`. Artifacts are deleted after 90 days.
 
 If the upload of the artifacts fails, the execution keeps its state, but gets a warning with the code
 `ARTIFACT_UPLOAD_FAILED` and the last line of the uploader's error output. A successful run then shows as done with a
