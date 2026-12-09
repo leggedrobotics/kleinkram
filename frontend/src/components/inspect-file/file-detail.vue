@@ -2,6 +2,7 @@
     <FileHeader
         v-if="file"
         :file="file"
+        :insights="insights"
         @download="handleDownload"
         @copy-link="copyPublicLink"
         @copy-hash="copyHash"
@@ -66,21 +67,12 @@
                     </div>
                 </q-tab>
                 <q-tab
-                    v-if="metadataCount > 0"
-                    name="metadata"
+                    v-if="insights"
+                    name="details"
+                    label="Details"
                     no-caps
                     style="color: #222"
-                >
-                    <div class="row items-center no-wrap">
-                        <span>Metadata</span>
-                        <q-badge
-                            color="grey-4"
-                            text-color="black"
-                            class="q-ml-xs"
-                            :label="metadataCount"
-                        />
-                    </div>
-                </q-tab>
+                />
                 <q-tab
                     v-if="hasMultipleVersions"
                     name="versions"
@@ -273,8 +265,6 @@
 
         <!-- Binary/ROS Preview -->
         <div v-else-if="displayTopics">
-            <RecordingFacts v-if="insights" :insights="insights" />
-
             <FileTopicTable
                 :topics="file.topics"
                 :is-loading="isLoading"
@@ -360,11 +350,16 @@
     <!-- Kept mounted once opened, so coming back to the tab neither reads
          every record again nor folds the rows that were open. -->
     <div
-        v-if="file && insights && metadataOpenedFor === file.uuid"
-        v-show="activeTab === 'metadata'"
+        v-if="file && insights && detailsOpenedFor === file.uuid"
+        v-show="activeTab === 'details'"
         class="q-my-lg"
     >
-        <FileMetadataRecords :key="file.uuid" :read="preview.readMetadata" />
+        <FileRecordingDetails :insights="insights" />
+        <FileMetadataRecords
+            v-if="metadataCount > 0"
+            :key="file.uuid"
+            :read="preview.readMetadata"
+        />
     </div>
 
     <div
@@ -444,9 +439,9 @@ import FileAttachments from './file-attachments.vue';
 import FileErrorState from './file-error-state.vue';
 import FileHeader from './file-header.vue';
 import FileMetadataRecords from './file-metadata-records.vue';
+import FileRecordingDetails from './file-recording-details.vue';
 import FileTopicTable from './file-topic-table.vue';
 import FileVersions from './file-versions.vue';
-import RecordingFacts from './recording-facts.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
 import LogFacts from './viewers/log-facts.vue';
 import LogTopicPreview from './viewers/log-topic-preview.vue';
@@ -508,7 +503,7 @@ type FileTab =
     | 'track'
     | 'poses'
     | 'attachments'
-    | 'metadata'
+    | 'details'
     | 'versions'
     | 'audit-log';
 const tab = ref<FileTab>('content');
@@ -549,15 +544,16 @@ const selectTab = (name: FileTab): void => {
 };
 
 /**
- * The attachment and metadata tabs only exist once the file's index has been
- * read and turned out to hold some, so a tab can go away under the selection
- * (another file, a failed read). The content tab is always there to fall back to.
+ * The details tab only exists once the file's index has been read, and the
+ * attachments tab only if that index lists some, so a tab can go away under
+ * the selection (another file, a failed read). The content tab is always
+ * there to fall back to.
  */
 const activeTab = computed<FileTab>(() => {
     if (tab.value === 'attachments' && attachments.value.length === 0) {
         return 'content';
     }
-    if (tab.value === 'metadata' && metadataCount.value === 0) {
+    if (tab.value === 'details' && !insights.value) {
         return 'content';
     }
     if (tab.value === 'versions' && !hasMultipleVersions.value) {
@@ -570,13 +566,13 @@ const activeTab = computed<FileTab>(() => {
         return 'content';
     return tab.value;
 });
-// The file whose metadata tab has been opened; another file starts closed.
-const metadataOpenedFor = ref<string | undefined>(undefined);
+// The file whose details tab has been opened; another file starts closed.
+const detailsOpenedFor = ref<string | undefined>(undefined);
 watch(
     activeTab,
     (current) => {
-        if (current === 'metadata' && file.value) {
-            metadataOpenedFor.value = file.value.uuid;
+        if (current === 'details' && file.value) {
+            detailsOpenedFor.value = file.value.uuid;
         }
     },
     { immediate: true },
@@ -584,7 +580,7 @@ watch(
 // Leaving a file closes its panel: on return it is only mounted again once
 // the tab is opened, by which time the file's reader is ready to read from.
 watch(fileUuid, () => {
-    metadataOpenedFor.value = undefined;
+    detailsOpenedFor.value = undefined;
 });
 const yamlContent = ref<string | undefined>(undefined);
 // `null`: the file could not be read

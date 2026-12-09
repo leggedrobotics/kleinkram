@@ -207,6 +207,16 @@ rosbag2 stores in the file (Iron and newer). Older files have none; for those, K
 (`sensor_msgs/Image`, `CompressedImage`, `PointCloud2` and `grid_map_msgs/GridMap`). Messages of other types show as
 raw bytes.
 
+## Details Tab
+
+The **Details** tab of a `.mcap` lists what the file says about itself: the library that wrote it, its profile
+(`ros1`, `ros2`, …), the number of chunks and their compression, how much smaller the chunk data is than uncompressed,
+and the pauses of the whole recording. The file's metadata records follow below. See
+[MCAP Chunking and Compression](compression.md) for what the chunk size and the compression change.
+
+A pause also shows in orange next to the duration at the top of the page. Its length is an upper bound: a pause is
+found as one chunk spanning far more time than the others, and lies somewhere inside that chunk.
+
 ## Downloading Several Files
 
 Select files in the file table of a mission and click **Download**.
