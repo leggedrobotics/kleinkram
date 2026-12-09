@@ -208,7 +208,7 @@ describe('Affiliation Group Sync on Auth Early Returns', () => {
         // 2. Call validateAndCreateUserByGitHub
         await authService.validateAndCreateUserByGitHub({
             id: 'test-oauth-id-3',
-            emails: [{ value: email3 }],
+            emails: [{ value: email3, primary: true, verified: true }],
             displayName: 'Test Sync 3',
             photos: [{ value: '' }],
         });

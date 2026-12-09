@@ -40,16 +40,21 @@ export interface ProviderEmail {
 export const EXTERNAL_LOGIN_REFUSED_MESSAGE =
     'This Kleinkram instance only accepts accounts with a verified email address of an allowed domain. Contact your administrator if you think this is wrong.';
 
+export const UNVERIFIED_EMAIL_MESSAGE =
+    'Your login provider has not verified any email address of your account. Verify your email address with your provider (GitHub or Google) and try again.';
+
 const isVerified = (email: ProviderEmail): boolean =>
     email.verified === true || email.verified === 'true';
 
 /**
  * The email address to use for a login.
  *
- * Without restriction (`allow_external_users` not `false`) this is the
- * primary address, or the first one, as the provider sends it. With the
- * restriction it is a verified address on one of the configured domains,
- * the primary one if it qualifies; `undefined` if there is none.
+ * Only addresses the provider verified count: the email decides the
+ * affiliation groups and which existing user the login is linked to, so an
+ * address the user only claims must not be enough. The primary verified
+ * address wins, otherwise the first verified one. With
+ * `allow_external_users: false` the address must also be on one of the
+ * configured domains. `undefined` if no address qualifies.
  *
  * @param config the access group config
  * @param emails the addresses the provider reported
@@ -58,13 +63,13 @@ export const selectLoginEmail = (
     config: AccessGroupConfig,
     emails: ProviderEmail[],
 ): string | undefined => {
-    const byPrimary = [
+    const verifiedByPrimary = [
         ...emails.filter((email) => email.primary === true),
         ...emails.filter((email) => email.primary !== true),
-    ];
-    if (externalUsersAllowed(config)) return byPrimary[0]?.value;
-    return byPrimary.find(
-        (email) => isVerified(email) && isInternalEmail(config, email.value),
+    ].filter((email) => isVerified(email));
+    if (externalUsersAllowed(config)) return verifiedByPrimary[0]?.value;
+    return verifiedByPrimary.find((email) =>
+        isInternalEmail(config, email.value),
     )?.value;
 };
 
@@ -147,8 +152,9 @@ export class AuthService implements OnModuleInit {
 
     /**
      * Signs in the user of an OAuth account, creating the user on the first
-     * login. With `allow_external_users: false` in the access config, only
-     * users with a verified email on one of the configured domains get in.
+     * login. Only users with an email the provider verified get in; with
+     * `allow_external_users: false` in the access config, that email must
+     * also be on one of the configured domains.
      */
     private async validateAndCreateUser(
         provider: Providers,
@@ -176,9 +182,15 @@ export class AuthService implements OnModuleInit {
         const email = selectLoginEmail(this.config, profile.emails);
         if (email === undefined) {
             if (externalUsersAllowed(this.config)) {
-                throw new AuthFlowException(
-                    'The login provider did not share an email address.',
+                if (profile.emails.length === 0) {
+                    throw new AuthFlowException(
+                        'The login provider did not share an email address.',
+                    );
+                }
+                logger.info(
+                    `Refused ${provider} login of account ${profile.oauthID}: no verified email`,
                 );
+                throw new AuthFlowException(UNVERIFIED_EMAIL_MESSAGE);
             }
             logger.info(
                 `Refused ${provider} login of account ${profile.oauthID}: no verified email on an allowed domain`,

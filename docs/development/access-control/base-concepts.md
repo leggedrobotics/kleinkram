@@ -100,6 +100,16 @@ login) with `?state=cli-port-<port>`, `cli-no-redirect` or `cli-direct` when it 
 with the login and does not take it from the callback. Logins started in two tabs at the same time share the cookie and
 each keep their own `state`.
 
+### Login Email
+
+`selectLoginEmail` in `backend/src/services/auth.service.ts` picks the email of a login from the addresses the provider
+reports. Only addresses the provider marks as verified are considered: GitHub reports all addresses of the account with
+their `primary` and `verified` flags (`GET /user/emails`), Google reports one address with `email_verified`. The primary
+verified address wins, otherwise the first verified one. Without a verified address the login is refused.
+
+The selected email is matched against `emails` for the affiliation groups on every login, links a first login to an
+existing user with that email and no linked account, and becomes the email of a new user.
+
 ### Restricting Sign-In to Internal Users
 
 By default anyone with a Google or GitHub account can sign in; users whose email matches no entry in `emails` get an
