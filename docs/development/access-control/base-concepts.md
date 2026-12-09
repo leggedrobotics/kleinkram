@@ -155,9 +155,15 @@ On a first login, the selected email links the login to an existing user with th
 becomes the email of a new user, and is matched against `emails` for the affiliation groups. On every later login the
 affiliation groups follow the stored email of the user, as they do on every start.
 
-The email stored for a user cannot change, and the affiliation sync on every start reads it. A login of an existing
-user is therefore refused unless the provider still reports the stored email (case-insensitive) as verified, even if
-another verified address of the account would be selected.
+The email stored for a user does not follow the provider, and the affiliation sync on every start reads it. A login of
+an existing user is therefore refused unless the provider still reports the stored email (case-insensitive) as
+verified, even if another verified address of the account would be selected.
+
+Only admins change a stored email, with `PUT /users/:uuid/email` (`UserEmailService`). The column is `update: false`
+in `UserEntity`, so no other `save` can change it. The service checks that no other user has the address
+(case-insensitive), re-syncs the user's affiliation memberships with
+`AffiliationGroupService.syncUserAffiliationGroups` in the same transaction, writes a `USER_EMAIL_CHANGED` system event
+and revokes every session of the user.
 
 ### Restricting Sign-In to Internal Users
 

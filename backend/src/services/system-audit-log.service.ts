@@ -137,6 +137,22 @@ export class SystemAuditLogService {
         );
     }
 
+    async recordUserEmailChange(
+        actor: UserEntity,
+        user: { uuid: string; name: string },
+        from: string,
+        to: string,
+        manager: EntityManager = this.systemEventRepository.manager,
+    ): Promise<void> {
+        await manager.save(
+            manager.create(SystemEventEntity, {
+                type: SystemEventType.USER_EMAIL_CHANGED,
+                details: { userUuid: user.uuid, userName: user.name, from, to },
+                actor,
+            }),
+        );
+    }
+
     async list(query: SystemAuditLogQueryDto): Promise<SystemAuditLogDto> {
         const take = query.take ?? DEFAULT_TAKE;
         const parameters: unknown[] = [];

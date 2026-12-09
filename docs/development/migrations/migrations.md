@@ -390,6 +390,16 @@ Google login, which entries with `google_hosted_domain` in the access config mat
 - The column is added with `IF NOT EXISTS`, so the migration also runs where it was added by hand.
 - The old backend keeps working against the migrated schema; it does not read or write the column.
 
+### User Email Changed Event (`1798100000000`)
+
+`1798100000000-user-email-changed-event.ts` adds the value `USER_EMAIL_CHANGED` to `system_event_type_enum`. An admin
+writes it when changing the email of a user from **Access control → Users**.
+
+- Adding an enum value only changes the catalog. It takes no table lock and runs instantly on any instance.
+- `ADD VALUE IF NOT EXISTS` lets the migration run where the value was added by hand.
+- The old backend keeps working against the migrated schema; it never writes the new value.
+- `down` deletes the `USER_EMAIL_CHANGED` events before it recreates the enum without the value.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

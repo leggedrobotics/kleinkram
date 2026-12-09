@@ -218,6 +218,14 @@
                                                     )
                                             "
                                         />
+                                        <menu-item
+                                            v-if="tab === 'users' && isAdmin"
+                                            icon="sym_o_alternate_email"
+                                            label="Change email"
+                                            @click="
+                                                () => openChangeEmail(props.row)
+                                            "
+                                        />
                                         <copy-menu-items
                                             :name="props.row.name"
                                             :uuid="props.row.uuid"
@@ -393,6 +401,12 @@
                                 label="Open"
                                 @click="() => rowClick(undefined, props.row)"
                             />
+                            <menu-item
+                                v-if="tab === 'users' && isAdmin"
+                                icon="sym_o_alternate_email"
+                                label="Change email"
+                                @click="() => openChangeEmail(props.row)"
+                            />
                             <copy-menu-items
                                 :name="props.row.name"
                                 :uuid="props.row.uuid"
@@ -425,7 +439,7 @@ import { computed, Ref, ref, watch } from 'vue';
 import type { AccessGroupDto } from '@kleinkram/api-dto/types/access-control/access-group.dto';
 import type { AccessGroupsDto } from '@kleinkram/api-dto/types/access-control/access-groups.dto';
 import type { ProjectWithMissionsDto } from '@kleinkram/api-dto/types/project/project-with-missions.dto';
-import { AccessGroupType } from '@kleinkram/shared';
+import { AccessGroupType, UserRole } from '@kleinkram/shared';
 import DeleteAccessGroup from 'components/button-wrapper/delete-access-group.vue';
 import CreateAccessGroupDialogOpener from 'components/button-wrapper/dialog-opener-create-access-group.vue';
 import ButtonGroup from 'components/buttons/button-group.vue';
@@ -439,16 +453,20 @@ import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useUrlPagination } from 'src/composables/use-url-pagination';
+import ChangeUserEmailDialog from 'src/dialogs/change-user-email-dialog.vue';
 import {
     canCreateProject,
     usePermissionsQuery,
     useUser,
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
+import { notify } from 'src/services/notify';
 import {
     listMyAccessGroups,
     searchAccessGroups,
 } from 'src/services/queries/access';
+import { getAccessConfig } from 'src/services/queries/system';
+import { changeUserEmail } from 'src/services/queries/user';
 import { useRoute, useRouter } from 'vue-router';
 
 interface AccessGroupColumn {
@@ -492,6 +510,31 @@ const tab = computed({
 // else, e.g. external users, only gets the groups they are a member of.
 const { data: permissions } = usePermissionsQuery();
 const canCreate = computed(() => canCreateProject(permissions.value));
+const isAdmin = computed(() => permissions.value?.role === UserRole.ADMIN);
+
+const { data: accessConfig } = useQuery({
+    queryKey: ['accessConfig'],
+    queryFn: getAccessConfig,
+    enabled: isAdmin,
+    // the file only changes with a restart of the API
+    staleTime: Infinity,
+});
+
+const openChangeEmail = (row: AccessGroupDto): void => {
+    const user = row.memberships[0]?.user;
+    if (!user) return;
+    $q.dialog({
+        component: ChangeUserEmailDialog,
+        componentProps: {
+            user: { uuid: user.uuid, name: user.name, email: user.email ?? '' },
+            config: accessConfig.value,
+            action: (email: string) => changeUserEmail(user.uuid, email),
+        },
+    }).onOk(() => {
+        notify.success('Email changed');
+        void refetch();
+    });
+};
 const currentUser = useUser();
 
 const MINE = 'mine';

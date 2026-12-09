@@ -77,7 +77,19 @@ verified any email address of your account"_: verify your email address with Git
 
 The email of an existing account must stay verified with your provider as well, because it keeps deciding your
 affiliation groups. If your provider no longer reports it as verified, for example after you removed it from your
-GitHub account, the sign-in is refused: verify the address again or ask your administrator for help.
+GitHub account, the sign-in is refused: verify the address again or ask an admin to change the email of your account.
+
+### Changing the Email of a User
+
+Admins change the email of a user in **Access control → Users**: open the ⋯ menu of the user and choose **Change
+email**. The dialog shows which affiliation groups the user leaves and joins with the new address. Saving the change
+
+- moves the user into the affiliation groups of the new address and out of all others,
+- signs the user out of every browser and CLI login,
+- records the old and the new address in the audit log on the System page.
+
+The user signs in again with a GitHub or Google account where the new address is verified. On an instance restricted
+to internal users, the new address must be on one of the allowed domains.
 
 ### Organizations on Google Workspace
 
