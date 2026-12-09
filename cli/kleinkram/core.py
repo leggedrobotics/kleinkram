@@ -181,7 +181,7 @@ def download_artifact(
     if extract:
         try:
             base_name = os.path.basename(str(filepath))
-            folder_name = base_name.split(".")[0]
+            folder_name = base_name.removesuffix(".tar.gz")
             parent_dir = os.path.dirname(os.path.abspath(str(filepath)))
             extract_path = os.path.join(parent_dir, folder_name)
 
