@@ -129,6 +129,20 @@ export default {
     get DB_HOST(): string {
         return asString('DB_HOST');
     },
+    /**
+     * @returns the maximum number of connections the process opens to the
+     * database, or undefined to use the default of the API or the worker
+     */
+    get DB_POOL_SIZE(): number | undefined {
+        if (asOptionalString('DB_POOL_SIZE') === undefined) return undefined;
+        const size = asNumber('DB_POOL_SIZE');
+        if (!Number.isInteger(size) || size < 1) {
+            throw new Error(
+                `The environment variable "DB_POOL_SIZE" has to be a positive integer - not ${String(size)}`,
+            );
+        }
+        return size;
+    },
     get SEED(): boolean {
         if (process.env.SEED === undefined) {
             return false;
