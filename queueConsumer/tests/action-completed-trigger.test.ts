@@ -93,7 +93,11 @@ const trigger = (
     creator: CREATOR,
 });
 
-const setup = (upstream: Upstream, triggers: Record<string, unknown>[]) => {
+const setup = (
+    upstream: Upstream,
+    triggers: Record<string, unknown>[],
+    creatorSeesUpstream = true,
+) => {
     const dispatch = jest.fn().mockResolvedValue('follow-up-uuid');
     const findTriggers = jest.fn().mockResolvedValue(triggers);
     const actionRepository = {
@@ -127,6 +131,9 @@ const setup = (upstream: Upstream, triggers: Record<string, unknown>[]) => {
         {} as never,
         actionRepository as never,
         { dispatch } as never,
+        {
+            canUse: jest.fn().mockResolvedValue(creatorSeesUpstream),
+        } as never,
     );
     const run = () =>
         provider.handleActionCompleted({
@@ -173,6 +180,18 @@ describe('Action Completed Trigger', () => {
         const { dispatch, run } = setup(
             { state: ActionState.DONE, templateUuid: 'report' },
             [trigger('convert-v1', [ActionState.DONE])],
+        );
+
+        await run();
+
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+
+    it('if the trigger creator can no longer see the upstream template, should start nothing', async () => {
+        const { dispatch, run } = setup(
+            { state: ActionState.DONE },
+            [trigger('convert-v2', [ActionState.DONE])],
+            false,
         );
 
         await run();

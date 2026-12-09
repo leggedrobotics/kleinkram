@@ -65,8 +65,8 @@ If the owning group or project is deleted, only administrators maintain the temp
 owner. An _Everyone_ template keeps running for every user meanwhile; an _Owner only_ template is then seen by
 administrators only.
 
-A template hidden from a user stops working for them everywhere: they cannot launch it, and their queued actions and
-triggers that use it fail with `TEMPLATE_ACCESS_LOST`. Before switching a template to _Owner only_, check its triggers.
+A template hidden from a user stops working for them everywhere: they cannot launch it, their queued actions fail with
+`TEMPLATE_ACCESS_LOST`, and their triggers that use it stop starting actions without recording a failure. Before switching a template to _Owner only_, check its triggers.
 
 ### Template ownership
 

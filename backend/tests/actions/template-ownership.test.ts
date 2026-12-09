@@ -1,3 +1,4 @@
+import { appVersion } from '@/app-version';
 import {
     ActionTemplateDto,
     ActionTemplatesDto,
@@ -24,7 +25,11 @@ import {
     getAuthHeaders,
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
-import { createMockWorker, setupDatabaseHooks } from '../utils/test-helpers';
+import {
+    createActionApiKey,
+    createMockWorker,
+    setupDatabaseHooks,
+} from '../utils/test-helpers';
 
 const send = (
     method: string,
@@ -359,5 +364,74 @@ describe('Template Ownership', () => {
         const templateAccess = new TemplateAccessService(database);
         expect(stored.ownerGroupUuid).toBeNull();
         expect(await templateAccess.canMaintain(creator, stored)).toBe(false);
+    });
+
+    test('if an action API key of a maintainer changes the template, should refuse it', async () => {
+        const creator = await internalUser();
+        const projectUuid = await createProject(creator, 'key-project');
+        const missionUuid = await createMissionUsingPost(
+            {
+                name: 'key-mission',
+                projectUUID: projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            creator,
+        );
+        const template = await createTemplate(creator, 'key-template');
+        const { apikey } = await createActionApiKey({
+            missionUuid,
+            userUuid: creator.uuid,
+            rights: AccessGroupRights.DELETE,
+        });
+
+        const response = await fetch(
+            `${DEFAULT_URL}/templates/${template.uuid}/visibility`,
+            {
+                method: 'PUT',
+                headers: {
+                    // eslint-disable-next-line @typescript-eslint/naming-convention
+                    'Content-Type': 'application/json',
+                    // eslint-disable-next-line @typescript-eslint/naming-convention
+                    'x-api-key': apikey,
+                    // eslint-disable-next-line @typescript-eslint/naming-convention
+                    'kleinkram-client-version': appVersion,
+                },
+                body: JSON.stringify({
+                    visibility: TemplateVisibility.EVERYONE,
+                }),
+            },
+        );
+
+        expect(response.status).toBe(401);
+        const stored = await database
+            .getRepository(ActionTemplateEntity)
+            .findOneByOrFail({ uuid: template.uuid });
+        expect(stored.visibility).toBe(TemplateVisibility.OWNER);
+    });
+
+    test('if the visibility changes while a version is saved, should give the new version the new visibility', async () => {
+        const creator = await internalUser();
+        const template = await createTemplate(creator, 'racing-template');
+
+        const [versionResponse] = await Promise.all([
+            send('POST', `/templates/${template.uuid}/versions`, creator, {
+                ...templateFields,
+                uuid: template.uuid,
+                name: 'racing-template',
+            }),
+            send('PUT', `/templates/${template.uuid}/visibility`, creator, {
+                visibility: TemplateVisibility.EVERYONE,
+            }),
+        ]);
+
+        expect(versionResponse.status).toBe(201);
+        const versions = await database
+            .getRepository(ActionTemplateEntity)
+            .findBy({ name: 'racing-template' });
+        expect(versions.map((version) => version.visibility)).toEqual([
+            TemplateVisibility.EVERYONE,
+            TemplateVisibility.EVERYONE,
+        ]);
     });
 });

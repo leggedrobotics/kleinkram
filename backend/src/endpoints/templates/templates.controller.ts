@@ -28,7 +28,7 @@ import { TemplateService } from '@/services/template.service';
 import { ParameterUuid } from '@/validation/parameter-decorators';
 import { ActionTemplateAvailabilityDto } from '@kleinkram/api-dto';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
-import { CanCreate, LoggedIn } from '../auth/roles.decorator';
+import { CanCreate, LoggedIn, UserOnly } from '../auth/roles.decorator';
 
 @ApiTags('Templates')
 @Controller('templates')
@@ -47,7 +47,7 @@ export class TemplatesController {
     }
 
     @Post(':uuid/versions')
-    @LoggedIn()
+    @UserOnly()
     @ApiOperation({ summary: 'Create a new version of an existing template' })
     @ApiCreatedResponse({ type: ActionTemplateDto })
     async createNewTemplateVersion(
@@ -95,7 +95,7 @@ export class TemplatesController {
     }
 
     @Get('owner-options')
-    @LoggedIn()
+    @UserOnly()
     @ApiOperation({
         summary: 'List the owners you may give an action template',
     })
@@ -107,7 +107,7 @@ export class TemplatesController {
     }
 
     @Put(':uuid/owner')
-    @LoggedIn()
+    @UserOnly()
     @ApiOperation({
         summary: 'Give every version of a template to another owner',
     })
@@ -121,7 +121,7 @@ export class TemplatesController {
     }
 
     @Put(':uuid/visibility')
-    @LoggedIn()
+    @UserOnly()
     @ApiOperation({
         summary: 'Set who sees and runs every version of a template',
     })
@@ -152,7 +152,7 @@ export class TemplatesController {
     }
 
     @Delete(':uuid')
-    @LoggedIn()
+    @UserOnly()
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiOperation({ summary: 'Archive or delete a template' })
     @OutputDto(null)

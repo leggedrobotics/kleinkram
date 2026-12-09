@@ -48,6 +48,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import {
     Brackets,
+    EntityManager,
     In,
     ObjectLiteral,
     QueryFailedError,
@@ -163,29 +164,40 @@ export class TemplateService {
 
         this.validateDockerNamespace(data.dockerImage);
 
-        const nextVersion = await this.calculateNextVersion(base.name);
-
         const { uuid: _ignored, ...fields } = data;
 
-        const newTemplate = this.actionTemplateRepository.create({
-            ...fields,
-
-            name: base.name,
-            description: data.description,
-            // eslint-disable-next-line @typescript-eslint/naming-convention
-            image_name: data.dockerImage,
-            creator: { uuid: auth.user.uuid },
-            ownerGroupUuid: base.ownerGroupUuid,
-            ownerProjectUuid: base.ownerProjectUuid,
-            visibility: base.visibility,
-            version: nextVersion,
-            command: data.command ?? '',
-            entrypoint: data.entrypoint ?? '',
-            isArchived: false,
-        });
-
         try {
-            const saved = await this.actionTemplateRepository.save(newTemplate);
+            const saved = await this.withTemplateLock(
+                base.name,
+                async (manager) => {
+                    // Read inside the lock so a concurrent owner or
+                    // visibility change also covers the new version.
+                    const latest = await manager.findOneOrFail(
+                        ActionTemplateEntity,
+                        {
+                            where: { name: base.name },
+                            order: { version: 'DESC' },
+                        },
+                    );
+                    return manager.save(
+                        manager.create(ActionTemplateEntity, {
+                            ...fields,
+                            name: base.name,
+                            description: data.description,
+                            // eslint-disable-next-line @typescript-eslint/naming-convention
+                            image_name: data.dockerImage,
+                            creator: { uuid: auth.user.uuid },
+                            ownerGroupUuid: latest.ownerGroupUuid,
+                            ownerProjectUuid: latest.ownerProjectUuid,
+                            visibility: latest.visibility,
+                            version: latest.version + 1,
+                            command: data.command ?? '',
+                            entrypoint: data.entrypoint ?? '',
+                            isArchived: false,
+                        }),
+                    );
+                },
+            );
             return await this.findOneDto(saved.uuid, auth);
         } catch (error) {
             if (
@@ -199,6 +211,26 @@ export class TemplateService {
             }
             throw error;
         }
+    }
+
+    /**
+     * Run `work` in a transaction that holds a lock on the template `name`.
+     * Saving a version and changing the owner or visibility take it, so a new
+     * version never keeps sharing settings that were just replaced.
+     */
+    private async withTemplateLock<T>(
+        name: string,
+        work: (manager: EntityManager) => Promise<T>,
+    ): Promise<T> {
+        return this.actionTemplateRepository.manager.transaction(
+            async (manager) => {
+                await manager.query(
+                    `SELECT pg_advisory_xact_lock(hashtext('action_template:' || $1))`,
+                    [name],
+                );
+                return work(manager);
+            },
+        );
     }
 
     /**
@@ -318,12 +350,15 @@ export class TemplateService {
             },
             auth,
         );
-        await this.actionTemplateRepository.update(
-            { name: template.name },
-            {
-                ownerGroupUuid: owner.groupUuid ?? null,
-                ownerProjectUuid: owner.projectUuid ?? null,
-            },
+        await this.withTemplateLock(template.name, (manager) =>
+            manager.update(
+                ActionTemplateEntity,
+                { name: template.name },
+                {
+                    ownerGroupUuid: owner.groupUuid ?? null,
+                    ownerProjectUuid: owner.projectUuid ?? null,
+                },
+            ),
         );
         return this.findOneDto(uuid, auth);
     }
@@ -335,9 +370,12 @@ export class TemplateService {
         auth: AuthHeader,
     ): Promise<ActionTemplateDto> {
         const template = await this.findModifiableTemplate(uuid, auth);
-        await this.actionTemplateRepository.update(
-            { name: template.name },
-            { visibility: data.visibility },
+        await this.withTemplateLock(template.name, (manager) =>
+            manager.update(
+                ActionTemplateEntity,
+                { name: template.name },
+                { visibility: data.visibility },
+            ),
         );
         return this.findOneDto(uuid, auth);
     }
@@ -740,17 +778,5 @@ export class TemplateService {
             );
         }
         validateDockerImageName(imageName);
-    }
-
-    private async calculateNextVersion(name: string): Promise<number> {
-        const lastVersionTemplate = await this.actionTemplateRepository.findOne(
-            {
-                where: { name },
-                order: { version: 'DESC' },
-            },
-        );
-
-        const currentVersion = lastVersionTemplate?.version ?? 0;
-        return currentVersion + 1;
     }
 }
