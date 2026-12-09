@@ -17,7 +17,6 @@ import {
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
-import { resolveFileUuid } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -79,13 +78,6 @@ interface LokiResponse {
         resultType: string;
         result: LokiStream[];
     };
-}
-
-/** A download link an action was given, as named in the request. */
-export interface AuditedDownload {
-    /** The uuid in the route, of the file or of one of its versions. */
-    fileUuid: string;
-    versionUuid?: string | undefined;
 }
 
 @Injectable()
@@ -644,11 +636,18 @@ export class ActionService {
     async writeAuditLog(
         actionUuid: string,
         auditLog: { method: string; url: string; message?: string },
-        download?: AuditedDownload,
+        downloadedVersionUuid?: string,
     ): Promise<void> {
-        if (download) {
+        if (downloadedVersionUuid !== undefined) {
             try {
-                const size = await this.downloadedSize(download);
+                const version = await this.actionRepository.manager.findOne(
+                    FileVersionEntity,
+                    {
+                        where: { uuid: downloadedVersionUuid },
+                        select: { uuid: true, size: true },
+                    },
+                );
+                const size = version?.size;
                 if (size !== undefined && size > 0) {
                     auditLog.message = `Downloaded ${size.toString()}`;
                 }
@@ -669,27 +668,6 @@ export class ActionService {
             .setParameter('entry', JSON.stringify([auditLog]))
             .where('uuid = :actionUuid', { actionUuid })
             .execute();
-    }
-
-    /** The size of the version a download link was issued for. */
-    private async downloadedSize({
-        fileUuid,
-        versionUuid,
-    }: AuditedDownload): Promise<number | undefined> {
-        const manager = this.actionRepository.manager;
-        const resolvedFileUuid = await resolveFileUuid(manager, fileUuid);
-        if (versionUuid) {
-            const version = await manager.findOne(FileVersionEntity, {
-                where: { uuid: versionUuid, fileUuid: resolvedFileUuid },
-                select: { uuid: true, size: true },
-            });
-            return version?.size;
-        }
-        // the size lives on the active version, which is eager-loaded
-        const file = await manager.findOne(FileEntity, {
-            where: { uuid: resolvedFileUuid },
-        });
-        return file?.size;
     }
 
     private buildBaseActionQuery(): SelectQueryBuilder<ActionEntity> {

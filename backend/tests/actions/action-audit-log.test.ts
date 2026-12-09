@@ -1,5 +1,9 @@
 import { appVersion } from '@/app-version';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+    DeleteObjectCommand,
+    PutObjectCommand,
+    S3Client,
+} from '@aws-sdk/client-s3';
 import {
     ActionEntity,
     FileEntity,
@@ -36,7 +40,11 @@ const s3Client = new S3Client({
     },
 });
 
+/** Objects the tests stored, deleted after each test. */
+const storedKeys: string[] = [];
+
 const putObject = async (key: string, size: number): Promise<void> => {
+    storedKeys.push(key);
     await s3Client.send(
         new PutObjectCommand({
             Bucket: environment.S3_DATA_BUCKET_NAME,
@@ -121,6 +129,20 @@ const waitForAuditLog = async (
 
 describe('Action audit log', () => {
     setupDatabaseHooks();
+
+    afterEach(async () => {
+        const keys = storedKeys.splice(0);
+        await Promise.all(
+            keys.map((key) =>
+                s3Client.send(
+                    new DeleteObjectCommand({
+                        Bucket: environment.S3_DATA_BUCKET_NAME,
+                        Key: key,
+                    }),
+                ),
+            ),
+        );
+    });
 
     let owner: UserEntity;
     let projectUuid: string;

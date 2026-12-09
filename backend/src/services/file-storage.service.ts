@@ -63,6 +63,8 @@ export class FileStorageService {
      * one specific - possibly superseded - version of the *same* file; it is
      * checked against the file so that an access check on the file uuid cannot
      * be sidestepped by naming a version of some other file.
+     *
+     * Returns the link and the uuid of the version it serves.
      */
     async generateDownload(
         uuid: string,
@@ -72,7 +74,7 @@ export class FileStorageService {
         actor?: UserEntity,
         action?: ActionEntity,
         versionUuid?: string,
-    ): Promise<string> {
+    ): Promise<{ url: string; versionUuid: string }> {
         // verify that an uuid is provided
         if (!uuid || uuid === '')
             throw new BadRequestException('UUID is required');
@@ -125,7 +127,7 @@ export class FileStorageService {
         // all — on the storage origin. Both headers are therefore set for
         // previews too: the frontend reads a preview through `fetch()`, which
         // neither of them affects, and nothing else should render these bytes.
-        return await this.dataStorage.getPresignedDownloadUrl(
+        const url = await this.dataStorage.getPresignedDownloadUrl(
             storageUuid,
             expires ? 4 * 60 * 60 : 604_800,
             {
@@ -135,6 +137,7 @@ export class FileStorageService {
                 ),
             },
         );
+        return { url, versionUuid: storageUuid };
     }
 
     private async resolveVersion(
