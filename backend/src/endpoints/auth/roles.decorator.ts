@@ -17,6 +17,7 @@ import {
 import {
     AdminOnlyGuard,
     CancelActionGuard,
+    CanDeleteTriggerGuard,
     CanEditGroupByGroupUuid,
     CanModifyTriggerGuard,
     CanReadTriggerGuard,
@@ -273,7 +274,7 @@ export function CanWriteFile(source: AccessSource = fromParameter()) {
 
 /**
  * Requires CREATE rights on the mission of a file, i.e. the right that was
- * needed to start its upload. The creator of the file always passes.
+ * needed to start its upload.
  *
  * @param source where the file uuid lives, defaults to the `uuid` body property
  */
@@ -578,13 +579,25 @@ export function CanModifyTrigger() {
     );
 }
 
+export function CanDeleteTrigger() {
+    return applyDecorators(
+        SetMetadata('CanDeleteTrigger', true),
+        UseGuards(CanDeleteTriggerGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                'User does not have permission to delete this trigger.',
+        }),
+    );
+}
+
 /**
- * Requires READ rights on the trigger's mission, or authorship of the trigger.
+ * Requires READ rights on the trigger's mission.
  *
  * The mission uuid is read off the trigger addressed by the `uuid` route
  * parameter, so the caller never supplies it. Requests authenticated with an
- * API key are held to the key's own mission scope and get neither the author
- * nor the admin shortcut.
+ * API key are held to the key's own mission scope and get no admin shortcut.
  */
 export function CanReadTrigger() {
     return applyDecorators(

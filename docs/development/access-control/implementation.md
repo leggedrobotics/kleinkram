@@ -52,6 +52,14 @@ Each guard is responsible for detecting whether an Api key is present and if so,
 
 Files or other entities that are created with an Api key have as the creator the user the key represents.
 
+### Creator Rights
+
+Creator rights lower the right an operation needs, never past the right it took to create the resource, held on its
+mission now. `creatorRights` in `backend/src/services/file-guard.service.ts` caps the requested right at <Create/> for
+the creator of a file; `canAccessFiles` applies it per mission, so a request mixing own and other files needs the
+highest right any of them needs. Moving files skips it (`canMoveFiles`). Actions use the rights to launch their
+template, triggers <Write/> (`backend/src/endpoints/auth/guards/action.guards.ts`).
+
 ### Api Key Lifetime
 
 The queue consumer creates the key when it starts the action and revokes it (soft delete) when the run ends. Three

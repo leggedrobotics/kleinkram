@@ -20,7 +20,10 @@ automatically includes the permissions of all lower levels (e.g., <Read/>).
 
 Few resources are viewable to any authenticated user. In this documentation, they are marked as <Any/>.
 
-For some resources the creator has more rights. These operations are marked with <Creator/>.
+For some resources the creator has more rights. These operations are marked with <Creator/>. The creator keeps
+these rights only while they hold, on the mission, the right it took to create the resource: <Create/> for a file,
+<Write/> for a trigger, and the rights to launch it for an action. Someone who was removed from a project, or whose
+access group expired, has no more rights on what they created there than anyone else.
 
 Access rights are granted on **projects**. A user's rights on a project apply to all its missions, files and actions.
 Access cannot be granted on a single mission. To give someone access to one mission only, put it in a project of its own.

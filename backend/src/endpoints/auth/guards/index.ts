@@ -31,6 +31,7 @@ export { QueueItemAccessGuard } from './queue.guards';
 
 // Action guards
 export {
+    CanDeleteTriggerGuard,
     CanModifyTriggerGuard,
     CanReadTriggerGuard,
     CancelActionGuard,
