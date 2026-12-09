@@ -89,8 +89,8 @@ export class TriggerService implements OnModuleInit {
             .leftJoinAndSelect('trigger.template', 'template')
             .leftJoinAndSelect('trigger.creator', 'creator')
             // inner join: triggers of deleted missions are hidden with them
-            .innerJoin('trigger.mission', 'mission')
-            .leftJoin('mission.project', 'project');
+            .innerJoinAndSelect('trigger.mission', 'mission')
+            .leftJoinAndSelect('mission.project', 'project');
 
         if (missionUuid) {
             query.andWhere('trigger.missionUuid = :missionUuid', {
@@ -122,7 +122,11 @@ export class TriggerService implements OnModuleInit {
     async findOne(uuid: string): Promise<ActionTriggerDto> {
         const trigger = await this.triggerRepository.findOne({
             where: { uuid },
-            relations: { template: true, creator: true },
+            relations: {
+                template: true,
+                creator: true,
+                mission: { project: true },
+            },
         });
 
         if (!trigger) {
@@ -249,14 +253,19 @@ export class TriggerService implements OnModuleInit {
         manager: EntityManager,
         uuid: string,
     ): Promise<MissionEntity> {
-        const mission = await manager.findOne(MissionEntity, {
+        // locked without its project: Postgres can't lock outer joins
+        const locked = await manager.findOne(MissionEntity, {
             where: { uuid },
+            select: { uuid: true },
             lock: { mode: 'pessimistic_write' },
         });
-        if (!mission) {
+        if (!locked) {
             throw new NotFoundException('Mission not found');
         }
-        return mission;
+        return manager.findOneOrFail(MissionEntity, {
+            where: { uuid },
+            relations: { project: true },
+        });
     }
 
     /** Locks the trigger and loads its state as of now. */
@@ -272,7 +281,11 @@ export class TriggerService implements OnModuleInit {
         });
         const trigger = await manager.findOne(ActionTriggerEntity, {
             where: { uuid },
-            relations: { template: true, mission: true, creator: true },
+            relations: {
+                template: true,
+                mission: { project: true },
+                creator: true,
+            },
         });
         if (!trigger) {
             throw new NotFoundException('Trigger not found');
@@ -308,6 +321,7 @@ export class TriggerService implements OnModuleInit {
             templateUuid: entity.templateUuid,
             templateName: entity.template.name,
             missionUuid: entity.missionUuid,
+            projectUuid: entity.mission?.project?.uuid ?? null,
             type: entity.type,
             config: entity.config,
             creatorUuid: entity.creatorUuid,

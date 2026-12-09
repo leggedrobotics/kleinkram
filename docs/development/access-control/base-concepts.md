@@ -27,8 +27,10 @@ The backend reads it from `ACCESS_CONFIG_PATH` and refuses to start if it is mis
 The deployment compose files mount the file from `ACCESS_CONFIG_FILE` (default: `./access_config.json` next to the
 compose file). Local development and tests use `backend/access_config.dev.json`.
 
-A user matches an entry if their email ends with `@<email>`; subdomains do not match. On every start, the backend
-syncs the affiliation groups and memberships of all users with the config: missing groups and memberships are
+A user matches an entry if their email ends with `@<email>`; subdomains do not match. An entry with
+`google_hosted_domain` also requires a Google account of that Workspace organization (see
+[Google Workspace Accounts](#google-workspace-accounts)). On every start, the backend syncs the affiliation groups and
+memberships of all users with the config: missing groups and memberships are
 created, groups are renamed, and groups and memberships no longer covered by the config are removed. Each change is
 logged by `AffiliationGroupService`.
 
@@ -79,6 +81,48 @@ action templates (everything guarded by `@CanCreate()`, see `ProjectGuardService
 matter here: members of a group with `"rights": 0` can still create projects. Users who are in no affiliation group
 cannot create any of these, unless they are admins.
 
+#### Google Workspace Accounts
+
+A verified email address does not show that an organization manages the account. Anyone can create a personal Google
+account with an existing company address such as `alice@roboticscorp.com`: Google verifies the address once with a code
+and keeps reporting it as verified. When the company offboards Alice by suspending her Google Workspace user, that
+personal account can still sign in to Kleinkram with the company address and would join the company's affiliation
+groups again. [Google advises](https://developers.google.com/identity/openid-connect/reference#id_token-hd) against
+identifying Workspace users by their email domain and points to the `hd` (hosted domain) claim instead, which only
+accounts managed by a Google Workspace or Cloud Identity organization have.
+
+For an organization on Google Workspace, set `google_hosted_domain` on its entry to the organization's primary domain:
+
+```json
+{
+    "emails": [
+        {
+            "email": "roboticscorp.com",
+            "google_hosted_domain": "roboticscorp.com",
+            "access_groups": ["00000000-0000-0000-0000-000000000000"]
+        }
+    ]
+}
+```
+
+Such an entry only matches a Google login whose `hd` equals the value (ignoring case) and whose email is on the entry's
+domain. Personal Google accounts, Google accounts of other organizations, and GitHub logins never match it; entries
+without the field match by email domain alone. The value is separate from `email` because `hd` is always the
+organization's primary domain: users with addresses on a secondary domain of the organization (e.g.
+`@roboticscorp.ch`) need an entry with `"email": "roboticscorp.ch"` and `"google_hosted_domain": "roboticscorp.com"`.
+
+The API reads `hd` from the userinfo response it fetches from Google with the access token of the login, and stores it
+on the account (`account.hostedDomain`, `null` for personal Google accounts and GitHub) on every login. The sync on
+start-up, the sign-in check of `allow_external_users` and the session checks use the stored value, so they apply the
+same rule as the login. Users who signed in before the field was set have no stored hosted domain and leave the groups
+of such an entry at the next start until they sign in with Google again.
+
+Suspending or deleting the Workspace user stops new Kleinkram logins through that entry. Kleinkram sessions that are
+already running stay valid until they expire or are revoked, so offboarding should also sign out all of the user's
+Kleinkram sessions with the admin endpoint `POST /users/{uuid}/sessions/revoke`.
+
+The fake OAuth provider used in development and tests passes an `hd` field of its users on like Google does.
+
 ### How a Login is Bound to the Browser
 
 Signing in with Google, GitHub or the fake OAuth provider ends at `/auth/<provider>/callback`, where the provider sends
@@ -99,6 +143,32 @@ The CLI asks for its end of the login (a local callback port, the page that show
 login) with `?state=cli-port-<port>`, `cli-no-redirect` or `cli-direct` when it starts the login; the API stores this
 with the login and does not take it from the callback. Logins started in two tabs at the same time share the cookie and
 each keep their own `state`.
+
+### Login Email
+
+`selectLoginEmail` in `backend/src/services/auth.service.ts` picks the email of a login from the addresses the provider
+reports. Only addresses the provider marks as verified are considered: GitHub reports all addresses of the account with
+their `primary` and `verified` flags (`GET /user/emails`), Google reports one address with `email_verified`. The primary
+verified address wins, otherwise the first verified one. Without a verified address the login is refused.
+
+On a first login, the selected email links the login to an existing user with that email and no linked account, or
+becomes the email of a new user, and is matched against `emails` for the affiliation groups. On every later login the
+affiliation groups follow the stored email of the user, as they do on every start.
+
+The email stored for a user does not follow the provider, and the affiliation sync on every start reads it. A login of
+an existing user is therefore refused unless the provider still reports the stored email (case-insensitive) as
+verified, even if another verified address of the account would be selected.
+
+Only admins change a stored email, with `PUT /users/:uuid/email` (`UserEmailService`). The column is `update: false`
+in `UserEntity`, so no other `save` can change it. The service refuses an admin's own email and checks that no other user has the
+address (case-insensitive), re-syncs the user's affiliation memberships with
+`AffiliationGroupService.syncUserAffiliationGroups` in the same transaction, writes a `USER_EMAIL_CHANGED` system event
+and revokes every session of the user, all in one transaction. Admins see the member emails in `GET /access-groups`,
+which the dialog uses for the current address and the group preview.
+
+The change locks the user row. A login reads the stored email with a share lock while it checks it and syncs the
+groups, so a login running during a change waits for it and then checks the new address. After creating the session,
+the login reads the stored email again (`SessionService.confirmLoginEmail`) and ends the session if it changed.
 
 ### Restricting Sign-In to Internal Users
 
@@ -132,10 +202,14 @@ The option is optional and defaults to `true` (no restriction). With `false`, `e
   address is private but who verified a work address on GitHub can sign in; the work address becomes the account's
   email. Google accounts are checked against their email address, which must be verified
   (`email_verified`).
+- **Entries with `google_hosted_domain`** only admit Google logins of that Workspace organization, see
+  [Google Workspace Accounts](#google-workspace-accounts). A personal Google account with a company address is refused
+  if all entries of its domain require a hosted domain.
 - **Login of an existing user:** the email stored for the user must be on an allowed domain, and the provider must still
-  report a verified address on an allowed domain. A user who removed the work address from their GitHub account can no
+  report it as verified. A user who removed the work address from their GitHub account can no
   longer sign in.
-- **Running sessions:** refreshing a session and every request with an access token check the stored email again, so
+- **Running sessions:** refreshing a session and every request with an access token check the stored email (and the
+  stored hosted domain of the last Google login) again, so
   after the backend restarts with the restriction, sessions of external users end at once (the API answers `401`).
 - **Admins are not exempt.** An admin with an external email is locked out like any other user; add their domain or
   give the role to an internal user before switching the restriction on.

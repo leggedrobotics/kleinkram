@@ -213,3 +213,42 @@ describe('Foxglove links for several files', () => {
         expect(response.status).toBe(400);
     });
 });
+
+/** A link for one file, pointed at the API under test. */
+const linkFor = async (): Promise<URL> => {
+    const { owner, reader } = await setupUsers();
+    const missionUuid = await createMission(owner, 'redirect', reader);
+    const file = await createFile(owner, missionUuid, 'run.mcap');
+    const response = await requestLinks(reader, [file.uuid]);
+    const { links } = (await response.json()) as {
+        links: { url: string }[];
+    };
+    const link = new URL(links[0]?.url ?? '');
+    return new URL(`${link.pathname}${link.search}`, DEFAULT_URL);
+};
+
+const openLink = (link: URL): Promise<Response> =>
+    fetch(link, { headers: getAuthHeaders(), redirect: 'manual' });
+
+describe('Foxglove link redirect', () => {
+    setupDatabaseHooks();
+
+    test('should redirect a valid link to the file', async () => {
+        const link = await linkFor();
+
+        const response = await openLink(link);
+
+        expect(response.status).toBe(302);
+    });
+
+    test('if the signature of a link was changed, should answer 400', async () => {
+        const link = await linkFor();
+        const signature = link.searchParams.get('signature') ?? '';
+        const tampered = `${signature.startsWith('0') ? '1' : '0'}${signature.slice(1)}`;
+        link.searchParams.set('signature', tampered);
+
+        const response = await openLink(link);
+
+        expect(response.status).toBe(400);
+    });
+});

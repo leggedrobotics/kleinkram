@@ -55,8 +55,16 @@
                                 v-model:project-uuid="projectUuid"
                                 v-model:mission-uuid="missionUuid"
                                 :required="true"
+                                :disabled="!canMove"
                                 layout="column"
                             />
+                            <div
+                                v-if="!canMove"
+                                class="text-caption text-grey-7 q-mt-xs"
+                            >
+                                Moving files needs Delete rights on this
+                                mission.
+                            </div>
                         </div>
                     </q-form>
                 </div>
@@ -111,7 +119,11 @@ import NameField from 'components/common/name-field.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { useFile } from 'src/hooks/query-hooks';
+import {
+    canMoveFilesOutOf,
+    useFile,
+    usePermissionsQuery,
+} from 'src/hooks/query-hooks';
 
 const { fileUuid } = defineProps<{ fileUuid: string }>();
 
@@ -155,6 +167,15 @@ const formReference = ref<QForm>();
 
 // --- Data Fetching ---
 const { data: queryData } = useFile(fileUuid);
+const { data: permissions } = usePermissionsQuery();
+// Moving a file takes it out of its mission (FileGuardService.canMoveFiles).
+const canMove = computed(() =>
+    canMoveFilesOutOf(
+        queryData.value?.mission.uuid,
+        queryData.value?.mission.project.uuid,
+        permissions.value,
+    ),
+);
 
 // --- Local State ---
 const editableFile = ref<FileWithTopicDto | undefined>(undefined);

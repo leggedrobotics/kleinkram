@@ -8,8 +8,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * form, which is what clients hold and what `apiKeyDigest` hashes, so keys of
  * actions that are running during the deploy keep working.
  */
-export class HashApiKeys1798000000000 implements MigrationInterface {
-    name = 'HashApiKeys1798000000000';
+export class HashApiKeys1798200000000 implements MigrationInterface {
+    name = 'HashApiKeys1798200000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(

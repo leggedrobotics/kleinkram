@@ -1,8 +1,10 @@
 import { ApiCreatedResponse, ApiOkResponse, OutputDto } from '@/decorators';
 import { SessionService } from '@/services/session.service';
+import { UserEmailService } from '@/services/user-email.service';
 import { UserService } from '@/services/user.service';
 import {
     ApiKeysDto,
+    ChangeUserEmailDto,
     ChangeUserRoleDto,
     CurrentAPIUserDto,
     NoQueryParametersDto,
@@ -26,6 +28,7 @@ import {
     Param,
     ParseUUIDPipe,
     Post,
+    Put,
     Query,
 } from '@nestjs/common';
 import {
@@ -40,6 +43,7 @@ export class UserController {
     constructor(
         private readonly userService: UserService,
         private readonly sessionService: SessionService,
+        private readonly userEmailService: UserEmailService,
     ) {}
 
     @Post('admin/claim')
@@ -236,6 +240,28 @@ export class UserController {
         @Param('uuid', new ParseUUIDPipe()) uuid: string,
     ): Promise<SuccessResponseDto> {
         await this.sessionService.revokeAllOfUser(uuid, 'admin');
+        return { success: true };
+    }
+
+    @Put(':uuid/email')
+    @HttpCode(200)
+    @AdminOnly()
+    @ApiOperation({
+        summary: 'Change the email of a user (admin)',
+        description:
+            'Sets the email of the user and moves the user into the affiliation groups of the new address and out of all others. Every web and CLI session of the user ends. The next sign-in needs a GitHub or Google account where the new address is verified. The change is recorded in the audit log.',
+    })
+    @ApiOkResponse({ description: 'Email changed', type: SuccessResponseDto })
+    async changeEmail(
+        @Param('uuid', new ParseUUIDPipe()) uuid: string,
+        @Body() body: ChangeUserEmailDto,
+        @AddUser() authHeader: AuthHeader,
+    ): Promise<SuccessResponseDto> {
+        await this.userEmailService.changeEmail(
+            authHeader.user,
+            uuid,
+            body.email,
+        );
         return { success: true };
     }
 }

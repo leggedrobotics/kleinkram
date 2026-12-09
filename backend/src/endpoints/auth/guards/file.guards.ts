@@ -124,10 +124,7 @@ export class FilesAccessGuard extends BaseGuard {
 
 @Injectable()
 export class MoveFilesGuard extends BaseGuard {
-    constructor(
-        private fileGuardService: FileGuardService,
-        private missionGuardService: MissionGuardService,
-    ) {
+    constructor(private fileGuardService: FileGuardService) {
         super();
     }
 
@@ -147,20 +144,7 @@ export class MoveFilesGuard extends BaseGuard {
         if (apiKey) {
             throw new UnauthorizedException('CLI Keys cannot move files');
         }
-        const canDeleteFiles = await this.fileGuardService.canAccessFiles(
-            user,
-            fileUUIDs,
-            AccessGroupRights.DELETE,
-        );
-
-        if (!canDeleteFiles) {
-            return false;
-        }
-        return this.missionGuardService.canAccessMission(
-            user,
-            missionUUID,
-            AccessGroupRights.CREATE,
-        );
+        return this.fileGuardService.canMoveFiles(user, fileUUIDs, missionUUID);
     }
 }
 

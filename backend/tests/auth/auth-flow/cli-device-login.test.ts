@@ -160,6 +160,37 @@ describe('CLI Device Login', () => {
         expect(await pollStatus(authorization.deviceCode)).toBe('pending');
     });
 
+    test('if an admin signs the user out after the approval, should deny the login', async () => {
+        const user = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'device-revoked@leggedrobotics.com',
+                'Device Revoked User',
+                UserRole.USER,
+            ),
+        );
+        const admin = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'device-admin@leggedrobotics.com',
+                'Device Admin',
+                UserRole.ADMIN,
+            ),
+        );
+
+        const authorization = await startLogin();
+        const approve = await fetch(
+            `${DEFAULT_URL}/cli/device/${authorization.userCode}/approve`,
+            { method: 'POST', headers: getAuthHeaders(user) },
+        );
+        expect(approve.status).toBe(200);
+
+        const revoke = await fetch(
+            `${DEFAULT_URL}/users/${user.uuid}/sessions/revoke`,
+            { method: 'POST', headers: getAuthHeaders(admin) },
+        );
+        expect(revoke.status).toBe(200);
+
+        expect(await pollStatus(authorization.deviceCode)).toBe('denied');
+    });
     test('should return 404 for an unknown code', async () => {
         const userId = await mockDatabaseUser(
             'device-unknown@leggedrobotics.com',

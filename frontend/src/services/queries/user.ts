@@ -68,3 +68,10 @@ export const revokeMySession = async (uuid: string): Promise<void> => {
 export const revokeMyOtherSessions = async (): Promise<void> => {
     await axios.post('/users/me/sessions/revoke-others');
 };
+
+export const changeUserEmail = async (
+    uuid: string,
+    email: string,
+): Promise<void> => {
+    await axios.put(`/users/${encodeURIComponent(uuid)}/email`, { email });
+};

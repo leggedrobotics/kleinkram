@@ -244,11 +244,16 @@ klein login --oauth-provider fake-oauth --user 3
 
 **Available fake users:**
 
-| User ID | Email                              | Role          | Description                                                             |
-| ------- | ---------------------------------- | ------------- | ----------------------------------------------------------------------- |
-| 1       | `admin@leggedrobotics.com`         | Admin         | Has admin access, sees all seeded projects                              |
-| 2       | `internal-user@leggedrobotics.com` | Internal User | Part of affiliation group, can create projects, sees no seeded projects |
-| 3       | `external-user@example.com`        | External User | Cannot create projects, sees no projects by default                     |
+| User ID | Email                                 | Role             | Description                                                             |
+| ------- | ------------------------------------- | ---------------- | ----------------------------------------------------------------------- |
+| 1       | `admin@leggedrobotics.com`            | Admin            | Has admin access, sees all seeded projects                              |
+| 2       | `internal-user@leggedrobotics.com`    | Internal User    | Part of affiliation group, can create projects, sees no seeded projects |
+| 3       | `external-user@example.com`           | External User    | Cannot create projects, sees no projects by default                     |
+| 4       | `personal-account@leggedrobotics.com` | Personal Account | Company address without a Google hosted domain (`hd`)                   |
+
+Users 1 and 2 carry `"hd": "leggedrobotics.com"` like Google accounts of a Workspace organization; user 4 has none. Set
+`google_hosted_domain` on an entry of `backend/access_config.dev.json` to try
+[Google Workspace accounts](./access-control/base-concepts.md#google-workspace-accounts) locally.
 
 ::: tip
 The `--user` parameter only works with the `fake-oauth` provider. Using it with other providers (Google, GitHub) will result in an error.

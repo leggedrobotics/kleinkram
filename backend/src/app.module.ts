@@ -68,6 +68,7 @@ import { VersionCheckerMiddlewareService } from './routing/middlewares/version-c
                 username: configService.getOrThrow<string>('database.username'),
                 password: configService.getOrThrow<string>('database.password'),
                 database: configService.getOrThrow<string>('database.database'),
+                poolSize: env.DB_POOL_SIZE ?? 20,
                 entities: configService.getOrThrow('entities'),
                 synchronize: env.DEV,
                 logging: ['warn', 'error'],
