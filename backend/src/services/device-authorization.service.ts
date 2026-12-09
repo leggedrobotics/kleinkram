@@ -72,7 +72,8 @@ const rateKey = (minute: number): string =>
  * decided. Never creates a key, so a late decision cannot bring back a login
  * whose tokens were already collected.
  *
- * KEYS[1] device key, ARGV[1] new status, ARGV[2] user uuid ('' for none)
+ * KEYS[1] device key, ARGV[1] new status, ARGV[2] user uuid ('' for none),
+ * ARGV[3] decision time (ms)
  */
 const DECIDE_SCRIPT = `
 if redis.call('EXISTS', KEYS[1]) == 0 then
@@ -82,7 +83,7 @@ local status = redis.call('HGET', KEYS[1], 'status')
 if status ~= 'pending' then
     return {'decided', status}
 end
-redis.call('HSET', KEYS[1], 'status', ARGV[1])
+redis.call('HSET', KEYS[1], 'status', ARGV[1], 'decidedAt', ARGV[3])
 if ARGV[2] ~= '' then
     redis.call('HSET', KEYS[1], 'userUuid', ARGV[2])
 end
@@ -94,7 +95,7 @@ return redis.call('HGETALL', KEYS[1])
  *
  * - missing: `{'expired'}`
  * - approved: deletes the login and returns
- *   `{'approved', userUuid, hostname, platform, cliVersion}`, so the tokens
+ *   `{'approved', userUuid, hostname, platform, cliVersion, decidedAt}`, so the tokens
  *   are handed out exactly once
  * - denied: deletes the login and returns `{'denied'}`
  * - pending: records the poll time and returns `{'pending'}`, or
@@ -108,9 +109,9 @@ if redis.call('EXISTS', KEYS[1]) == 0 then
 end
 local status = redis.call('HGET', KEYS[1], 'status')
 if status == 'approved' then
-    local fields = redis.call('HMGET', KEYS[1], 'userUuid', 'userCode', 'hostname', 'platform', 'cliVersion')
+    local fields = redis.call('HMGET', KEYS[1], 'userUuid', 'userCode', 'hostname', 'platform', 'cliVersion', 'decidedAt')
     redis.call('DEL', KEYS[1], '${KEY_PREFIX}:user-code:' .. fields[2])
-    return {'approved', fields[1], fields[3] or '', fields[4] or '', fields[5] or ''}
+    return {'approved', fields[1], fields[3] or '', fields[4] or '', fields[5] or '', fields[6] or ''}
 end
 if status == 'denied' then
     local userCode = redis.call('HGET', KEYS[1], 'userCode')
@@ -287,12 +288,26 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
             String((DEVICE_POLL_INTERVAL_SECONDS - 1) * 1000),
         )) as string[];
 
-        const [status, userUuid, hostname, platform, cliVersion] = result;
+        const [status, userUuid, hostname, platform, cliVersion, decidedAt] =
+            result;
         if (status === 'approved' && userUuid) {
             const user = await this.userRepository.findOne({
                 where: { uuid: userUuid },
             });
             if (user === null) return { status: 'denied' };
+            // an admin who signs the user out everywhere (or changes the
+            // email) ends logins approved before as well
+            const approvedAt = decidedAt
+                ? new Date(Number(decidedAt))
+                : new Date(Date.now() - DEVICE_CODE_TTL_SECONDS * 1000);
+            if (
+                await this.sessionService.wasRevokedByAdminSince(
+                    userUuid,
+                    approvedAt,
+                )
+            ) {
+                return { status: 'denied' };
+            }
 
             // the CLI gets its own session, named after the machine, which
             // the user can see and end in the profile
@@ -330,6 +345,7 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
             deviceKey(deviceCodeHash),
             status,
             userUuid ?? '',
+            String(Date.now()),
         )) as string[];
 
         if (result[0] === 'missing') throw this.notFound();

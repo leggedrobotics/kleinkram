@@ -95,6 +95,8 @@ export enum SystemEventType {
     SETTING_CHANGED = 'SETTING_CHANGED',
     /** An admin started a maintenance job; details hold the job. */
     MAINTENANCE_STARTED = 'MAINTENANCE_STARTED',
+    /** An admin changed the email of a user; details hold the user and both addresses. */
+    USER_EMAIL_CHANGED = 'USER_EMAIL_CHANGED',
 }
 
 /** The part of Kleinkram an audit log entry belongs to. */

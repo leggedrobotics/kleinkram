@@ -1,4 +1,5 @@
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
+import { creatorRights } from '@/services/file-guard.service';
 import { TriggerService } from '@/services/trigger.service';
 import { TemporaryFileAccessesDto, UpdateFile } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
@@ -230,11 +231,23 @@ export class FileLifecycleService implements OnModuleInit {
                 );
             }
 
-            // The route guard only authorizes the file itself, so the target
-            // mission is checked here through the very same service the guard
-            // of `PATCH /files` uses: moving a file there creates it there.
+            // The route guard only asks for Write on the file. A move takes the
+            // file out of its mission and creates it in the target, so it needs
+            // the rights of `PATCH /files`: Delete on the source, whoever
+            // created the file, and Create on the target.
             if (
                 !actor ||
+                !(await this.missionGuardService.canAccessMission(
+                    actor,
+                    databaseFile.mission.uuid,
+                    AccessGroupRights.DELETE,
+                ))
+            ) {
+                throw new ForbiddenException(
+                    'You do not have permission to move files out of this mission',
+                );
+            }
+            if (
                 !(await this.missionGuardService.canAccessMission(
                     actor,
                     file.missionUuid,
@@ -1017,6 +1030,8 @@ export class FileLifecycleService implements OnModuleInit {
                 'An upload for this file is already in progress',
             );
         }
+        // The canceled upload left no content, so whoever uploads it now
+        // creates the file.
         await manager.update(
             FileEntity,
             { uuid: file.uuid },
@@ -1039,13 +1054,12 @@ export class FileLifecycleService implements OnModuleInit {
                 AccessGroupRights.WRITE,
             );
         }
-        return (
-            file.creator?.uuid === user.uuid ||
-            (await this.missionGuardService.canAccessMission(
-                user,
-                missionUuid,
-                AccessGroupRights.WRITE,
-            ))
+        return this.missionGuardService.canAccessMission(
+            user,
+            missionUuid,
+            file.creator?.uuid === user.uuid
+                ? creatorRights(AccessGroupRights.WRITE)
+                : AccessGroupRights.WRITE,
         );
     }
 

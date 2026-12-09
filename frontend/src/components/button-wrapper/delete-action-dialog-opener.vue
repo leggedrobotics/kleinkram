@@ -17,7 +17,11 @@
 </template>
 
 <script setup lang="ts">
-import { AccessGroupRights, isTerminalActionState } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    isTerminalActionState,
+    rightsRequiredToRunAction,
+} from '@kleinkram/shared';
 import { useQuasar } from 'quasar';
 import DeleteActionDialog from 'src/dialogs/delete-action-dialog.vue';
 import {
@@ -38,7 +42,10 @@ const { data: permissions } = usePermissionsQuery();
 
 const hasPermission = computed(
     () =>
-        deletePermissions.value >= AccessGroupRights.DELETE || isCreator.value,
+        deletePermissions.value >= AccessGroupRights.DELETE ||
+        (isCreator.value &&
+            deletePermissions.value >=
+                rightsRequiredToRunAction(action.template.accessRights)),
 );
 
 const actionInDeletableState = computed(() =>

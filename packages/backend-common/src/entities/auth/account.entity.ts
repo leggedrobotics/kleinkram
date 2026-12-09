@@ -20,4 +20,13 @@ export class AccountEntity extends BaseEntity {
 
     @Column()
     oauthID!: string;
+
+    /**
+     * The `hd` claim of the last Google login: the primary domain of the
+     * Google Workspace organization that manages the account. `null` for
+     * personal Google accounts and other providers. Stored so that the sync
+     * of the affiliation groups applies the same rule as the login.
+     */
+    @Column({ type: 'varchar', nullable: true })
+    hostedDomain?: string | null;
 }

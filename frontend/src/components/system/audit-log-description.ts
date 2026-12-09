@@ -181,6 +181,23 @@ const describeAccess = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
 const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
     const { details } = entry;
     if (
+        (entry.type as SystemEventType) === SystemEventType.USER_EMAIL_CHANGED
+    ) {
+        const user = entry.references.some(
+            (reference) => reference.uuid === details.userUuid,
+        )
+            ? nameOf(entry, details.userUuid)
+            : string(details.userName);
+        return [
+            text('Changed the email of '),
+            strong(user),
+            text(' from '),
+            strong(string(details.from)),
+            text(' to '),
+            strong(string(details.to)),
+        ];
+    }
+    if (
         (entry.type as SystemEventType) === SystemEventType.MAINTENANCE_STARTED
     ) {
         const job = string(details.job);

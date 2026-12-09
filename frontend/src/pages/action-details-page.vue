@@ -395,7 +395,6 @@ import {
     canCancelAction,
     canLaunchActionOnMissions,
     usePermissionsQuery,
-    useUser,
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { formatDate } from 'src/services/date-formating';
@@ -550,16 +549,9 @@ const canCancel = computed(() => {
 });
 
 const { data: permissions } = usePermissionsQuery();
-const { data: currentUser } = useUser();
 
 const hasCancelPermission = computed(
-    () =>
-        !!action.value &&
-        canCancelAction(
-            action.value,
-            currentUser.value?.uuid,
-            permissions.value,
-        ),
+    () => !!action.value && canCancelAction(action.value, permissions.value),
 );
 
 // Restarting launches the action again, which needs the template's access

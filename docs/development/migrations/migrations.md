@@ -377,9 +377,32 @@ table newest first.
   the index over 1,000,000 rows takes about 0.3 s on a laptop, so on most instances the lock lasts well below a second.
 - The old backend keeps working against the migrated schema; it does not know `system_event` and never writes to it.
 
-### Template Ownership (`1798000000000`)
+### Account Hosted Domain (`1798000000000`)
 
-`1798000000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
+`1798000000000-account-hosted-domain.ts` adds the nullable column `account."hostedDomain"`: the `hd` claim of the last
+Google login, which entries with `google_hosted_domain` in the access config match (see
+[Google Workspace Accounts](../access-control/base-concepts.md#google-workspace-accounts)).
+
+- Existing accounts start with `null` and get their hosted domain at their next Google login. Until then they do not
+  match entries with `google_hosted_domain`; entries without it are not affected.
+- Adding a nullable column without a default only changes the catalog: the `ACCESS EXCLUSIVE` lock on `account` lasts
+  milliseconds, whatever the number of accounts.
+- The column is added with `IF NOT EXISTS`, so the migration also runs where it was added by hand.
+- The old backend keeps working against the migrated schema; it does not read or write the column.
+
+### User Email Changed Event (`1798100000000`)
+
+`1798100000000-user-email-changed-event.ts` adds the value `USER_EMAIL_CHANGED` to `system_event_type_enum`. An admin
+writes it when changing the email of a user from **Access control → Users**.
+
+- Adding an enum value only changes the catalog. It takes no table lock and runs instantly on any instance.
+- `ADD VALUE IF NOT EXISTS` lets the migration run where the value was added by hand.
+- The old backend keeps working against the migrated schema; it never writes the new value.
+- `down` deletes the `USER_EMAIL_CHANGED` events before it recreates the enum without the value.
+
+### Template Ownership (`1798200000000`)
+
+`1798200000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
 one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_template_visibility_enum`, `EVERYONE` or
 `OWNER`).
 

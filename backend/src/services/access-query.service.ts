@@ -324,11 +324,13 @@ export class AccessQueryService {
             const withRelations = byUuid.get(group.uuid);
             return withRelations ? [withRelations] : [];
         });
+        const isAdmin = requester.role === UserRole.ADMIN;
+        if (isAdmin) await this.loadMemberEmails(groups);
 
         return {
             data: await this.toVisibleDtos(
                 requester,
-                groups.map((group) => this.toListDto(group)),
+                groups.map((group) => this.toListDto(group, isAdmin)),
             ),
             count,
             skip,
@@ -601,14 +603,33 @@ export class AccessQueryService {
         };
     }
 
-    private toListDto(accessGroup: AccessGroupEntity): AccessGroupDto {
+    /** Admins see every email; `email` is not selected with the relation. */
+    private async loadMemberEmails(groups: AccessGroupEntity[]): Promise<void> {
+        const members = groups.flatMap((group) =>
+            (group.memberships ?? []).flatMap((membership) =>
+                membership.user ? [membership.user] : [],
+            ),
+        );
+        if (members.length === 0) return;
+        const users = await this.userRepository.find({
+            where: { uuid: In(members.map((user) => user.uuid)) },
+            select: { uuid: true, email: true },
+        });
+        const emails = new Map(users.map((user) => [user.uuid, user.email]));
+        for (const member of members) member.email = emails.get(member.uuid);
+    }
+
+    private toListDto(
+        accessGroup: AccessGroupEntity,
+        includeEmail = false,
+    ): AccessGroupDto {
         return {
             creator: accessGroup.creator
                 ? userEntityToDto(accessGroup.creator)
                 : null,
             memberships:
                 accessGroup.memberships?.map((membership) =>
-                    groupMembershipEntityToDto(membership),
+                    groupMembershipEntityToDto(membership, includeEmail),
                 ) ?? [],
             memberCount: countActive(accessGroup.memberships),
             createdAt: accessGroup.createdAt,

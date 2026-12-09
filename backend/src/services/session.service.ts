@@ -1,7 +1,7 @@
 import { SessionDto } from '@kleinkram/api-dto';
 import {
     externalUsersAllowed,
-    isInternalEmail,
+    isInternalLogin,
 } from '@kleinkram/backend-common';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -13,7 +13,13 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { IsNull, Not, Repository } from 'typeorm';
+import {
+    EntityManager,
+    IsNull,
+    MoreThanOrEqual,
+    Not,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { signingKey } from './signing-keys';
 
@@ -180,17 +186,25 @@ export class SessionService {
 
     /**
      * Whether the user may still sign in: with `allow_external_users: false`
-     * in the access config, only users with an email on one of its domains.
-     * Checked on refresh, so a user who no longer qualifies (the config
-     * changed) cannot extend a session.
+     * in the access config, only users whose stored email and Google hosted
+     * domain match an entry of `emails`. Checked on refresh, so a user who
+     * no longer qualifies (the config changed) cannot extend a session.
      */
     async userMaySignIn(userUuid: string): Promise<boolean> {
         if (externalUsersAllowed(this.accessConfig)) return true;
         const user = await this.sessionRepository.manager.findOne(UserEntity, {
             where: { uuid: userUuid },
-            select: { uuid: true, email: true },
+            relations: { account: true },
+            select: {
+                uuid: true,
+                email: true,
+                account: { uuid: true, hostedDomain: true },
+            },
         });
-        return isInternalEmail(this.accessConfig, user?.email);
+        return isInternalLogin(this.accessConfig, {
+            email: user?.email,
+            googleHostedDomain: user?.account?.hostedDomain ?? null,
+        });
     }
 
     async create(
@@ -216,6 +230,34 @@ export class SessionService {
             }),
         );
         return { session, tokens: this.issueTokens(session, secret) };
+    }
+
+    /**
+     * Ends a session just created by a login if the user's email changed
+     * since the login checked it. The share lock waits for an email change
+     * in progress, whose session revocation may not have seen this session.
+     *
+     * @returns whether the session stays
+     */
+    async confirmLoginEmail(
+        session: SessionEntity,
+        checkedEmail: string | undefined,
+    ): Promise<boolean> {
+        return this.sessionRepository.manager.transaction(async (manager) => {
+            const user = await manager.findOne(UserEntity, {
+                where: { uuid: session.userUuid },
+                select: { uuid: true, email: true },
+                lock: { mode: 'pessimistic_read' },
+            });
+            if (user !== null && user.email === checkedEmail) return true;
+            await manager
+                .getRepository(SessionEntity)
+                .update(
+                    { uuid: session.uuid },
+                    { revokedAt: new Date(), revokedReason: 'admin' },
+                );
+            return false;
+        });
     }
 
     /**
@@ -340,13 +382,28 @@ export class SessionService {
         return (result.affected ?? 0) > 0;
     }
 
+    /** Whether an admin ended a session of the user at or after `since`. */
+    async wasRevokedByAdminSince(
+        userUuid: string,
+        since: Date,
+    ): Promise<boolean> {
+        return this.sessionRepository.exists({
+            where: {
+                userUuid,
+                revokedReason: 'admin',
+                revokedAt: MoreThanOrEqual(since),
+            },
+        });
+    }
+
     /** Ends all sessions of a user, except `keepSessionUuid` if given. */
     async revokeAllOfUser(
         userUuid: string,
         reason: SessionRevokeReason,
         keepSessionUuid?: string,
+        manager: EntityManager = this.sessionRepository.manager,
     ): Promise<number> {
-        const result = await this.sessionRepository.update(
+        const result = await manager.getRepository(SessionEntity).update(
             {
                 userUuid,
                 revokedAt: IsNull(),
@@ -394,7 +451,9 @@ export class SessionService {
         const restricted = !externalUsersAllowed(this.accessConfig);
         const session = await this.sessionRepository.findOne({
             where: { uuid: payload.sid, revokedAt: IsNull() },
-            relations: { user: true },
+            // the email and the account only when they have to be checked
+            // (see below)
+            relations: { user: restricted ? { account: true } : true },
             select: {
                 uuid: true,
                 kind: true,
@@ -402,8 +461,15 @@ export class SessionService {
                 lastUsedAt: true,
                 expiresAt: true,
                 revokedAt: true,
-                // the email only when it has to be checked (see below)
-                user: { uuid: true, role: true, name: true, email: restricted },
+                user: {
+                    uuid: true,
+                    role: true,
+                    name: true,
+                    email: restricted,
+                    account: restricted
+                        ? { uuid: true, hostedDomain: true }
+                        : false,
+                },
             },
         });
         if (session?.userUuid !== payload.uuid) return null;
@@ -411,7 +477,10 @@ export class SessionService {
         // longer qualify stop working at once, not only at the next refresh
         if (
             restricted &&
-            !isInternalEmail(this.accessConfig, session.user?.email)
+            !isInternalLogin(this.accessConfig, {
+                email: session.user?.email,
+                googleHostedDomain: session.user?.account?.hostedDomain ?? null,
+            })
         ) {
             return null;
         }

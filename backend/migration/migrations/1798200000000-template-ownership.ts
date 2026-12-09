@@ -10,8 +10,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * version, so the update and the new constraints finish quickly and hold
  * their lock on `action_template` only briefly, even on a large instance.
  */
-export class TemplateOwnership1798000000000 implements MigrationInterface {
-    name = 'TemplateOwnership1798000000000';
+export class TemplateOwnership1798200000000 implements MigrationInterface {
+    name = 'TemplateOwnership1798200000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(
