@@ -362,4 +362,190 @@ describe.each(moves)('Moving a file with %s', (_, move) => {
         expect(await move(uploader, file, target)).toBe(403);
         expect(await missionOf(file)).toBe(source);
     }, 30_000);
+
+    test('if the user only has Read on the target, the file stays', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const { user: mover } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const source = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.DELETE,
+        );
+        const target = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.READ,
+        );
+        const file = await createFile(source, owner);
+
+        expect(await move(mover, file, target)).toBe(403);
+        expect(await missionOf(file)).toBe(source);
+    }, 30_000);
+});
+
+const moveAll = (
+    user: UserEntity,
+    files: FileEntity[],
+    targetMissionUuid: string,
+): Promise<number> =>
+    fetch(`${DEFAULT_URL}/files`, {
+        method: 'PATCH',
+        headers: jsonHeaders(user),
+        body: JSON.stringify({
+            fileUUIDs: files.map((file) => file.uuid),
+            missionUUID: targetMissionUuid,
+        }),
+    }).then((response) => response.status);
+
+describe('Moving files of several missions with PATCH /files', () => {
+    setupDatabaseHooks();
+
+    test('should move the files if the user has Delete on every source', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const { user: mover } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const first = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.DELETE,
+        );
+        const second = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.DELETE,
+        );
+        const target = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.CREATE,
+        );
+        const files = [
+            await createFile(first, owner),
+            await createFile(second, mover),
+        ];
+
+        expect(await moveAll(mover, files, target)).toBeLessThan(300);
+        expect(await missionOf(files[0])).toBe(target);
+        expect(await missionOf(files[1])).toBe(target);
+    }, 30_000);
+
+    test('if one source mission lacks Delete, no file moves, also not the own one', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const { user: mover } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const first = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.DELETE,
+        );
+        const second = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.CREATE,
+        );
+        const target = await createMission(
+            owner,
+            mover,
+            AccessGroupRights.CREATE,
+        );
+        const files = [
+            await createFile(first, owner),
+            await createFile(second, mover),
+        ];
+
+        expect(await moveAll(mover, files, target)).toBe(403);
+        expect(await missionOf(files[0])).toBe(first);
+        expect(await missionOf(files[1])).toBe(second);
+    }, 30_000);
+});
+
+const reserve = (
+    user: UserEntity,
+    missionUuid: string,
+    filename: string,
+): Promise<number> =>
+    fetch(`${DEFAULT_URL}/files/temporaryAccess`, {
+        method: 'POST',
+        headers: jsonHeaders(user),
+        body: JSON.stringify({
+            filenames: [filename],
+            missionUUID: missionUuid,
+        }),
+    }).then((response) => response.status);
+
+describe('Retrying a canceled first upload', () => {
+    setupDatabaseHooks();
+
+    test('should make the user who uploads again the creator of the file', async () => {
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const { user: first } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const { user: second } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const projectUuid = await createProjectUsingPost(
+            {
+                name: unique('creator_rights_project'),
+                description: 'Creator rights test project',
+                requiredMetadataTypes: [],
+                accessGroups: [
+                    { userUuid: first.uuid, rights: AccessGroupRights.CREATE },
+                    { userUuid: second.uuid, rights: AccessGroupRights.CREATE },
+                ],
+            },
+            owner,
+        );
+        const missionUuid = await createMissionUsingPost(
+            {
+                name: unique('creator_rights_mission'),
+                projectUUID: projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            owner,
+        );
+        const filename = `${unique('retry')}.yaml`;
+
+        expect(await reserve(first, missionUuid, filename)).toBe(201);
+        const repository = database.getRepository(FileEntity);
+        const reserved = await repository.findOneByOrFail({ filename });
+        const cancel = await fetch(`${DEFAULT_URL}/files/uploads`, {
+            method: 'DELETE',
+            headers: jsonHeaders(first),
+            body: JSON.stringify({
+                uuids: [reserved.activeVersionUuid ?? reserved.uuid],
+                missionUuid,
+            }),
+        });
+        expect(cancel.status).toBe(200);
+
+        expect(await reserve(second, missionUuid, filename)).toBe(201);
+        const retried = await repository.findOneOrFail({
+            where: { filename },
+            relations: { creator: true },
+        });
+        expect(retried.creator?.uuid).toBe(second.uuid);
+    }, 30_000);
 });

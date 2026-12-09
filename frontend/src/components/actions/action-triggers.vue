@@ -233,11 +233,11 @@ const isDrawerOpen = ref(false);
 const selectedTrigger = ref<ActionTriggerDto | undefined>(undefined);
 const currentUser = ref<CurrentAPIUserDto | null>(null);
 
-// A trigger is created on a mission and needs CREATE there
-// (CanCreateInMissionByBody in the backend).
+// A trigger is created on a mission and needs Write there, as it launches
+// actions (CanWriteMissionByBody in the backend).
 const { data: permissions } = usePermissionsQuery();
 const canCreateTrigger = computed(() =>
-    hasRightsAnywhere(AccessGroupRights.CREATE, permissions.value),
+    hasRightsAnywhere(AccessGroupRights.WRITE, permissions.value),
 );
 
 const rightsOn = (trigger: ActionTriggerDto): AccessGroupRights =>

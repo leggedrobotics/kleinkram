@@ -41,6 +41,8 @@ interface ActionBody {
 export class CanModifyTriggerGuard extends BaseGuard {
     /** The rights on the mission that let others than the creator pass. */
     protected readonly othersNeed: AccessGroupRights | undefined = undefined;
+    /** Whether the request may name a mission to move the trigger to. */
+    protected readonly readsTarget: boolean = true;
 
     constructor(
         @InjectRepository(ActionTriggerEntity)
@@ -80,7 +82,9 @@ export class CanModifyTriggerGuard extends BaseGuard {
         const checks: [string, AccessGroupRights][] = [
             [trigger.missionUuid, required],
         ];
-        const body = request.body as { missionUuid?: unknown } | undefined;
+        const body = this.readsTarget
+            ? (request.body as { missionUuid?: unknown } | undefined)
+            : undefined;
         if (body?.missionUuid !== undefined) {
             if (typeof body.missionUuid !== 'string') return false;
             const target = normalizeUuid(body.missionUuid);
@@ -116,6 +120,7 @@ export class CanModifyTriggerGuard extends BaseGuard {
 @Injectable()
 export class CanDeleteTriggerGuard extends CanModifyTriggerGuard {
     protected override readonly othersNeed = AccessGroupRights.DELETE;
+    protected override readonly readsTarget = false;
 }
 
 /**

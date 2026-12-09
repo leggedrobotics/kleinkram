@@ -241,7 +241,13 @@ export class FileLifecycleService implements OnModuleInit {
                     actor,
                     databaseFile.mission.uuid,
                     AccessGroupRights.DELETE,
-                )) ||
+                ))
+            ) {
+                throw new ForbiddenException(
+                    'You do not have permission to move files out of this mission',
+                );
+            }
+            if (
                 !(await this.missionGuardService.canAccessMission(
                     actor,
                     file.missionUuid,
@@ -1024,6 +1030,13 @@ export class FileLifecycleService implements OnModuleInit {
                 'An upload for this file is already in progress',
             );
         }
+        // The canceled upload left no content, so whoever uploads it now
+        // creates the file.
+        await manager.update(
+            FileEntity,
+            { uuid: file.uuid },
+            { creator: { uuid: user.uuid } },
+        );
         return file.activeVersion;
     }
 

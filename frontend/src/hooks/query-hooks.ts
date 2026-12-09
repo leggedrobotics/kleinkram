@@ -277,11 +277,9 @@ export const resolveLaunchTargets = (
  */
 export const canCancelAction = (
     action: {
-        creator: { uuid: string };
         mission: { uuid: string; project: { uuid: string } };
         template: { accessRights: AccessGroupRights };
     },
-    userUuid: string | undefined,
     permissions: PermissionsDto | null | undefined,
 ): boolean => {
     if (!permissions) return false;

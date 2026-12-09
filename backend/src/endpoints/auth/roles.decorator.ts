@@ -274,7 +274,7 @@ export function CanWriteFile(source: AccessSource = fromParameter()) {
 
 /**
  * Requires CREATE rights on the mission of a file, i.e. the right that was
- * needed to start its upload. The creator of the file always passes.
+ * needed to start its upload.
  *
  * @param source where the file uuid lives, defaults to the `uuid` body property
  */

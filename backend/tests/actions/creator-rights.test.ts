@@ -47,10 +47,13 @@ interface Setup {
 
 /**
  * A mission on which `creator`, an external user, has Write, and a template
- * that needs Read. Every internal user is a member of the affiliation group,
- * which new projects grant Create to, so the creator is external.
+ * that needs `templateRights`. Every internal user is a member of the
+ * affiliation group, which new projects grant Create to, so the creator is
+ * external.
  */
-async function setup(): Promise<Setup> {
+async function setup(
+    templateRights: AccessGroupRights = AccessGroupRights.READ,
+): Promise<Setup> {
     const { user: owner } = await generateAndFetchDatabaseUser(
         'internal',
         'admin',
@@ -83,7 +86,7 @@ async function setup(): Promise<Setup> {
         {
             name: unique('creator-rights-template'),
             description: 'desc',
-            accessRights: AccessGroupRights.READ,
+            accessRights: templateRights,
             dockerImage: 'hello-world',
             maxRuntime: 10,
             cpuCores: 1,
@@ -193,6 +196,26 @@ async function readTriggerDto(
     return (await response.json()) as ActionTriggerDto;
 }
 
+/** A request authenticated with an API key; resolves to the status. */
+const keyRequest = (
+    apikey: string,
+    method: string,
+    path: string,
+    body?: unknown,
+): Promise<number> =>
+    fetch(`${DEFAULT_URL}${path}`, {
+        method,
+        headers: {
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'x-api-key': apikey,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'kleinkram-client-version': appVersion,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'Content-Type': 'application/json',
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).then((response) => response.status);
+
 const deleteTrigger = (user: UserEntity, uuid: string): Promise<number> =>
     fetch(`${DEFAULT_URL}/triggers/${uuid}`, {
         method: 'DELETE',
@@ -243,6 +266,7 @@ describe('Creator rights on triggers', () => {
 
         expect(await readTrigger(context.creator, trigger)).toBe(200);
         expect(await updateTrigger(context.creator, trigger)).toBe(403);
+        expect(await deleteTrigger(context.creator, trigger)).toBe(403);
     }, 30_000);
 
     test('should let a user with Delete delete, but not update, the trigger of another user', async () => {
@@ -349,6 +373,52 @@ describe('Creator rights on triggers', () => {
         expect(response.status).toBe(403);
     }, 30_000);
 
+    test('if an API key of the creator only has Read, it can neither update nor delete the trigger', async () => {
+        const context = await setup();
+        const trigger = await createTrigger(context);
+        const apiKey = await createActionApiKey({
+            missionUuid: context.missionUuid,
+            userUuid: context.creator.uuid,
+            rights: AccessGroupRights.READ,
+        });
+
+        expect(
+            await keyRequest(apiKey.apikey, 'PATCH', `/triggers/${trigger}`, {
+                description: 'changed',
+            }),
+        ).toBe(403);
+        expect(
+            await keyRequest(apiKey.apikey, 'DELETE', `/triggers/${trigger}`),
+        ).toBe(403);
+    }, 30_000);
+
+    test('if an API key has Write on its mission, it cannot move the trigger out of it', async () => {
+        const context = await setup();
+        const trigger = await createTrigger(context);
+        const target = await createMissionUsingPost(
+            {
+                name: unique('creator_rights_target_mission'),
+                projectUUID: context.projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            context.owner,
+        );
+        const apiKey = await createActionApiKey({
+            missionUuid: context.missionUuid,
+            userUuid: context.creator.uuid,
+            rights: AccessGroupRights.WRITE,
+        });
+
+        expect(
+            await keyRequest(apiKey.apikey, 'PATCH', `/triggers/${trigger}`, {
+                missionUuid: target,
+            }),
+        ).toBe(403);
+        const stored = await readTriggerDto(context.creator, trigger);
+        expect(stored.missionUuid).toBe(context.missionUuid);
+    }, 30_000);
+
     test('should return the project of the mission with the trigger', async () => {
         const context = await setup();
         const trigger = await createTrigger(context);
@@ -420,10 +490,21 @@ describe('Creator rights on actions', () => {
         expect(await deleteAction(context.creator, done)).toBe(403);
     }, 30_000);
 
-    test('if the creator only has Read, they cannot delete their action', async () => {
+    test('if the creator only has Read, they can neither stop nor delete their action', async () => {
         const context = await setup();
+        const pending = await launchAction(context, ActionState.PENDING);
         const done = await launchAction(context, ActionState.DONE);
         await setCreatorRights(context, AccessGroupRights.READ);
+
+        expect(await cancelAction(context.creator, pending)).toBe(403);
+        expect(await deleteAction(context.creator, done)).toBe(403);
+    }, 30_000);
+
+    test('if the template needs Delete and the creator only has Write, they cannot delete their action', async () => {
+        const context = await setup(AccessGroupRights.DELETE);
+        await setCreatorRights(context, AccessGroupRights.DELETE);
+        const done = await launchAction(context, ActionState.DONE);
+        await setCreatorRights(context, AccessGroupRights.WRITE);
 
         expect(await deleteAction(context.creator, done)).toBe(403);
     }, 30_000);

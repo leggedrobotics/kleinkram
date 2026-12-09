@@ -387,10 +387,13 @@ const canMove = computed(() =>
         permissions.value,
     ),
 );
+// Copy is the only choice without Delete; the choice follows the
+// permissions once they have loaded.
+const initialMode = computed<Mode>(() => (canMove.value ? 'move' : 'copy'));
 watch(
-    canMove,
-    (allowed) => {
-        if (!allowed) mode.value = 'copy';
+    initialMode,
+    (initial) => {
+        mode.value = initial;
     },
     { immediate: true },
 );
@@ -449,9 +452,12 @@ const finalName = (file: FileWithTopicDto): string => {
 /** Something was chosen that closing the dialog would discard */
 const dirty = computed(
     () =>
-        mode.value === 'copy' ||
+        mode.value !== initialMode.value ||
         targetMissionUuid.value !== props.mission.uuid ||
-        props.files.some((file) => resolutionOf(file).action !== 'keep'),
+        props.files.some((file) => {
+            const resolution = resolutionOf(file);
+            return resolution.action !== 'keep' && !resolution.auto;
+        }),
 );
 
 const isSameMission = computed(
