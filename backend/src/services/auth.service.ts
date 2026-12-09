@@ -193,14 +193,16 @@ export class AuthService implements OnModuleInit {
             );
         }
 
-        // stored before the login can be refused: the hosted domain can
-        // change between logins (an account removed from its organization),
-        // and the session checks and the sync of the affiliation groups
-        // read the stored one
-        if (account !== null && account.hostedDomain !== profile.hostedDomain) {
+        // the session checks and the sync of the affiliation groups read the
+        // stored hosted domain; a changed one is cleared before the login
+        // can be refused, which only ever takes access away, and the new
+        // one is stored once the login passed
+        const hostedDomainChanged =
+            account !== null && account.hostedDomain !== profile.hostedDomain;
+        if (hostedDomainChanged && account.hostedDomain !== null) {
             await this.accountRepository.update(
                 { uuid: account.uuid },
-                { hostedDomain: profile.hostedDomain },
+                { hostedDomain: null },
             );
         }
 
@@ -240,6 +242,12 @@ export class AuthService implements OnModuleInit {
                     );
                     throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
                 }
+            }
+            if (hostedDomainChanged && profile.hostedDomain !== null) {
+                await this.accountRepository.update(
+                    { uuid: account.uuid },
+                    { hostedDomain: profile.hostedDomain },
+                );
             }
             return syncAffiliationAndReturn(
                 this.affiliationGroupService,

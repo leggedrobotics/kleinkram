@@ -417,6 +417,38 @@ describe('Google hosted domain in the access config', () => {
             ).rejects.toThrow(InvalidSessionError);
         });
 
+        test('if a refused Google login gains the hosted domain, it should not store it for the running sessions of the user', async () => {
+            const user = await authServiceFor(
+                workspaceConfig,
+            ).validateAndCreateUserByGoogle(
+                googleProfile('google-gains-org', 'noah@roboticscorp.com'),
+            );
+            const sessionService = sessionServiceFor(restrictedWorkspaceConfig);
+            const { session } = await sessionService.create(user, {
+                kind: SessionKind.WEB,
+            });
+
+            await expect(
+                authServiceFor(
+                    restrictedWorkspaceConfig,
+                ).validateAndCreateUserByGoogle(
+                    googleProfile(
+                        'google-gains-org',
+                        'noah@elsewhere.org',
+                        'roboticscorp.com',
+                    ),
+                ),
+            ).rejects.toThrow(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+
+            expect(await storedHostedDomainOf(user.uuid)).toBeNull();
+            expect(
+                await sessionService.findActiveForAccessToken({
+                    uuid: user.uuid,
+                    sid: session.uuid,
+                }),
+            ).toBeNull();
+        });
+
         test('should refuse to refresh the session of a user without a matching stored hosted domain', async () => {
             const user = await authServiceFor(
                 domainOnlyConfig,
