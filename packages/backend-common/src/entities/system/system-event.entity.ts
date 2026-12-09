@@ -2,7 +2,7 @@ import { UserEntity } from '@backend-common/entities/user/user.entity';
 import { SystemEventType } from '@kleinkram/shared';
 import { Column, CreateDateColumn, Entity, Index, ManyToOne } from 'typeorm';
 
-/** Instance-wide changes by admins: settings and maintenance jobs. */
+/** Instance-wide changes by admins: settings, maintenance jobs and user email changes. */
 @Entity({ name: 'system_event' })
 export class SystemEventEntity {
     @Column({ primary: true, generated: 'uuid' })
@@ -18,7 +18,7 @@ export class SystemEventEntity {
     @Column({ type: 'enum', enum: SystemEventType })
     type!: SystemEventType;
 
-    /** e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }` or `{ job: 'RECALCULATE_HASHES' }` */
+    /** e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }` */
     @Column({ type: 'jsonb', default: {} })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     details!: Record<string, any>;

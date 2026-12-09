@@ -80,7 +80,20 @@ verified any email address of your account"_: verify your email address with Git
 
 The email of an existing account must stay verified with your provider as well, because it keeps deciding your
 affiliation groups. If your provider no longer reports it as verified, for example after you removed it from your
-GitHub account, the sign-in is refused: verify the address again or ask your administrator for help.
+GitHub account, the sign-in is refused: verify the address again or ask an admin to change the email of your account.
+
+### Changing the Email of a User
+
+Admins change the email of another user in **Access control → Users**: open the ⋯ menu of the user and choose
+**Change email**. An admin's own email is changed by another admin. The dialog shows which affiliation groups the user leaves and joins with the new address. Saving the change
+
+- moves the user into the affiliation groups of the new address and out of all others; for domains that require Google
+  Workspace, the Google account of the user's last sign-in decides, and the dialog leaves those groups out,
+- signs the user out of every browser and CLI login,
+- records the old and the new address in the audit log on the System page.
+
+The user signs in again with a GitHub or Google account where the new address is verified. On an instance restricted
+to internal users, the new address must be on one of the allowed domains.
 
 ### Organizations on Google Workspace
 
@@ -142,7 +155,7 @@ Admins see three more tabs on the System page, each marked _Admin_:
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
   missing topics again. Jobs that read or rewrite many files ask for confirmation first.
 - **Audit log**: one stream of the file events, the access group events and the admin changes of the whole instance
-  (changed settings, started maintenance jobs), newest first. Filter it by area, event type, actor, time and the name
+  (changed settings, started maintenance jobs, changed user emails), newest first. Filter it by area, event type, actor, time and the name
   of the file, group, mission or project; _Load older entries_ pages back. While _Live_ is on and the list is scrolled
   to the top, new entries appear every 10 seconds. _Export CSV_ saves the loaded entries.
 

@@ -13,7 +13,13 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { IsNull, Not, Repository } from 'typeorm';
+import {
+    EntityManager,
+    IsNull,
+    MoreThanOrEqual,
+    Not,
+    Repository,
+} from 'typeorm';
 import logger from '../logger';
 import { signingKey } from './signing-keys';
 
@@ -227,6 +233,34 @@ export class SessionService {
     }
 
     /**
+     * Ends a session just created by a login if the user's email changed
+     * since the login checked it. The share lock waits for an email change
+     * in progress, whose session revocation may not have seen this session.
+     *
+     * @returns whether the session stays
+     */
+    async confirmLoginEmail(
+        session: SessionEntity,
+        checkedEmail: string | undefined,
+    ): Promise<boolean> {
+        return this.sessionRepository.manager.transaction(async (manager) => {
+            const user = await manager.findOne(UserEntity, {
+                where: { uuid: session.userUuid },
+                select: { uuid: true, email: true },
+                lock: { mode: 'pessimistic_read' },
+            });
+            if (user !== null && user.email === checkedEmail) return true;
+            await manager
+                .getRepository(SessionEntity)
+                .update(
+                    { uuid: session.uuid },
+                    { revokedAt: new Date(), revokedReason: 'admin' },
+                );
+            return false;
+        });
+    }
+
+    /**
      * Exchanges a refresh token for a new access token (and, where the
      * client supports it, a new refresh token).
      *
@@ -348,13 +382,28 @@ export class SessionService {
         return (result.affected ?? 0) > 0;
     }
 
+    /** Whether an admin ended a session of the user at or after `since`. */
+    async wasRevokedByAdminSince(
+        userUuid: string,
+        since: Date,
+    ): Promise<boolean> {
+        return this.sessionRepository.exists({
+            where: {
+                userUuid,
+                revokedReason: 'admin',
+                revokedAt: MoreThanOrEqual(since),
+            },
+        });
+    }
+
     /** Ends all sessions of a user, except `keepSessionUuid` if given. */
     async revokeAllOfUser(
         userUuid: string,
         reason: SessionRevokeReason,
         keepSessionUuid?: string,
+        manager: EntityManager = this.sessionRepository.manager,
     ): Promise<number> {
-        const result = await this.sessionRepository.update(
+        const result = await manager.getRepository(SessionEntity).update(
             {
                 userUuid,
                 revokedAt: IsNull(),

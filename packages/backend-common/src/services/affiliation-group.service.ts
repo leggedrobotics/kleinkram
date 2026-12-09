@@ -5,9 +5,10 @@ import {
 } from '@kleinkram/shared';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { affiliationGroupUuidsFor, LoginIdentity } from '../access-config';
 import { AccessGroupEntity } from '../entities/auth/access-group.entity';
+import { AccountEntity } from '../entities/auth/account.entity';
 import { GroupMembershipEntity } from '../entities/auth/group-membership.entity';
 import { UserEntity } from '../entities/user/user.entity';
 
@@ -107,56 +108,108 @@ export class AffiliationGroupService {
         let removed = 0;
         for (const user of users) {
             if (!user.email) continue;
-
-            const expectedUuids = affiliationGroupUuidsFor(config, {
-                email: user.email,
-                googleHostedDomain: user.account?.hostedDomain ?? null,
-            });
-
-            const currentAffiliationMemberships = (
-                user.memberships ?? []
-            ).filter(
-                (m) =>
-                    m.accessGroup?.type === AccessGroupType.AFFILIATION &&
-                    configUuids.has(m.accessGroup.uuid),
+            const result = await this.reconcileMemberships(
+                config,
+                user,
+                {
+                    email: user.email,
+                    googleHostedDomain: user.account?.hostedDomain ?? null,
+                },
+                this.groupMembershipRepository,
             );
-
-            // Add missing memberships
-            for (const uuid of expectedUuids) {
-                const alreadyMember = currentAffiliationMemberships.some(
-                    (m) => m.accessGroup?.uuid === uuid,
-                );
-                if (!alreadyMember) {
-                    const membership = this.groupMembershipRepository.create({
-                        user: { uuid: user.uuid },
-                        accessGroup: { uuid },
-                    });
-                    await this.groupMembershipRepository.save(membership);
-                    this.logger.log(
-                        `Added ${user.email} to affiliation group ${uuid}`,
-                    );
-                    added++;
-                }
-            }
-
-            // Remove memberships that no longer match
-            for (const membership of currentAffiliationMemberships) {
-                if (
-                    membership.accessGroup?.uuid &&
-                    !expectedUuids.has(membership.accessGroup.uuid)
-                ) {
-                    await this.groupMembershipRepository.remove(membership);
-                    this.logger.log(
-                        `Removed ${user.email} from affiliation group ${membership.accessGroup.uuid}`,
-                    );
-                    removed++;
-                }
-            }
+            added += result.added;
+            removed += result.removed;
         }
 
         this.logger.log(
             `Synced affiliation groups: ${String(added)} memberships added, ${String(removed)} removed`,
         );
+    }
+
+    /**
+     * Make the affiliation memberships of one user match `email` and the
+     * Google hosted domain of their last login, as on every start: join the
+     * matching groups and leave every other configured affiliation group.
+     *
+     * @param config the access group config
+     * @param userUuid the user to sync
+     * @param email the email the memberships follow
+     * @param manager runs the changes inside the caller's transaction
+     */
+    async syncUserAffiliationGroups(
+        config: AccessGroupConfig,
+        userUuid: string,
+        email: string,
+        manager: EntityManager = this.groupMembershipRepository.manager,
+    ): Promise<{ joined: string[]; left: string[] }> {
+        const memberships = manager.getRepository(GroupMembershipEntity);
+        const current = await memberships.find({
+            where: { user: { uuid: userUuid } },
+            relations: { accessGroup: true },
+        });
+        const account = await manager.findOne(AccountEntity, {
+            where: { user: { uuid: userUuid } },
+            select: { uuid: true, hostedDomain: true },
+        });
+        const result = await this.reconcileMemberships(
+            config,
+            { uuid: userUuid, memberships: current } as UserEntity,
+            { email, googleHostedDomain: account?.hostedDomain ?? null },
+            memberships,
+        );
+        return { joined: result.joined, left: result.left };
+    }
+
+    private async reconcileMemberships(
+        config: AccessGroupConfig,
+        user: UserEntity,
+        login: LoginIdentity,
+        memberships: Repository<GroupMembershipEntity>,
+    ): Promise<{
+        added: number;
+        removed: number;
+        joined: string[];
+        left: string[];
+    }> {
+        const configUuids = new Set(config.access_groups.map((g) => g.uuid));
+        const expectedUuids = affiliationGroupUuidsFor(config, login);
+
+        const currentAffiliationMemberships = (user.memberships ?? []).filter(
+            (m) =>
+                m.accessGroup?.type === AccessGroupType.AFFILIATION &&
+                configUuids.has(m.accessGroup.uuid),
+        );
+
+        const joined: string[] = [];
+        for (const uuid of expectedUuids) {
+            const alreadyMember = currentAffiliationMemberships.some(
+                (m) => m.accessGroup?.uuid === uuid,
+            );
+            if (alreadyMember) continue;
+            await memberships.save(
+                memberships.create({
+                    user: { uuid: user.uuid },
+                    accessGroup: { uuid },
+                }),
+            );
+            this.logger.log(
+                `Added ${String(login.email)} to affiliation group ${uuid}`,
+            );
+            joined.push(uuid);
+        }
+
+        const left: string[] = [];
+        for (const membership of currentAffiliationMemberships) {
+            const uuid = membership.accessGroup?.uuid;
+            if (!uuid || expectedUuids.has(uuid)) continue;
+            await memberships.remove(membership);
+            this.logger.log(
+                `Removed ${String(login.email)} from affiliation group ${uuid}`,
+            );
+            left.push(uuid);
+        }
+
+        return { added: joined.length, removed: left.length, joined, left };
     }
 
     /**
@@ -240,8 +293,11 @@ export class AffiliationGroupService {
         config: AccessGroupConfig,
         user: UserEntity,
         login?: LoginIdentity,
+        manager: EntityManager = this.groupMembershipRepository.manager,
     ): Promise<void> {
         const resolvingEmail = login?.email ?? user.email;
+        const accessGroups = manager.getRepository(AccessGroupEntity);
+        const memberships = manager.getRepository(GroupMembershipEntity);
 
         if (!resolvingEmail) {
             this.logger.warn(
@@ -256,31 +312,27 @@ export class AffiliationGroupService {
         });
         await Promise.all(
             [...groupUuids].map(async (uuid) => {
-                const group = await this.accessGroupRepository.findOneOrFail({
+                const group = await accessGroups.findOneOrFail({
                     where: { uuid },
                 });
 
-                const existingMembership =
-                    await this.groupMembershipRepository.findOne({
-                        where: {
-                            user: { uuid: user.uuid },
-                            accessGroup: { uuid: group.uuid },
-                        },
-                        relations: {
-                            accessGroup: true,
-                            user: true,
-                        },
-                    });
+                const existingMembership = await memberships.findOne({
+                    where: {
+                        user: { uuid: user.uuid },
+                        accessGroup: { uuid: group.uuid },
+                    },
+                    relations: {
+                        accessGroup: true,
+                        user: true,
+                    },
+                });
 
                 if (!existingMembership) {
-                    const affiliationGroup =
-                        this.groupMembershipRepository.create({
-                            user: { uuid: user.uuid },
-                            accessGroup: { uuid: group.uuid },
-                        });
-                    return this.groupMembershipRepository.save(
-                        affiliationGroup,
-                    );
+                    const affiliationGroup = memberships.create({
+                        user: { uuid: user.uuid },
+                        accessGroup: { uuid: group.uuid },
+                    });
+                    return memberships.save(affiliationGroup);
                 }
                 return;
             }),
