@@ -5,10 +5,26 @@ import { AuthFlowException } from '@/types/auth-flow-exception';
  * Discovery 1.0). They are kept free of I/O so they can be tested alone.
  */
 
+/** how the API authenticates at the token endpoint (RFC 6749 section 2.3.1) */
+export const TOKEN_ENDPOINT_AUTH_METHODS = [
+    'client_secret_basic',
+    'client_secret_post',
+] as const;
+
+export type TokenEndpointAuthMethod =
+    (typeof TOKEN_ENDPOINT_AUTH_METHODS)[number];
+
+export const isTokenEndpointAuthMethod = (
+    value: unknown,
+): value is TokenEndpointAuthMethod =>
+    TOKEN_ENDPOINT_AUTH_METHODS.includes(value as TokenEndpointAuthMethod);
+
 export interface OidcSettings {
     issuer: string;
     clientId: string;
     clientSecret: string;
+    /** see `OIDC_TOKEN_ENDPOINT_AUTH_METHOD` */
+    tokenEndpointAuthMethod: TokenEndpointAuthMethod;
     /** see `OIDC_ASSUME_EMAIL_VERIFIED` */
     assumeEmailVerified: boolean;
 }
@@ -69,14 +85,14 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /**
  * Checks the discovery document against the configured issuer and the way
  * the API talks to the provider: authorization code flow with PKCE (S256)
- * and the client secret in the body of the token request, which is how
- * passport-oauth2 sends it.
+ * and the configured client authentication at the token endpoint.
  *
  * @throws OidcConfigurationError naming what does not fit
  */
 export const parseProviderMetadata = (
     document: unknown,
     configuredIssuer: string,
+    tokenEndpointAuthMethod: TokenEndpointAuthMethod,
 ): OidcProviderMetadata => {
     if (!isAllowedProviderUrl(configuredIssuer)) {
         throw new OidcConfigurationError(
@@ -116,7 +132,7 @@ export const parseProviderMetadata = (
     };
     supports('response_types_supported', 'code');
     supports('code_challenge_methods_supported', 'S256');
-    supports('token_endpoint_auth_methods_supported', 'client_secret_post');
+    supports('token_endpoint_auth_methods_supported', tokenEndpointAuthMethod);
 
     return {
         issuer: configuredIssuer,
@@ -124,6 +140,42 @@ export const parseProviderMetadata = (
         tokenEndpoint: endpoint('token_endpoint'),
         userinfoEndpoint: endpoint('userinfo_endpoint'),
     };
+};
+
+/** application/x-www-form-urlencoded, as RFC 6749 appendix B requires */
+const formUrlEncode = (value: string): string =>
+    new URLSearchParams({ value }).toString().slice('value='.length);
+
+/**
+ * The headers and form of the token request that redeems an authorization
+ * code. The client authenticates with exactly one method: with
+ * `client_secret_basic` the form carries neither client ID nor secret.
+ *
+ * @param parameters what passport-oauth2 sends besides the code
+ *   (`grant_type`, `redirect_uri`, `code_verifier`)
+ */
+export const tokenRequest = (
+    settings: Pick<
+        OidcSettings,
+        'clientId' | 'clientSecret' | 'tokenEndpointAuthMethod'
+    >,
+    code: string,
+    parameters: Record<string, string>,
+): { headers: Record<string, string>; body: URLSearchParams } => {
+    const body = new URLSearchParams({ ...parameters, code });
+    const headers: Record<string, string> = {
+        // eslint-disable-next-line @typescript-eslint/naming-convention
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Accept: 'application/json',
+    };
+    if (settings.tokenEndpointAuthMethod === 'client_secret_basic') {
+        const credentials = `${formUrlEncode(settings.clientId)}:${formUrlEncode(settings.clientSecret)}`;
+        headers.Authorization = `Basic ${Buffer.from(credentials).toString('base64')}`;
+    } else {
+        body.set('client_id', settings.clientId);
+        body.set('client_secret', settings.clientSecret);
+    }
+    return { headers, body };
 };
 
 const refuse = (reason: string): never => {

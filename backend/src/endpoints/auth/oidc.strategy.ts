@@ -7,6 +7,7 @@ import {
     checkIdToken,
     discoveryUrl,
     isAllowedProviderUrl,
+    isTokenEndpointAuthMethod,
     OIDC_LOGIN_FAILED_MESSAGE,
     OidcConfigurationError,
     OidcProfile,
@@ -14,6 +15,8 @@ import {
     OidcSettings,
     parseProviderMetadata,
     profileFromUserinfo,
+    TOKEN_ENDPOINT_AUTH_METHODS,
+    tokenRequest,
 } from '@/services/oidc';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -21,9 +24,11 @@ import env from '@kleinkram/backend-common/environment';
 import { Providers } from '@kleinkram/shared';
 import {
     ExecutionContext,
+    HttpException,
     Injectable,
     NotFoundException,
     OnApplicationBootstrap,
+    OnModuleInit,
 } from '@nestjs/common';
 import { AuthGuard, PassportStrategy } from '@nestjs/passport';
 import type { Request } from 'express';
@@ -32,10 +37,17 @@ import logger from '../../logger';
 
 const HTTP_TIMEOUT_MS = 10_000;
 
+export const OIDC_LOGIN_CANCELED_MESSAGE =
+    'The login was canceled or refused at the login provider.';
+
 export const OIDC_UNAVAILABLE_MESSAGE =
     'The login provider is not reachable. Please try again later or contact your administrator.';
 
-/** the settings from the environment; `undefined` if OIDC login is off */
+/**
+ * The settings from the environment; `undefined` if OIDC login is off.
+ *
+ * @throws OidcConfigurationError if a setting has an invalid value
+ */
 export const oidcSettingsFromEnvironment = (): OidcSettings | undefined => {
     const issuer = env.OIDC_ISSUER;
     const clientId = env.OIDC_CLIENT_ID;
@@ -47,10 +59,18 @@ export const oidcSettingsFromEnvironment = (): OidcSettings | undefined => {
     ) {
         return undefined;
     }
+    const tokenEndpointAuthMethod =
+        env.OIDC_TOKEN_ENDPOINT_AUTH_METHOD ?? 'client_secret_basic';
+    if (!isTokenEndpointAuthMethod(tokenEndpointAuthMethod)) {
+        throw new OidcConfigurationError(
+            `OIDC_TOKEN_ENDPOINT_AUTH_METHOD must be one of ${TOKEN_ENDPOINT_AUTH_METHODS.join(', ')}`,
+        );
+    }
     return {
         issuer,
         clientId,
         clientSecret,
+        tokenEndpointAuthMethod,
         assumeEmailVerified: env.OIDC_ASSUME_EMAIL_VERIFIED,
     };
 };
@@ -77,14 +97,69 @@ const fetchJson = async (
 };
 
 export const discoverProvider = async (
-    issuer: string,
+    settings: Pick<OidcSettings, 'issuer' | 'tokenEndpointAuthMethod'>,
 ): Promise<OidcProviderMetadata> => {
-    if (!isAllowedProviderUrl(issuer)) {
+    if (!isAllowedProviderUrl(settings.issuer)) {
         throw new OidcConfigurationError(
             'OIDC_ISSUER must be an https address (http only on localhost)',
         );
     }
-    return parseProviderMetadata(await fetchJson(discoveryUrl(issuer)), issuer);
+    return parseProviderMetadata(
+        await fetchJson(discoveryUrl(settings.issuer)),
+        settings.issuer,
+        settings.tokenEndpointAuthMethod,
+    );
+};
+
+/** the callback of `OAuth2.getOAuthAccessToken` in node-oauth */
+type TokenCallback = (
+    error: Error | { statusCode: number; data: string } | null,
+    accessToken?: string,
+    refreshToken?: string,
+    results?: Record<string, unknown>,
+) => void;
+
+type TokenResponse =
+    | { ok: true; results: Record<string, unknown> }
+    /** in the form passport-oauth2 turns into a `TokenError` */
+    | { ok: false; statusCode: number; data: string };
+
+/** the `error` code of a token error response, for the log */
+const tokenErrorCode = (body: string): string => {
+    try {
+        const { error } = JSON.parse(body) as { error?: unknown };
+        return typeof error === 'string' ? error : 'no error code';
+    } catch {
+        return 'no JSON body';
+    }
+};
+
+const redeemCode = async (
+    tokenEndpoint: string,
+    settings: OidcSettings,
+    code: string,
+    parameters: Record<string, string>,
+): Promise<TokenResponse> => {
+    const { headers, body } = tokenRequest(settings, code, parameters);
+    const response = await fetch(tokenEndpoint, {
+        method: 'POST',
+        headers,
+        body,
+        redirect: 'error',
+        signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    });
+    const data = await response.text();
+    if (!response.ok) {
+        logger.warn(
+            `OIDC token request answered ${String(response.status)} (${tokenErrorCode(data)}); check OIDC_TOKEN_ENDPOINT_AUTH_METHOD and the client at the provider`,
+        );
+        return { ok: false, statusCode: response.status, data };
+    }
+    const results: unknown = JSON.parse(data);
+    if (typeof results !== 'object' || results === null) {
+        throw new Error('the token response is not a JSON object');
+    }
+    return { ok: true, results: results as Record<string, unknown> };
 };
 
 /**
@@ -121,6 +196,48 @@ export class OidcStrategy extends PassportStrategy(
             scope: ['openid', 'email', 'profile'],
         });
         this.userinfoEndpoint = metadata.userinfoEndpoint;
+
+        // passport-oauth2 always sends the client secret in the form; this
+        // request authenticates with the configured method only
+        const exchange = (
+            code: string,
+            parameters: Record<string, string>,
+            callback: TokenCallback,
+        ): void => {
+            redeemCode(metadata.tokenEndpoint, settings, code, parameters)
+                .then((response) => {
+                    if (!response.ok) {
+                        callback({
+                            statusCode: response.statusCode,
+                            data: response.data,
+                        });
+                        return;
+                    }
+                    const { refresh_token: refreshToken, ...results } =
+                        response.results;
+                    callback(
+                        null,
+                        typeof results.access_token === 'string'
+                            ? results.access_token
+                            : undefined,
+                        typeof refreshToken === 'string'
+                            ? refreshToken
+                            : undefined,
+                        results,
+                    );
+                })
+                .catch((error: unknown) => {
+                    logger.warn(`OIDC token request failed: ${String(error)}`);
+                    callback(
+                        error instanceof Error
+                            ? error
+                            : new Error(String(error)),
+                    );
+                });
+        };
+        // the typings of `oauth` do not allow the `null` error of a success
+        this._oauth2.getOAuthAccessToken =
+            exchange as unknown as typeof this._oauth2.getOAuthAccessToken;
     }
 
     async validate(
@@ -177,13 +294,18 @@ export class OidcStrategy extends PassportStrategy(
  * down while the API starts does not turn the login off until a restart.
  */
 @Injectable()
-export class OidcLoginService implements OnApplicationBootstrap {
+export class OidcLoginService implements OnModuleInit, OnApplicationBootstrap {
     private registered: Promise<void> | undefined;
 
     constructor(
         private readonly authService: AuthService,
         private readonly oauthLoginState: OAuthLoginStateService,
     ) {}
+
+    /** refuses to start with an invalid setting */
+    onModuleInit(): void {
+        oidcSettingsFromEnvironment();
+    }
 
     onApplicationBootstrap(): void {
         if (oidcSettingsFromEnvironment() === undefined) return;
@@ -206,7 +328,7 @@ export class OidcLoginService implements OnApplicationBootstrap {
     private async register(settings: OidcSettings): Promise<void> {
         let metadata: OidcProviderMetadata;
         try {
-            metadata = await discoverProvider(settings.issuer);
+            metadata = await discoverProvider(settings);
         } catch (error) {
             logger.error(
                 `OIDC discovery for ${settings.issuer} failed: ${String(error)}`,
@@ -234,5 +356,24 @@ export class OidcAuthGuard extends AuthGuard(Providers.OIDC) {
     async canActivate(context: ExecutionContext): Promise<boolean> {
         await this.oidcLogin.ensureStrategy();
         return (await super.canActivate(context)) as boolean;
+    }
+
+    /**
+     * Sends a failed login back to the login page of the web app, like the
+     * refusals of `AuthService`. The provider's own error text is only
+     * logged: it is not shown to the user.
+     */
+    handleRequest<TUser>(error: unknown, user: TUser | false): TUser {
+        if (error instanceof HttpException) throw error;
+        if (error !== null && error !== undefined) {
+            logger.warn(
+                `OIDC login failed: ${error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error'}`,
+            );
+            throw new AuthFlowException(OIDC_LOGIN_FAILED_MESSAGE);
+        }
+        if (user === false) {
+            throw new AuthFlowException(OIDC_LOGIN_CANCELED_MESSAGE);
+        }
+        return user;
     }
 }

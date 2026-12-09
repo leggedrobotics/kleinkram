@@ -6,10 +6,12 @@ import {
     OidcConfigurationError,
     parseProviderMetadata,
     profileFromUserinfo,
+    tokenRequest,
 } from '@/services/oidc';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 
 const ISSUER = 'https://idp.example.com/realms/robotics';
+const BASIC = 'client_secret_basic';
 const CLIENT_ID = 'kleinkram';
 const NOW = 1_800_000_000;
 
@@ -81,7 +83,9 @@ describe('OIDC Provider Addresses', () => {
 
 describe('OIDC Discovery Document', () => {
     test('should return the endpoints of a valid document', () => {
-        expect(parseProviderMetadata(discoveryDocument(), ISSUER)).toEqual({
+        expect(
+            parseProviderMetadata(discoveryDocument(), ISSUER, BASIC),
+        ).toEqual({
             issuer: ISSUER,
             authorizationEndpoint: `${ISSUER}/protocol/openid-connect/auth`,
             tokenEndpoint: `${ISSUER}/protocol/openid-connect/token`,
@@ -93,7 +97,9 @@ describe('OIDC Discovery Document', () => {
         const document: Record<string, unknown> = discoveryDocument();
         delete document.code_challenge_methods_supported;
         delete document.token_endpoint_auth_methods_supported;
-        expect(() => parseProviderMetadata(document, ISSUER)).not.toThrow();
+        expect(() =>
+            parseProviderMetadata(document, ISSUER, BASIC),
+        ).not.toThrow();
     });
 
     test('if the issuer of the document differs from the configured one, should refuse it', () => {
@@ -101,6 +107,7 @@ describe('OIDC Discovery Document', () => {
             parseProviderMetadata(
                 discoveryDocument({ issuer: `${ISSUER}/` }),
                 ISSUER,
+                BASIC,
             ),
         ).toThrow(OidcConfigurationError);
     });
@@ -109,7 +116,7 @@ describe('OIDC Discovery Document', () => {
         // eslint-disable-next-line unicorn/prefer-https -- plain http is refused
         const issuer = 'http://idp.example.com';
         expect(() =>
-            parseProviderMetadata(discoveryDocument({ issuer }), issuer),
+            parseProviderMetadata(discoveryDocument({ issuer }), issuer, BASIC),
         ).toThrow(OidcConfigurationError);
     });
 
@@ -122,6 +129,7 @@ describe('OIDC Discovery Document', () => {
             parseProviderMetadata(
                 discoveryDocument({ [name]: undefined }),
                 ISSUER,
+                BASIC,
             ),
         ).toThrow(OidcConfigurationError);
         expect(() =>
@@ -131,6 +139,7 @@ describe('OIDC Discovery Document', () => {
                     [name]: 'http://idp.example.com/x',
                 }),
                 ISSUER,
+                BASIC,
             ),
         ).toThrow(OidcConfigurationError);
     });
@@ -142,25 +151,31 @@ describe('OIDC Discovery Document', () => {
                     code_challenge_methods_supported: ['plain'],
                 }),
                 ISSUER,
+                BASIC,
             ),
         ).toThrow(OidcConfigurationError);
     });
 
-    test('if the provider does not accept the client secret in the body, should refuse it', () => {
-        expect(() =>
-            parseProviderMetadata(
-                discoveryDocument({
-                    token_endpoint_auth_methods_supported: [
-                        'client_secret_basic',
-                    ],
-                }),
-                ISSUER,
-            ),
-        ).toThrow(OidcConfigurationError);
-    });
+    test.each([
+        ['client_secret_basic', ['client_secret_post']],
+        ['client_secret_post', ['client_secret_basic']],
+    ] as const)(
+        'if %s is configured but the provider only lists %p, should refuse it',
+        (method, supported) => {
+            expect(() =>
+                parseProviderMetadata(
+                    discoveryDocument({
+                        token_endpoint_auth_methods_supported: supported,
+                    }),
+                    ISSUER,
+                    method,
+                ),
+            ).toThrow(OidcConfigurationError);
+        },
+    );
 
     test('if the document is not an object, should refuse it', () => {
-        expect(() => parseProviderMetadata([], ISSUER)).toThrow(
+        expect(() => parseProviderMetadata([], ISSUER, BASIC)).toThrow(
             OidcConfigurationError,
         );
     });
@@ -315,5 +330,46 @@ describe('OIDC Userinfo', () => {
                 settings,
             ).picture,
         ).toBe('');
+    });
+});
+
+describe('OIDC Token Request', () => {
+    const credentials = {
+        clientId: '2598@kleinkram',
+        clientSecret: 'se:cret+/ x',
+    };
+    const parameters = {
+        // eslint-disable-next-line @typescript-eslint/naming-convention
+        grant_type: 'authorization_code',
+        // eslint-disable-next-line @typescript-eslint/naming-convention
+        code_verifier: 'verifier',
+    };
+
+    test('should send form-encoded client credentials in a Basic header and not in the form', () => {
+        const { headers, body } = tokenRequest(
+            { ...credentials, tokenEndpointAuthMethod: 'client_secret_basic' },
+            'code',
+            parameters,
+        );
+
+        expect(headers.Authorization).toBe(
+            `Basic ${Buffer.from('2598%40kleinkram:se%3Acret%2B%2F+x').toString('base64')}`,
+        );
+        expect(Object.fromEntries(body)).toEqual({
+            ...parameters,
+            code: 'code',
+        });
+    });
+
+    test('should send the client credentials in the form for client_secret_post, without a header', () => {
+        const { headers, body } = tokenRequest(
+            { ...credentials, tokenEndpointAuthMethod: 'client_secret_post' },
+            'code',
+            parameters,
+        );
+
+        expect(headers.Authorization).toBeUndefined();
+        expect(body.get('client_id')).toBe(credentials.clientId);
+        expect(body.get('client_secret')).toBe(credentials.clientSecret);
     });
 });
