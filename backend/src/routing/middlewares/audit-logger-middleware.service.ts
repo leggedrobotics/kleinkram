@@ -21,8 +21,8 @@ export class AuditLoggerMiddleware implements NestMiddleware {
             return;
         }
 
-        const key = request.cookies[CookieNames.CLI_KEY] as string | undefined;
-        if (key === undefined) {
+        const key: unknown = request.cookies[CookieNames.CLI_KEY];
+        if (typeof key !== 'string') {
             next(); // pass on to the next middleware function
             return;
         }

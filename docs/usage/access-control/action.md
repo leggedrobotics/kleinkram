@@ -80,7 +80,7 @@ length in your action.
 Secret scanners can find leaked keys with this regular expression (`kkp_` is reserved for personal keys):
 
 ```text
-\bkk[ap]_[0-9A-Za-z]{36}\b
+kk[ap]_[0-9A-Za-z]{36}
 ```
 
 The queue consumer masks the action's own key, and every other string that matches this pattern, in the action logs.

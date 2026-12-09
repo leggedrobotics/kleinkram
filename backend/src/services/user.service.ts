@@ -467,7 +467,7 @@ export class UserService implements OnModuleInit {
      * into a log.
      */
     async findUserByAPIKey(
-        presentedKey: string,
+        presentedKey: unknown,
     ): Promise<{ apiKey: ApiKeyEntity; user: UserEntity }> {
         if (!isWellFormedApiKey(presentedKey)) {
             throw new UnauthorizedException('malformed API key');

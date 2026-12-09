@@ -36,7 +36,9 @@ export class HashApiKeys1798000000000 implements MigrationInterface {
         await queryRunner.query(
             `CREATE UNIQUE INDEX IF NOT EXISTS "unique_apikey_digest_active" ON "apikey" ("keyDigest") WHERE "deletedAt" IS NULL`,
         );
-        await queryRunner.query(`ALTER TABLE "apikey" DROP COLUMN "apikey"`);
+        await queryRunner.query(
+            `ALTER TABLE "apikey" DROP COLUMN IF EXISTS "apikey"`,
+        );
     }
 
     /**

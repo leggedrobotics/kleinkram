@@ -16,8 +16,12 @@ const BASE62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const RANDOM_LENGTH = 30;
 const CHECKSUM_LENGTH = 6;
 
-/** Also published in the docs, for secret scanners. */
-export const API_KEY_REGEX_SOURCE = String.raw`\bkk[ap]_[0-9A-Za-z]{36}\b`;
+/**
+ * Also published in the docs, for secret scanners. No `\b`: `_` is a word
+ * character, so a key glued to a name such as `token_kka_…` has no word
+ * boundary in front of it.
+ */
+export const API_KEY_REGEX_SOURCE = 'kk[ap]_[0-9A-Za-z]{36}';
 
 const API_KEY_FORMAT = new RegExp(
     `^(?<prefix>kka|kkp)_(?<random>[0-9A-Za-z]{${RANDOM_LENGTH.toString()}})(?<sum>[0-9A-Za-z]{${CHECKSUM_LENGTH.toString()}})$`,
@@ -63,7 +67,9 @@ const checksum = (randomPart: string): string => {
  * valid checksum, or a legacy UUID key. The checksum only catches typos and
  * look-alike strings before the database is asked; it is not a secret.
  */
-export const isWellFormedApiKey = (value: string): boolean => {
+export const isWellFormedApiKey = (value: unknown): value is string => {
+    // cookie-parser turns a `j:`-prefixed cookie into an object or array
+    if (typeof value !== 'string') return false;
     if (LEGACY_KEY_FORMAT.test(value)) return true;
     const parts = API_KEY_FORMAT.exec(value)?.groups;
     return parts?.random !== undefined && checksum(parts.random) === parts.sum;

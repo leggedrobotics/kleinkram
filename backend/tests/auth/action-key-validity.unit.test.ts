@@ -20,6 +20,7 @@ const buildKey = (
         // eslint-disable-next-line @typescript-eslint/naming-convention
         key_type: KeyTypes.ACTION,
         createdAt,
+        mission: { uuid: '3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e' },
         action: action && {
             state: ActionState.PROCESSING,
             template: {
@@ -77,6 +78,13 @@ describe('Action Key Validity', () => {
         );
         expect(actionKeyRejection(key, afterRunLimit)).toBe(
             'action key has expired',
+        );
+    });
+
+    test('if the key has no mission, should reject it', () => {
+        const key = Object.assign(buildKey({}), { mission: null });
+        expect(actionKeyRejection(key, shortlyAfter)).toBe(
+            'action key has no mission',
         );
     });
 });

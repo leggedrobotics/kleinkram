@@ -54,6 +54,21 @@ describe('API key format', () => {
         expect(isWellFormedApiKey('')).toBe(false);
         expect(isWellFormedApiKey('kka_short')).toBe(false);
         expect(isWellFormedApiKey(` kka_${'a'.repeat(36)}`)).toBe(false);
+        expect(
+            isWellFormedApiKey(
+                `${issueApiKey(ApiKeyPrefix.ACTION).plaintext}\n`,
+            ),
+        ).toBe(false);
+        expect(isWellFormedApiKey('a'.repeat(100_000))).toBe(false);
+    });
+
+    test('if the value is not a string, should reject it', () => {
+        // what cookie-parser makes of `clikey=j:["<uuid>"]`
+        expect(
+            isWellFormedApiKey(['3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e']),
+        ).toBe(false);
+        expect(isWellFormedApiKey({ key: 'value' })).toBe(false);
+        expect(isWellFormedApiKey(undefined)).toBe(false);
     });
 
     test('should digest a key with SHA-256 and a legacy key in lowercase', () => {
@@ -84,5 +99,10 @@ describe('API key format', () => {
             'a=kka_*** b=kkp_*** c=kka_***',
         );
         expect(maskApiKeys('nothing to hide')).toBe('nothing to hide');
+    });
+
+    test('should mask a key that is glued to a name or another word', () => {
+        const key = issueApiKey(ApiKeyPrefix.ACTION).plaintext;
+        expect(maskApiKeys(`token_${key}_end`)).toBe('token_kka_***_end');
     });
 });

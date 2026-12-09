@@ -110,6 +110,13 @@ describe('API key lookup', () => {
         expect(await listFilesStatus(withHeader('not-a-key'))).toBe(401);
     });
 
+    test('if the key cookie holds JSON, should answer 401', async () => {
+        const key = await createKey();
+        // cookie-parser decodes `j:` values to JSON, here an array
+        const cookie = `j:${encodeURIComponent(JSON.stringify([key.apikey]))}`;
+        expect(await listFilesStatus(withCookie(cookie))).toBe(401);
+    });
+
     test('if a well-formed key is unknown, should answer 401', async () => {
         const unknown = issueApiKey(ApiKeyPrefix.ACTION).plaintext;
         expect(await listFilesStatus(withHeader(unknown))).toBe(401);
