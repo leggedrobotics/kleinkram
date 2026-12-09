@@ -7,6 +7,8 @@ const UNAUTHENTICATED_ENDPOINTS: string[] = [
     '/auth/google/callback',
     '/auth/github',
     '/auth/github/callback',
+    '/auth/oidc',
+    '/auth/oidc/callback',
     '/auth/fake-oauth',
     '/auth/fake-oauth/callback',
     '/auth/available-providers',

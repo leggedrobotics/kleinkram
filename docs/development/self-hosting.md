@@ -13,8 +13,41 @@ action logs. Prometheus, Tempo and Grafana are an optional profile.
   (see [Environment Variables](./environment-variables.md#service-urls)). Give the web app, the API, the S3 API and the
   documentation a host name each, for example `kleinkram.example.org`, `api.kleinkram.example.org`,
   `s3.kleinkram.example.org` and `docs.kleinkram.example.org`.
-- An OAuth app at Google or GitHub for sign-in (callback `https://<api host>/auth/google/callback` or
-  `https://<api host>/auth/github/callback`).
+- An OAuth app at Google or GitHub, or a client at an OpenID Connect provider, for sign-in (callback
+  `https://<api host>/auth/google/callback`, `https://<api host>/auth/github/callback` or
+  `https://<api host>/auth/oidc/callback`, see [Sign-In with OpenID Connect](#sign-in-with-openid-connect)).
+
+## Sign-In with OpenID Connect
+
+Besides Google and GitHub, Kleinkram can sign users in with one OpenID Connect provider, such as Keycloak, Authentik,
+Authelia, Zitadel, GitLab, Okta or Auth0. At the provider, create a confidential client for the authorization code flow
+with:
+
+- the redirect URI `https://<api host>/auth/oidc/callback`,
+- the scopes `openid`, `email` and `profile`,
+- client authentication with the secret in the request body (`client_secret_post`),
+- PKCE with `S256`, if the provider asks.
+
+Then set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` in `.env` (see
+[Environment Variables](./environment-variables.md#authentication-configuration)). `OIDC_ISSUER` must be exactly the
+`issuer` of the provider's discovery document at `<issuer>/.well-known/openid-configuration`, including or omitting a
+trailing slash as the document does. The API reads that document on the first login and once at start, and logs a
+wrong configuration as `OIDC discovery for … failed`.
+
+The browser and the API reach the provider under the same issuer address, so it has to be an https address both can
+resolve. Plain http is only accepted for `localhost`, which inside the API container is the container itself; to try
+the login against a provider on your own machine, put it behind an https address, e.g. a tunnel.
+
+Kleinkram identifies an OIDC account by the issuer and the `sub` claim. Changing `OIDC_ISSUER` to another provider gives
+every user a new account on their next login, which is refused while the email still belongs to the user of the old
+account.
+
+The provider decides who joins which affiliation group through the email it reports, so only addresses it marks with
+`email_verified: true` count, as with Google and GitHub (see
+[Access Control](./access-control/base-concepts.md#openid-connect-accounts)). For a provider that omits the claim but
+only issues addresses it verified itself, set `OIDC_ASSUME_EMAIL_VERIFIED=true`. Do not set it for a provider where users
+can enter or change their own email address without confirming it: they could then claim an address of an affiliation
+domain and join its groups.
 
 ## Images and Versions
 
