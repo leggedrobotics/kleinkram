@@ -1,7 +1,10 @@
 import { ActionDiagnosticService } from '@/services/action-diagnostic.service';
 import { ActionStateHistoryService } from '@/services/action-state-history.service';
 import { ActionService } from '@/services/action.service';
-import { AccessGroupEntity } from '@kleinkram/backend-common';
+import {
+    AccessControlModule,
+    AccessGroupEntity,
+} from '@kleinkram/backend-common';
 import { ActionDiagnosticEntity } from '@kleinkram/backend-common/entities/action/action-diagnostic.entity';
 import { ActionStateTransitionEntity } from '@kleinkram/backend-common/entities/action/action-state-transition.entity';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
@@ -38,6 +41,7 @@ import { ActionsController } from './action.controller';
         StorageModule,
         StorageModule,
         ActionDispatcherModule,
+        AccessControlModule,
         FileModule,
     ],
     providers: [

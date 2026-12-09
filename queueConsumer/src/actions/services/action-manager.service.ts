@@ -4,6 +4,7 @@ import {
     ActionEntity,
     ApiKeyEntity,
     Image,
+    TemplateAccessService,
 } from '@kleinkram/backend-common';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
@@ -67,6 +68,7 @@ export class ActionManagerService implements OnModuleInit {
         @InjectRepository(ActionRunnerEntity)
         private actionRunnerRepository: Repository<ActionRunnerEntity>,
         private accessControlService: AccessControlService,
+        private templateAccessService: TemplateAccessService,
         private readonly containerLifecycleService: ContainerLifecycleService,
         private readonly actionErrorHintService: ActionErrorHintService,
         private readonly logIngestionService: LogIngestionService,
@@ -264,6 +266,20 @@ export class ActionManagerService implements OnModuleInit {
         if (!canRunAction) {
             throw new StateCauseError({
                 code: ActionStateCause.MISSION_ACCESS_LOST,
+            });
+        }
+
+        // the template may have been hidden from the creator since
+        const canUseTemplate = await this.templateAccessService.canUse(
+            {
+                uuid: action.creator.uuid,
+                role: action.creator.role ?? UserRole.USER,
+            },
+            action.template,
+        );
+        if (!canUseTemplate) {
+            throw new StateCauseError({
+                code: ActionStateCause.TEMPLATE_ACCESS_LOST,
             });
         }
 

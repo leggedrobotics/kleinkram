@@ -32,6 +32,7 @@ from kleinkram.models import MetadataValue
 from kleinkram.models import MetadataValueType
 from kleinkram.models import Mission
 from kleinkram.models import Project
+from kleinkram.models import TemplateOwner
 from kleinkram.models import TimeConfig
 from kleinkram.models import TriggerConfig
 from kleinkram.models import TriggerType
@@ -133,6 +134,9 @@ class TemplateObjectKeys(str, Enum):
     MAX_RUNTIME_HOURS = "maxRuntime"
     CREATED_AT = "createdAt"
     VERSION = "version"
+    OWNER = "owner"
+    VISIBILITY = "visibility"
+    IS_SYSTEM = "isSystem"
 
 
 class ActionTriggerObjectKeys(str, Enum):
@@ -403,6 +407,10 @@ def _parse_action_template(template_object: TemplateObject) -> ActionTemplate:
         created_at = _parse_datetime(template_object[TemplateObjectKeys.CREATED_AT])
         name = template_object[TemplateObjectKeys.NAME]
         version = template_object[TemplateObjectKeys.VERSION]
+        owner_object = template_object.get(TemplateObjectKeys.OWNER)
+        owner = _parse_template_owner(owner_object).label if owner_object else None
+        visibility = template_object.get(TemplateObjectKeys.VISIBILITY)
+        is_system = bool(template_object.get(TemplateObjectKeys.IS_SYSTEM, False))
 
     except Exception as e:
         raise ParsingError(f"error parsing action template: {template_object}") from e
@@ -421,7 +429,22 @@ def _parse_action_template(template_object: TemplateObject) -> ActionTemplate:
         created_at=created_at,
         name=name,
         version=version,
+        owner=owner,
+        visibility=visibility,
+        is_system=is_system,
     )
+
+
+def _parse_template_owner(owner_object: Dict[str, Any]) -> TemplateOwner:
+    try:
+        return TemplateOwner(
+            kind=owner_object["kind"],
+            uuid=UUID(owner_object["uuid"], version=4),
+            name=owner_object["name"],
+            personal=owner_object.get("groupType") == "PRIMARY",
+        )
+    except Exception as e:
+        raise ParsingError(f"error parsing template owner: {owner_object}") from e
 
 
 def _parse_diagnostic(diagnostic_object: Dict[str, Any]) -> Diagnostic:

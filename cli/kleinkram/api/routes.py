@@ -39,6 +39,7 @@ from kleinkram.api.deser import _parse_execution
 from kleinkram.api.deser import _parse_file
 from kleinkram.api.deser import _parse_mission
 from kleinkram.api.deser import _parse_project
+from kleinkram.api.deser import _parse_template_owner
 from kleinkram.api.pagination import Listing
 from kleinkram.api.pagination import limited_request
 from kleinkram.api.pagination import paginated_request
@@ -83,6 +84,7 @@ from kleinkram.models import File
 from kleinkram.models import MetadataPayloadValue
 from kleinkram.models import Mission
 from kleinkram.models import Project
+from kleinkram.models import TemplateOwner
 from kleinkram.models import TriggerConfig
 from kleinkram.models import TriggerType
 from kleinkram.utils import is_valid_uuid4
@@ -736,6 +738,8 @@ def _create_template(
     access_rights: int = 0,
     command: Optional[str] = None,
     entrypoint: Optional[str] = None,
+    owner: Optional[TemplateOwner] = None,
+    visibility: Optional[str] = None,
 ) -> UUID:
     payload = {
         "name": name,
@@ -753,11 +757,37 @@ def _create_template(
         payload["command"] = command
     if entrypoint is not None:
         payload["entrypoint"] = entrypoint
+    if owner is not None:
+        payload.update(_owner_payload(owner))
+    if visibility is not None:
+        payload["visibility"] = visibility
 
     resp = client.post("/templates", json=payload)
     resp.raise_for_status()
 
     return UUID(resp.json()["uuid"], version=4)
+
+
+def _owner_payload(owner: TemplateOwner) -> Dict[str, str]:
+    key = "ownerProjectUuid" if owner.kind == "PROJECT" else "ownerGroupUuid"
+    return {key: str(owner.uuid)}
+
+
+def get_template_owner_options(client: AuthenticatedClient) -> List[TemplateOwner]:
+    """The owners the logged-in user may give a template, their personal group first."""
+    resp = client.get("/templates/owner-options")
+    resp.raise_for_status()
+    return [_parse_template_owner(owner) for owner in resp.json()["owners"]]
+
+
+def _change_template_owner(client: AuthenticatedClient, template_id: UUID, owner: TemplateOwner) -> None:
+    resp = client.put(f"/templates/{template_id}/owner", json=_owner_payload(owner))
+    resp.raise_for_status()
+
+
+def _change_template_visibility(client: AuthenticatedClient, template_id: UUID, visibility: str) -> None:
+    resp = client.put(f"/templates/{template_id}/visibility", json={"visibility": visibility})
+    resp.raise_for_status()
 
 
 def _create_mission(

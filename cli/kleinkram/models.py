@@ -224,6 +224,28 @@ class ActionTemplate:
     created_at: datetime
     name: str
     version: str
+    # who maintains the template, e.g. "Robotics (project)"; None for system
+    # templates and templates whose owner was deleted
+    owner: Optional[str] = None
+    # "EVERYONE" or "OWNER"; None against backends without template ownership
+    visibility: Optional[str] = None
+    is_system: bool = False
+
+
+@dataclass(frozen=True)
+class TemplateOwner:
+    """An owner the logged-in user may give a template: an access group or a project."""
+
+    kind: str  # "GROUP" or "PROJECT"
+    uuid: UUID
+    name: str
+    personal: bool = False
+
+    @property
+    def label(self) -> str:
+        if self.personal:
+            return f"{self.name} (personal)"
+        return f"{self.name} ({'project' if self.kind == 'PROJECT' else 'group'})"
 
 
 # this is the file state for the verify command

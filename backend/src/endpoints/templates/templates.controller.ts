@@ -2,8 +2,11 @@ import {
     ActionTemplateDto,
     ActionTemplatesDto,
     ActionTemplatesQueryDto,
+    ChangeTemplateOwnerDto,
+    ChangeTemplateVisibilityDto,
     CreateTemplateDto,
     PaginatedQueryDto,
+    TemplateOwnerOptionsDto,
     UpdateTemplateDto,
 } from '@kleinkram/api-dto';
 import {
@@ -15,6 +18,7 @@ import {
     HttpCode,
     HttpStatus,
     Post,
+    Put,
     Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -43,7 +47,7 @@ export class TemplatesController {
     }
 
     @Post(':uuid/versions')
-    @CanCreate()
+    @LoggedIn()
     @ApiOperation({ summary: 'Create a new version of an existing template' })
     @ApiCreatedResponse({ type: ActionTemplateDto })
     async createNewTemplateVersion(
@@ -63,10 +67,12 @@ export class TemplatesController {
     })
     async findAllTemplates(
         @Query() query: ActionTemplatesQueryDto,
+        @AddUser() user: AuthHeader,
     ): Promise<ActionTemplatesDto> {
         return this.templateService.findAll(
             query.skip,
             query.take,
+            user,
             query.search,
             query.includeArchived,
         );
@@ -88,6 +94,46 @@ export class TemplatesController {
         return { available };
     }
 
+    @Get('owner-options')
+    @LoggedIn()
+    @ApiOperation({
+        summary: 'List the owners you may give an action template',
+    })
+    @ApiOkResponse({ type: TemplateOwnerOptionsDto })
+    async findTemplateOwnerOptions(
+        @AddUser() user: AuthHeader,
+    ): Promise<TemplateOwnerOptionsDto> {
+        return this.templateService.ownerOptions(user);
+    }
+
+    @Put(':uuid/owner')
+    @LoggedIn()
+    @ApiOperation({
+        summary: 'Give every version of a template to another owner',
+    })
+    @ApiOkResponse({ type: ActionTemplateDto })
+    async changeTemplateOwner(
+        @ParameterUuid('uuid') uuid: string,
+        @Body() dto: ChangeTemplateOwnerDto,
+        @AddUser() user: AuthHeader,
+    ): Promise<ActionTemplateDto> {
+        return this.templateService.changeOwner(uuid, dto, user);
+    }
+
+    @Put(':uuid/visibility')
+    @LoggedIn()
+    @ApiOperation({
+        summary: 'Set who sees and runs every version of a template',
+    })
+    @ApiOkResponse({ type: ActionTemplateDto })
+    async changeTemplateVisibility(
+        @ParameterUuid('uuid') uuid: string,
+        @Body() dto: ChangeTemplateVisibilityDto,
+        @AddUser() user: AuthHeader,
+    ): Promise<ActionTemplateDto> {
+        return this.templateService.changeVisibility(uuid, dto, user);
+    }
+
     @Get(':uuid/revisions')
     @LoggedIn()
     @ApiOperation({ summary: 'Get history/revisions of a template' })
@@ -95,12 +141,18 @@ export class TemplatesController {
     async findTemplateRevisions(
         @ParameterUuid('uuid') uuid: string,
         @Query() query: PaginatedQueryDto,
+        @AddUser() user: AuthHeader,
     ): Promise<ActionTemplatesDto> {
-        return this.templateService.findRevisions(uuid, query.skip, query.take);
+        return this.templateService.findRevisions(
+            uuid,
+            query.skip,
+            query.take,
+            user,
+        );
     }
 
     @Delete(':uuid')
-    @CanCreate()
+    @LoggedIn()
     @HttpCode(HttpStatus.NO_CONTENT)
     @ApiOperation({ summary: 'Archive or delete a template' })
     @OutputDto(null)

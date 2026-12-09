@@ -91,8 +91,9 @@ export class TriggerController {
     async update(
         @ParameterUuid('uuid') uuid: string,
         @Body() dto: UpdateActionTriggerDto,
+        @AddUser() auth: AuthHeader,
     ): Promise<ActionTriggerDto> {
-        return this.triggerService.update(uuid, dto);
+        return this.triggerService.update(uuid, dto, auth.user);
     }
 
     @Delete(':uuid')

@@ -1201,7 +1201,13 @@ def create_template(
     access_rights: int = 0,
     command: Optional[str] = None,
     entrypoint: Optional[str] = None,
+    owner: Optional[kleinkram.models.TemplateOwner] = None,
+    visibility: Optional[str] = None,
 ) -> UUID:
+    """
+    Without `owner` the template is personal; without `visibility` only its
+    owner sees it.
+    """
     _validate_template_name(client, name, description)
     _validate_docker_namespace(docker_image)
     _validate_docker_image(docker_image)
@@ -1224,7 +1230,71 @@ def create_template(
         access_rights,
         command,
         entrypoint,
+        owner=owner,
+        visibility=_template_visibility(visibility) if visibility is not None else None,
     )
+
+
+TEMPLATE_VISIBILITIES = ("owner", "everyone")
+
+
+def _template_visibility(visibility: str) -> str:
+    if visibility.lower() not in TEMPLATE_VISIBILITIES:
+        raise kleinkram.errors.TemplateValidationError(
+            f"Visibility must be one of {', '.join(TEMPLATE_VISIBILITIES)}, got '{visibility}'"
+        )
+    return visibility.upper()
+
+
+def resolve_template_owner(
+    client: AuthenticatedClient,
+    *,
+    project: Optional[str] = None,
+    group: Optional[str] = None,
+) -> kleinkram.models.TemplateOwner:
+    """
+    Resolve a project or an access group, by id or name, to an owner the
+    logged-in user may give a template. With neither, the owner is the user
+    themself (their personal group).
+    """
+    if project is not None and group is not None:
+        raise kleinkram.errors.TemplateValidationError("Give either a project or a group as owner, not both")
+
+    options = kleinkram.api.routes.get_template_owner_options(client)
+    if project is None and group is None:
+        for option in options:
+            if option.personal:
+                return option
+        raise kleinkram.errors.TemplateValidationError("Your account has no personal group to own templates")
+
+    kind, wanted = ("PROJECT", project) if project is not None else ("GROUP", group)
+    candidates = [option for option in options if option.kind == kind and not option.personal]
+    for option in candidates:
+        if str(option.uuid) == wanted or option.name == wanted:
+            return option
+
+    noun = "project" if kind == "PROJECT" else "group"
+    needed = "Write access to" if kind == "PROJECT" else "membership of"
+    names = [option.name for option in candidates]
+    suggestions = close_matches(str(wanted), names)
+    hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+    raise kleinkram.errors.TemplateValidationError(
+        f"No {noun} '{wanted}' you can give templates to; owning a template needs {needed} the {noun}.{hint}"
+    )
+
+
+def change_template_owner(
+    client: AuthenticatedClient,
+    template_id: UUID,
+    owner: kleinkram.models.TemplateOwner,
+) -> None:
+    """Move every version of the template to `owner`."""
+    kleinkram.api.routes._change_template_owner(client, template_id, owner)
+
+
+def change_template_visibility(client: AuthenticatedClient, template_id: UUID, visibility: str) -> None:
+    """Set who sees and runs every version of the template: "owner" or "everyone"."""
+    kleinkram.api.routes._change_template_visibility(client, template_id, _template_visibility(visibility))
 
 
 def create_template_version(
