@@ -51,6 +51,9 @@ klein claim
 ```
 
 `.env.example` lists every setting the stack needs; replace each `example.org` address and each `CHANGE-ME` value.
+Generate the secrets with `openssl rand -hex 32`. The API refuses to start while `JWT_SECRET`, `DB_PASSWORD` or
+`S3_SECRET_KEY` holds a placeholder, or while `JWT_SECRET` is shorter than 32 characters. Changing `JWT_SECRET` later
+signs every user out.
 All variables are described in [Environment Variables](./environment-variables.md).
 
 `access_config.json` maps email domains to access groups and decides whether users outside them may sign in; see

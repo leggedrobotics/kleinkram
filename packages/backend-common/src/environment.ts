@@ -16,6 +16,40 @@ function asString(key: string): string {
     return value;
 }
 
+const PLACEHOLDER_SECRETS = new Set([
+    'change-me',
+    'changeme',
+    'secret',
+    'password',
+]);
+
+function assertNoPlaceholder(key: string, value: string): void {
+    if (PLACEHOLDER_SECRETS.has(value.trim().toLowerCase())) {
+        throw new Error(
+            `The environment variable "${key}" holds the placeholder "${value}". Set it to a random value, e.g. the output of \`openssl rand -hex 32\`.`,
+        );
+    }
+}
+
+/**
+ * Reads a secret and refuses known placeholders and, with `minLength`,
+ * values too short to resist guessing.
+ *
+ * @param key - environment variable name
+ * @param minLength - minimal number of characters; 0 checks only for placeholders
+ * @returns environment variable as string
+ */
+export function asSecret(key: string, minLength = 32): string {
+    const value = asString(key);
+    assertNoPlaceholder(key, value);
+    if (value.length < minLength) {
+        throw new Error(
+            `The environment variable "${key}" must hold at least ${String(minLength)} characters. Generate one with \`openssl rand -hex 32\`.`,
+        );
+    }
+    return value;
+}
+
 /**
  * Ensures extracted environment variable is a number
  *
@@ -80,7 +114,7 @@ export default {
      * @returns database admin password
      */
     get DB_PASSWORD(): string {
-        return asString('DB_PASSWORD');
+        return asSecret('DB_PASSWORD', 0);
     },
     /**
      * @returns database port
@@ -149,7 +183,7 @@ export default {
     },
 
     get S3_SECRET_KEY(): string {
-        return asString('S3_SECRET_KEY');
+        return asSecret('S3_SECRET_KEY', 0);
     },
 
     get S3_DATA_BUCKET_NAME(): string {
@@ -191,8 +225,12 @@ export default {
         return asOptionalString('GITHUB_CLIENT_SECRET');
     },
 
+    /**
+     * Root secret from which the keys for access tokens, refresh tokens and
+     * Foxglove links are derived. Changing it signs every user out.
+     */
     get JWT_SECRET(): string {
-        return asString('JWT_SECRET');
+        return asSecret('JWT_SECRET');
     },
 
     get FRONTEND_URL(): string {

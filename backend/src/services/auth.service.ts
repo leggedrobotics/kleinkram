@@ -48,17 +48,32 @@ export interface ProviderEmail {
 export const EXTERNAL_LOGIN_REFUSED_MESSAGE =
     'This Kleinkram instance only accepts accounts with a verified email address of an allowed domain. Contact your administrator if you think this is wrong.';
 
+export const UNVERIFIED_EMAIL_MESSAGE =
+    'Your login provider has not verified any email address of your account. Verify your email address with your provider (GitHub or Google) and try again.';
+
 const isVerified = (email: ProviderEmail): boolean =>
     email.verified === true || email.verified === 'true';
+
+export const STORED_EMAIL_UNVERIFIED_MESSAGE =
+    'Your login provider has not verified the email address of your Kleinkram account. Verify it with your provider (GitHub or Google) and try again, or contact your administrator if you no longer use that address.';
+
+const isVerifiedBy = (emails: ProviderEmail[], address: string): boolean =>
+    emails.some(
+        (email) =>
+            isVerified(email) &&
+            email.value.toLowerCase() === address.toLowerCase(),
+    );
 
 /**
  * The email address to use for a login.
  *
- * Without restriction (`allow_external_users` not `false`) this is the
- * primary address, or the first one, as the provider sends it. With the
- * restriction it is a verified address that matches an entry of `emails`
- * (its domain and, where the entry requires one, the Google hosted domain),
- * the primary one if it qualifies; `undefined` if there is none.
+ * Only addresses the provider verified count: the email decides the
+ * affiliation groups and which existing user the login is linked to, so an
+ * address the user only claims must not be enough. The primary verified
+ * address wins, otherwise the first verified one. With
+ * `allow_external_users: false` the login must also match an entry of
+ * `emails` (its domain and, where the entry requires one, the Google hosted
+ * domain). `undefined` if no address qualifies.
  *
  * @param config the access group config
  * @param emails the addresses the provider reported
@@ -69,15 +84,13 @@ export const selectLoginEmail = (
     emails: ProviderEmail[],
     googleHostedDomain: string | null = null,
 ): string | undefined => {
-    const byPrimary = [
+    const verifiedByPrimary = [
         ...emails.filter((email) => email.primary === true),
         ...emails.filter((email) => email.primary !== true),
-    ];
-    if (externalUsersAllowed(config)) return byPrimary[0]?.value;
-    return byPrimary.find(
-        (email) =>
-            isVerified(email) &&
-            isInternalLogin(config, { email: email.value, googleHostedDomain }),
+    ].filter((email) => isVerified(email));
+    if (externalUsersAllowed(config)) return verifiedByPrimary[0]?.value;
+    return verifiedByPrimary.find((email) =>
+        isInternalLogin(config, { email: email.value, googleHostedDomain }),
     )?.value;
 };
 
@@ -166,8 +179,9 @@ export class AuthService implements OnModuleInit {
 
     /**
      * Signs in the user of an OAuth account, creating the user on the first
-     * login. With `allow_external_users: false` in the access config, only
-     * users whose login matches an entry of `emails` get in.
+     * login. Only users with an email the provider verified get in; with
+     * `allow_external_users: false` in the access config, the login must
+     * also match an entry of `emails`.
      */
     private async validateAndCreateUser(
         provider: Providers,
@@ -213,9 +227,15 @@ export class AuthService implements OnModuleInit {
         );
         if (email === undefined) {
             if (externalUsersAllowed(this.config)) {
-                throw new AuthFlowException(
-                    'The login provider did not share an email address.',
+                if (profile.emails.length === 0) {
+                    throw new AuthFlowException(
+                        'The login provider did not share an email address.',
+                    );
+                }
+                logger.info(
+                    `Refused ${provider} login of account ${profile.oauthID}: no verified email`,
                 );
+                throw new AuthFlowException(UNVERIFIED_EMAIL_MESSAGE);
             }
             logger.info(
                 `Refused ${provider} login of account ${profile.oauthID}: no verified email on an allowed domain`,
@@ -224,24 +244,34 @@ export class AuthService implements OnModuleInit {
         }
 
         if (account?.user !== undefined) {
+            const stored = await this.userRepository.findOne({
+                where: { uuid: account.user.uuid },
+                select: { uuid: true, email: true },
+            });
             // the email stored for the user must be allowed as well: it is
             // the one checked when the session is refreshed
-            if (!externalUsersAllowed(this.config)) {
-                const stored = await this.userRepository.findOne({
-                    where: { uuid: account.user.uuid },
-                    select: { uuid: true, email: true },
-                });
-                if (
-                    !isInternalLogin(this.config, {
-                        email: stored?.email,
-                        googleHostedDomain: profile.hostedDomain,
-                    })
-                ) {
-                    logger.info(
-                        `Refused ${provider} login of user ${account.user.uuid}: email not on an allowed domain`,
-                    );
-                    throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
-                }
+            if (
+                !externalUsersAllowed(this.config) &&
+                !isInternalLogin(this.config, {
+                    email: stored?.email,
+                    googleHostedDomain: profile.hostedDomain,
+                })
+            ) {
+                logger.info(
+                    `Refused ${provider} login of user ${account.user.uuid}: email not on an allowed domain`,
+                );
+                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+            }
+            // the stored email keeps deciding the affiliation groups (also
+            // on every start), so the provider must still vouch for it
+            if (
+                stored?.email !== undefined &&
+                !isVerifiedBy(profile.emails, stored.email)
+            ) {
+                logger.info(
+                    `Refused ${provider} login of user ${account.user.uuid}: stored email not verified by the provider`,
+                );
+                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
             }
             if (hostedDomainChanged && profile.hostedDomain !== null) {
                 await this.accountRepository.update(
@@ -249,11 +279,16 @@ export class AuthService implements OnModuleInit {
                     { hostedDomain: profile.hostedDomain },
                 );
             }
+            // the stored email decides the groups, as on every start; another
+            // verified address of the account must not add its domain's groups
             return syncAffiliationAndReturn(
                 this.affiliationGroupService,
                 this.config,
                 account.user,
-                { email, googleHostedDomain: profile.hostedDomain },
+                {
+                    email: stored?.email ?? email,
+                    googleHostedDomain: profile.hostedDomain,
+                },
             );
         }
 
