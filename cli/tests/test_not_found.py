@@ -31,6 +31,7 @@ from kleinkram.cli.app import app
 from kleinkram.cli.error_handling import handle_not_found
 from kleinkram.config import Config
 from kleinkram.config import select_endpoint
+from kleinkram.errors import AccessDenied
 from kleinkram.errors import FileNotFound
 from kleinkram.errors import HostNotFound
 from kleinkram.errors import MissionNotFound
@@ -86,7 +87,6 @@ def server(monkeypatch):
     monkeypatch.setattr(not_found, "get_projects", lister("project"))
     monkeypatch.setattr(not_found, "get_missions", lister("mission"))
     monkeypatch.setattr(not_found, "get_files", lister("file"))
-    monkeypatch.setattr(kleinkram.api.routes, "get_projects", lister("project"))
     monkeypatch.setattr(kleinkram.api.routes, "get_missions", lister("mission"))
     return calls
 
@@ -332,8 +332,12 @@ def listing_server(server, monkeypatch, tmp_path):
     """\
     `server` behind the listings of `klein mission list` and `klein file list`:
     the file endpoint answers names matching nothing with a 404, the mission
-    endpoint with an empty list
+    endpoint with an empty list; logged in with an API key, so the project
+    listing answers 401
     """
+
+    def project_listing_refused(*_args, **_kwargs):
+        raise AccessDenied("Not authenticated. API keys are not valid on this endpoint.")
 
     def limited_request(_client, endpoint, params=None, limit=None, exact_match=False):
         if endpoint == kleinkram.api.routes.FILE_ENDPOINT:
@@ -351,6 +355,7 @@ def listing_server(server, monkeypatch, tmp_path):
         return Listing(entries=[], total=0)
 
     monkeypatch.setattr(kleinkram.api.routes, "limited_request", limited_request)
+    monkeypatch.setattr(kleinkram.api.routes, "get_projects", project_listing_refused)
     for module in (kleinkram.cli._mission, kleinkram.cli._file):
         monkeypatch.setattr(module, "AuthenticatedClient", MagicMock)
     monkeypatch.setattr("kleinkram.cli.error_handling.AuthenticatedClient", MagicMock)
@@ -385,10 +390,9 @@ def test_if_a_list_command_names_an_unknown_project_or_mission_should_suggest_cl
 
 
 @pytest.mark.parametrize("names", [["-p", "calib_project"], ["-p", "project_000", "calib"]])
-def test_if_the_names_exist_an_empty_mission_listing_should_stay_empty(server, monkeypatch, names):
+def test_if_the_names_exist_an_empty_mission_listing_should_stay_empty(listing_server, names):
     # an empty project, or missions outside a recording time range
     SERVER["calib_project"] = {}
-    monkeypatch.setattr(kleinkram.api.routes, "limited_request", lambda *_args, **_kwargs: Listing(entries=[], total=0))
     query = MissionQuery(patterns=names[2:], project_query=ProjectQuery(patterns=[names[1]]))
     try:
         listing = kleinkram.api.routes.get_mission_listing(None, query, limit=None)
