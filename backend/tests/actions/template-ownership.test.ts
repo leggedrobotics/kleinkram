@@ -403,6 +403,45 @@ describe('Template Ownership', () => {
         );
     });
 
+    test("if an action of an admin lists templates, should hide other owners' templates", async () => {
+        const creator = await internalUser();
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'external',
+            'admin',
+        );
+        await createTemplate(creator, 'hidden-from-admin-action');
+        const projectUuid = await createProject(admin, 'admin-key-project');
+        const missionUuid = await createMissionUsingPost(
+            {
+                name: 'admin-key-mission',
+                projectUUID: projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            admin,
+        );
+        const { apikey } = await createActionApiKey({
+            missionUuid,
+            userUuid: admin.uuid,
+            rights: AccessGroupRights.READ,
+        });
+
+        const response = await fetch(`${DEFAULT_URL}/templates?take=100`, {
+            headers: {
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'kleinkram-client-version': appVersion,
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'x-api-key': apikey,
+            },
+        });
+        expect(response.status).toBe(200);
+        const listed = ((await response.json()) as ActionTemplatesDto).data;
+
+        expect(listed.map((template) => template.name)).not.toContain(
+            'hidden-from-admin-action',
+        );
+    });
+
     test('if an action API key of a maintainer changes the template, should refuse it', async () => {
         const creator = await internalUser();
         const projectUuid = await createProject(creator, 'key-project');

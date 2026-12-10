@@ -154,24 +154,20 @@ export class TemplateService {
         data: UpdateTemplateDto,
         auth: AuthHeader,
     ): Promise<ActionTemplateDto> {
-        const base = await this.findModifiableTemplate(uuid, auth);
-
-        if (data.name !== base.name) {
-            throw new BadRequestException(
-                'A new version cannot change the template name.',
-            );
-        }
-
         this.validateDockerNamespace(data.dockerImage);
 
         const { uuid: _ignored, ...fields } = data;
 
         try {
-            const saved = await this.withTemplateLock(
-                base.name,
-                async (manager) => {
-                    // Read inside the lock so a concurrent owner or
-                    // visibility change also covers the new version.
+            const saved = await this.withMaintainedTemplate(
+                uuid,
+                auth,
+                async (manager, base) => {
+                    if (data.name !== base.name) {
+                        throw new BadRequestException(
+                            'A new version cannot change the template name.',
+                        );
+                    }
                     const latest = await manager.findOneOrFail(
                         ActionTemplateEntity,
                         {
@@ -214,21 +210,33 @@ export class TemplateService {
     }
 
     /**
-     * Run `work` in a transaction that holds a lock on the template `name`.
-     * Saving a version and changing the owner or visibility take it, so a new
-     * version never keeps sharing settings that were just replaced.
+     * Run `work` on the template `uuid` in a transaction that holds a lock on
+     * its name, once `auth` is found to maintain it under that lock. Every
+     * change to a template takes the lock, so `work` sees the owner and
+     * visibility the caller was checked against, and a new version never
+     * keeps sharing settings that were just replaced.
      */
-    private async withTemplateLock<T>(
-        name: string,
-        work: (manager: EntityManager) => Promise<T>,
+    private async withMaintainedTemplate<T>(
+        uuid: string,
+        auth: AuthHeader,
+        work: (
+            manager: EntityManager,
+            template: ActionTemplateEntity,
+        ) => Promise<T>,
     ): Promise<T> {
+        const { name } = await this.findModifiableTemplate(uuid, auth);
         return this.actionTemplateRepository.manager.transaction(
             async (manager) => {
                 await manager.query(
                     `SELECT pg_advisory_xact_lock(hashtext('action_template:' || $1))`,
                     [name],
                 );
-                return work(manager);
+                const template = await this.findModifiableTemplate(
+                    uuid,
+                    auth,
+                    manager,
+                );
+                return work(manager, template);
             },
         );
     }
@@ -241,8 +249,9 @@ export class TemplateService {
     private async findModifiableTemplate(
         uuid: string,
         auth: AuthHeader,
+        manager: EntityManager = this.actionTemplateRepository.manager,
     ): Promise<ActionTemplateEntity> {
-        const template = await this.actionTemplateRepository.findOne({
+        const template = await manager.findOne(ActionTemplateEntity, {
             where: { uuid },
         });
 
@@ -337,28 +346,31 @@ export class TemplateService {
         data: ChangeTemplateOwnerDto,
         auth: AuthHeader,
     ): Promise<ActionTemplateDto> {
-        const template = await this.findModifiableTemplate(uuid, auth);
         if (!data.ownerGroupUuid && !data.ownerProjectUuid) {
             throw new BadRequestException(
                 'Name the new owner: ownerGroupUuid or ownerProjectUuid.',
             );
         }
-        const owner = await this.resolveNewOwner(
-            {
-                groupUuid: data.ownerGroupUuid,
-                projectUuid: data.ownerProjectUuid,
-            },
+        await this.withMaintainedTemplate(
+            uuid,
             auth,
-        );
-        await this.withTemplateLock(template.name, (manager) =>
-            manager.update(
-                ActionTemplateEntity,
-                { name: template.name },
-                {
-                    ownerGroupUuid: owner.groupUuid ?? null,
-                    ownerProjectUuid: owner.projectUuid ?? null,
-                },
-            ),
+            async (manager, template) => {
+                const owner = await this.resolveNewOwner(
+                    {
+                        groupUuid: data.ownerGroupUuid,
+                        projectUuid: data.ownerProjectUuid,
+                    },
+                    auth,
+                );
+                await manager.update(
+                    ActionTemplateEntity,
+                    { name: template.name },
+                    {
+                        ownerGroupUuid: owner.groupUuid ?? null,
+                        ownerProjectUuid: owner.projectUuid ?? null,
+                    },
+                );
+            },
         );
         return this.findOneDto(uuid, auth);
     }
@@ -369,8 +381,7 @@ export class TemplateService {
         data: ChangeTemplateVisibilityDto,
         auth: AuthHeader,
     ): Promise<ActionTemplateDto> {
-        const template = await this.findModifiableTemplate(uuid, auth);
-        await this.withTemplateLock(template.name, (manager) =>
+        await this.withMaintainedTemplate(uuid, auth, (manager, template) =>
             manager.update(
                 ActionTemplateEntity,
                 { name: template.name },
@@ -500,7 +511,9 @@ export class TemplateService {
             .leftJoinAndSelect('template.ownerProject', 'ownerProject')
             .setParameter('callerUuid', auth.user.uuid);
 
-        if (isAdmin(auth.user)) {
+        // an API key never reads as admin: an action key acts for one
+        // mission, a personal key with the rights of its owner's groups
+        if (auth.apiKey === undefined && isAdmin(auth.user)) {
             qb.addSelect('NOT "template"."isSystem"', 'canEdit');
         } else {
             qb.andWhere(usableTemplatesSql('template', 'callerUuid'));
@@ -645,10 +658,10 @@ export class TemplateService {
         uuid: string,
         auth: AuthHeader,
     ): Promise<DeleteTemplateResponseDto> {
-        const { name } = await this.findModifiableTemplate(uuid, auth);
-
-        return this.actionTemplateRepository.manager.transaction(
-            async (manager) => {
+        return this.withMaintainedTemplate(
+            uuid,
+            auth,
+            async (manager, { name }) => {
                 // Lock every version first. Saving a trigger takes a key
                 // share lock on the template it references (foreign key),
                 // so a trigger created or changed meanwhile waits for this
