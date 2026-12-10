@@ -1,4 +1,4 @@
-import { FileType } from '@kleinkram/shared';
+import { SUPPORTED_FILE_EXTENSIONS } from '@kleinkram/shared';
 
 import {
     getNameCharacterProblem,
@@ -19,12 +19,7 @@ import { NON_UUID_REGEX } from './validation-logic';
 export const FILENAME_MIN_LENGTH = 3;
 export const FILENAME_MAX_LENGTH = 50;
 
-export const FILE_EXTENSIONS: readonly string[] = [
-    ...Object.values(FileType)
-        .filter((type) => type !== FileType.ALL)
-        .map((type) => `.${type.toLowerCase()}`),
-    '.yml',
-];
+export const FILE_EXTENSIONS: readonly string[] = SUPPORTED_FILE_EXTENSIONS;
 
 const extensionsGroup = FILE_EXTENSIONS.map((extension) =>
     extension.slice(1),

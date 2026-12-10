@@ -55,6 +55,7 @@ import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/
 import {
     AccessGroupRights,
     ActionTriggerSource,
+    FILE_TYPE_EXTENSIONS,
     FileEventType,
     FileOrigin,
     FileState,
@@ -98,18 +99,11 @@ import {
 import logger from '../logger';
 import { updateStorageTags } from './storage-tags';
 
-const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map([
-    ['.bag', FileType.BAG],
-    ['.mcap', FileType.MCAP],
-    ['.yaml', FileType.YAML],
-    ['.yml', FileType.YAML],
-    ['.svo2', FileType.SVO2],
-    ['.tum', FileType.TUM],
-    ['.db3', FileType.DB3],
-    ['.md', FileType.MD],
-    ['.csv', FileType.CSV],
-    ['.log', FileType.LOG],
-]);
+const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map(
+    Object.entries(FILE_TYPE_EXTENSIONS).flatMap(([type, extensions]) =>
+        extensions.map((extension) => [extension, type as FileType] as const),
+    ),
+);
 
 /**
  * While Redis is away, adding a job waits for it, for minutes or longer. The

@@ -146,6 +146,18 @@
             </div>
         </div>
 
+        <div v-else-if="isPdf" class="q-mb-lg">
+            <PdfViewer :url="documentUrl" />
+        </div>
+
+        <div v-else-if="isImage" class="q-mb-lg">
+            <ImageViewer
+                :url="documentUrl"
+                :type="file.type"
+                :alt="file.filename"
+            />
+        </div>
+
         <!-- CSV Preview -->
         <div v-else-if="isCsv" class="q-mb-lg">
             <h2 class="text-h5 text-md-h4 q-mb-md">Table preview</h2>
@@ -405,6 +417,7 @@ import type { FileTopicStats, LogFormat } from '@kleinkram/shared';
 import {
     FileState,
     FileType,
+    IMAGE_FILE_TYPES,
     LOG_LEVEL_ORDER,
     rebaseSpans,
     storedFileTopicStats,
@@ -443,10 +456,12 @@ import FileRecordingDetails from './file-recording-details.vue';
 import FileTopicTable from './file-topic-table.vue';
 import FileVersions from './file-versions.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
+import ImageViewer from './viewers/image-viewer.vue';
 import LogFacts from './viewers/log-facts.vue';
 import LogTopicPreview from './viewers/log-topic-preview.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
 import NovatelTrack from './viewers/novatel-track.vue';
+import PdfViewer from './viewers/pdf-viewer.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumPosesTable from './viewers/tum-poses-table.vue';
@@ -589,6 +604,8 @@ const textContent = ref<string | undefined>(undefined);
 const textTruncated = ref(false);
 const svo2Url = ref<string | undefined>(undefined);
 const logUrl = ref<string | undefined>(undefined);
+/** Where a PDF or an image is read from. */
+const documentUrl = ref<string | undefined>(undefined);
 // `failed`: the first bytes could not be read, so the format is not known.
 const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
 // Tracks which file the loaded preview belongs to, so navigating to another
@@ -628,6 +645,17 @@ const isLog = computed(
     () =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.LOG && file.value?.state === FileState.OK,
+);
+const isPdf = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.PDF && file.value?.state === FileState.OK,
+);
+const isImage = computed(
+    () =>
+        file.value !== undefined &&
+        IMAGE_FILE_TYPES.includes(file.value.type) &&
+        file.value.state === FileState.OK,
 );
 const isSvo2 = computed(
     () =>
@@ -729,6 +757,7 @@ watch(
             svo2Url.value = undefined;
             logUrl.value = undefined;
             logFormat.value = undefined;
+            documentUrl.value = undefined;
             tab.value = 'content';
             preview.reset();
         }
@@ -760,6 +789,8 @@ watch(
                 textTruncated.value = loaded?.truncated ?? false;
             } else if (isLog.value) {
                 await loadLogPreview(url, currentFile.size, isStale);
+            } else if (isPdf.value || isImage.value) {
+                documentUrl.value = url;
             } else if (isSvo2.value) {
                 // For SVO2, we just need the URL to be available for the viewer
                 // The viewer will handle the range requests
