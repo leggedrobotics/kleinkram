@@ -268,7 +268,7 @@
                                 it.
                             </div>
                             <q-spinner
-                                v-else-if="texts[props.row.index] === undefined"
+                                v-else-if="!previewLoaded(props.row.index)"
                                 size="1.5em"
                                 color="grey-7"
                             />
@@ -291,6 +291,34 @@
                                         'gpx'
                                     "
                                     :xml="texts[props.row.index] ?? ''"
+                                />
+                                <PdfViewer
+                                    v-else-if="
+                                        renderKindOf(props.row.attachment) ===
+                                        'pdf'
+                                    "
+                                    :data="media[props.row.index]?.data"
+                                />
+                                <ImageViewer
+                                    v-else-if="
+                                        renderKindOf(props.row.attachment) ===
+                                        'image'
+                                    "
+                                    :url="media[props.row.index]?.url"
+                                    :mime-type="
+                                        mediaMimeType(props.row.attachment)
+                                    "
+                                    :alt="props.row.attachment.name"
+                                />
+                                <video
+                                    v-else-if="
+                                        renderKindOf(props.row.attachment) ===
+                                        'video'
+                                    "
+                                    :src="media[props.row.index]?.url"
+                                    controls
+                                    preload="metadata"
+                                    class="file-attachments__video rounded-borders"
                                 />
                                 <TextLogViewer
                                     v-else
@@ -376,10 +404,12 @@ import {
 } from 'src/composables/use-table-page-size';
 import {
     type FieldValue,
+    isMediaKind,
     isStructured,
     isText,
     isYaml,
     matchesQuery,
+    mediaMimeType,
     parseAttachmentQuery,
     parseFields,
     renderKindOf,
@@ -398,11 +428,21 @@ import {
     attachmentSearchKeys,
     attachmentSearchProvider,
 } from 'src/services/suggestions/attachment-search-provider';
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    reactive,
+    ref,
+    shallowReactive,
+    watch,
+} from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import AttachmentName from './attachment-name.vue';
 import GpxAttachmentView from './gpx-attachment-view.vue';
 import HtmlAttachmentView from './html-attachment-view.vue';
+import ImageViewer from './viewers/image-viewer.vue';
+import PdfViewer from './viewers/pdf-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 
 const properties = defineProps<{
@@ -445,6 +485,10 @@ const fields = reactive<Record<number, Record<string, FieldValue> | undefined>>(
 const busy = reactive<Record<number, 'view' | 'download' | undefined>>({});
 const downloadingSelected = ref(false);
 const showAs = reactive<Record<number, ShowAs | undefined>>({});
+/** A PDF is opened from its bytes, an image or video from an object URL. */
+const media = shallowReactive<
+    Record<number, { data?: Uint8Array; url?: string } | undefined>
+>({});
 
 const hasPreview = (attachment: RecordingAttachment): boolean =>
     isText(attachment) || renderKindOf(attachment) !== undefined;
@@ -453,6 +497,17 @@ const hasPreview = (attachment: RecordingAttachment): boolean =>
 const hasSourceToggle = (attachment: RecordingAttachment): boolean => {
     const kind = renderKindOf(attachment);
     return kind !== undefined && kind !== 'log' && isText(attachment);
+};
+
+const previewLoaded = (index: number): boolean => {
+    const attachment = properties.attachments[index];
+    if (!attachment) return false;
+    if (!isMediaKind(renderKindOf(attachment)))
+        return texts[index] !== undefined;
+    return (
+        media[index] !== undefined &&
+        (!isText(attachment) || texts[index] !== undefined)
+    );
 };
 
 const shownAs = (index: number): ShowAs => {
@@ -676,6 +731,39 @@ async function loadText(index: number): Promise<string | undefined> {
     return text;
 }
 
+function forgetMedia(index: number): void {
+    const url = media[index]?.url;
+    if (url) URL.revokeObjectURL(url);
+    // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+    delete media[index];
+}
+
+/** Reads what an open row shows: its text, its bytes, or both for an SVG. */
+async function loadPreview(index: number): Promise<void> {
+    const attachment = properties.attachments[index];
+    if (!attachment) return;
+    const kind = renderKindOf(attachment);
+    if (!isMediaKind(kind)) {
+        await loadText(index);
+        return;
+    }
+    if (media[index] !== undefined || busy[index] === 'view') return;
+    const started = listing;
+    const data = await load(index, 'view');
+    if (!data || started !== listing || !open.has(index)) return;
+    if (isText(attachment)) texts[index] = new TextDecoder().decode(data);
+    media[index] =
+        kind === 'pdf'
+            ? { data }
+            : {
+                  url: URL.createObjectURL(
+                      new Blob([new Uint8Array(data)], {
+                          type: mediaMimeType(attachment),
+                      }),
+                  ),
+              };
+}
+
 /*
  * The open rows live in the URL as `?attachment=<name>`, so a link shows the
  * same previews. Names rather than positions: a link to a file keeps working
@@ -722,12 +810,16 @@ watch(
                 names.includes(attachment.name) ? [index] : [],
             ),
         );
-        for (const index of open) if (!wanted.has(index)) open.delete(index);
+        for (const index of open) {
+            if (wanted.has(index)) continue;
+            open.delete(index);
+            forgetMedia(index);
+        }
         for (const index of wanted) {
             if (open.has(index)) continue;
             open.add(index);
             const attachment = attachments[index];
-            if (attachment && hasPreview(attachment)) void loadText(index);
+            if (attachment && hasPreview(attachment)) void loadPreview(index);
         }
     },
     { immediate: true },
@@ -814,6 +906,7 @@ const listingKey = computed(() =>
 );
 watch(listingKey, () => {
     listing++;
+    for (const index of Object.keys(media)) forgetMedia(Number(index));
     for (const store of [texts, fields, busy, showAs]) {
         for (const key of Object.keys(store)) {
             // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
@@ -825,9 +918,13 @@ watch(listingKey, () => {
     fieldsProgress.total = 0;
     for (const index of open) {
         const attachment = properties.attachments[index];
-        if (attachment && hasPreview(attachment)) void loadText(index);
+        if (attachment && hasPreview(attachment)) void loadPreview(index);
     }
     if (needsFields.value) void loadAllFields();
+});
+
+onBeforeUnmount(() => {
+    for (const index of Object.keys(media)) forgetMedia(Number(index));
 });
 
 function save(attachment: RecordingAttachment, data: Uint8Array): void {
@@ -879,6 +976,13 @@ async function copy(value: string, what: string): Promise<void> {
    scrolls inside its own box instead of widening every row. */
 .file-attachments__open-body {
     contain: inline-size;
+}
+
+.file-attachments__video {
+    display: block;
+    max-width: 100%;
+    max-height: min(70vh, 720px);
+    background: black;
 }
 
 .file-attachments__fields :deep(.file-attachments__field) {

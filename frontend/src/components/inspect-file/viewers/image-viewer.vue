@@ -39,14 +39,14 @@
 </template>
 
 <script setup lang="ts">
-import type { FileType } from '@kleinkram/shared';
 import { fetchImageObjectUrl } from 'src/services/image-blob';
 import { onBeforeUnmount, ref, watch } from 'vue';
 
 const properties = defineProps<{
     /** Where the image is read from; undefined while it is being resolved. */
     url: string | undefined;
-    type: FileType;
+    /** The type the image is shown as; an SVG renders only as image/svg+xml. */
+    mimeType: string;
     alt: string;
 }>();
 
@@ -76,7 +76,7 @@ watch(
         try {
             const loaded = await fetchImageObjectUrl(
                 url,
-                properties.type,
+                properties.mimeType,
                 controller.signal,
             );
             if (controller.signal.aborted) {

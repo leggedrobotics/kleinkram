@@ -126,8 +126,18 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 const properties = defineProps<{
     /** Where the PDF is read from; undefined while it is being resolved. */
-    url: string | undefined;
+    url?: string | undefined;
+    /** The PDF itself, for one that is already in memory, such as an attachment. */
+    data?: Uint8Array | undefined;
 }>();
+
+type PdfSource = { url: string } | { data: Uint8Array };
+
+const source = (): PdfSource | undefined => {
+    if (properties.data) return { data: properties.data };
+    if (properties.url) return { url: properties.url };
+    return undefined;
+};
 
 const SCALE_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
@@ -258,7 +268,7 @@ async function close(): Promise<void> {
     await closing?.destroy();
 }
 
-async function open(url: string): Promise<void> {
+async function open(from: PdfSource): Promise<void> {
     const current = ++request;
     const isCurrent = (): boolean => current === request;
     await close();
@@ -268,15 +278,21 @@ async function open(url: string): Promise<void> {
     try {
         const pdfjs = await loadPdfjs();
         if (!isCurrent()) return;
-        const loadingTask = pdfjs.library.getDocument({
-            url,
-            // Only the parts of the file that the drawn pages need are
-            // downloaded, in range requests, so a large scanned PDF does
-            // not load in full.
-            disableStream: true,
-            disableAutoFetch: true,
-            rangeChunkSize: 1024 * 1024,
-        });
+        const loadingTask = pdfjs.library.getDocument(
+            'url' in from
+                ? {
+                      url: from.url,
+                      // Only the parts of the file that the drawn pages need
+                      // are downloaded, in range requests, so a large scanned
+                      // PDF does not load in full.
+                      disableStream: true,
+                      disableAutoFetch: true,
+                      rangeChunkSize: 1024 * 1024,
+                  }
+                : // pdf.js takes over the buffer it is given, so it reads a
+                  // copy and the caller can open the same bytes again.
+                  { data: new Uint8Array(from.data) },
+        );
         task = loadingTask;
         const pdf = await loadingTask.promise;
         if (!isCurrent() || !container.value) return;
@@ -310,9 +326,10 @@ async function open(url: string): Promise<void> {
 }
 
 watch(
-    () => properties.url,
-    (url) => {
-        if (url) void open(url);
+    () => [properties.url, properties.data],
+    () => {
+        const from = source();
+        if (from) void open(from);
     },
 );
 
@@ -324,7 +341,8 @@ onMounted(() => {
         capture: true,
         passive: true,
     });
-    if (properties.url) void open(properties.url);
+    const from = source();
+    if (from) void open(from);
     // A fitted scale is recomputed when the column changes width; the
     // column also grows taller as pages change size, which must not refit.
     let width = 0;

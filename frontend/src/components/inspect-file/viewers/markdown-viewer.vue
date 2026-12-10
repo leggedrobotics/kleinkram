@@ -62,7 +62,7 @@ import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import { copyToClipboard } from 'quasar';
 import type { MarkdownImages } from 'src/composables/use-markdown-images';
-import { fetchImageObjectUrl } from 'src/services/image-blob';
+import { fetchImageObjectUrl, imageMimeType } from 'src/services/image-blob';
 import { notify } from 'src/services/notify';
 import { downloadFile } from 'src/services/queries/file';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
@@ -193,7 +193,7 @@ async function loadImages(sources: string[]): Promise<void> {
             );
             const objectUrl = await fetchImageObjectUrl(
                 url,
-                file.type,
+                imageMimeType(file.type),
                 unmounted.signal,
             );
             if (!isUnmounted() && (await isDecodable(objectUrl)))

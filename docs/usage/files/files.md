@@ -230,8 +230,10 @@ Select rows to download several at once. The page URL keeps the tab and open att
 menu copies a direct link to that attachment.
 
 Expand a row to preview it: JSON, YAML, XML, Markdown, CSV and plain text show inline; GPX shows on a map; `.log` opens
-in the log viewer with level chips; and HTML renders with its scripts, isolated from Kleinkram (**Source** switches
-rendered previews to raw text). Other types can only be downloaded.
+in the log viewer with level chips; PDFs show page by page; PNG, JPEG, WebP, GIF, BMP, AVIF and SVG images show
+in the page and MP4, WebM and Ogg videos play there; and HTML renders with its scripts, isolated from Kleinkram (**Source** switches
+rendered previews to raw text). Previews that render the whole attachment stop at 16 MB; larger attachments and other
+types can only be downloaded.
 
 Whether an HTML page may load libraries and map tiles from the internet depends on whether the instance has an
 [attachment sandbox host](../../development/self-hosting.md#attachment-sandbox). Without one, the page starts offline
