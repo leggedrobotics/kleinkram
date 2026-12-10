@@ -39,6 +39,7 @@ from kleinkram.discovery import discover
 from kleinkram.discovery import is_version_supported
 from kleinkram.discovery import require_secure
 from kleinkram.errors import NoEndpointConfigured
+from kleinkram.errors import NotAuthenticated
 from kleinkram.errors import ServerDiscoveryError
 from kleinkram.errors import UpdateCLIVersion
 
@@ -460,6 +461,25 @@ def _print_signed_in(config: Config) -> None:
     console.print(f"[green]✓[/green] Signed in as {who} on [bold]{config.selected_endpoint}[/bold]")
 
 
+def _print_key_summary() -> None:
+    """\
+    what a personal key reaches, so a wrong or expired key shows at once
+    """
+    from kleinkram.api.client import AuthenticatedClient
+    from kleinkram.api_keys import describe_current_key
+
+    console = _console()
+    try:
+        described = describe_current_key(AuthenticatedClient())
+    except NotAuthenticated:
+        console.print("[yellow]The server does not accept this key: it is unknown, revoked or expired.[/yellow]")
+        return
+    except httpx.HTTPError:
+        return
+    if described is not None:
+        console.print(f"  Key [bold]{described.name}[/bold] ({described.display_hint}): {described.summary}")
+
+
 def logout_on_server(config: Config, name: str) -> None:
     """\
     end the session of a saved login on its server (best effort)
@@ -504,6 +524,7 @@ def login_flow(
         config.credentials = Credentials(api_key=key)
         save_config(config)
         _console().print(f"[green]✓[/green] Saved API key for [bold]{config.selected_endpoint}[/bold]")
+        _print_key_summary()
         return
 
     # development: log in as a fake-oauth user without a browser

@@ -291,6 +291,12 @@ A key that authenticates requests on behalf of `user`. Only the
 SHA-256 digest of the key is stored (see `api-key.helpers.ts`); the key
 itself is handed out once when it is issued.
 
+An action key reaches the one `mission` of its action with
+`rights`. A personal key reaches `allProjects`, or the
+`projects` and `missions` it lists, and there never more than
+`rights` nor more than its owner may do at the time of the request.
+Revoking a key soft-deletes it.
+
 ### Indices
 
 | Index Definition                                                                                        |
@@ -299,15 +305,51 @@ itself is handed out once when it is issued.
 
 ### Columns
 
-| Column        | Type                                    | Constraints                     | Description                                                   |
-| :------------ | :-------------------------------------- | :------------------------------ | :------------------------------------------------------------ |
-| `keyDigest`   | `bytea`                                 | Not Null                        | SHA-256 of the key; the lookup key for authentication.        |
-| `displayHint` | `varchar(16)`                           | Not Null                        | Prefix and last four characters of the key, e.g. `kka_…a1b2`. |
-| `key_type`    | `enum`                                  | Not Null                        |                                                               |
-| `mission`     | [MissionEntity](#missionentity-mission) | FK, On Delete CASCADE, Nullable |                                                               |
-| `action`      | [ActionEntity](#actionentity-action)    | OneToOne                        |                                                               |
-| `user`        | [UserEntity](#userentity-user)          | FK, On Delete CASCADE, Nullable |                                                               |
-| `rights`      | `enum`                                  | Not Null                        |                                                               |
+| Column           | Type                                      | Constraints                     | Description                                                         |
+| :--------------- | :---------------------------------------- | :------------------------------ | :------------------------------------------------------------------ |
+| `keyDigest`      | `bytea`                                   | Not Null                        | SHA-256 of the key; the lookup key for authentication.              |
+| `displayHint`    | `varchar(16)`                             | Not Null                        | Prefix and last four characters of the key, e.g. `kka_…a1b2`.       |
+| `key_type`       | `enum`                                    | Not Null                        |                                                                     |
+| `mission`        | [MissionEntity](#missionentity-mission)   | FK, On Delete CASCADE, Nullable | The mission of an action key; personal keys have none.              |
+| `name`           | `varchar(100)`                            | Nullable                        | The name the owner gave a personal key.                             |
+| `expiresAt`      | `timestamptz`                             | Nullable                        | When a personal key stops working; action keys end with their run.  |
+| `allProjects`    | `boolean`                                 | Not Null                        | A personal key that reaches every project its owner can access.     |
+| `projects`       | [ProjectEntity](#projectentity-project)[] | ManyToMany                      |                                                                     |
+| `missions`       | [MissionEntity](#missionentity-mission)[] | ManyToMany                      |                                                                     |
+| `lastUsedAt`     | `timestamptz`                             | Nullable                        | Updated at most once a minute, see `API_KEY_LAST_USED_INTERVAL_MS`. |
+| `lastUsedIp`     | `varchar(64)`                             | Nullable                        |                                                                     |
+| `lastUsedClient` | `varchar(32)`                             | Nullable                        | The `kleinkram-client-version` header of that request.              |
+| `action`         | [ActionEntity](#actionentity-action)      | OneToOne                        |                                                                     |
+| `user`           | [UserEntity](#userentity-user)            | FK, On Delete CASCADE, Nullable |                                                                     |
+| `rights`         | `enum`                                    | Not Null                        |                                                                     |
+
+---
+
+<h2 id="apikeyrequestentity-apikey_request">ApiKeyRequestEntity (apikey_request)</h2>
+
+Defined in: `auth/api-key-request.entity.ts`
+
+A request made with a personal API key, shown in the key's activity.
+Rows older than `API_KEY_REQUEST_RETENTION_DAYS` are deleted every night.
+
+### Indices
+
+| Index Definition                  |
+| :-------------------------------- |
+| `@Index(['apiKey', 'createdAt'])` |
+| Column `createdAt`: `@Index()`    |
+
+### Columns
+
+| Column      | Type                                 | Constraints                     | Description                                 |
+| :---------- | :----------------------------------- | :------------------------------ | :------------------------------------------ |
+| `uuid`      | `uuid`                               | PK, Not Null                    |                                             |
+| `createdAt` | `timestamptz`                        | Not Null                        |                                             |
+| `apiKey`    | [ApiKeyEntity](#apikeyentity-apikey) | FK, On Delete CASCADE, Not Null |                                             |
+| `method`    | `varchar(10)`                        | Not Null                        |                                             |
+| `url`       | `text`                               | Not Null                        | Path and query, with API keys in it masked. |
+| `status`    | `smallint`                           | Not Null                        |                                             |
+| `ip`        | `varchar(64)`                        | Nullable                        |                                             |
 
 ---
 
@@ -407,20 +449,22 @@ Defined in: `file/file-event.entity.ts`
 | :----------------------------- |
 | Column `createdAt`: `@Index()` |
 | Column `mission`: `@Index()`   |
+| Column `apiKey`: `@Index()`    |
 
 ### Columns
 
-| Column             | Type                                    | Constraints                       | Description                                                                                                         |
-| :----------------- | :-------------------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
-| `uuid`             | `uuid`                                  | PK, Not Null                      |                                                                                                                     |
-| `createdAt`        | `timestamptz`                           | Not Null                          |                                                                                                                     |
-| `type`             | `enum`                                  | Not Null                          |                                                                                                                     |
-| `details`          | `jsonb`                                 | Not Null                          | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" } |
-| `filenameSnapshot` | `varchar`                               | Not Null                          | Snapshot of the filename at the time of the event. Useful if the FileEntity is deleted later.                       |
-| `actor`            | [UserEntity](#userentity-user)          | FK, On Delete NO ACTION, Nullable |                                                                                                                     |
-| `file`             | [FileEntity](#fileentity-fileentity)    | FK, On Delete CASCADE, Nullable   | Relation to the file. CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.                 |
-| `mission`          | [MissionEntity](#missionentity-mission) | FK, On Delete CASCADE, Nullable   | Relation to Mission. Useful for filtering logs by mission even if the file is gone.                                 |
-| `action`           | [ActionEntity](#actionentity-action)    | FK, On Delete CASCADE, Nullable   |                                                                                                                     |
+| Column             | Type                                         | Constraints                       | Description                                                                                                         |
+| :----------------- | :------------------------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `uuid`             | `uuid`                                       | PK, Not Null                      |                                                                                                                     |
+| `createdAt`        | `timestamptz`                                | Not Null                          |                                                                                                                     |
+| `type`             | `enum`                                       | Not Null                          |                                                                                                                     |
+| `details`          | `jsonb`                                      | Not Null                          | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" } |
+| `filenameSnapshot` | `varchar`                                    | Not Null                          | Snapshot of the filename at the time of the event. Useful if the FileEntity is deleted later.                       |
+| `actor`            | [UserEntity](#userentity-user)               | FK, On Delete NO ACTION, Nullable |                                                                                                                     |
+| `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete CASCADE, Nullable   | Relation to the file. CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.                 |
+| `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete CASCADE, Nullable   | Relation to Mission. Useful for filtering logs by mission even if the file is gone.                                 |
+| `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete CASCADE, Nullable   |                                                                                                                     |
+| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable  | The personal API key the actor used.                                                                                |
 
 ---
 

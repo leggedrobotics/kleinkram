@@ -8,6 +8,7 @@ from kleinkram.errors import FileCopyError
 from kleinkram.errors import FileCopyStatusUnknown
 from kleinkram.errors import McapSummaryUnavailable
 from kleinkram.wrappers import copy_files
+from kleinkram.wrappers import create_api_key
 from kleinkram.wrappers import create_mission
 from kleinkram.wrappers import create_project
 from kleinkram.wrappers import create_template
@@ -35,6 +36,7 @@ from kleinkram.wrappers import get_trigger
 from kleinkram.wrappers import info
 from kleinkram.wrappers import inspect_file
 from kleinkram.wrappers import launch_execution
+from kleinkram.wrappers import list_api_keys
 from kleinkram.wrappers import list_diagnostics
 from kleinkram.wrappers import list_executions
 from kleinkram.wrappers import list_files
@@ -43,6 +45,7 @@ from kleinkram.wrappers import list_projects
 from kleinkram.wrappers import list_templates
 from kleinkram.wrappers import list_triggers
 from kleinkram.wrappers import move_files
+from kleinkram.wrappers import revoke_api_key
 from kleinkram.wrappers import run_script
 from kleinkram.wrappers import update_file
 from kleinkram.wrappers import update_mission
@@ -71,12 +74,15 @@ __all__ = [
     "get_template",
     "get_template_revisions",
     "get_trigger",
+    "list_api_keys",
     "list_files",
     "list_missions",
     "list_projects",
     "list_templates",
     "list_executions",
     "list_diagnostics",
+    "create_api_key",
+    "revoke_api_key",
     "update_file",
     "update_mission",
     "update_project",

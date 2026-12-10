@@ -2,6 +2,7 @@ export * from './access-config';
 export * from './audit/access-group-audit.service';
 export * from './audit/audit.types';
 export * from './audit/file-audit.service';
+export * from './auth/key-scope-context';
 export * from './consts';
 export * from './entities/action/action-diagnostic.entity';
 export * from './entities/action/action-state-transition.entity';
@@ -11,6 +12,7 @@ export * from './entities/action/action.entity';
 export * from './entities/auth/access-group-event.entity';
 export * from './entities/auth/access-group.entity';
 export * from './entities/auth/account.entity';
+export * from './entities/auth/api-key-request.entity';
 export * from './entities/auth/api-key.entity';
 export * from './entities/auth/api-key.helpers';
 export * from './entities/auth/group-membership.entity';
@@ -69,6 +71,7 @@ import { ActionEntity } from './entities/action/action.entity';
 import { AccessGroupEventEntity } from './entities/auth/access-group-event.entity';
 import { AccessGroupEntity } from './entities/auth/access-group.entity';
 import { AccountEntity } from './entities/auth/account.entity';
+import { ApiKeyRequestEntity } from './entities/auth/api-key-request.entity';
 import { ApiKeyEntity } from './entities/auth/api-key.entity';
 import { GroupMembershipEntity } from './entities/auth/group-membership.entity';
 import { MissionAccessEntity } from './entities/auth/mission-access.entity';
@@ -105,6 +108,7 @@ export const ALL_ENTITIES = [
     AccessGroupEntity,
     AccountEntity,
     ApiKeyEntity,
+    ApiKeyRequestEntity,
     GroupMembershipEntity,
     MissionAccessEntity,
     ProjectAccessEntity,

@@ -80,10 +80,10 @@ export class CreateGuard extends BaseGuard {
     }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { user, apiKey } = await this.getUser(context);
-        if (apiKey) {
-            throw new UnauthorizedException('CLI Keys cannot create projects');
-        }
+        const { user } = await this.getSignedInUser(
+            context,
+            'API keys cannot create projects',
+        );
         return this.projectGuardService.canCreate(user);
     }
 }

@@ -123,6 +123,28 @@ klein --no-verbose verify -p testProject -m testMission -r ./recordings || exit 
 
 See the [Setup Guide](./setup.md#authentication) for how the login works.
 
+### API Keys
+
+Personal API keys let scripts and `klein` on other machines act as you (see
+[API Keys](../access-control/api-keys.md)). Managing them needs a regular login, not an API key.
+
+| Command                                 | What it does                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `klein key list`                        | Lists your keys, including those revoked or expired in the last 30 days; with `--no-verbose` only the UUIDs of the active keys.                  |
+| `klein key create <name>`               | Creates a key and prints only the key, so `$(klein key create …)` captures it. What it reaches and when it expires go to stderr.                 |
+| `klein key create -p <project>`         | The key reaches this project (name or UUID). Repeat for several projects.                                                                        |
+| `klein key create -m <project/mission>` | The key reaches this mission (`PROJECT/MISSION` or UUID). Repeat for several missions; combine with `--project`. Up to 100 in total.             |
+| `klein key create --all-projects`       | The key reaches every project you can access, now and later.                                                                                     |
+| `klein key create --permission <p>`     | The highest permission: `read` (default), `create` (also upload), `write` (also edit) or `delete`. The key never gets more than your own rights. |
+| `klein key create --expires-in <days>`  | Days until the key expires, 1 to 365 (default 30).                                                                                               |
+| `klein key revoke <key>`                | Revokes a key by UUID or name, after asking; `--yes` skips the question.                                                                         |
+
+```bash
+# read-only access to one mission for a week, stored on a robot
+key=$(klein key create "robot-07 uploads" -m forest/run_04 --expires-in 7)
+ssh robot-07 klein login datasets.example.org --key "$key"
+```
+
 ## Core Workflows
 
 ### Listing Resources

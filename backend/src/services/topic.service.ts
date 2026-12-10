@@ -2,12 +2,12 @@ import {
     addAccessConstraints,
     addAccessConstraintsToMissionQuery,
 } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { topicEntityToDto } from '@/serialization';
 import { TopicNamesDto, TopicsDto, TopicTypesDto } from '@kleinkram/api-dto';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { UserRole } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -64,7 +64,7 @@ export class TopicService {
             .select(`DISTINCT topic.${column}`, 'value')
             .orderBy('value');
 
-        if (user.role !== UserRole.ADMIN) {
+        if (!isAdmin(user)) {
             const missionUuids =
                 await this.findAccessibleMissionUuids(userUuid);
             if (missionUuids.length === 0) return [];
@@ -101,7 +101,7 @@ export class TopicService {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: userUUID },
         });
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             const [topics, count] = await this.topicRepository.findAndCount({
                 skip,
                 take,

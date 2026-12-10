@@ -82,7 +82,8 @@ stores only a SHA-256 hash of the key, so nobody can read it back from the datab
 its prefix and last four characters (`kka_…a1b2`). Treat the value as an opaque string: do not parse it or check its
 length in your action.
 
-Secret scanners can find leaked keys with this regular expression (`kkp_` is reserved for personal keys):
+Secret scanners can find leaked keys with this regular expression; it also matches
+[personal API keys](./api-keys.md) (`kkp_`):
 
 ```text
 kk[ap]_[0-9A-Za-z]{36}

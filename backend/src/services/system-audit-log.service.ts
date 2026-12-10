@@ -153,6 +153,34 @@ export class SystemAuditLogService {
         );
     }
 
+    /** Creating, regenerating or revoking a personal API key. */
+    async recordApiKeyEvent(
+        type:
+            | SystemEventType.API_KEY_CREATED
+            | SystemEventType.API_KEY_REGENERATED
+            | SystemEventType.API_KEY_REVOKED,
+        actor: UserEntity,
+        details: {
+            apiKeyUuid: string;
+            name: string;
+            displayHint: string;
+            rights?: number;
+            allProjects?: boolean;
+            projectUuids?: string[];
+            missionUuids?: string[];
+            expiresAt?: string;
+        },
+        manager: EntityManager = this.systemEventRepository.manager,
+    ): Promise<void> {
+        await manager.save(
+            manager.create(SystemEventEntity, {
+                type,
+                details,
+                actor,
+            }),
+        );
+    }
+
     async list(query: SystemAuditLogQueryDto): Promise<SystemAuditLogDto> {
         const take = query.take ?? DEFAULT_TAKE;
         const parameters: unknown[] = [];

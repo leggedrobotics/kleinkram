@@ -36,7 +36,12 @@ import {
     ApiCreatedResponse as SwaggerApiCreatedResponse,
 } from '@nestjs/swagger';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
-import { AdminOnly, LoggedIn, UserOnly } from '../auth/roles.decorator';
+import {
+    AdminOnly,
+    LoggedIn,
+    NoApiKeys,
+    UserOnly,
+} from '../auth/roles.decorator';
 
 @Controller('users')
 export class UserController {
@@ -122,6 +127,7 @@ export class UserController {
 
     @Get('me/permissions')
     @LoggedIn()
+    @NoApiKeys()
     @ApiOkResponse({
         type: PermissionsDto,
         description: 'The permissions of the currently logged in user',

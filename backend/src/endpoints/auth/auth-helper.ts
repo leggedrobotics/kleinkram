@@ -8,6 +8,7 @@ import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/
 import { UserRole } from '@kleinkram/shared';
 import { Brackets, SelectQueryBuilder } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
+import { addKeyScopeToQuery, currentKeyScope } from './key-scope';
 
 export const projectAccessUUIDQuery = (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -76,6 +77,8 @@ export const getUserIsAdminSubQuery = (
     subQuery.andWhere(`user.role = :adminRole_${tok}`, {
         [`adminRole_${tok}`]: UserRole.ADMIN,
     });
+    // see `isAdmin`: a request made with an API key is never an admin's
+    if (currentKeyScope() !== undefined) subQuery.andWhere('FALSE');
     return subQuery;
 };
 
@@ -99,7 +102,7 @@ export const addAccessConstraintsToProjectQuery = (
         ...projectUUIDQuery.getParameters(),
     });
 
-    return query;
+    return addKeyScopeToQuery(query, 'project.uuid');
 };
 
 export const addAccessConstraintsToMissionQuery = (
@@ -129,7 +132,7 @@ export const addAccessConstraintsToMissionQuery = (
         ...projectUUIDQuery.getParameters(),
     });
 
-    return query;
+    return addKeyScopeToQuery(query, 'project.uuid', 'mission.uuid');
 };
 
 export const addAccessConstraintsToFileQuery = (
@@ -159,7 +162,7 @@ export const addAccessConstraintsToFileQuery = (
         ...projectUUIDQuery.getParameters(),
     });
 
-    return query;
+    return addKeyScopeToQuery(query, 'project.uuid', 'mission.uuid');
 };
 
 export const addAccessConstraintsToTriggerQuery = (
@@ -188,7 +191,7 @@ export const addAccessConstraintsToTriggerQuery = (
         ...projectUUIDQuery.getParameters(),
     });
 
-    return query;
+    return addKeyScopeToQuery(query, 'project.uuid', 'mission.uuid');
 };
 
 export function addAccessConstraints(
@@ -241,5 +244,5 @@ export function addAccessConstraints(
         }),
     );
 
-    return qb;
+    return addKeyScopeToQuery(qb, '"project"."uuid"', '"mission"."uuid"');
 }
