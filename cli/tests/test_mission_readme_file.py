@@ -55,9 +55,7 @@ def test_set_should_mark_the_file(client):
     result = runner.invoke(app, ["mission", "readme", "set", "run42", "report.pdf"])
 
     assert result.exit_code == 0
-    client.put.assert_called_once_with(
-        f"/missions/{MISSION.id}/readme-file", json={"fileUuid": str(client.report.id)}
-    )
+    client.put.assert_called_once_with(f"/missions/{MISSION.id}/readme-file", json={"fileUuid": str(client.report.id)})
 
 
 def test_unset_should_send_null(client):
