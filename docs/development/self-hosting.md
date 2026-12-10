@@ -63,13 +63,14 @@ Google Workspace, also set `google_hosted_domain` on its entry; see
 
 The stack publishes its ports on `BIND_ADDRESS` (`127.0.0.1` by default), for the reverse proxy on the same host:
 
-| Port (variable)          | Service           | Public URL setting |
-| :----------------------- | :---------------- | :----------------- |
-| `8003` (`FRONTEND_PORT`) | Web app           | `FRONTEND_URL`     |
-| `3000` (`API_PORT`)      | API               | `BACKEND_URL`      |
-| `9000` (`S3_PORT`)       | SeaweedFS S3 API  | `S3_ENDPOINT`      |
-| `4000` (`DOCS_PORT`)     | Documentation     | `DOCS_URL`         |
-| `9050` (`GRAFANA_PORT`)  | Grafana (profile) | -                  |
+| Port (variable)                    | Service                       | Public URL setting       |
+| :--------------------------------- | :---------------------------- | :----------------------- |
+| `8003` (`FRONTEND_PORT`)           | Web app                       | `FRONTEND_URL`           |
+| `3000` (`API_PORT`)                | API                           | `BACKEND_URL`            |
+| `9000` (`S3_PORT`)                 | SeaweedFS S3 API              | `S3_ENDPOINT`            |
+| `4000` (`DOCS_PORT`)               | Documentation                 | `DOCS_URL`               |
+| `8004` (`ATTACHMENT_SANDBOX_PORT`) | Attachment sandbox (optional) | `ATTACHMENT_SANDBOX_URL` |
+| `9050` (`GRAFANA_PORT`)            | Grafana (profile)             | -                        |
 
 Uploads go from the browser and the CLI straight to the S3 API, so the reverse proxy must accept large request bodies
 on the S3 host name.
@@ -78,6 +79,26 @@ on the S3 host name.
 limits use the client's address instead of the proxy's (see
 [Environment Variables](./environment-variables.md#server-configuration)). Change it if more proxies sit in front of
 the API.
+
+## Attachment Sandbox
+
+HTML attachments in MCAP files, such as reports or maps a recording tool wrote, run their scripts in the web app. To
+let them load libraries, styles and map tiles from the internet, serve them from a host of their own:
+
+1. Give the port `ATTACHMENT_SANDBOX_PORT` (8004) a host name in the reverse proxy, with TLS. A domain other than the
+   web app's is best, e.g. `kleinkram-usercontent.example.net` next to `kleinkram.example.org`: browsers then also run
+   the attachments in a process of their own. A subdomain of the web app's domain works too.
+2. Set `ATTACHMENT_SANDBOX_URL=https://<sandbox host>/attachment-sandbox.html` in `.env` and rebuild the web app.
+
+The web container answers on that port only with `attachment-sandbox.html`. Keep the host free of cookies and of
+anything else: an attachment shown there can read whatever the host's origin holds. The web app frames the page
+without the right to use the host's origin, so an attachment can't reach Kleinkram, other attachments or the host's
+storage. An attachment may contact any https server, and the browser of everyone who opens it does so.
+
+Without `ATTACHMENT_SANDBOX_URL`, or when the sandbox host does not answer within 8 seconds, HTML attachments render
+offline: their scripts run, but nothing outside the attachment loads, so a map that pulls Leaflet from a CDN stays
+empty. **Load external resources** in the preview then lets that one page load scripts, styles, fonts and images over
+https from the web app's own sandbox; requests from its scripts stay blocked there.
 
 ## Upgrading
 

@@ -1,4 +1,8 @@
-import { actionKeyRejection } from '@/endpoints/auth/action-key-validity';
+import {
+    actionKeyRejection,
+    personalKeyRejection,
+} from '@/endpoints/auth/action-key-validity';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
     apiKeyEntityToMetadataDto,
@@ -36,6 +40,7 @@ import { systemUser } from '@kleinkram/backend-common/consts';
 import {
     AccessGroupRights,
     AccessGroupType,
+    KeyTypes,
     UserRole,
 } from '@kleinkram/shared';
 import {
@@ -286,7 +291,7 @@ export class UserService implements OnModuleInit {
 
     /** Whether the requester may search all users and groups by name */
     searchesEveryone(requester: UserEntity): boolean {
-        return requester.role === UserRole.ADMIN;
+        return isAdmin(requester);
     }
 
     /**
@@ -299,7 +304,7 @@ export class UserService implements OnModuleInit {
         search: string,
     ): Promise<UserEntity | null> {
         if (!looksLikeEmail(search)) return null;
-        if (requester.role !== UserRole.ADMIN) {
+        if (!isAdmin(requester)) {
             await this.emailLookupLimiter.consume(requester.uuid);
         }
         return this.userRepository
@@ -322,7 +327,7 @@ export class UserService implements OnModuleInit {
         exactMatchUuid?: string,
     ): Promise<Set<string>> {
         const userUuids = users.map((user) => user.uuid);
-        if (requester.role === UserRole.ADMIN) return new Set(userUuids);
+        if (isAdmin(requester)) return new Set(userUuids);
         const visible = await this.usersSharingAffiliation(
             requester.uuid,
             userUuids,
@@ -485,13 +490,18 @@ export class UserService implements OnModuleInit {
                 mission: {
                     project: true,
                 },
+                projects: true,
+                missions: {
+                    project: true,
+                },
             },
         });
         if (!apiKey?.user) {
             throw new UnauthorizedException('unknown API key');
         }
 
-        const rejection = actionKeyRejection(apiKey);
+        const rejection =
+            actionKeyRejection(apiKey) ?? personalKeyRejection(apiKey);
         if (rejection !== undefined) {
             throw new UnauthorizedException(rejection);
         }
@@ -530,7 +540,8 @@ export class UserService implements OnModuleInit {
 
         const [keys, count] = await this.apikeyRepository.findAndCount({
             withDeleted: true,
-            where: { user: { uuid: userUuid } },
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            where: { user: { uuid: userUuid }, key_type: KeyTypes.ACTION },
             select: {
                 uuid: true,
                 // eslint-disable-next-line @typescript-eslint/naming-convention

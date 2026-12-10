@@ -3,9 +3,11 @@ import {
     addAccessConstraintsToMissionQuery,
     addAccessConstraintsToProjectQuery,
 } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { fileEntityToDto, fileEntityToDtoWithTopic } from '@/serialization';
 import {
+    FileEventApiKeyDto,
     FileEventMissionDto,
     FileEventsDto,
     FileExistsResponseDto,
@@ -33,7 +35,6 @@ import {
     FileState,
     FileType,
     HealthStatus,
-    UserRole,
 } from '@kleinkram/shared';
 import {
     BadRequestException,
@@ -302,7 +303,7 @@ export class FileQueryService {
         }
 
         // ADMIN users see all, others are constrained
-        if (user.role !== UserRole.ADMIN) {
+        if (!isAdmin(user)) {
             idQuery = addAccessConstraintsToFileQuery(idQuery, userUuid);
         }
 
@@ -860,6 +861,7 @@ export class FileQueryService {
             },
             relations: {
                 actor: true,
+                apiKey: true,
 
                 action: {
                     template: true,
@@ -867,6 +869,8 @@ export class FileQueryService {
                 },
             },
             order: { createdAt: 'DESC' },
+            // a revoked key still names the events it caused
+            withDeleted: true,
         });
 
         const missions = await this.findEventMissions(events, user, apiKey);
@@ -884,6 +888,7 @@ export class FileQueryService {
                     details: event.details,
                     fromMission: missionOf(event.details.fromMission),
                     toMission: missionOf(event.details.toMission),
+                    apiKey: apiKeyOf(event),
                     actor: event.actor
                         ? {
                               uuid: event.actor.uuid,
@@ -910,6 +915,55 @@ export class FileQueryService {
                           }
                         : undefined,
                 })) ?? [],
+        };
+    }
+
+    /** The file events caused with one personal API key, newest first. */
+    async getApiKeyFileEvents(
+        apiKeyUuid: string,
+        skip: number,
+        take: number,
+    ): Promise<FileEventsDto> {
+        const [events, count] = await this.eventRepo.findAndCount({
+            where: { apiKey: { uuid: apiKeyUuid } },
+            relations: {
+                actor: true,
+                apiKey: true,
+                file: { mission: { project: true } },
+            },
+            order: { createdAt: 'DESC' },
+            withDeleted: true,
+            skip,
+            take,
+        });
+
+        return {
+            count,
+            data: events.map((event) => ({
+                uuid: event.uuid,
+                type: event.type,
+                createdAt: event.createdAt,
+                details: event.details,
+                apiKey: apiKeyOf(event),
+                actor: event.actor
+                    ? {
+                          uuid: event.actor.uuid,
+                          name: event.actor.name,
+                          avatarUrl: null,
+                          email: null,
+                      }
+                    : undefined,
+                file: event.file
+                    ? {
+                          uuid: event.file.uuid,
+                          filename: event.file.filename,
+                          missionUuid: event.file.mission?.uuid ?? '',
+                          missionName: event.file.mission?.name ?? '',
+                          projectUuid: event.file.mission?.project?.uuid ?? '',
+                          projectName: event.file.mission?.project?.name ?? '',
+                      }
+                    : undefined,
+            })),
         };
     }
 
@@ -1207,3 +1261,11 @@ export class FileQueryService {
         }
     }
 }
+
+const apiKeyOf = (event: FileEventEntity): FileEventApiKeyDto | undefined =>
+    event.apiKey
+        ? {
+              name: event.apiKey.name ?? '',
+              displayHint: event.apiKey.displayHint,
+          }
+        : undefined;

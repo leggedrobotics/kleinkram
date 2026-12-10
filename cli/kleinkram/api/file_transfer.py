@@ -35,10 +35,16 @@ import httpx
 from botocore.exceptions import ClientError
 
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.mcap_attachments import AttachmentRecord
+from kleinkram.api.mcap_attachments import local_attachment_path
+from kleinkram.api.mcap_attachments import local_copy_matches
+from kleinkram.api.mcap_attachments import read_attachment_index
+from kleinkram.api.mcap_attachments import save_attachment
 from kleinkram.api.mcap_filter import filter_mcap_from_url
 from kleinkram.api.mcap_filter import is_mcap
 from kleinkram.api.mcap_summary import McapInfo
 from kleinkram.api.mcap_summary import read_mcap_info_from_url
+from kleinkram.api.range_reader import HttpRangeReader
 from kleinkram.api.retry import Retrier
 from kleinkram.api.retry import RetryPolicy
 from kleinkram.api.retry import describe_error
@@ -74,6 +80,7 @@ DOWNLOAD_PART_SIZE = 1024 * 1024 * 8
 # Bytes per read from a connection, and so per write to disk.
 DOWNLOAD_READ_SIZE = 1024 * 1024
 DOWNLOAD_URL = "/files/{}/download"
+ATTACHMENTS_URL = "/files/{}/attachments"
 
 S3_MAX_RETRIES = 60  # same as frontend
 S3_READ_TIMEOUT = 60 * 5  # 5 minutes
@@ -370,11 +377,14 @@ def upload_file(
             return UploadState.UPLOADED, total_size
 
 
-def _get_file_download(client: AuthenticatedClient, id: UUID) -> str:
+def _get_file_download(client: AuthenticatedClient, id: UUID, version_id: Optional[str] = None) -> str:
     """\
-    get the download url for a file by file id
+    get the download url for a file by file id, of its active version unless `version_id` names another
     """
-    resp = client.get(DOWNLOAD_URL.format(id), params={"expires": True, "preview_only": False})
+    params: Dict[str, Any] = {"expires": True, "preview_only": False}
+    if version_id is not None:
+        params["versionUuid"] = version_id
+    resp = client.get(DOWNLOAD_URL.format(id), params=params)
 
     if 400 <= resp.status_code < 500:
         raise AccessDenied(
@@ -1039,6 +1049,11 @@ class DownloadResult:
     failed: int = 0
     total_bytes: int = 0
     elapsed_seconds: float = 0.0
+    # Attachments of `.mcap` files, when they were asked for.
+    attachments_saved: int = 0
+    attachments_present: int = 0
+    # Failed, or not written because a different local file was in the way.
+    attachments_not_done: int = 0
 
 
 def _download_state_message(state: DownloadState, path: Path, file: File) -> Optional[Tuple[str, bool]]:
@@ -1395,6 +1410,137 @@ def _resolve_download_future(
 
     if on_overall_progress_cb is not None:
         on_overall_progress_cb()
+
+
+def attachments_folder(path: Path) -> Path:
+    """The folder that holds the attachments of the `.mcap` at `path`."""
+    return path.with_name(f"{path.stem}_attachments")
+
+
+def _unique_path(path: Path, taken: Set[Path]) -> Path:
+    """`path`, or `name (2).ext` and so on when an earlier attachment took it."""
+    candidate = path
+    number = 2
+    while candidate in taken:
+        candidate = path.with_name(f"{path.stem} ({number}){path.suffix}")
+        number += 1
+    taken.add(candidate)
+    return candidate
+
+
+def _get_indexed_attachments(client: AuthenticatedClient, id: UUID) -> Optional[Tuple[str, List[AttachmentRecord]]]:
+    """The attachments the server indexed for the file's active version, and that version.
+
+    None when the server has not indexed the file yet, or predates the index.
+    """
+    resp = client.get(ATTACHMENTS_URL.format(id))
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    listing = resp.json()
+    if not listing.get("indexed"):
+        return None
+    records = [
+        AttachmentRecord(
+            name=entry["name"],
+            media_type=entry["mediaType"],
+            size=int(entry["size"]),
+            log_time=int(entry["logTime"] or 0),
+            create_time=int(entry["createTime"] or 0),
+            offset=int(entry["recordOffset"]),
+            length=int(entry["recordLength"]),
+        )
+        for entry in listing["attachments"]
+    ]
+    return listing["versionUuid"], records
+
+
+def download_mcap_attachments(
+    client: AuthenticatedClient,
+    *,
+    file: File,
+    folder: Path,
+    result: DownloadResult,
+    overwrite: bool = False,
+    allow_corrupt_files: bool = False,
+    on_message_cb: Optional[OnMessageCb] = None,
+) -> None:
+    """Save the attachments embedded in the remote `.mcap` `file` into `folder`.
+
+    Each attachment is read from the recording on its own, so the messages are
+    never transferred. An attachment already in `folder` with the same size and
+    CRC is left alone; a different file in its place is only replaced with
+    `overwrite`. Counts and bytes go into `result`.
+    """
+
+    def tell(message: str, is_error: bool) -> None:
+        if on_message_cb is not None:
+            on_message_cb(message, is_error)
+
+    if not is_mcap(Path(file.name)):
+        tell(f"skipped attachments of {file.name}, only .mcap files have attachments", False)
+        return
+    if file.state not in (FileState.OK, FileState.CORRUPTED):
+        tell(f"skipped attachments of {file.name}, the file is {file.state.value}", True)
+        result.attachments_not_done += 1
+        return
+    if file.state == FileState.CORRUPTED and not allow_corrupt_files:
+        tell(f"skipped attachments of {file.name}, the file is marked as CORRUPTED", True)
+        result.attachments_not_done += 1
+        return
+
+    try:
+        indexed = _get_indexed_attachments(client, file.id)
+    except Exception as e:
+        tell(f"Error listing the attachments of {file.name}: {redact_urls(str(e))}", True)
+        result.attachments_not_done += 1
+        return
+
+    try:
+        # With the server's index, the download link has to be for the version that index describes.
+        stream = HttpRangeReader(_get_file_download(client, file.id, indexed[0] if indexed else None))
+    except Exception as e:
+        tell(f"Error opening {file.name}: {redact_urls(str(e))}", True)
+        result.attachments_not_done += 1
+        return
+    try:
+        try:
+            records = indexed[1] if indexed else read_attachment_index(stream)
+        except Exception as e:
+            tell(f"Error reading the attachments of {file.name}: {redact_urls(str(e))}", True)
+            result.attachments_not_done += 1
+            return
+        if not records:
+            tell(f"{file.name} has no attachments", False)
+            return
+
+        taken: Set[Path] = set()
+        for record in records:
+            path = folder / record.name
+            try:
+                path = _unique_path(local_attachment_path(folder, record.name), taken)
+                matches = local_copy_matches(stream, record, path)
+                if matches or (matches is None and not overwrite):
+                    result.attachments_present += 1
+                    result.total_bytes += record.size
+                    unverified = "" if matches else " (the recording stores no CRC to compare it with)"
+                    tell(f"skipped {path}, already present{unverified}", False)
+                    continue
+                if path.exists() and not overwrite:
+                    result.attachments_not_done += 1
+                    tell(f"skipped {path}, a different file exists (use --overwrite to replace it)", True)
+                    continue
+                result.total_bytes += save_attachment(stream, record, path)
+                result.attachments_saved += 1
+                tell(f"saved attachment {path}", False)
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:
+                result.attachments_not_done += 1
+                logger.error(format_traceback(e))
+                tell(f"Error saving attachment {path}: {redact_urls(str(e))}", True)
+    finally:
+        stream.close()
 
 
 def read_mcap_info(client: AuthenticatedClient, *, file: File, metadata: bool = False) -> McapInfo:

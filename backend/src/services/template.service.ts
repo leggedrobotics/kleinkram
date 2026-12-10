@@ -1,3 +1,4 @@
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { actionTemplateEntityToDto } from '@/serialization/action-template';
 import {
@@ -12,7 +13,7 @@ import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/a
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import environment from '@kleinkram/backend-common/environment';
-import { TriggerType, UserRole } from '@kleinkram/shared';
+import { TriggerType } from '@kleinkram/shared';
 import {
     isImageInDockerNamespace,
     validateDockerImageName,
@@ -199,7 +200,7 @@ export class TemplateService {
 
         await this.assertNotSystemTemplate(template.name);
 
-        if (auth.user.role === UserRole.ADMIN) {
+        if (isAdmin(auth.user)) {
             return template;
         }
 

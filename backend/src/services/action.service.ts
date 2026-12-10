@@ -1,4 +1,5 @@
 import { addAccessConstraints } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { actionEntityToDto } from '@/serialization/action';
 import {
@@ -34,7 +35,6 @@ import {
     LogType,
     MAX_ACTION_SCRIPT_BYTES,
     SCRIPT_RUNNER_TEMPLATE_NAME,
-    UserRole,
 } from '@kleinkram/shared';
 import {
     BadRequestException,
@@ -317,7 +317,7 @@ export class ActionService {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: auth.user.uuid },
         });
-        const isAdmin = user.role === UserRole.ADMIN;
+        const callerIsAdmin = isAdmin(user);
 
         const qb = this.buildBaseActionQuery();
 
@@ -358,7 +358,7 @@ export class ActionService {
         }
 
         // Security
-        if (!isAdmin) {
+        if (!callerIsAdmin) {
             addAccessConstraints(qb, auth.user.uuid);
         }
 

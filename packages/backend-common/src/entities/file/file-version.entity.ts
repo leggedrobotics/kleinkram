@@ -99,6 +99,23 @@ export class FileVersionEntity extends BaseEntity {
     @Column({ type: 'int', default: 0 })
     topicStatsVersion!: number;
 
+    /**
+     * Version of the MCAP attachment index stored for this file version, see
+     * `ATTACHMENT_INDEX_VERSION`. 0 means never looked at; the backfill reads
+     * every MCAP below the current version. A file whose summary could not be
+     * read still gets the version, without attachments.
+     */
+    @Column({ type: 'int', default: 0 })
+    attachmentIndexVersion!: number;
+
+    /**
+     * Attachments the file holds that its attachment index does not list:
+     * the statistics record counts more than the index has. Null when none
+     * are missing or the file has no statistics record.
+     */
+    @Column({ type: 'int', nullable: true })
+    unindexedAttachmentCount?: number | null;
+
     @Column({
         type: 'bigint',
         transformer: {

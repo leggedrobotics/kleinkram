@@ -1,10 +1,11 @@
+import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
 import { ProjectGuardService } from '@/services/project-guard.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
 import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
-import { AccessGroupRights, UserRole } from '@kleinkram/shared';
+import { AccessGroupRights } from '@kleinkram/shared';
 import { normalizeUuid } from '@kleinkram/validation';
 import {
     ConflictException,
@@ -44,7 +45,7 @@ export class MissionGuardService {
         if (!user) {
             return false;
         }
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
         return await this.canUserAccessMission(user, missionUUID, rights);
@@ -84,9 +85,6 @@ export class MissionGuardService {
             return false;
         }
 
-        if (user.role === UserRole.ADMIN) {
-            return true;
-        }
         const metadata = await this.metadataRepository.findOne({
             where: { uuid: metadataUUID },
             relations: {
@@ -145,7 +143,7 @@ export class MissionGuardService {
         if (!user) {
             return false;
         }
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
         const result = await Promise.all(
@@ -174,8 +172,11 @@ export class MissionGuardService {
         if (mission.project === undefined)
             throw new Error('Mission has no project');
 
+        if (!keyScopeAllowsMission(mission.project.uuid, missionUUID, rights)) {
+            return false;
+        }
         const canAccessProject =
-            await this.projectGuardService.canAccessProject(
+            await this.projectGuardService.hasOwnProjectRights(
                 user,
                 mission.project.uuid,
                 rights,

@@ -16,8 +16,9 @@ Kleinkram supports four types of triggers:
 | After Another Action          | Pipeline       | Build a report once the conversion of the mission's recordings is done    |
 
 Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
-access rights of the user who created the trigger. Deleting the mission deletes its triggers. The only exception is the
-[automatic MCAP recovery](#automatic-mcap-recovery), which Kleinkram manages for a whole project.
+access rights of the user who created the trigger. Creating or changing a trigger takes the rights needed to start its
+template on the mission by hand, also with a personal API key. Deleting the mission deletes its triggers. The only
+exception is the [automatic MCAP recovery](#automatic-mcap-recovery), which Kleinkram manages for a whole project.
 
 ## Time Schedule (Cron) Triggers
 

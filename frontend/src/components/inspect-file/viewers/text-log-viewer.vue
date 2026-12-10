@@ -168,8 +168,10 @@ import { computed, nextTick, ref, watch } from 'vue';
 
 const $q = useQuasar();
 
+/** Reads the log from `url` in windows, or shows `text` already in memory. */
 const properties = defineProps<{
-    url: string;
+    url?: string;
+    text?: string;
     size: number;
 }>();
 
@@ -177,13 +179,26 @@ const properties = defineProps<{
 const part = ref<'start' | 'end'>('start');
 const window = ref<TextLogWindow | undefined>(undefined);
 const failed = ref(false);
-const isPartial = computed(() => properties.size > TEXT_LOG_WINDOW_BYTES);
+const isPartial = computed(
+    () =>
+        properties.text === undefined &&
+        properties.size > TEXT_LOG_WINDOW_BYTES,
+);
 
 watch(
-    [(): string => properties.url, part],
-    async ([url, requested]) => {
+    [
+        (): string | undefined => properties.url,
+        part,
+        (): string | undefined => properties.text,
+    ],
+    async ([url, requested, text]) => {
         window.value = undefined;
         failed.value = false;
+        if (text !== undefined) {
+            window.value = { text, start: 0, end: properties.size };
+            return;
+        }
+        if (url === undefined) return;
         try {
             const loaded = await fetchTextLogWindow(
                 url,

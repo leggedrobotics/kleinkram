@@ -27,9 +27,10 @@ reaches the API directly could otherwise name any address.
 
 ## Background Jobs
 
-| Variable               | Description                                                                                                                                                                                                                                                                                                        | Default |
-| :--------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| `TOPIC_STATS_BACKFILL` | Optional. Set to `true` to let the queue consumer compute per-topic statistics (first and last seen, coverage, frequency) for files ingested before they were stored, and to index `.log` files uploaded before logs were indexed, 1,000 files per hour. See [Cron Jobs](./cron/CronJobs.md#topic-stats-backfill). | `false` |
+| Variable                    | Description                                                                                                                                                                                                                                                                                                        | Default |
+| :-------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| `TOPIC_STATS_BACKFILL`      | Optional. Set to `true` to let the queue consumer compute per-topic statistics (first and last seen, coverage, frequency) for files ingested before they were stored, and to index `.log` files uploaded before logs were indexed, 1,000 files per hour. See [Cron Jobs](./cron/CronJobs.md#topic-stats-backfill). | `false` |
+| `ATTACHMENT_INDEX_BACKFILL` | Optional. Set to `true` to let the queue consumer index the attachments of MCAP files uploaded before attachments were indexed, 1,000 files per hour, reading only their summary section. See [Cron Jobs](./cron/CronJobs.md#attachment-index-backfill).                                                           | `false` |
 
 ## Service URLs
 
@@ -150,16 +151,17 @@ Configuration for the PostgreSQL database.
 The web app is a static build: these variables are read when it is built, not when it runs. `BACKEND_URL`
 and `VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT` from above are read too.
 
-| Variable               | Description                                                                                                                                        | Default                     |
-| :--------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------- |
-| `VITE_S3_ENDPOINT`     | The S3 address the browser uploads to. Required unless `BACKEND_URL` contains `localhost`.                                                         | `http://localhost:9000`     |
-| `VITE_DOCS_URL`        | Optional. The documentation site linked from the web app.                                                                                          | `https://kleinkram.io/docs` |
-| `VITE_STATUS_PAGE_URL` | Optional. An uptime status page, linked in the footer and in the banner shown when the server is unreachable. Unset, the web app hides both links. | -                           |
+| Variable                      | Description                                                                                                                                                                                                                                                        | Default                     |
+| :---------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------- |
+| `VITE_S3_ENDPOINT`            | The S3 address the browser uploads to. Required unless `BACKEND_URL` contains `localhost`.                                                                                                                                                                         | `http://localhost:9000`     |
+| `VITE_DOCS_URL`               | Optional. The documentation site linked from the web app.                                                                                                                                                                                                          | `https://kleinkram.io/docs` |
+| `VITE_STATUS_PAGE_URL`        | Optional. An uptime status page, linked in the footer and in the banner shown when the server is unreachable. Unset, the web app hides both links.                                                                                                                 | -                           |
+| `VITE_ATTACHMENT_SANDBOX_URL` | Optional. The address of `attachment-sandbox.html` on a host of its own, where HTML attachments may load resources from the internet; see [Attachment Sandbox](./self-hosting.md#attachment-sandbox). Unset, or on the origin of the web app, they render offline. | -                           |
 
 A Docker build (`docker/frontend.Dockerfile`) does not read `.env` and only takes these build arguments: `BACKEND_URL`,
-`VITE_S3_ENDPOINT`, `VITE_STATUS_PAGE_URL`, `GIT_BRANCH` and `GIT_COMMIT`. `docker-bake.hcl` and
-`self-hosting/docker-compose.yml` fill `VITE_S3_ENDPOINT` from `S3_ENDPOINT` and `VITE_STATUS_PAGE_URL` from
-`STATUS_PAGE_URL`. To set another variable in the image, add an `ARG` and `ENV` for it to the Dockerfile and pass it
+`VITE_S3_ENDPOINT`, `VITE_STATUS_PAGE_URL`, `VITE_ATTACHMENT_SANDBOX_URL`, `GIT_BRANCH` and `GIT_COMMIT`.
+`docker-bake.hcl` and `self-hosting/docker-compose.yml` fill `VITE_S3_ENDPOINT` from `S3_ENDPOINT`,
+`VITE_STATUS_PAGE_URL` from `STATUS_PAGE_URL` and `VITE_ATTACHMENT_SANDBOX_URL` from `ATTACHMENT_SANDBOX_URL`. To set another variable in the image, add an `ARG` and `ENV` for it to the Dockerfile and pass it
 in both files.
 
 ## Build and Compose
@@ -176,18 +178,20 @@ in both files.
 addition to the variables above. `docker-bake.hcl` reads `DOCKER_NAMESPACE`, `CHANNEL` and `VERSION` when it builds
 the images.
 
-| Variable                 | Description                                                                                                   | Default          |
-| :----------------------- | :------------------------------------------------------------------------------------------------------------ | :--------------- |
-| `KLEINKRAM_VERSION`      | Release whose images are pulled, e.g. `0.68.2`. Check out the tag `v<version>`, the web app is built from it. | -                |
-| `DOCKER_NAMESPACE`       | Docker Hub namespace (or `registry/namespace`) of the Kleinkram images.                                       | `rslethz`        |
-| `CHANNEL`                | `docker-bake.hcl` only. Tag suffix of the moving tags: `dev` for the `dev` branch, `latest` for `main`.       | `dev`            |
-| `VERSION`                | `docker-bake.hcl` only. Optional. Also tags every image with `<service>-<version>`.                           | -                |
-| `BIND_ADDRESS`           | Interface the ports are published on.                                                                         | `127.0.0.1`      |
-| `API_PORT`               | Host port of the API.                                                                                         | `3000`           |
-| `FRONTEND_PORT`          | Host port of the web app.                                                                                     | `8003`           |
-| `DOCS_PORT`              | Host port of the documentation.                                                                               | `4000`           |
-| `S3_PORT`                | Host port of the SeaweedFS S3 API.                                                                            | `9000`           |
-| `STATUS_PAGE_URL`        | Optional. Passed to the web app build as `VITE_STATUS_PAGE_URL`.                                              | -                |
-| `SEAWEEDFS_DATA`         | Named volume or host directory for the SeaweedFS data.                                                        | `seaweedfs_data` |
-| `GRAFANA_PORT`           | Host port of Grafana (`observability` profile).                                                               | `9050`           |
-| `GRAFANA_ADMIN_PASSWORD` | Password of the Grafana user `admin` (`observability` profile).                                               | -                |
+| Variable                  | Description                                                                                                   | Default          |
+| :------------------------ | :------------------------------------------------------------------------------------------------------------ | :--------------- |
+| `KLEINKRAM_VERSION`       | Release whose images are pulled, e.g. `0.68.2`. Check out the tag `v<version>`, the web app is built from it. | -                |
+| `DOCKER_NAMESPACE`        | Docker Hub namespace (or `registry/namespace`) of the Kleinkram images.                                       | `rslethz`        |
+| `CHANNEL`                 | `docker-bake.hcl` only. Tag suffix of the moving tags: `dev` for the `dev` branch, `latest` for `main`.       | `dev`            |
+| `VERSION`                 | `docker-bake.hcl` only. Optional. Also tags every image with `<service>-<version>`.                           | -                |
+| `BIND_ADDRESS`            | Interface the ports are published on.                                                                         | `127.0.0.1`      |
+| `API_PORT`                | Host port of the API.                                                                                         | `3000`           |
+| `FRONTEND_PORT`           | Host port of the web app.                                                                                     | `8003`           |
+| `ATTACHMENT_SANDBOX_PORT` | Host port of the attachment sandbox host.                                                                     | `8004`           |
+| `DOCS_PORT`               | Host port of the documentation.                                                                               | `4000`           |
+| `S3_PORT`                 | Host port of the SeaweedFS S3 API.                                                                            | `9000`           |
+| `STATUS_PAGE_URL`         | Optional. Passed to the web app build as `VITE_STATUS_PAGE_URL`.                                              | -                |
+| `ATTACHMENT_SANDBOX_URL`  | Optional. Passed to the web app build as `VITE_ATTACHMENT_SANDBOX_URL`.                                       | -                |
+| `SEAWEEDFS_DATA`          | Named volume or host directory for the SeaweedFS data.                                                        | `seaweedfs_data` |
+| `GRAFANA_PORT`            | Host port of Grafana (`observability` profile).                                                               | `9050`           |
+| `GRAFANA_ADMIN_PASSWORD`  | Password of the Grafana user `admin` (`observability` profile).                                               | -                |
