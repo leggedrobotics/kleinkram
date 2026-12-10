@@ -1,4 +1,5 @@
 import { ActionEntity } from '@backend-common/entities/action/action.entity';
+import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
@@ -58,4 +59,9 @@ export class FileEventEntity {
 
     @ManyToOne(() => ActionEntity, { nullable: true, onDelete: 'CASCADE' })
     action?: ActionEntity;
+
+    /** The personal API key the actor used. */
+    @ManyToOne(() => ApiKeyEntity, { nullable: true, onDelete: 'SET NULL' })
+    @Index()
+    apiKey?: ApiKeyEntity | null;
 }

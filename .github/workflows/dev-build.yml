@@ -26,3 +26,4 @@ jobs:
                   GIT_COMMIT: ${{ github.sha }}
                   S3_ENDPOINT: ${{ vars.S3_ENDPOINT_DEV }}
                   STATUS_PAGE_URL: ${{ vars.STATUS_PAGE_URL_DEV }}
+                  ATTACHMENT_SANDBOX_URL: ${{ vars.ATTACHMENT_SANDBOX_URL_DEV }}

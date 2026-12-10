@@ -58,7 +58,9 @@ import {
     CanReadProject,
     CanWriteProject,
     LoggedIn,
+    NoApiKeys,
     UserOnly,
+    UserOrPersonalKey,
 } from '../auth/roles.decorator';
 
 @Controller(['projects'])
@@ -170,7 +172,7 @@ export class ProjectController {
     }
 
     @Get()
-    @UserOnly()
+    @UserOrPersonalKey()
     @ApiOkResponse({
         description: 'Returns projects',
         type: ProjectsDto,
@@ -296,6 +298,7 @@ export class ProjectController {
     })
     @Post(':uuid/users')
     @CanWriteProject()
+    @NoApiKeys()
     @OutputDto(ProjectDto)
     async addUserToProject(
         @ParameterUuid('uuid', 'UUID of Project') uuid: string,
@@ -457,6 +460,7 @@ export class ProjectController {
 
     @Post(':uuid/access')
     @CanWriteProject()
+    @NoApiKeys()
     @ApiCreatedResponse({
         description: 'Returns the project access',
         type: ProjectAccessListDto,

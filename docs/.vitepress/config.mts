@@ -1,5 +1,5 @@
-import { withMermaid } from 'vitepress-plugin-mermaid';
 import { createRequire } from 'module';
+import { withMermaid } from 'vitepress-plugin-mermaid';
 
 const require = createRequire(import.meta.url);
 
@@ -10,7 +10,6 @@ export default withMermaid({
     title: 'Kleinkram',
     description: 'A structured bag and mcap dataset storage.',
     titleTemplate: ':title - Kleinkram',
-
 
     mermaidPlugin: {
         class: 'mermaid',
@@ -42,7 +41,10 @@ export default withMermaid({
     head: [
         [
             'link',
-            { rel: 'stylesheet', href: 'https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined' },
+            {
+                rel: 'stylesheet',
+                href: 'https://fonts.googleapis.com/icon?family=Material+Symbols+Outlined',
+            },
         ],
     ],
     ignoreDeadLinks: false,
@@ -115,12 +117,34 @@ export default withMermaid({
                             text: 'Access Control',
                             link: '/usage/access-control/base-concepts',
                             items: [
-                                { text: 'Project Level', link: '/usage/access-control/project' },
-                                { text: 'Mission Level', link: '/usage/access-control/mission' },
-                                { text: 'File Level', link: '/usage/access-control/file' },
-                                { text: 'Action Level', link: '/usage/access-control/action' },
-                                { text: 'Access Groups', link: '/usage/access-control/access-group' },
-                                { text: 'Example', link: '/usage/access-control/example' },
+                                {
+                                    text: 'Project Level',
+                                    link: '/usage/access-control/project',
+                                },
+                                {
+                                    text: 'Mission Level',
+                                    link: '/usage/access-control/mission',
+                                },
+                                {
+                                    text: 'File Level',
+                                    link: '/usage/access-control/file',
+                                },
+                                {
+                                    text: 'Action Level',
+                                    link: '/usage/access-control/action',
+                                },
+                                {
+                                    text: 'Access Groups',
+                                    link: '/usage/access-control/access-group',
+                                },
+                                {
+                                    text: 'API Keys',
+                                    link: '/usage/access-control/api-keys',
+                                },
+                                {
+                                    text: 'Example',
+                                    link: '/usage/access-control/example',
+                                },
                             ],
                             collapsed: true,
                         },
@@ -149,7 +173,7 @@ export default withMermaid({
                         {
                             text: 'Example Actions',
                             link: '/usage/actions/examples.md',
-                        }
+                        },
                     ],
                     collapsed: false,
                 },
@@ -269,7 +293,6 @@ export default withMermaid({
                     ],
                     collapsed: true,
                 },
-
             ],
         },
 

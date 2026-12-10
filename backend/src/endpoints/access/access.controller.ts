@@ -44,8 +44,9 @@ import {
     CanCreate,
     CanDeleteProject,
     CanEditGroup,
-    fromParameter,
+    NoApiKeys,
     UserOnly,
+    fromParameter,
 } from '../auth/roles.decorator';
 
 @Controller('access-groups')
@@ -313,6 +314,7 @@ export class AccessController {
 
     @Delete(':uuid/projects/:projectUuid')
     @CanDeleteProject(fromParameter('projectUuid'))
+    @NoApiKeys()
     @ApiResponse({
         status: 200,
         type: RemoveAccessGroupFromProjectResponseDto,

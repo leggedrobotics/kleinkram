@@ -50,6 +50,7 @@ import {
     FoxgloveLinksResponseDto,
     IsUploadingDto,
     KeepFileVersionDto,
+    McapAttachmentsDto,
     MoveFilesResponseDto,
     NoQueryParametersDto,
     RecalculateHashesResponseDto,
@@ -89,7 +90,7 @@ import { plainToInstance } from 'class-transformer';
 import { Response } from 'express';
 import logger from '../../logger';
 import { ParameterUuid } from '../../validation/parameter-decorators';
-import { AddUser, AuthHeader } from '../auth/parameter-decorator';
+import { actionKeyOf, AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     AdminOnly,
     CanConfirmFileUpload,
@@ -107,7 +108,7 @@ import {
     fromBody,
     fromQuery,
     LoggedIn,
-    UserOnly,
+    UserOrPersonalKey,
 } from '../auth/roles.decorator';
 
 import { FoxgloveService } from '@/services/foxglove.service';
@@ -144,7 +145,7 @@ export class FileController {
         // A mission scoped API key may only ever list files of its own mission.
         // `resolveMissionScope` is the single place where that is enforced, so
         // this pre-check and `findMany` below cannot drift apart.
-        const apiKeyMissionUuid = auth.apiKey?.mission.uuid;
+        const apiKeyMissionUuid = actionKeyOf(auth)?.mission.uuid;
 
         const projectUuids =
             query.projectUuids ??
@@ -217,6 +218,24 @@ export class FileController {
         return { url: link.url };
     }
 
+    @Get(':uuid/attachments')
+    @CanReadFile()
+    @ApiOkResponse({
+        description:
+            'The attachments embedded in an MCAP file, with the byte offsets to read each one from the file.',
+        type: McapAttachmentsDto,
+    })
+    async getAttachments(
+        @ParameterUuid('uuid') uuid: string,
+        @QueryOptionalUUID(
+            'versionUuid',
+            'UUID of the file version, defaults to the active version',
+        )
+        versionUuid: string | undefined,
+    ): Promise<McapAttachmentsDto> {
+        return this.fileStorageService.getAttachments(uuid, versionUuid);
+    }
+
     @Post(':uuid/recover')
     @CanWriteFile()
     @ApiOkResponse({
@@ -250,7 +269,7 @@ export class FileController {
             dto,
             auth.user,
             auth.apiKey?.action,
-            auth.apiKey,
+            actionKeyOf(auth),
         );
         return plainToInstance(FileDto, file, {
             excludeExtraneousValues: true,
@@ -333,7 +352,7 @@ export class FileController {
     }
 
     @Delete('uploads')
-    @UserOnly() //Push back authentication to the queue to accelerate the request
+    @UserOrPersonalKey()
     @OutputDto(CancelUploadResponseDto)
     async cancelUpload(
         @Body() dto: CancelFileUploadDto,
@@ -448,7 +467,7 @@ export class FileController {
             source,
             body.fileSizes,
             body.newVersion ?? false,
-            auth.apiKey,
+            actionKeyOf(auth),
         );
     }
 
@@ -583,7 +602,7 @@ export class FileController {
         return this.fileQueryService.getFileEvents(
             uuid,
             auth.user,
-            auth.apiKey,
+            actionKeyOf(auth),
         );
     }
 

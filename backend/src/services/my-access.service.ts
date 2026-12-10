@@ -1,3 +1,4 @@
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import {
     MyAccessDto,
     MyAccessScope,
@@ -154,11 +155,11 @@ const summarize = (
     sources: MyAccessSourceDto[],
     user: Requester,
 ): MyAccessDto => {
-    const isAdmin = user.role === UserRole.ADMIN;
+    const callerIsAdmin = isAdmin(user);
     // eslint-disable-next-line unicorn/no-array-sort
     const sorted = [...sources].sort((a, b) => b.rights - a.rights);
-    const rights = isAdmin
+    const rights = callerIsAdmin
         ? AccessGroupRights._ADMIN
         : (sorted[0]?.rights ?? AccessGroupRights.READ);
-    return { rights, isAdmin, sources: sorted };
+    return { rights, isAdmin: callerIsAdmin, sources: sorted };
 };

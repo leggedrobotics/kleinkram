@@ -39,7 +39,7 @@ import {
     LoggedIn,
 } from '../auth/roles.decorator';
 
-import { AddUser, AuthHeader } from '../auth/parameter-decorator';
+import { actionKeyOf, AddUser, AuthHeader } from '../auth/parameter-decorator';
 
 @Controller('missions')
 export class MissionController {
@@ -94,7 +94,7 @@ export class MissionController {
         @Query() query: MissionQueryDto,
         @AddUser() user: AuthHeader,
     ): Promise<MissionsDto | MinimumMissionsDto> {
-        const apiKeyMissionUuid = user.apiKey?.mission.uuid;
+        const apiKeyMissionUuid = actionKeyOf(user)?.mission.uuid;
         return await this.missionService.findMany(
             query,
             user.user.uuid,

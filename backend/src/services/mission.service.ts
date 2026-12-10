@@ -2,6 +2,7 @@ import {
     addAccessConstraintsToMissionQuery,
     addAccessConstraintsToProjectQuery,
 } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
     missionEntityToFlatDto,
@@ -20,7 +21,7 @@ import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { ActionState, DataType, DateField, UserRole } from '@kleinkram/shared';
+import { ActionState, DataType, DateField } from '@kleinkram/shared';
 import {
     BadRequestException,
     ConflictException,
@@ -337,7 +338,7 @@ export class MissionService {
     ): Promise<boolean> {
         if (projectUuid === undefined) return false;
         if (apiKeyMissionUuid === undefined) {
-            if (user.role === UserRole.ADMIN) return true;
+            if (isAdmin(user)) return true;
             const projectQuery = addAccessConstraintsToProjectQuery(
                 this.projectRepository
                     .createQueryBuilder('project')
@@ -355,7 +356,7 @@ export class MissionService {
                 apiKeyMissionUuid,
             });
         }
-        if (user.role !== UserRole.ADMIN) {
+        if (!isAdmin(user)) {
             missionQuery = addAccessConstraintsToMissionQuery(
                 missionQuery,
                 user.uuid,
@@ -421,7 +422,7 @@ export class MissionService {
             });
         }
 
-        if (user.role !== UserRole.ADMIN) {
+        if (!isAdmin(user)) {
             idQuery = addAccessConstraintsToMissionQuery(idQuery, userUuid);
         }
 

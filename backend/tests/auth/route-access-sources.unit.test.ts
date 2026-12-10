@@ -58,6 +58,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['FileController.getTemporaryAccess', fromBody('missionUUID')],
     ['FileController.deleteMultiple', fromBody('missionUUID')],
     ['FileController.exists', fromQuery('uuid')],
+    ['FileController.getAttachments', fromParameter('uuid')],
     ['FileController.getEvents', fromParameter('uuid')],
     ['FileController.getFoxgloveLink', fromParameter('uuid')],
     ['FileController.getFoxgloveLinks', fromBody('fileUuids')],

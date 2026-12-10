@@ -85,6 +85,24 @@ export const copyTopic = (
         fileVersionUuid,
     });
 
+/**
+ * Copies the attachment index of a version to another version with the same
+ * bytes, so the offsets stay valid.
+ */
+export const copyAttachmentIndex = async (
+    manager: EntityManager,
+    fromVersionUuid: string,
+    toVersionUuid: string,
+): Promise<void> => {
+    await manager.query(
+        `INSERT INTO mcap_attachment ("fileVersionUuid", ordinal, name, "mediaType", "recordOffset", "recordLength", "dataOffset", "dataSize", "logTime", "createTime")
+         SELECT $2, ordinal, name, "mediaType", "recordOffset", "recordLength", "dataOffset", "dataSize", "logTime", "createTime"
+         FROM mcap_attachment
+         WHERE "fileVersionUuid" = $1 AND "deletedAt" IS NULL`,
+        [fromVersionUuid, toVersionUuid],
+    );
+};
+
 const setCurrent = async (
     manager: EntityManager,
     fileUuid: string,
@@ -374,12 +392,16 @@ export const completeRestore = (
                     source.recordingDurationSeconds ?? null,
                 recordingTimesCheckedAt: source.recordingTimesCheckedAt ?? null,
                 topicStatsVersion: source.topicStatsVersion,
+                attachmentIndexVersion: source.attachmentIndexVersion,
+                unindexedAttachmentCount:
+                    source.unindexedAttachmentCount ?? null,
             },
         );
         await transaction.save(
             TopicEntity,
             topics.map((topic) => copyTopic(transaction, topic, restored.uuid)),
         );
+        await copyAttachmentIndex(transaction, source.uuid, restored.uuid);
         return settleVersion(transaction, restored.uuid);
     });
 
