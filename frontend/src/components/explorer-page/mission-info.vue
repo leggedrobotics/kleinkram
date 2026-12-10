@@ -9,7 +9,9 @@
         :can-edit="canEdit"
         :save-readme="save"
         :load-latest="loadLatest"
+        :images="{ files: images, pending }"
         @editing="forwardEditing"
+        @add-images="uploadImages"
     >
         <template #name>
             <router-link
@@ -31,18 +33,24 @@
 </template>
 
 <script setup lang="ts">
-import type { FileDto } from '@kleinkram/api-dto/types/file/file.dto';
+import type {
+    FileDto,
+    FileWithTopicDto,
+} from '@kleinkram/api-dto/types/file/file.dto';
 import { useQueryClient } from '@tanstack/vue-query';
 import ReadmePanel from 'components/readme/readme-panel.vue';
+import { useMissionImages } from 'src/composables/use-markdown-images';
 import {
     fetchLatestReadme,
     useReadmeContent,
 } from 'src/composables/use-mission-readme';
+import { useMission } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
+import { createFileAction } from 'src/services/file-service';
 import { updateMissionReadme } from 'src/services/mutations/mission';
 import { Readme, ReadmeVersion } from 'src/types/readme';
-import { toRef } from 'vue';
+import { computed, inject, reactive, Ref, ref, toRef, watch } from 'vue';
 
 const properties = defineProps<{
     readme: FileDto | undefined;
@@ -91,4 +99,39 @@ async function save(
 
 const loadLatest = (): Promise<Readme | undefined> =>
     fetchLatestReadme(missionUuid.value ?? '');
+
+const { data: mission } = useMission(missionUuid);
+const uploads = inject<Ref<FileWithTopicDto[]>>('uploads', ref([]));
+
+/**
+ * Images added in the editor that are not ingested yet, by file name. One
+ * that is still missing after a few minutes failed to upload or ingest, and
+ * the README shows it as missing from then on.
+ */
+const PENDING_TIMEOUT_MS = 3 * 60 * 1000;
+const pending = reactive(new Map<string, Blob>());
+const images = useMissionImages(
+    missionUuid,
+    computed(() => pending.size > 0),
+);
+watch(images, (files) => {
+    for (const name of pending.keys())
+        if (files?.has(name)) pending.delete(name);
+});
+
+async function uploadImages(files: File[]): Promise<void> {
+    if (!mission.value) return;
+    for (const file of files) {
+        pending.set(file.name, file);
+        setTimeout(() => pending.delete(file.name), PENDING_TIMEOUT_MS);
+    }
+    await createFileAction(
+        mission.value,
+        mission.value.project,
+        files,
+        queryClient,
+        ref({}),
+        uploads,
+    );
+}
 </script>

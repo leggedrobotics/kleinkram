@@ -139,6 +139,7 @@
                 <MarkdownViewer
                     :content="textContent"
                     :truncated="textTruncated"
+                    :images="{ files: missionImages }"
                 />
             </div>
             <div v-else class="row items-center q-gutter-sm text-grey-7">
@@ -424,6 +425,7 @@ import {
 } from '@kleinkram/shared';
 import { copyToClipboard } from 'quasar';
 import PageErrorState from 'src/components/common/page-error-state.vue';
+import { useMissionImages } from 'src/composables/use-markdown-images';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import {
@@ -635,6 +637,10 @@ const isMarkdown = computed(
     () =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.MD && file.value?.state === FileState.OK,
+);
+/** The images a Markdown file may show: those of its mission. */
+const missionImages = useMissionImages(
+    computed(() => (isMarkdown.value ? file.value?.mission.uuid : undefined)),
 );
 const isCsv = computed(
     () =>

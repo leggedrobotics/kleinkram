@@ -39,7 +39,8 @@
 </template>
 
 <script setup lang="ts">
-import { FileType } from '@kleinkram/shared';
+import type { FileType } from '@kleinkram/shared';
+import { fetchImageObjectUrl } from 'src/services/image-blob';
 import { onBeforeUnmount, ref, watch } from 'vue';
 
 const properties = defineProps<{
@@ -49,21 +50,9 @@ const properties = defineProps<{
     alt: string;
 }>();
 
-const MIME_TYPES: Partial<Record<FileType, string>> = {
-    [FileType.PNG]: 'image/png',
-    [FileType.JPEG]: 'image/jpeg',
-    [FileType.WEBP]: 'image/webp',
-    [FileType.SVG]: 'image/svg+xml',
-};
-
 const fit = ref(true);
 const failed = ref(false);
 const naturalSize = ref<{ width: number; height: number }>();
-/**
- * Storage serves every file as an opaque download, so the image is read and
- * given its type here; an SVG only renders in <img> with its own type, where
- * its scripts do not run.
- */
 const objectUrl = ref<string>();
 
 function revoke(): void {
@@ -79,13 +68,12 @@ watch(
         naturalSize.value = undefined;
         if (!url) return;
         try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error(String(response.status));
-            const bytes = await response.arrayBuffer();
-            if (url !== properties.url) return;
-            objectUrl.value = URL.createObjectURL(
-                new Blob([bytes], { type: MIME_TYPES[properties.type] }),
-            );
+            const loaded = await fetchImageObjectUrl(url, properties.type);
+            if (url !== properties.url) {
+                URL.revokeObjectURL(loaded);
+                return;
+            }
+            objectUrl.value = loaded;
         } catch {
             if (url === properties.url) failed.value = true;
         }
