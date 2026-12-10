@@ -1,3 +1,4 @@
+import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
@@ -5,7 +6,7 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 import { resolveUploadedFileUuid } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { AccessGroupRights, UserRole } from '@kleinkram/shared';
+import { AccessGroupRights } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsRelations, In, Repository } from 'typeorm';
@@ -64,7 +65,7 @@ export class FileGuardService {
             return false;
         }
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
         const file = await this.fileRepository.findOne({
@@ -89,6 +90,17 @@ export class FileGuardService {
         if (file.mission.project === undefined)
             throw new Error('File has no project');
 
+        // the key's limit applies to the operation, not to the lower right a
+        // file's creator needs for it
+        if (
+            !keyScopeAllowsMission(
+                file.mission.project.uuid,
+                file.mission.uuid,
+                rights,
+            )
+        ) {
+            return false;
+        }
         const required =
             file.creator?.uuid === user.uuid ? creatorRights(rights) : rights;
         const canAccessProject =
@@ -180,13 +192,21 @@ export class FileGuardService {
         { creatorRightsApply = true }: { creatorRightsApply?: boolean } = {},
     ): Promise<boolean> {
         if (fileUUIDs.length === 0) return false;
-        if (user.role === UserRole.ADMIN) return true;
+        if (isAdmin(user)) return true;
 
         const files = await this.findFiles(fileUUIDs, {
             mission: { project: true },
             creator: true,
         });
         if (!files) return false;
+
+        for (const { projectUuid, uuid } of files.map((file) => ({
+            projectUuid: file.mission?.project?.uuid ?? '',
+            uuid: file.mission?.uuid ?? '',
+        }))) {
+            // as in canAccessFile, without the creator's lower right
+            if (!keyScopeAllowsMission(projectUuid, uuid, rights)) return false;
+        }
 
         const missions = rightsPerMission(files, (file) =>
             creatorRightsApply && file.creator?.uuid === user.uuid

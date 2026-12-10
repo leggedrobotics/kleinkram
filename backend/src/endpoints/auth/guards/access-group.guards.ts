@@ -1,9 +1,5 @@
 import { AuthGuardService } from '@/endpoints/auth/auth-guard.service';
-import {
-    ExecutionContext,
-    Injectable,
-    UnauthorizedException,
-} from '@nestjs/common';
+import { ExecutionContext, Injectable } from '@nestjs/common';
 import { BaseGuard } from './base.guards';
 
 interface AccessGroupParameters {
@@ -18,13 +14,10 @@ export class CanEditGroupByGroupUuid extends BaseGuard {
     }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { user, apiKey, request } = await this.getUser(context);
-
-        if (apiKey) {
-            throw new UnauthorizedException(
-                'CLI Keys cannot check access group creator',
-            );
-        }
+        const { user, request } = await this.getSignedInUser(
+            context,
+            'API keys cannot edit access groups',
+        );
 
         // Every route using this guard addresses the access group through the
         // route parameter (`/access-groups/:uuid/...`); the body is never read.

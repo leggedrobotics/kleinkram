@@ -26,6 +26,7 @@ from uuid import UUID
 
 import kleinkram.api.file_transfer
 import kleinkram.api.routes
+import kleinkram.api_keys
 import kleinkram.core
 import kleinkram.naming
 import kleinkram.utils
@@ -1239,3 +1240,55 @@ def run_script(
         script_path=Path(script),
         max_runtime_hours=max_runtime_hours,
     )
+
+
+def list_api_keys(*, client: Optional[AuthenticatedClient] = None) -> List[kleinkram.api_keys.ApiKey]:
+    """\
+    your personal API keys: the active ones, then those revoked or expired in
+    the last 30 days
+    """
+    client = client or AuthenticatedClient()
+    return kleinkram.api_keys.list_api_keys(client)
+
+
+def create_api_key(
+    name: str,
+    *,
+    project_ids: Optional[Sequence[IdLike]] = None,
+    mission_ids: Optional[Sequence[IdLike]] = None,
+    all_projects: bool = False,
+    permission: Union[kleinkram.api_keys.Permission, str] = "read",
+    expires_in_days: int = 30,
+    client: Optional[AuthenticatedClient] = None,
+) -> kleinkram.api_keys.CreatedApiKey:
+    """\
+    create a personal API key; `.key` of the result is the key itself, which
+    the server cannot show again
+
+    the key reaches `all_projects` or the given projects and missions, never
+    with more than `permission` (read, create, write or delete) nor more than
+    your own access; it needs a regular login, a key cannot create keys
+    """
+    level = (
+        permission
+        if isinstance(permission, kleinkram.api_keys.Permission)
+        else kleinkram.api_keys.Permission[permission.upper()]
+    )
+    client = client or AuthenticatedClient()
+    return kleinkram.api_keys.create_api_key(
+        client,
+        name=name,
+        expires_at=kleinkram.api_keys.expiry_in_days(expires_in_days),
+        permission=level,
+        all_projects=all_projects,
+        project_ids=[parse_uuid_like(i) for i in project_ids or []],
+        mission_ids=[parse_uuid_like(i) for i in mission_ids or []],
+    )
+
+
+def revoke_api_key(api_key_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> None:
+    """\
+    revoke a personal API key; scripts that use it stop working at once
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.api_keys.revoke_api_key(client, parse_uuid_like(api_key_id))

@@ -109,6 +109,7 @@ export * from '@api-dto/user/api-keys.dto';
 export * from '@api-dto/user/change-user-email.dto';
 export * from '@api-dto/user/change-user-role.dto';
 export * from '@api-dto/user/current-api-user.dto';
+export * from '@api-dto/user/personal-api-key.dto';
 export * from '@api-dto/user/resolve-users.dto';
 export * from '@api-dto/user/session.dto';
 export * from '@api-dto/user/user.dto';

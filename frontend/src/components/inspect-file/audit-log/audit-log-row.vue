@@ -55,7 +55,13 @@
                     &middot; {{ action.creator.name }}
                 </span>
             </template>
-            <span v-else>{{ entry.event.actor?.name }}</span>
+            <template v-else>
+                <span>{{ entry.event.actor?.name }}</span>
+                <span v-if="entry.event.apiKey" class="audit-row__muted">
+                    &middot; key {{ entry.event.apiKey.name }}
+                    <q-tooltip>{{ entry.event.apiKey.displayHint }}</q-tooltip>
+                </span>
+            </template>
         </div>
         <q-btn
             v-if="expandable"

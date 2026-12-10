@@ -31,6 +31,19 @@ action, the SDK is already authenticated, like the CLI.
 The environment variables `KLEINKRAM_API_ENDPOINT`, `KLEINKRAM_S3_ENDPOINT` and `KLEINKRAM_API_KEY` win over the
 saved config, for the current process only (see [API keys for scripts and CI](./setup.md#authentication)).
 
+`list_api_keys()`, `create_api_key()` and `revoke_api_key()` manage your personal API keys (see
+[API Keys](../access-control/api-keys.md)). They need a regular login, not an API key:
+
+```python
+created = kleinkram.create_api_key(
+    "nightly export", project_ids=["..."], permission="read", expires_in_days=90
+)
+print(created.key)  # shown only once
+for key in kleinkram.list_api_keys():
+    print(key.name, key.summary)
+kleinkram.revoke_api_key(created.api_key.id)
+```
+
 If you are not logged in, every call raises `kleinkram.errors.NotAuthenticated`.
 
 A project, mission, file, template, execution or trigger that does not exist, or that you cannot access, raises a

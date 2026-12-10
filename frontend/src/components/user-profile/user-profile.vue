@@ -39,7 +39,13 @@
             <q-tab-panel name="sessions">
                 <user-profile-sessions />
             </q-tab-panel>
-            <q-tab-panel name="api-tokens">
+            <q-tab-panel name="api-keys">
+                <user-profile-personal-keys />
+                <h5 class="q-mt-xl q-mb-sm">Action keys</h5>
+                <p class="action-keys__intro">
+                    Kleinkram creates a key for each action run. It reaches the
+                    action's mission and stops working when the run ends.
+                </p>
                 <user-profile-api-keys />
             </q-tab-panel>
         </q-tab-panels>
@@ -57,13 +63,12 @@ import TitleSection from 'components/title-section.vue';
 import UserProfileApiKeys from 'components/user-profile/user-profile-api-keys.vue';
 import UserProfileBanner from 'components/user-profile/user-profile-banner.vue';
 import UserProfileDetails from 'components/user-profile/user-profile-details.vue';
+import UserProfilePersonalKeys from 'components/user-profile/user-profile-personal-keys.vue';
 import UserProfileSessions from 'components/user-profile/user-profile-sessions.vue';
-import { useQuasar } from 'quasar';
 import { useRouteTab } from 'src/composables/use-route-tab';
 import { useUser } from 'src/hooks/query-hooks';
 import 'vue-json-pretty/lib/styles.css';
 
-const $q = useQuasar();
 const { data: user } = useUser();
 
 const TAB_LABELS = {
@@ -71,7 +76,7 @@ const TAB_LABELS = {
     projects: 'Projects',
     sessions: 'Sessions',
     // eslint-disable-next-line @typescript-eslint/naming-convention
-    'api-tokens': 'API tokens',
+    'api-keys': 'API keys',
 } as const;
 const { tab } = useRouteTab(
     Object.keys(TAB_LABELS) as (keyof typeof TAB_LABELS)[],
@@ -80,3 +85,10 @@ const { tab } = useRouteTab(
     { dropOnSwitch: ['page', 'rowsPerPage', 'sortBy', 'descending'] },
 );
 </script>
+
+<style scoped>
+.action-keys__intro {
+    color: #525252;
+    max-width: 640px;
+}
+</style>

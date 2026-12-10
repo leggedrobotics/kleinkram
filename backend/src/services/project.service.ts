@@ -1,4 +1,5 @@
 import { addAccessConstraintsToProjectQuery } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import {
     CreateProject,
     DefaultRightDto,
@@ -69,7 +70,6 @@ import {
     RECOVER_MCAP_TEMPLATE_UUID,
     RECOVER_MCAP_TRIGGER_NAME,
     TriggerType,
-    UserRole,
 } from '@kleinkram/shared';
 import { ConfigService } from '@nestjs/config';
 
@@ -547,7 +547,7 @@ export class ProjectService {
         user: UserEntity,
     ): Promise<RecentProjectDto[]> {
         let readableProjectUuids: string[] | undefined;
-        if (user.role !== UserRole.ADMIN) {
+        if (!isAdmin(user)) {
             const accesses = await this.dataSource
                 .getRepository(ProjectAccessViewEntity)
                 .find({

@@ -431,6 +431,19 @@ SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the u
 - `down` refuses while any file or file version has one of the new types, then rewrites both tables to the previous
   enums.
 
+### Personal API Keys (`1798400000000`)
+
+`1798400000000-personal-api-keys.ts` adds [personal API keys](../../usage/access-control/api-keys.md): the key type
+`PERSONAL`, the columns `name`, `expiresAt`, `allProjects` and `lastUsed*` on `apikey`, the tables `apikey_project`,
+`apikey_mission` (what a key reaches) and `apikey_request` (the request log, kept 90 days), the nullable column
+`file_event."apiKeyUuid"` and the system events `API_KEY_CREATED`, `API_KEY_REGENERATED` and `API_KEY_REVOKED`.
+
+- Every new column is nullable or has a constant default, so no table is rewritten.
+- The index on `file_event."apiKeyUuid"` is built with a plain `CREATE INDEX`: it blocks writes to `file_event`
+  (uploads, downloads, moves) for one scan of the table: on a laptop about 0.8 s for 3,000,000 file events.
+- The old backend keeps working against the migrated schema; it never creates personal keys.
+- `down` deletes the personal keys and the new system events before it recreates the enums without the new values.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

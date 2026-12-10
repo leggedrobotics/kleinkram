@@ -27,6 +27,15 @@ export class FileEventActionDto {
     creator?: UserDto;
 }
 
+/** The personal API key an event was made with. */
+export class FileEventApiKeyDto {
+    @IsString()
+    name!: string;
+
+    @IsString()
+    displayHint!: string;
+}
+
 export class FileEventFileDto {
     @IsUUID()
     uuid!: string;
@@ -82,6 +91,11 @@ export class FileEventDto {
     @ValidateNested()
     @Type(() => FileEventActionDto)
     action?: FileEventActionDto;
+
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => FileEventApiKeyDto)
+    apiKey?: FileEventApiKeyDto;
 
     @IsOptional()
     @ValidateNested()

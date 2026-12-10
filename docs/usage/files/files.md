@@ -147,6 +147,7 @@ as deleting the file, see [File access](../access-control/file.md).
 The **Audit log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
 by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
 expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
+Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user.
 
 ## File States
 
@@ -276,7 +277,8 @@ lets you:
 - copy the equivalent `klein file move` / `klein file copy` command.
 
 Moving needs <Delete /> rights on the files, copying <Read /> rights; both need <Create /> rights on the target
-mission. API keys cannot move or copy files.
+mission. Action keys cannot move or copy files; [personal API keys](../access-control/api-keys.md) can, within what
+they reach.
 
 Both are all-or-nothing: if a name conflict is left, Kleinkram rejects the request, lists the conflicting names and
 changes nothing. A copy keeps the topics, dates and hash of its original. Categories belong to a project, so a copy into
