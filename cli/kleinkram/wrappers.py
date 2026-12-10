@@ -794,6 +794,21 @@ def delete_project_readme(project_id: IdLike, *, client: Optional[AuthenticatedC
     kleinkram.api.routes._delete_project_readme(client, parse_uuid_like(project_id))
 
 
+def set_mission_readme_file(
+    mission_id: IdLike, file_id: Optional[IdLike], *, client: Optional[AuthenticatedClient] = None
+) -> None:
+    """\
+    show a Markdown file or PDF of the mission as its README; with `None`,
+    its README.md is the README again
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.api.routes._set_mission_readme_file(
+        client,
+        parse_uuid_like(mission_id),
+        parse_uuid_like(file_id) if file_id is not None else None,
+    )
+
+
 def update_trigger(
     trigger_uuid: IdLike,
     *,

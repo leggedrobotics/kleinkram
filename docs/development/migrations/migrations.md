@@ -431,6 +431,17 @@ SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the u
 - `down` refuses while any file or file version has one of the new types, then rewrites both tables to the previous
   enums.
 
+### Mission README File (`1798400000000`)
+
+`1798400000000-add-mission-readme-file.ts` adds `mission.readmeFileUuid`, the file a mission shows as its README, with a
+foreign key to `file_entity` (`ON DELETE SET NULL`) and the partial index `IDX_mission_readme_file`.
+
+- The nullable column without a default only changes the catalog. Adding the foreign key checks the column, which is
+  empty, and briefly blocks writes to `mission` and `file_entity`; the partial index starts empty.
+- Every mission starts unmarked, so its `README.md` stays its README.
+- `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` let the migration run where they were added by hand.
+- The old backend keeps working against the migrated schema; it never reads or writes the column.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

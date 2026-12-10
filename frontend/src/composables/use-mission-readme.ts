@@ -1,7 +1,13 @@
 import type { FileDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { FileState, FileType, pickReadme } from '@kleinkram/shared';
 import { useQuery } from '@tanstack/vue-query';
-import { downloadFile, fetchFilteredFiles } from 'src/services/queries/file';
+import { useMission } from 'src/hooks/query-hooks';
+import {
+    downloadFile,
+    fetchFile,
+    fetchFilteredFiles,
+} from 'src/services/queries/file';
+import { getMission } from 'src/services/queries/mission';
 import { fetchTextPreview, TextPreview } from 'src/services/text-preview';
 import { Readme } from 'src/types/readme';
 import { computed, Ref } from 'vue';
@@ -37,29 +43,65 @@ async function fetchReadmeCandidates(missionUuid: string): Promise<FileDto[]> {
     return candidates;
 }
 
+/** The types a file shown as the README can have. */
+export const README_FILE_TYPES: readonly FileType[] = [
+    FileType.MD,
+    FileType.PDF,
+];
+
 /**
- * Finds the README.md (any casing) at the top of a mission. The page uses it
- * to pick the default tab and to enable the Mission info tab; the content
- * itself is loaded by `useReadmeContent` once that tab is on screen.
+ * The marked file if it can be shown, else the README.md. A marked file
+ * that was deleted, moved or failed to upload counts as no mark.
+ */
+async function findReadme(
+    missionUuid: string,
+    markedUuid: string | null | undefined,
+): Promise<FileDto | undefined> {
+    if (markedUuid) {
+        const marked = await fetchFile(markedUuid).catch(() => null);
+        if (
+            marked?.mission.uuid === missionUuid &&
+            marked.state === FileState.OK &&
+            README_FILE_TYPES.includes(marked.type)
+        ) {
+            return marked;
+        }
+    }
+    return pickReadme(await fetchReadmeCandidates(missionUuid));
+}
+
+/**
+ * Finds the README of a mission: the file marked as such, else README.md
+ * (any casing). The page uses it to pick the default tab and to enable the
+ * Mission info tab; the content itself is loaded by `useReadmeContent` once
+ * that tab is on screen.
  */
 export function useMissionReadme(missionUuid: Ref<string | undefined>) {
+    const { data: mission } = useMission(missionUuid);
+    const markedUuid = computed(() => mission.value?.readmeFileUuid);
     const readmeQuery = useQuery({
         // Under the mission's `files` key, so uploads, deletes and moves that
         // invalidate the file list re-check for a readme as well.
-        queryKey: computed(() => ['files', missionUuid.value, 'readme']),
-        queryFn: async () => {
-            const files = await fetchReadmeCandidates(missionUuid.value ?? '');
-            // `null` rather than `undefined`: vue-query rejects undefined data.
-            return pickReadme(files) ?? null;
-        },
-        enabled: computed(() => !!missionUuid.value),
+        queryKey: computed(() => [
+            'files',
+            missionUuid.value,
+            'readme',
+            markedUuid.value,
+        ]),
+        // `null` rather than `undefined`: vue-query rejects undefined data.
+        queryFn: async () =>
+            (await findReadme(missionUuid.value ?? '', markedUuid.value)) ??
+            null,
+        enabled: computed(() => !!missionUuid.value && !!mission.value),
     });
 
     return {
         readme: computed(() => readmeQuery.data.value ?? undefined),
         /** True until we know whether the mission has a readme. */
         isLookupPending: computed(
-            () => !!missionUuid.value && readmeQuery.isPending.value,
+            () =>
+                !!missionUuid.value &&
+                (!mission.value || readmeQuery.isPending.value),
         ),
     };
 }
@@ -90,8 +132,9 @@ const toReadme = (file: FileDto, preview: TextPreview): Readme => ({
 export async function fetchLatestReadme(
     missionUuid: string,
 ): Promise<Readme | undefined> {
-    const file = pickReadme(await fetchReadmeCandidates(missionUuid));
-    if (!file) return undefined;
+    const mission = await getMission(missionUuid);
+    const file = await findReadme(missionUuid, mission.readmeFileUuid);
+    if (file?.type !== FileType.MD) return undefined;
     return toReadme(file, await fetchReadmeContent(file));
 }
 

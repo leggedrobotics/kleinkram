@@ -18,6 +18,17 @@ export const updateMissionReadme = async (
     return response.data;
 };
 
+/**
+ * Shows a Markdown file or PDF of the mission as its README, or with null,
+ * the file called README.md again.
+ */
+export const setMissionReadmeFile = async (
+    missionUuid: string,
+    fileUuid: string | null,
+): Promise<void> => {
+    await axios.put(`/missions/${missionUuid}/readme-file`, { fileUuid });
+};
+
 export const createMission = async (
     name: string,
     projectUUID: string,

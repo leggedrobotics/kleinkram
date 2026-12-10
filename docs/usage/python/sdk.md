@@ -278,6 +278,10 @@ readme = kleinkram.get_project_readme(project_id="...")
 kleinkram.update_project_readme(project_id="...", content="# Alpine field tests")
 kleinkram.delete_project_readme(project_id="...")
 
+# Show a Markdown file or PDF of a mission as its README; None shows its README.md again
+kleinkram.set_mission_readme_file(mission_id="...", file_id="...")
+kleinkram.set_mission_readme_file(mission_id="...", file_id=None)
+
 # Update a project's description, or rename it
 kleinkram.update_project(project_id="...", description="Updated Description")
 kleinkram.update_project(project_id="...", new_name="renamed-project")

@@ -89,6 +89,7 @@ class MissionObjectKeys(str, Enum):
     FILECOUNT = "filesCount"
     RECORDING_START = "recordingStartDate"
     RECORDING_END = "recordingEndDate"
+    README_FILE = "readmeFileUuid"
 
 
 class ProjectObjectKeys(str, Enum):
@@ -305,6 +306,8 @@ def _parse_mission(mission: MissionObject) -> Mission:
 
         recording_start = _parse_optional_datetime(mission, MissionObjectKeys.RECORDING_START)
         recording_end = _parse_optional_datetime(mission, MissionObjectKeys.RECORDING_END)
+        readme_file = mission.get(MissionObjectKeys.README_FILE)
+        readme_file_id = UUID(readme_file) if readme_file else None
 
         project_id, project_name = _get_nested_info(mission, PROJECT)
 
@@ -320,6 +323,7 @@ def _parse_mission(mission: MissionObject) -> Mission:
             size=filesize,
             recording_start=recording_start,
             recording_end=recording_end,
+            readme_file_id=readme_file_id,
         )
     except Exception as e:
         raise ParsingError(f"error parsing mission: {mission}") from e

@@ -450,6 +450,18 @@ klein project readme delete testProject
 `show` renders the README in a terminal and prints the raw Markdown if the output is piped. It exits with code 1 if the
 project has no README. `klein download` does not download the README of the project.
 
+#### Mission README
+
+A mission shows its file called `README.md` as its README, or the Markdown file or PDF marked as the README:
+
+```bash
+klein mission readme set testMission report.pdf --project testProject   # by file name or id
+klein mission readme unset testMission --project testProject            # README.md again
+```
+
+`klein mission info` names the marked file under **README file**. The mark is removed when the file is deleted or moved
+to another mission.
+
 ### Running a Python Script as an Action
 
 Use `klein action run-script` to run a single `.py` file on a mission without building or pushing a Docker image. The

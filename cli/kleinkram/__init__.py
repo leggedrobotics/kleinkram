@@ -44,6 +44,7 @@ from kleinkram.wrappers import list_templates
 from kleinkram.wrappers import list_triggers
 from kleinkram.wrappers import move_files
 from kleinkram.wrappers import run_script
+from kleinkram.wrappers import set_mission_readme_file
 from kleinkram.wrappers import update_file
 from kleinkram.wrappers import update_mission
 from kleinkram.wrappers import update_project
@@ -81,6 +82,7 @@ __all__ = [
     "update_mission",
     "update_project",
     "update_project_readme",
+    "set_mission_readme_file",
     "move_files",
     "copy_files",
     "delete_files",

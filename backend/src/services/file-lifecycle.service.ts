@@ -97,6 +97,7 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { clearReadmeMarks } from './mission-readme-mark';
 import { updateStorageTags } from './storage-tags';
 
 const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map(
@@ -288,6 +289,7 @@ export class FileLifecycleService implements OnModuleInit {
                     },
                 );
                 if (oldMissionUuid !== undefined) {
+                    await clearReadmeMarks(manager, [uuid]);
                     await recomputeMissionRecordingRange(manager, [
                         ...currentMissions,
                         oldMissionUuid,
@@ -562,6 +564,10 @@ export class FileLifecycleService implements OnModuleInit {
                         { filename, mission: { uuid: targetMission.uuid } },
                     );
                 }
+                await clearReadmeMarks(
+                    manager,
+                    files.map((file) => file.uuid),
+                );
                 await recomputeMissionRecordingRange(manager, [
                     targetMission.uuid,
                     ...currentMissions,
@@ -870,6 +876,9 @@ export class FileLifecycleService implements OnModuleInit {
                 await transactionalEntityManager.softDelete(FileEntity, {
                     uuid: fileToDelete.uuid,
                 });
+                await clearReadmeMarks(transactionalEntityManager, [
+                    fileToDelete.uuid,
+                ]);
                 await schedulePurgeOfFiles(transactionalEntityManager, [
                     fileToDelete.uuid,
                 ]);
@@ -1530,6 +1539,10 @@ export class FileLifecycleService implements OnModuleInit {
 
                 await transactionalEntityManager.softDelete(
                     FileEntity,
+                    uniqueDatabaseFilesUuids,
+                );
+                await clearReadmeMarks(
+                    transactionalEntityManager,
                     uniqueDatabaseFilesUuids,
                 );
                 await schedulePurgeOfFiles(

@@ -1,5 +1,29 @@
 <template>
+    <div v-if="isPdf && readme">
+        <div
+            class="row no-wrap items-center q-mb-sm text-grey-8 mission-info__bar"
+        >
+            <q-icon name="sym_o_picture_as_pdf" size="18px" class="q-mr-xs" />
+            <ReadmeFilePicker
+                :mission-uuid="missionUuid ?? ''"
+                :readme="readme"
+                :marked-uuid="mission?.readmeFileUuid"
+                :can-edit="canEdit"
+            />
+            <q-space />
+            <span class="text-grey-7 text-right">
+                Updated
+                {{
+                    formatDate(
+                        readme.activeVersion?.createdAt ?? readme.createdAt,
+                    )
+                }}
+            </span>
+        </div>
+        <PdfViewer :url="pdfUrl" />
+    </div>
     <ReadmePanel
+        v-else
         :readme="content"
         :is-loading="isContentLoading"
         :has-error="!!contentError"
@@ -14,20 +38,12 @@
         @add-images="uploadImages"
     >
         <template #name>
-            <router-link
-                v-if="readme"
-                :to="{
-                    name: ROUTES.FILE.routeName,
-                    params: {
-                        projectUuid,
-                        missionUuid,
-                        file_uuid: readme.uuid,
-                    },
-                }"
-                class="text-grey-8"
-            >
-                {{ readme.filename }}
-            </router-link>
+            <ReadmeFilePicker
+                :mission-uuid="missionUuid ?? ''"
+                :readme="readme"
+                :marked-uuid="mission?.readmeFileUuid"
+                :can-edit="canEdit"
+            />
         </template>
     </ReadmePanel>
 </template>
@@ -37,7 +53,10 @@ import type {
     FileDto,
     FileWithTopicDto,
 } from '@kleinkram/api-dto/types/file/file.dto';
-import { useQueryClient } from '@tanstack/vue-query';
+import { FileType } from '@kleinkram/shared';
+import { useQuery, useQueryClient } from '@tanstack/vue-query';
+import PdfViewer from 'components/inspect-file/viewers/pdf-viewer.vue';
+import ReadmeFilePicker from 'components/readme/readme-file-picker.vue';
 import ReadmePanel from 'components/readme/readme-panel.vue';
 import { useMissionImages } from 'src/composables/use-markdown-images';
 import {
@@ -45,12 +64,13 @@ import {
     useReadmeContent,
 } from 'src/composables/use-mission-readme';
 import { useMission } from 'src/hooks/query-hooks';
-import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
-import ROUTES from 'src/router/routes';
+import { useMissionUUID } from 'src/hooks/router-hooks';
+import { formatDate } from 'src/services/date-formating';
 import { createFileAction } from 'src/services/file-service';
 import { updateMissionReadme } from 'src/services/mutations/mission';
+import { downloadFile } from 'src/services/queries/file';
 import { Readme, ReadmeVersion } from 'src/types/readme';
-import { computed, inject, reactive, Ref, ref, toRef, watch } from 'vue';
+import { computed, inject, reactive, Ref, ref, watch } from 'vue';
 
 const properties = defineProps<{
     readme: FileDto | undefined;
@@ -65,6 +85,8 @@ function forwardEditing(value: boolean): void {
     emit('editing', value);
 }
 
+const isPdf = computed(() => properties.readme?.type === FileType.PDF);
+
 // Loaded here rather than on the page: the panel only mounts while Mission
 // Info is the active tab, so other tabs never download the README.
 const {
@@ -73,9 +95,31 @@ const {
     error: contentError,
     isRetrying: isContentRetrying,
     retry: retryContent,
-} = useReadmeContent(toRef(properties, 'readme'));
+} = useReadmeContent(
+    computed(() => (isPdf.value ? undefined : properties.readme)),
+);
 
-const projectUuid = useProjectUUID();
+// The listed version, like the text of a Markdown README.
+const { data: pdfUrl } = useQuery({
+    queryKey: computed(() => [
+        'files',
+        'readmePdf',
+        properties.readme?.uuid,
+        properties.readme?.versionUuid,
+    ]),
+    queryFn: () =>
+        downloadFile(
+            properties.readme?.uuid ?? '',
+            false,
+            true,
+            properties.readme?.versionUuid,
+        ),
+    enabled: isPdf,
+    // presigned URLs expire; a fresh one for every visit
+    staleTime: 0,
+    gcTime: 0,
+});
+
 const missionUuid = useMissionUUID();
 const queryClient = useQueryClient();
 
@@ -135,3 +179,9 @@ async function uploadImages(files: File[]): Promise<void> {
     );
 }
 </script>
+
+<style scoped>
+.mission-info__bar {
+    gap: 4px;
+}
+</style>
