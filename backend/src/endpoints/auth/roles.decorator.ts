@@ -22,6 +22,7 @@ import {
     CanEditGroupByGroupUuid,
     CanModifyTriggerGuard,
     CanReadTriggerGuard,
+    CanRunTriggerTemplateGuard,
     CopyFilesGuard,
     CreateActionGuard,
     CreateActionsGuard,
@@ -609,6 +610,19 @@ export function CanModifyTrigger() {
             type: ForbiddenException,
             description:
                 'User does not have permission to modify this trigger.',
+        }),
+    );
+}
+
+/** Requires the rights to run the trigger's template on its mission. */
+export function CanRunTriggerTemplate() {
+    return applyDecorators(
+        UseGuards(CanRunTriggerTemplateGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                "User does not have the rights to run the trigger's template on the mission.",
         }),
     );
 }

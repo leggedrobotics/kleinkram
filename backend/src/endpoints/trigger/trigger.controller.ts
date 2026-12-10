@@ -24,6 +24,7 @@ import {
     CanDeleteTrigger,
     CanModifyTrigger,
     CanReadTrigger,
+    CanRunTriggerTemplate,
     CanWriteMissionByBody,
     fromBody,
     LoggedIn,
@@ -79,6 +80,7 @@ export class TriggerController {
     // A trigger runs actions as its creator, and running an action needs
     // Write on the mission, so creating one needs Write too.
     @CanWriteMissionByBody(fromBody('missionUuid'))
+    @CanRunTriggerTemplate()
     @ApiCreatedResponse({ type: ActionTriggerDto })
     async create(
         @Body() dto: CreateActionTriggerDto,
@@ -89,6 +91,7 @@ export class TriggerController {
 
     @Patch(':uuid')
     @CanModifyTrigger()
+    @CanRunTriggerTemplate()
     @ApiOkResponse({ type: ActionTriggerDto })
     async update(
         @ParameterUuid('uuid') uuid: string,

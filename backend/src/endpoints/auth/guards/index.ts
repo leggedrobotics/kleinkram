@@ -36,6 +36,7 @@ export {
     CanDeleteTriggerGuard,
     CanModifyTriggerGuard,
     CanReadTriggerGuard,
+    CanRunTriggerTemplateGuard,
     CancelActionGuard,
     CreateActionGuard,
     CreateActionsGuard,

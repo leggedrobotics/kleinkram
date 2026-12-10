@@ -6,7 +6,7 @@
         :dirty="created ? !copied : isDirty"
         :close-question="created && !copied ? closeQuestion : undefined"
         :hide-cancel="!!created"
-        :submit-disabled="running"
+        :submit-disabled="running || !!created"
         @submit="submit"
     >
         <template #title>{{ title }}</template>
@@ -595,7 +595,7 @@ const { running, errorMessage, run } = useDialogAction(() => {
 
 const submit = async (): Promise<void> => {
     const date = expiresAt.value;
-    if (!validate() || !date) return;
+    if (created.value || !validate() || !date) return;
     await run(async () => {
         created.value = regenerate
             ? await regeneratePersonalApiKey(regenerate.uuid, date)

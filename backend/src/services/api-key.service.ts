@@ -68,6 +68,24 @@ export interface ApiKeyRequestRecord {
     ip: string | null;
 }
 
+/**
+ * Revokes the key unless another request already did. A concurrent request
+ * waits on the row lock and then finds the key revoked, so only one of them
+ * replaces or logs it.
+ */
+const endKey = async (
+    manager: EntityManager,
+    uuid: string,
+): Promise<boolean> => {
+    const result = await manager
+        .createQueryBuilder()
+        .update(ApiKeyEntity)
+        .set({ deletedAt: () => 'now()' })
+        .where('uuid = :uuid AND "deletedAt" IS NULL', { uuid })
+        .execute();
+    return result.affected === 1;
+};
+
 @Injectable()
 export class ApiKeyService {
     constructor(
@@ -193,7 +211,9 @@ export class ApiKeyService {
         if (old.deletedAt) throw new NotFoundException('API key not found');
 
         return this.dataSource.transaction(async (manager) => {
-            await manager.softDelete(ApiKeyEntity, { uuid: old.uuid });
+            if (!(await endKey(manager, old.uuid))) {
+                throw new NotFoundException('API key not found');
+            }
             return this.issue(
                 manager,
                 user,
@@ -214,7 +234,7 @@ export class ApiKeyService {
         const key = await this.findOwnKey(user, uuid);
         if (key.deletedAt) return;
         await this.dataSource.transaction(async (manager) => {
-            await manager.softDelete(ApiKeyEntity, { uuid: key.uuid });
+            if (!(await endKey(manager, key.uuid))) return;
             await this.systemAuditLogService.recordApiKeyEvent(
                 SystemEventType.API_KEY_REVOKED,
                 user,

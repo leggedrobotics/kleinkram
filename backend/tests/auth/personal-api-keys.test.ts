@@ -4,10 +4,15 @@ import {
     PersonalApiKeyDto,
     PersonalApiKeysDto,
 } from '@kleinkram/api-dto';
-import { ApiKeyEntity, UserEntity } from '@kleinkram/backend-common';
-import { AccessGroupRights } from '@kleinkram/shared';
+import {
+    ActionEntity,
+    ApiKeyEntity,
+    UserEntity,
+} from '@kleinkram/backend-common';
+import { AccessGroupRights, ActionState, TriggerType } from '@kleinkram/shared';
 import { randomUUID } from 'node:crypto';
 import {
+    createActionUsingPost,
     createMissionUsingPost,
     createProjectUsingPost,
     getAuthHeaders,
@@ -67,6 +72,33 @@ const createKey = async (
     expect(response.status).toBe(201);
     return (await response.json()) as CreatedPersonalApiKeyDto;
 };
+
+const createTemplate = async (
+    user: UserEntity,
+    accessRights: AccessGroupRights,
+): Promise<string> =>
+    createActionUsingPost(
+        {
+            name: `key-template-${randomUUID().slice(0, 8)}`,
+            description: 'Personal API key test template',
+            accessRights,
+            dockerImage: 'hello-world',
+            maxRuntime: 10,
+            cpuCores: 1,
+            cpuMemory: 2,
+            gpuMemory: 0,
+        },
+        user,
+    );
+
+const webhook = (missionUuid: string, templateUuid: string, name: string) => ({
+    name,
+    description: 'desc',
+    missionUuid,
+    templateUuid,
+    type: TriggerType.WEBHOOK,
+    config: {},
+});
 
 const projectUuidsSeenBy = async (key: string): Promise<string[]> => {
     const response = await call('/projects?take=100', keyHeaders(key));
@@ -261,6 +293,72 @@ describe('Personal API keys', () => {
         expect(await statusOf('/projects', keyHeaders(created.key))).toBe(401);
     });
 
+    test('if a key lists a mission, should not read the actions of its siblings', async () => {
+        const templateUuid = await createTemplate(
+            owner,
+            AccessGroupRights.READ,
+        );
+        const action = async (missionUuid: string): Promise<string> => {
+            const saved = await database.getRepository(ActionEntity).save({
+                state: ActionState.DONE,
+                mission: { uuid: missionUuid },
+                template: { uuid: templateUuid },
+                creator: { uuid: owner.uuid },
+            });
+            return saved.uuid;
+        };
+        const own = await action(missionA1);
+        const sibling = await action(missionA2);
+        const { key } = await createKey(owner, { missionUuids: [missionA1] });
+
+        expect(await statusOf(`/actions/${own}`, keyHeaders(key))).toBe(200);
+        expect(await statusOf(`/actions/${sibling}`, keyHeaders(key))).toBe(
+            403,
+        );
+        expect(
+            await statusOf(`/actions/${sibling}/logs`, keyHeaders(key)),
+        ).toBe(403);
+    });
+
+    test('if a key has write rights, should not create a trigger whose template needs more', async () => {
+        const deleteTemplate = await createTemplate(
+            owner,
+            AccessGroupRights.DELETE,
+        );
+        const writeTemplate = await createTemplate(
+            owner,
+            AccessGroupRights.WRITE,
+        );
+        const { key } = await createKey(owner, {
+            projectUuids: [projectA],
+            rights: AccessGroupRights.WRITE,
+        });
+
+        const refused = await call(
+            '/triggers',
+            keyHeaders(key),
+            'POST',
+            webhook(missionA1, deleteTemplate, 'delete-trigger'),
+        );
+        expect(refused.status).toBe(403);
+
+        const created = await call(
+            '/triggers',
+            keyHeaders(key),
+            'POST',
+            webhook(missionA1, writeTemplate, 'write-trigger'),
+        );
+        expect(created.status).toBe(201);
+        const { uuid } = (await created.json()) as { uuid: string };
+        const switched = await call(
+            `/triggers/${uuid}`,
+            keyHeaders(key),
+            'PATCH',
+            { templateUuid: deleteTemplate },
+        );
+        expect(switched.status).toBe(403);
+    });
+
     test('if a key is revoked, should answer 401', async () => {
         const created = await createKey(owner, { allProjects: true });
         const revoke = await call(
@@ -308,6 +406,30 @@ describe('Personal API keys', () => {
         expect(await statusOf('/projects', keyHeaders(created.key))).toBe(401);
         expect(await projectUuidsSeenBy(regenerated.key)).toEqual([projectA]);
         expect(regenerated.apiKey.name).toBe('test key');
+    });
+
+    test('if a key is regenerated twice at once, should issue one replacement', async () => {
+        const created = await createKey(owner, { projectUuids: [projectA] });
+        const regenerate = async () =>
+            call(
+                `/api-keys/${created.apiKey.uuid}/regenerate`,
+                getAuthHeaders(owner),
+                'POST',
+                { expiresAt: inDays(7) },
+            );
+        const responses = await Promise.all([
+            regenerate(),
+            regenerate(),
+            regenerate(),
+        ]);
+        const statuses = responses.map((response) => response.status);
+
+        expect(statuses.filter((status) => status === 201)).toHaveLength(1);
+        expect(
+            await database.getRepository(ApiKeyEntity).countBy({
+                user: { uuid: owner.uuid },
+            }),
+        ).toBe(1);
     });
 
     test('if a request uses a personal key, should not manage keys', async () => {

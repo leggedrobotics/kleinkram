@@ -1,4 +1,4 @@
-import { isAdmin } from '@/endpoints/auth/key-scope';
+import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
 import { ProjectGuardService } from '@/services/project-guard.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
@@ -50,6 +50,15 @@ export class ActionGuardService {
         }
         if (isAdmin(user)) {
             return true;
+        }
+        if (
+            !keyScopeAllowsMission(
+                action.mission.project.uuid,
+                action.mission.uuid,
+                rights,
+            )
+        ) {
+            return false;
         }
 
         const canAccessProject =
