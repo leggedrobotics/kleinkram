@@ -154,7 +154,7 @@
         <div v-else-if="isImage" class="q-mb-lg">
             <ImageViewer
                 :url="documentUrl"
-                :type="file.type"
+                :mime-type="imageMimeType(file.type)"
                 :alt="file.filename"
             />
         </div>
@@ -445,6 +445,7 @@ import {
 } from 'src/hooks/router-hooks';
 import { getErrorMessage } from 'src/services/error-handling';
 import { _downloadFile } from 'src/services/generic';
+import { imageMimeType } from 'src/services/image-blob';
 import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
 import { notify } from 'src/services/notify';
 import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
