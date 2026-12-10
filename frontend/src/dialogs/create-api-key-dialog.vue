@@ -491,14 +491,14 @@ const search = (
                         caption: 'Project',
                         value: project.uuid,
                         kind: 'project',
-                        icon: 'sym_o_folder_open',
+                        icon: 'sym_o_box',
                     })),
                     ...missions.data.map((mission): PickerOption => ({
                         label: mission.name,
                         caption: `Mission in ${mission.project.name}`,
                         value: mission.uuid,
                         kind: 'mission',
-                        icon: 'sym_o_dataset',
+                        icon: 'sym_o_explore',
                     })),
                 ];
             });
