@@ -11,14 +11,15 @@ stops working when the run ends (see [Action Level](./action.md)).
 ## Creating a Key
 
 In the web app, open **Profile → API keys** and choose **Create API key**, or run `klein key create` (see the
-[CLI](../python/cli.md#api-keys)). A key has:
+[CLI](../python/cli.md#api-keys)). On a project or mission page, **⋯ → Create API key** opens the same dialog with that
+project or mission already selected. A key has:
 
-| Setting    | Choices                                                                                                                                                                                                                                          |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Name       | Says where the key is used, e.g. "upload script on lab PC". You can rename the key later.                                                                                                                                                        |
-| Expires    | 7, 30, 60 or 90 days, or a day of your choice within the next 365 days. Every key expires.                                                                                                                                                       |
-| Access     | **All projects**: every project you can access, including projects you get access to later. **Selected projects and missions**: up to 100 projects and missions; a project includes all its missions. Search by name, or type `project/mission`. |
-| Permission | <Read/> to view and download, <Create/> to also upload files and create missions, <Write/> to also edit files, missions and metadata, <Delete/> to also delete. The default is <Read/>.                                                          |
+| Setting    | Choices                                                                                                                                                                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Name       | Says where the key is used, e.g. "upload script on lab PC". You can rename the key later.                                                                                                                                                                                                                                       |
+| Expires    | 7, 30, 60 or 90 days, or a day of your choice within the next 365 days. Every key expires.                                                                                                                                                                                                                                      |
+| Access     | **All projects**: every project you can access, including projects you get access to later. **Selected projects and missions**: up to 100 projects and missions; a project includes all its missions. Before you type, the list shows up to 20 projects and missions you can access; search by name, or type `project/mission`. |
+| Permission | <Read/> to view and download, <Create/> to also upload files and create missions, <Write/> to also edit files, missions and metadata, <Delete/> to also delete. The default is <Read/>.                                                                                                                                         |
 
 Kleinkram shows the key once, together with a ready `klein login` command, and stores only a hash of it. Copy it
 before you close the dialog. A lost key cannot be shown again; regenerate it instead.
