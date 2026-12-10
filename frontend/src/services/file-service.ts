@@ -12,7 +12,10 @@ import {
     MissionDto,
 } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { ProjectDto } from '@kleinkram/api-dto/types/project/base-project.dto';
-import { FileType, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
+import {
+    MAX_FILES_PER_UPLOAD_REQUEST,
+    SUPPORTED_FILE_EXTENSIONS,
+} from '@kleinkram/shared';
 import {
     getFileNameValidationError,
     isValidFileName,
@@ -151,12 +154,7 @@ export const createFileAction = async (
     });
 };
 
-const VALID_EXTENSIONS = [
-    ...Object.values(FileType)
-        .filter((type) => type !== FileType.ALL)
-        .map((type) => `.${type.toLowerCase()}`),
-    '.yml',
-];
+const VALID_EXTENSIONS = SUPPORTED_FILE_EXTENSIONS;
 
 const VALID_EXTENSION_SET = new Set(VALID_EXTENSIONS);
 
