@@ -102,6 +102,19 @@
                                 label="Copy UUID"
                                 @click="copyProjectUuidToClipboard"
                             />
+                            <create-api-key-dialog-opener
+                                v-if="project && !isReadOnlyPublicView"
+                                :scope-to="{
+                                    kind: 'project',
+                                    uuid: project.uuid,
+                                    name: project.name,
+                                }"
+                            >
+                                <menu-item
+                                    icon="sym_o_key"
+                                    label="Create API key"
+                                />
+                            </create-api-key-dialog-opener>
                             <template v-if="!isReadOnlyPublicView">
                                 <q-separator />
                                 <change-project-rights-dialog-opener
@@ -214,6 +227,7 @@
 </template>
 
 <script setup lang="ts">
+import CreateApiKeyDialogOpener from 'components/button-wrapper/create-api-key-dialog-opener.vue';
 import DeleteProjectDialogOpener from 'components/button-wrapper/delete-project-dialog-opener.vue';
 import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-opener-change-project-rights.vue';
 import ConfigureMetadataTypesDialogOpener from 'components/button-wrapper/dialog-opener-configure-metadata-types.vue';
