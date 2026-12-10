@@ -449,6 +449,8 @@ Defined in: `file/file-version.entity.ts`
 | `recordingDurationSeconds` | `double precision`                     | Nullable                         | Length of the recording in seconds, from the raw message timestamps. Also known for recordings in simulation time, whose timestamps are no dates and leave `recordingStartDate` empty.                                                                                                                                                                          |
 | `recordingTimesCheckedAt`  | `timestamptz`                          | Nullable                         | When the recording window of this file was last looked for, whether or not one was found. It is what lets the backfill rotate through its backlog instead of retrying the same unreadable files forever.                                                                                                                                                        |
 | `topicStatsVersion`        | `integer`                              | Not Null                         | Version of the per-topic statistics (first and last seen, chunk count, coverage, frequency) the topics of this file version were computed with. 0 means never. The topic stats backfill recomputes everything below the current version, see `TOPIC_STATS_VERSION`. A file whose index could not be read still gets the version, with the statistics left null. |
+| `attachmentIndexVersion`   | `integer`                              | Not Null                         | Version of the MCAP attachment index stored for this file version, see `ATTACHMENT_INDEX_VERSION`. 0 means never looked at; the backfill reads every MCAP below the current version. A file whose summary could not be read still gets the version, without attachments.                                                                                        |
+| `unindexedAttachmentCount` | `integer`                              | Nullable                         | Attachments the file holds that its attachment index does not list: the statistics record counts more than the index has. Null when none are missing or the file has no statistics record.                                                                                                                                                                      |
 | `size`                     | `bigint`                               | Not Null                         |                                                                                                                                                                                                                                                                                                                                                                 |
 | `type`                     | `enum`                                 | Not Null                         |                                                                                                                                                                                                                                                                                                                                                                 |
 | `state`                    | `enum`                                 | Not Null                         |                                                                                                                                                                                                                                                                                                                                                                 |
@@ -506,6 +508,42 @@ Defined in: `file/ingestion-job.entity.ts`
 | `errorMessage`       | `varchar`                               | Nullable                          | Error message if the ingestion failed.                                                                                                                                      |
 | `creator`            | [UserEntity](#userentity-user)          | FK, On Delete NO ACTION, Nullable |                                                                                                                                                                             |
 | `file`               | [FileEntity](#fileentity-fileentity)    | FK, On Delete CASCADE, Nullable   | Link to the actual FileEntity once created. This allows us to easily join Queue -> File. CHANGED: onDelete set to CASCADE to delete this job if the file is deleted.        |
+
+---
+
+<h2 id="mcapattachmententity-mcap_attachment">McapAttachmentEntity (mcap_attachment)</h2>
+
+Defined in: `file/mcap-attachment.entity.ts`
+
+A file embedded in an MCAP recording, as the summary section of the
+recording indexes it.
+
+Offsets point into the bytes of one stored object, so attachments hang off
+`FileVersionEntity` rather than off the logical file. Neither the name
+nor the times identify an attachment: MCAP allows duplicates of both, so the
+position in the file does.
+
+### Indices
+
+| Index Definition                                           |
+| :--------------------------------------------------------- |
+| `@Index(['fileVersionUuid', 'ordinal'], { unique: true })` |
+
+### Columns
+
+| Column            | Type                                                        | Constraints                     | Description                                                                                                                |
+| :---------------- | :---------------------------------------------------------- | :------------------------------ | :------------------------------------------------------------------------------------------------------------------------- |
+| `fileVersion`     | [FileVersionEntity](#fileversionentity-file_version_entity) | FK, On Delete CASCADE, Nullable |                                                                                                                            |
+| `fileVersionUuid` | `uuid`                                                      | Not Null                        |                                                                                                                            |
+| `ordinal`         | `integer`                                                   | Not Null                        | Position among the version's attachments, in file order from 0.                                                            |
+| `name`            | `text`                                                      | Not Null                        | As written, often a path such as `calibration/cam0.yaml`; may be empty.                                                    |
+| `mediaType`       | `text`                                                      | Not Null                        |                                                                                                                            |
+| `recordOffset`    | `bigint`                                                    | Not Null                        | Where the attachment record starts: its opcode byte.                                                                       |
+| `recordLength`    | `bigint`                                                    | Not Null                        | Length of the whole record, opcode to CRC.                                                                                 |
+| `dataOffset`      | `bigint`                                                    | Not Null                        | Where the attachment's own bytes start.                                                                                    |
+| `dataSize`        | `bigint`                                                    | Not Null                        |                                                                                                                            |
+| `logTime`         | `bigint`                                                    | Nullable                        | Nanoseconds since an epoch the recording chose, usually the Unix epoch. Null when it does not fit a signed 64-bit integer. |
+| `createTime`      | `bigint`                                                    | Nullable                        | Like `logTime`; null also when the writer did not know it (0).                                                             |
 
 ---
 

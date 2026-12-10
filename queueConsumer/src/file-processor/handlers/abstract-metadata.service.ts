@@ -4,12 +4,14 @@ import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import { ATTACHMENT_INDEX_VERSION } from '@kleinkram/backend-common/services/attachment-index-backfill';
 import { TOPIC_STATS_VERSION } from '@kleinkram/backend-common/services/topic-stats-backfill';
 import { FileEventType, FileState } from '@kleinkram/shared';
 import { Repository } from 'typeorm';
 import logger from '../../logger';
 import { toStateComment } from '../helper/state-comment';
 import { ExtractedTopicInfo } from './file-handler.interface';
+import { AttachmentIndex, replaceAttachmentIndex } from './mcap-attachments';
 import { RecordingTimes } from './time';
 import { TopicStatsByName, topicStatsColumns } from './topic-stats';
 
@@ -27,6 +29,8 @@ export abstract class AbstractMetadataService {
      * `topicStats` replaces the whole-recording frequency of every topic it
      * knows, with null where the topic has no rate; it is keyed by topic
      * name, so it already spans every channel of a topic.
+     *
+     * `attachmentIndex` is given for MCAP files only.
      */
     protected async finishExtraction(
         targetEntity: FileEntity,
@@ -37,6 +41,7 @@ export abstract class AbstractMetadataService {
         method: string,
         startTime: number,
         actor?: UserEntity,
+        attachmentIndex?: AttachmentIndex,
     ): Promise<void> {
         try {
             // Deduplicate topics and sum counts
@@ -85,6 +90,16 @@ export abstract class AbstractMetadataService {
             // this job was running.
             applyRecordingTimes(targetEntity, recordingTimes);
             targetEntity.topicStatsVersion = TOPIC_STATS_VERSION;
+            if (attachmentIndex) {
+                await replaceAttachmentIndex(
+                    this.fileRepo.manager,
+                    targetEntity.storageUuid,
+                    attachmentIndex,
+                );
+                targetEntity.attachmentIndexVersion = ATTACHMENT_INDEX_VERSION;
+                targetEntity.unindexedAttachmentCount =
+                    attachmentIndex.unindexedCount;
+            }
             targetEntity.state = FileState.OK;
             targetEntity.stateComment = null;
             targetEntity.size = fileSize;
