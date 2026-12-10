@@ -1,5 +1,6 @@
 import { fileTypeOfFilename, IMAGE_FILE_TYPES } from '@kleinkram/shared';
 import {
+    FILENAME_MAX_LENGTH,
     isValidFileName,
     suggestFileName,
 } from '@kleinkram/validation/frontend';
@@ -22,7 +23,7 @@ const pastedBaseName = (now: Date): string =>
  * its own name if that is a valid one, a cleaned-up version of it, or
  * `pasted-<date>-<time>` for clipboard images, which are all called
  * `image.png`. Numbered if the name is taken. Undefined for anything that
- * is not a supported image.
+ * is not a supported image, or if no valid name can be made from it.
  */
 export function readmeImageName(
     file: File,
@@ -44,9 +45,13 @@ export function readmeImageName(
     }
     name ??= `${pastedBaseName(now)}${extension}`;
 
+    // The text refers to the image by this name before it is uploaded, so it
+    // must be a valid name as it stands: the number shortens a long stem.
     const base = name.slice(0, -extension.length);
     let candidate = name;
-    for (let index = 2; taken.has(candidate); index++)
-        candidate = `${base}-${String(index)}${extension}`;
-    return candidate;
+    for (let index = 2; taken.has(candidate); index++) {
+        const suffix = `-${String(index)}`;
+        candidate = `${base.slice(0, FILENAME_MAX_LENGTH - suffix.length)}${suffix}${extension}`;
+    }
+    return isValidFileName(candidate) ? candidate : undefined;
 }
