@@ -48,8 +48,16 @@ const MIN_HEAD = FIXED_HEAD + U32 + U32 + U64;
  * end. The record's own head has to agree with it field by field, which also
  * holds for names that are not valid UTF-8. Undefined when it does not.
  */
+/**
+ * A reader for the record heads. Heads are a few hundred bytes scattered over
+ * the file, so a reader that widens reads for streaming offers `readExact`.
+ */
+type AttachmentReadable = IReadable & {
+    readExact?: (offset: bigint, length: bigint) => Promise<Uint8Array>;
+};
+
 async function dataOffsetOf(
-    readable: IReadable,
+    readable: AttachmentReadable,
     index: McapIndexedReader['attachmentIndexes'][number],
 ): Promise<bigint | undefined> {
     const dataOffset =
@@ -57,7 +65,11 @@ async function dataOffsetOf(
     const headSize = Number(dataOffset - index.offset);
     if (!(headSize >= MIN_HEAD && headSize <= MAX_HEAD)) return undefined;
 
-    const head = await readable.read(index.offset, BigInt(headSize));
+    const head = await (readable.readExact ?? readable.read).call(
+        readable,
+        index.offset,
+        BigInt(headSize),
+    );
     const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
     if (view.getUint8(0) !== ATTACHMENT_OPCODE) return undefined;
     if (view.getBigUint64(1, true) !== index.length - 9n) return undefined;
@@ -78,7 +90,7 @@ async function dataOffsetOf(
  */
 export async function readAttachmentIndex(
     reader: McapIndexedReader,
-    readable: IReadable,
+    readable: AttachmentReadable,
 ): Promise<AttachmentIndex> {
     // eslint-disable-next-line unicorn/no-array-sort -- sorts a copy; the target has no toSorted
     const indexes = [...reader.attachmentIndexes].sort((a, b) =>

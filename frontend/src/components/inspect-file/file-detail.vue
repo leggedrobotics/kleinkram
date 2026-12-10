@@ -355,6 +355,7 @@
 
     <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
         <FileAttachments
+            :key="attachmentSource.listingId.value"
             :attachments="attachments"
             :read="attachmentSource.read"
             :unindexed-count="attachmentSource.unindexedCount.value"

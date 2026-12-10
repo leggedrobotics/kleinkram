@@ -10,6 +10,11 @@ export interface AttachmentSource {
     read: (index: number) => Promise<Uint8Array | undefined>;
     /** See `McapAttachmentsDto.unindexedCount`. */
     unindexedCount: ComputedRef<number | null>;
+    /**
+     * Which listing `attachments` comes from: the indexed file version, or
+     * the preview while the file is not indexed.
+     */
+    listingId: ComputedRef<string>;
 }
 
 const toRecordingAttachment = (
@@ -81,5 +86,6 @@ export function useStoredAttachments(
         ),
         read,
         unindexedCount: computed(() => stored.value?.unindexedCount ?? null),
+        listingId: computed(() => stored.value?.versionUuid ?? 'preview'),
     };
 }
