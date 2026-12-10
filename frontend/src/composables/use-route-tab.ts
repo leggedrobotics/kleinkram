@@ -34,6 +34,8 @@ export function useRouteTab<T extends string>(
     tab: WritableComputedRef<T>;
     /** The tab the URL asks for, even while it cannot be shown. */
     requestedTab: ComputedRef<T>;
+    /** Opens a tab; resolves once the URL shows it. */
+    openTab: (name: T) => Promise<void>;
 } {
     const route = useRoute();
     const router = useRouter();
@@ -43,6 +45,22 @@ export function useRouteTab<T extends string>(
         return tabs.find((tab) => tab === value) ?? toValue(defaultTab);
     });
 
+    const openTab = async (name: T): Promise<void> => {
+        if (name === requestedTab.value) return;
+        const query: LocationQuery = { ...route.query };
+        for (const key of options.dropOnSwitch ?? []) {
+            // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+            delete query[key];
+        }
+        if (name === toValue(defaultTab)) {
+            // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+            delete query[TAB_QUERY_KEY];
+        } else {
+            query[TAB_QUERY_KEY] = name;
+        }
+        await router.push({ query });
+    };
+
     const tab = computed<T>({
         get: () => {
             const requested = requestedTab.value;
@@ -51,21 +69,9 @@ export function useRouteTab<T extends string>(
                 : toValue(defaultTab);
         },
         set: (name) => {
-            if (name === requestedTab.value) return;
-            const query: LocationQuery = { ...route.query };
-            for (const key of options.dropOnSwitch ?? []) {
-                // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-                delete query[key];
-            }
-            if (name === toValue(defaultTab)) {
-                // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
-                delete query[TAB_QUERY_KEY];
-            } else {
-                query[TAB_QUERY_KEY] = name;
-            }
-            void router.push({ query });
+            void openTab(name);
         },
     });
 
-    return { tab, requestedTab };
+    return { tab, requestedTab, openTab };
 }

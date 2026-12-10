@@ -47,9 +47,9 @@
                     name="logs"
                     label="Logs"
                     style="color: #222"
-                    :disable="!logs?.data || logs?.data.length === 0"
+                    :disable="!hasLogs"
                 >
-                    <q-tooltip v-if="!logs?.data || logs?.data.length === 0">
+                    <q-tooltip v-if="!hasLogs">
                         <span>No logs available</span>
                     </q-tooltip>
                 </q-tab>
@@ -468,9 +468,18 @@ const isRetentionExpired = computed(() => {
     );
 });
 
+// A filter that matches no line keeps the tab open, with the controls to
+// clear it.
+const hasLogs = computed(
+    () =>
+        !!logs.value?.data.length ||
+        logsSearch.value !== '' ||
+        logsLevel.value !== 'all',
+);
+
 // Tabs without data stay disabled; one requested by a link opens once its
 // data has loaded.
-const { tab } = useRouteTab(
+const { tab, openTab } = useRouteTab(
     ['details', 'template', 'script', 'resources', 'logs', 'audit-log'],
     'details',
     {
@@ -483,7 +492,7 @@ const { tab } = useRouteTab(
                     return !!action.value?.resourceUsage;
                 }
                 case 'logs': {
-                    return !!logs.value?.data.length;
+                    return hasLogs.value;
                 }
                 case 'audit-log': {
                     return !!action.value?.auditLogs.length;
@@ -506,7 +515,7 @@ const { activeHints, executeHint } = useActionErrorHints(
     action,
     logs,
     $router,
-    { tab, highlightedLogIndex },
+    { openLogs: () => openTab('logs'), highlightedLogIndex },
 );
 
 const downloadLogs = async () => {
