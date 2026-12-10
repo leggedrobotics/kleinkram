@@ -111,7 +111,6 @@ const { tab } = useRouteTab(
     'overview',
     {
         isAvailable: (name) => name === 'overview' || isAdmin.value,
-        aliases: { audit: 'audit-log' },
     },
 );
 

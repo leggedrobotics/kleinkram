@@ -1312,7 +1312,6 @@ const { tab } = useRouteTab(
                 return !personal.value && currentUserCanEdit.value;
             return true;
         },
-        aliases: { auditLogs: 'audit-log' },
     },
 );
 

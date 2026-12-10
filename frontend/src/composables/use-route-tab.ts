@@ -18,8 +18,6 @@ interface RouteTabOptions<T extends string> {
     isAvailable?: (tab: T) => boolean;
     /** Query keys that belong to one tab's content, dropped when switching. */
     dropOnSwitch?: readonly string[];
-    /** Values that links created before a rename still carry. */
-    aliases?: Readonly<Record<string, T>>;
 }
 
 /**
@@ -42,9 +40,7 @@ export function useRouteTab<T extends string>(
 
     const requestedTab = computed<T>(() => {
         const value = route.query[TAB_QUERY_KEY];
-        if (typeof value !== 'string') return toValue(defaultTab);
-        const name = options.aliases?.[value] ?? value;
-        return tabs.find((tab) => tab === name) ?? toValue(defaultTab);
+        return tabs.find((tab) => tab === value) ?? toValue(defaultTab);
     });
 
     const tab = computed<T>({
