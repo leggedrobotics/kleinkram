@@ -299,6 +299,7 @@ import {
     apiKeyRightsLabel,
     apiKeySummary as summary,
 } from 'src/services/api-key-labels';
+import type { ApiKeyScopeTarget } from 'src/services/api-key-scope';
 import { formatDay } from 'src/services/date-formating';
 import { notify } from 'src/services/notify';
 import {
@@ -317,11 +318,18 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
  * Creates a personal API key, or regenerates the key `regenerate`, and then
  * shows the new key once.
  */
-const { regenerate, takenNames = [] } = defineProps<{
+const {
+    regenerate,
+    takenNames = [],
+    scopeTo,
+} = defineProps<{
     // eslint-disable-next-line vue/require-default-prop
     regenerate?: PersonalApiKeyDto;
     /** Names of the user's active keys, to point out a repeated name. */
     takenNames?: string[];
+    /** The project or mission page the dialog was opened from. */
+    // eslint-disable-next-line vue/require-default-prop
+    scopeTo?: ApiKeyScopeTarget;
 }>();
 
 defineEmits([...useDialogPluginComponent.emits]);
@@ -418,6 +426,29 @@ const scopeOptions = [
 ];
 const scope = ref<'all' | 'selected'>('selected');
 
+const projectOption = (project: {
+    uuid: string;
+    name: string;
+}): PickerOption => ({
+    label: project.name,
+    caption: 'Project',
+    value: project.uuid,
+    kind: 'project',
+    icon: 'sym_o_box',
+});
+
+const missionOption = (mission: {
+    uuid: string;
+    name: string;
+    project: { name: string };
+}): PickerOption => ({
+    label: mission.name,
+    caption: `Mission in ${mission.project.name}`,
+    value: mission.uuid,
+    kind: 'mission',
+    icon: 'sym_o_explore',
+});
+
 interface PickerOption {
     label: string;
     caption?: string;
@@ -425,7 +456,19 @@ interface PickerOption {
     kind: 'project' | 'mission';
     icon: string;
 }
-const selected = ref<PickerOption[]>([]);
+const initialSelection = (): PickerOption[] => {
+    if (!scopeTo) return [];
+    return [
+        scopeTo.kind === 'project'
+            ? projectOption(scopeTo)
+            : missionOption({
+                  uuid: scopeTo.uuid,
+                  name: scopeTo.name,
+                  project: { name: scopeTo.projectName },
+              }),
+    ];
+};
+const selected = ref<PickerOption[]>(initialSelection());
 const pickerOptions = ref<PickerOption[]>([]);
 const searching = ref(false);
 /** The empty-input list leaves out some projects or missions. */
@@ -482,25 +525,6 @@ const searchScope = (
         ]).then((lists) => uniqueMissions(lists)),
     ];
 };
-
-const projectOption = (project: {
-    uuid: string;
-    name: string;
-}): PickerOption => ({
-    label: project.name,
-    caption: 'Project',
-    value: project.uuid,
-    kind: 'project',
-    icon: 'sym_o_box',
-});
-
-const missionOption = (mission: MissionsDto['data'][number]): PickerOption => ({
-    label: mission.name,
-    caption: `Mission in ${mission.project.name}`,
-    value: mission.uuid,
-    kind: 'mission',
-    icon: 'sym_o_explore',
-});
 
 /**
  * Projects first, then the newest missions, so that a user with a few projects
@@ -579,7 +603,10 @@ const rightsHint: Partial<Record<AccessGroupRights, string>> = {
 const isDirty = computed(
     () =>
         name.value !== '' ||
-        selected.value.length > 0 ||
+        selected.value.map((option) => option.value).join(',') !==
+            initialSelection()
+                .map((option) => option.value)
+                .join(',') ||
         expiry.value !== '30' ||
         rights.value !== AccessGroupRights.READ,
 );
