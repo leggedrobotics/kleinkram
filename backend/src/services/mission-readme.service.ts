@@ -318,8 +318,8 @@ export class MissionReadmeService {
 
     /**
      * The README file, locked until the transaction ends. It is chosen like
-     * the page chooses it: the marked file, else a readable README.md before
-     * one whose upload failed.
+     * the page chooses it: the marked file if it is readable, else a readable
+     * README.md before one whose upload failed.
      */
     private async lockReadme(
         manager: EntityManager,
@@ -368,11 +368,17 @@ export class MissionReadmeService {
         const file = await manager.findOne(FileEntity, {
             where: { uuid: fileUuid, mission: { uuid: missionUuid } },
         });
-        if (file?.type === FileType.PDF) {
+        // Like the page: a marked file that is not readable (still uploading,
+        // or failed) is passed over for README.md, so that what is saved is
+        // the README the editor showed.
+        if (file?.state !== FileState.OK || !README_FILE_TYPES.has(file.type)) {
+            return undefined;
+        }
+        if (file.type === FileType.PDF) {
             throw new ConflictException(
                 'The README of this mission is a PDF. Upload a new version of it instead.',
             );
         }
-        return file ?? undefined;
+        return file;
     }
 }

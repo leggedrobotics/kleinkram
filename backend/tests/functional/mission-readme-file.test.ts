@@ -67,6 +67,7 @@ const addFile = async (
     missionUuid: string,
     filename: string,
     type: FileType,
+    state: FileState = FileState.OK,
 ): Promise<string> => {
     const mission = await database
         .getRepository(MissionEntity)
@@ -80,7 +81,7 @@ const addFile = async (
             type,
             size: 1,
             date: new Date(),
-            state: FileState.OK,
+            state,
         }),
     );
     return file.uuid;
@@ -143,6 +144,36 @@ describe('Mission README file', () => {
         );
 
         expect(response.status).toBe(409);
+    });
+
+    test('if the marked file is not readable yet, should save into README.md as the page shows it', async () => {
+        const { user, missionUuid } = await setup();
+        const readme = await addFile(
+            user,
+            missionUuid,
+            'README.md',
+            FileType.MD,
+        );
+        const uploading = await addFile(
+            user,
+            missionUuid,
+            'report.pdf',
+            FileType.PDF,
+            FileState.UPLOADING,
+        );
+        expect(await mark(user, missionUuid, uploading)).toBe(204);
+
+        const response = await request(
+            user,
+            'PUT',
+            `missions/${missionUuid}/readme`,
+            { content: '# Run notes' },
+        );
+
+        expect(response.status).toBe(200);
+        expect(((await response.json()) as MissionReadmeDto).fileUuid).toBe(
+            readme,
+        );
     });
 
     test('should accept Markdown files and PDFs only', async () => {
