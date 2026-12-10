@@ -60,28 +60,41 @@ function revoke(): void {
     objectUrl.value = undefined;
 }
 
+/** Cancels the read of the image shown before, or of any on unmount. */
+let reading: AbortController | undefined;
+
 watch(
     () => properties.url,
     async (url) => {
+        reading?.abort();
         revoke();
         failed.value = false;
         naturalSize.value = undefined;
         if (!url) return;
+        const controller = new AbortController();
+        reading = controller;
         try {
-            const loaded = await fetchImageObjectUrl(url, properties.type);
-            if (url !== properties.url) {
+            const loaded = await fetchImageObjectUrl(
+                url,
+                properties.type,
+                controller.signal,
+            );
+            if (controller.signal.aborted) {
                 URL.revokeObjectURL(loaded);
                 return;
             }
             objectUrl.value = loaded;
         } catch {
-            if (url === properties.url) failed.value = true;
+            if (!controller.signal.aborted) failed.value = true;
         }
     },
     { immediate: true },
 );
 
-onBeforeUnmount(revoke);
+onBeforeUnmount(() => {
+    reading?.abort();
+    revoke();
+});
 
 function onError(): void {
     failed.value = true;

@@ -143,11 +143,17 @@ function resolveImage(source: string): ResolvedImage {
     return url ? { url } : { loading: true };
 }
 
+/** Cancels the image reads still running when the viewer goes away. */
+const unmounted = new AbortController();
+// A function, so the check is made again after every await.
+const isUnmounted = (): boolean => unmounted.signal.aborted;
+
 /** Starts loading the images the text refers to. */
 async function loadImages(sources: string[]): Promise<void> {
     const images = properties.images;
     if (!images) return;
     for (const source of sources) {
+        if (isUnmounted()) return;
         const target = imageName(source);
         if (!('name' in target)) continue;
         const pending = images.pending?.get(target.name);
@@ -169,8 +175,15 @@ async function loadImages(sources: string[]): Promise<void> {
                 true,
                 file.versionUuid,
             );
-            objectUrls.set(key, await fetchImageObjectUrl(url, file.type));
+            const objectUrl = await fetchImageObjectUrl(
+                url,
+                file.type,
+                unmounted.signal,
+            );
+            if (isUnmounted()) URL.revokeObjectURL(objectUrl);
+            else objectUrls.set(key, objectUrl);
         } catch (error: unknown) {
+            if (isUnmounted()) return;
             console.error(error);
             failed.add(key);
         } finally {
@@ -203,6 +216,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+    unmounted.abort();
     for (const url of objectUrls.values()) URL.revokeObjectURL(url);
 });
 
