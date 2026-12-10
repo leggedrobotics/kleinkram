@@ -83,6 +83,10 @@ async function bootstrap(): Promise<void> {
 
     app.useBodyParser('json', { limit: '50mb' });
 
+    // which reverse proxies may report the client address in
+    // X-Forwarded-For; `request.ip` and the throttler rely on it
+    app.set('trust proxy', environment.TRUST_PROXY);
+
     /**
      * Compress responses in the application rather than relying on a reverse
      * proxy, so every deployment benefits. Set API_COMPRESSION_ENABLED=false

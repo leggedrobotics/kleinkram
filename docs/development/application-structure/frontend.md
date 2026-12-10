@@ -89,6 +89,23 @@ footer with Cancel and the main button.
   last.
 - Every item has an icon.
 
+### Page tabs
+
+The open tab of a page is part of its URL, so reloading, sharing the link or going Back opens the same tab.
+
+- Tabs inside a page use `?tab=<name>` through `useRouteTab(tabs, defaultTab, options)`
+  (`src/composables/use-route-tab.ts`). Names are lowercase and kebab-case: `?tab=audit-log`.
+- The sections of the project, mission and actions pages are path segments (`/project/:uuid/missions`,
+  `/project/:uuid/mission/:uuid/files`, `/actions/runs`).
+- A click on a tab adds a history entry, so Back returns to the previous tab. Code that corrects the URL by itself
+  uses `router.replace`.
+- The default tab stays out of the URL. Other query parameters are kept; those that belong to one tab's content, such
+  as a table's page, go into `dropOnSwitch`.
+- An unknown value opens the default tab. A tab that is not available (its data is still loading, or the item has
+  none) shows the default tab through `isAvailable`, and the URL keeps the requested tab, which opens once it is
+  available.
+- Dialogs keep their tabs out of the URL.
+
 ### Drawers
 
 Side drawers start with `<drawer-header>` (`components/common/drawer-header.vue`): the title, an optional subtitle or

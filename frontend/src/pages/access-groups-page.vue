@@ -456,6 +456,7 @@ import MenuItem from 'components/common/menu-item.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
+import { useRouteTab } from 'src/composables/use-route-tab';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useUrlPagination } from 'src/composables/use-url-pagination';
 import ChangeUserEmailDialog from 'src/dialogs/change-user-email-dialog.vue';
@@ -496,25 +497,17 @@ const { pagination, resetPage } = useUrlPagination({
     sortBy: 'name',
 });
 
-// The tab, filter and search live in the URL, so Back restores the list the
-// page number belongs to.
-const tab = computed({
-    get: () => (route.query.tab === 'users' ? 'users' : 'groups'),
-    set: (name: string) => {
-        // the page and sorting belong to the other tab's list
-        const query = Object.fromEntries(
-            Object.entries(route.query).filter(
-                ([key]) => !['page', 'sortBy', 'descending'].includes(key),
-            ),
-        );
-        void $router.replace({ query: { ...query, tab: name } });
-    },
-});
-
 // Listing all groups needs create rights (CanCreate in the backend). Everyone
 // else, e.g. external users, only gets the groups they are a member of.
 const { data: permissions } = usePermissionsQuery();
 const canCreate = computed(() => canCreateProject(permissions.value));
+
+// The filter and search live in the URL too, so Back restores the list the
+// page number belongs to. The page and sorting belong to one tab's list.
+const { tab } = useRouteTab(['groups', 'users'], 'groups', {
+    isAvailable: (name) => name === 'groups' || canCreate.value,
+    dropOnSwitch: ['page', 'sortBy', 'descending'],
+});
 const isAdmin = computed(() => permissions.value?.role === UserRole.ADMIN);
 const { data: me } = useUser();
 /** Admins change the email of other users; their own needs another admin. */
@@ -608,18 +601,6 @@ const filterOptions: Ref<{
 
 const isMine = computed(
     () => tab.value === 'groups' && filterOptions.value.member,
-);
-
-// the users tab is not available without create rights
-watch(
-    () => [canCreate.value, permissions.value] as const,
-    ([allowed, loaded]) => {
-        if (loaded !== undefined && !allowed && tab.value === 'users') {
-            tab.value = 'groups';
-        }
-    },
-    // permissions may already be cached when the page mounts
-    { immediate: true },
 );
 
 watch(

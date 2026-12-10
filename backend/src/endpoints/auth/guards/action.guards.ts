@@ -1,4 +1,5 @@
 import { ActionGuardService } from '@/endpoints/auth/action-guard.service';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { TemplateAccessService, UserEntity } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
@@ -115,6 +116,62 @@ export class CanModifyTriggerGuard extends BaseGuard {
 }
 
 /**
+ * Guards creating and changing a trigger: the caller needs the rights to run
+ * the trigger's template on its mission, as when starting the action by hand
+ * ({@link CreateActionGuard}). The trigger later runs the template as its
+ * creator, so a key's or a user's lower right must not reach further through it.
+ */
+@Injectable()
+export class CanRunTriggerTemplateGuard extends BaseGuard {
+    constructor(
+        @InjectRepository(ActionTriggerEntity)
+        private actionTriggerRepository: Repository<ActionTriggerEntity>,
+        @InjectRepository(ActionTemplateEntity)
+        private actionTemplateRepository: Repository<ActionTemplateEntity>,
+        private missionGuardService: MissionGuardService,
+    ) {
+        super();
+    }
+
+    async canActivate(context: ExecutionContext): Promise<boolean> {
+        const { user, apiKey, request } = await this.getUser(context);
+        const body = request.body as
+            { missionUuid?: unknown; templateUuid?: unknown } | undefined;
+        const triggerUuid = (request.params as { uuid?: string } | undefined)
+            ?.uuid;
+        const trigger = triggerUuid
+            ? await this.actionTriggerRepository.findOneBy({
+                  uuid: triggerUuid,
+              })
+            : null;
+
+        const missionUuid = body?.missionUuid ?? trigger?.missionUuid;
+        const templateUuid = body?.templateUuid ?? trigger?.templateUuid;
+        if (typeof missionUuid !== 'string' || typeof templateUuid !== 'string')
+            return false;
+
+        // an unknown template is answered with 404 by the service
+        const template = await this.actionTemplateRepository.findOneBy({
+            uuid: normalizeUuid(templateUuid),
+        });
+        if (!template) return true;
+
+        const required = rightsRequiredToRunAction(template.accessRights);
+        return apiKey
+            ? this.missionGuardService.canKeyAccessMission(
+                  apiKey,
+                  normalizeUuid(missionUuid),
+                  required,
+              )
+            : this.missionGuardService.canAccessMission(
+                  user,
+                  normalizeUuid(missionUuid),
+                  required,
+              );
+    }
+}
+
+/**
  * Guards deleting a trigger: its creator as for changing it, and anyone with
  * Delete on the mission, so the triggers of users who left can be removed.
  */
@@ -217,7 +274,7 @@ export class CanReadTriggerGuard extends BaseGuard {
             return true;
         }
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 
@@ -524,7 +581,7 @@ export class CancelActionGuard extends BaseActionModificationGuard {
         if (action.template === undefined)
             throw new BadRequestException('Action does not have a template');
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 

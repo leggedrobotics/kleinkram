@@ -3,7 +3,8 @@ import {
     AuthenticatedUser,
 } from '@/endpoints/auth/auth.types';
 import { UserService } from '@/services/user.service';
-import { UserRole } from '@kleinkram/shared';
+import { ApiKeyEntity } from '@kleinkram/backend-common';
+import { KeyTypes, UserRole } from '@kleinkram/shared';
 import {
     CanActivate,
     ExecutionContext,
@@ -20,10 +21,21 @@ export class PublicGuard implements CanActivate {
     }
 }
 
+/** Metadata key of {@link NoApiKeys}. */
+export const API_KEYS_FORBIDDEN = 'apiKeysForbidden';
+
 export class BaseGuard extends AuthGuard('jwt') {
-    async getUser(
-        context: ExecutionContext,
-    ): Promise<AuthenticatedUser & { request: AuthenticatedRequest }> {
+    /**
+     * The caller. `apiKey` is set for action keys only: a personal key acts
+     * as its owner and comes as `personalKey`, so the guards check the owner's
+     * rights, which the key's scope limits (see `key-scope.ts`).
+     */
+    async getUser(context: ExecutionContext): Promise<
+        AuthenticatedUser & {
+            request: AuthenticatedRequest;
+            personalKey?: ApiKeyEntity;
+        }
+    > {
         const request = context
             .switchToHttp()
             .getRequest<AuthenticatedRequest>();
@@ -40,7 +52,29 @@ export class BaseGuard extends AuthGuard('jwt') {
             throw new UnauthorizedException('User not logged in');
         }
 
+        if (apiKey?.key_type === KeyTypes.PERSONAL) {
+            const forbidden: unknown = Reflect.getMetadata(
+                API_KEYS_FORBIDDEN,
+                context.getHandler(),
+            );
+            if (forbidden === true) {
+                throw new ForbiddenException('API keys cannot do this');
+            }
+            return { user, request, personalKey: apiKey };
+        }
         return { user, apiKey, request };
+    }
+
+    /** Rejects every API key, for what only a signed-in user may do. */
+    async getSignedInUser(
+        context: ExecutionContext,
+        message: string,
+    ): Promise<AuthenticatedUser & { request: AuthenticatedRequest }> {
+        const caller = await this.getUser(context);
+        if (caller.apiKey || caller.personalKey) {
+            throw new UnauthorizedException(message);
+        }
+        return caller;
     }
 }
 
@@ -55,10 +89,21 @@ export class LoggedInUserGuard extends BaseGuard {
 @Injectable()
 export class UserGuard extends BaseGuard {
     async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { apiKey } = await this.getUser(context); // Will throw if not logged in
+        await this.getSignedInUser(
+            context,
+            'API keys cannot access user only data',
+        );
+        return true;
+    }
+}
+
+@Injectable()
+export class UserOrPersonalKeyGuard extends BaseGuard {
+    async canActivate(context: ExecutionContext): Promise<boolean> {
+        const { apiKey } = await this.getUser(context);
         if (apiKey) {
             throw new UnauthorizedException(
-                'CLI Keys cannot access user only data',
+                'Action keys cannot access this endpoint',
             );
         }
         return true;
@@ -72,11 +117,10 @@ export class AdminOnlyGuard extends BaseGuard {
     }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { user, apiKey } = await this.getUser(context);
-
-        if (apiKey) {
-            throw new UnauthorizedException('CLI Keys are never admins');
-        }
+        const { user } = await this.getSignedInUser(
+            context,
+            'API keys are never admins',
+        );
 
         const databaseUser = await this.userService.findOneByUUID(
             user.uuid,

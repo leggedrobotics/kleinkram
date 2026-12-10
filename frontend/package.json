@@ -37,6 +37,7 @@
         "jwt-decode": "^4.0.0",
         "markdown-it": "^15.0.3",
         "p-limit": "^7.3.3",
+        "pdfjs-dist": "^6.5.438",
         "postcss": "^8.5.34",
         "qs": "^6.17.1",
         "quasar": "^2.36.0",

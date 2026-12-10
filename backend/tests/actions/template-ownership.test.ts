@@ -2,6 +2,7 @@ import { appVersion } from '@/app-version';
 import {
     ActionTemplateDto,
     ActionTemplatesDto,
+    CreatedPersonalApiKeyDto,
     TemplateOwnerOptionsDto,
 } from '@kleinkram/api-dto';
 import {
@@ -364,6 +365,42 @@ describe('Template Ownership', () => {
         const templateAccess = new TemplateAccessService(database);
         expect(stored.ownerGroupUuid).toBeNull();
         expect(await templateAccess.canMaintain(creator, stored)).toBe(false);
+    });
+
+    test("if an admin lists templates with a personal API key, should hide other owners' templates", async () => {
+        const creator = await internalUser();
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'external',
+            'admin',
+        );
+        await createTemplate(creator, 'hidden-from-admin-key');
+
+        const keyResponse = await send('POST', '/api-keys', admin, {
+            name: 'admin key',
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+            rights: AccessGroupRights.READ,
+            allProjects: true,
+        });
+        expect(keyResponse.status).toBe(201);
+        const { key } = (await keyResponse.json()) as CreatedPersonalApiKeyDto;
+        const response = await fetch(`${DEFAULT_URL}/templates?take=100`, {
+            headers: {
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'kleinkram-client-version': appVersion,
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'x-api-key': key,
+            },
+        });
+        expect(response.status).toBe(200);
+        const listed = ((await response.json()) as ActionTemplatesDto).data;
+
+        expect(listed.map((template) => template.name)).not.toContain(
+            'hidden-from-admin-key',
+        );
+        const adminList = await listTemplates(admin);
+        expect(adminList.map((template) => template.name)).toContain(
+            'hidden-from-admin-key',
+        );
     });
 
     test('if an action API key of a maintainer changes the template, should refuse it', async () => {

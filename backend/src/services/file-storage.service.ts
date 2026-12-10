@@ -1,4 +1,4 @@
-import { StorageOverviewDto } from '@kleinkram/api-dto';
+import { McapAttachmentsDto, StorageOverviewDto } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
@@ -8,6 +8,7 @@ import {
     saveVersionContent,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { McapAttachmentEntity } from '@kleinkram/backend-common/entities/file/mcap-attachment.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import {
     OPAQUE_CONTENT_TYPE,
@@ -63,6 +64,8 @@ export class FileStorageService {
      * one specific - possibly superseded - version of the *same* file; it is
      * checked against the file so that an access check on the file uuid cannot
      * be sidestepped by naming a version of some other file.
+     *
+     * Returns the link and the uuid of the version it serves.
      */
     async generateDownload(
         uuid: string,
@@ -72,7 +75,7 @@ export class FileStorageService {
         actor?: UserEntity,
         action?: ActionEntity,
         versionUuid?: string,
-    ): Promise<string> {
+    ): Promise<{ url: string; versionUuid: string }> {
         // verify that an uuid is provided
         if (!uuid || uuid === '')
             throw new BadRequestException('UUID is required');
@@ -125,7 +128,7 @@ export class FileStorageService {
         // all — on the storage origin. Both headers are therefore set for
         // previews too: the frontend reads a preview through `fetch()`, which
         // neither of them affects, and nothing else should render these bytes.
-        return await this.dataStorage.getPresignedDownloadUrl(
+        const url = await this.dataStorage.getPresignedDownloadUrl(
             storageUuid,
             expires ? 4 * 60 * 60 : 604_800,
             {
@@ -135,6 +138,51 @@ export class FileStorageService {
                 ),
             },
         );
+        return { url, versionUuid: storageUuid };
+    }
+
+    /**
+     * The attachments indexed for a version of an MCAP file, the active
+     * version unless `versionUuid` names another one of the same file.
+     */
+    async getAttachments(
+        uuid: string,
+        versionUuid?: string,
+    ): Promise<McapAttachmentsDto> {
+        const file = await this.fileRepository.findOneOrFail({
+            where: {
+                uuid: await resolveFileUuid(this.fileRepository.manager, uuid),
+            },
+        });
+        const version = versionUuid
+            ? await this.resolveVersion(file, versionUuid)
+            : file.activeVersion;
+        if (!version)
+            throw new NotFoundException(`File ${file.uuid} has no content`);
+
+        const attachments = await this.fileRepository.manager.find(
+            McapAttachmentEntity,
+            {
+                where: { fileVersionUuid: version.uuid },
+                order: { ordinal: 'ASC' },
+            },
+        );
+        return {
+            versionUuid: version.uuid,
+            indexed: version.attachmentIndexVersion > 0,
+            unindexedCount: version.unindexedAttachmentCount ?? null,
+            attachments: attachments.map((attachment) => ({
+                ordinal: attachment.ordinal,
+                name: attachment.name,
+                mediaType: attachment.mediaType,
+                recordOffset: attachment.recordOffset.toString(),
+                recordLength: attachment.recordLength.toString(),
+                dataOffset: attachment.dataOffset.toString(),
+                size: attachment.dataSize.toString(),
+                logTime: attachment.logTime?.toString() ?? null,
+                createTime: attachment.createTime?.toString() ?? null,
+            })),
+        };
     }
 
     private async resolveVersion(

@@ -1,4 +1,8 @@
-import { actionKeyRejection } from '@/endpoints/auth/action-key-validity';
+import {
+    actionKeyRejection,
+    personalKeyRejection,
+} from '@/endpoints/auth/action-key-validity';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
     apiKeyEntityToMetadataDto,
@@ -24,8 +28,10 @@ import {
 } from '@kleinkram/api-dto';
 import { SortOrder } from '@kleinkram/api-dto/types/pagination';
 import {
+    apiKeyDigest,
     ApiKeyEntity,
     GroupMembershipEntity,
+    isWellFormedApiKey,
     MissionAccessViewEntity,
     ProjectAccessViewEntity,
     UserEntity,
@@ -34,6 +40,7 @@ import { systemUser } from '@kleinkram/backend-common/consts';
 import {
     AccessGroupRights,
     AccessGroupType,
+    KeyTypes,
     UserRole,
 } from '@kleinkram/shared';
 import {
@@ -284,7 +291,7 @@ export class UserService implements OnModuleInit {
 
     /** Whether the requester may search all users and groups by name */
     searchesEveryone(requester: UserEntity): boolean {
-        return requester.role === UserRole.ADMIN;
+        return isAdmin(requester);
     }
 
     /**
@@ -297,7 +304,7 @@ export class UserService implements OnModuleInit {
         search: string,
     ): Promise<UserEntity | null> {
         if (!looksLikeEmail(search)) return null;
-        if (requester.role !== UserRole.ADMIN) {
+        if (!isAdmin(requester)) {
             await this.emailLookupLimiter.consume(requester.uuid);
         }
         return this.userRepository
@@ -320,7 +327,7 @@ export class UserService implements OnModuleInit {
         exactMatchUuid?: string,
     ): Promise<Set<string>> {
         const userUuids = users.map((user) => user.uuid);
-        if (requester.role === UserRole.ADMIN) return new Set(userUuids);
+        if (isAdmin(requester)) return new Set(userUuids);
         const visible = await this.usersSharingAffiliation(
             requester.uuid,
             userUuids,
@@ -458,47 +465,48 @@ export class UserService implements OnModuleInit {
     }
 
     /**
-     * Find a user by their API key.
+     * Resolves an API key to the key and the user it acts for.
      *
-     * Returns the user and the API key.
-     * Fails if the user or API key is not found.
-     *
+     * Throws 401 for a malformed, unknown, revoked or expired key. Only the
+     * digest reaches the database, so a failed lookup cannot write the key
+     * into a log.
      */
     async findUserByAPIKey(
-        apikey: string,
+        presentedKey: unknown,
     ): Promise<{ apiKey: ApiKeyEntity; user: UserEntity }> {
-        const user = await this.userRepository.findOneOrFail({
-            // eslint-disable-next-line @typescript-eslint/naming-convention
-            where: { api_keys: { apikey } },
-            relations: {
-                api_keys: true,
-            },
-            select: {
-                uuid: true,
-                name: true,
-                role: true,
-            },
-        });
+        if (!isWellFormedApiKey(presentedKey)) {
+            throw new UnauthorizedException('malformed API key');
+        }
 
-        const apiKey = await this.apikeyRepository.findOneOrFail({
-            where: { apikey },
+        const apiKey = await this.apikeyRepository.findOne({
+            where: { keyDigest: apiKeyDigest(presentedKey) },
             // Disable global eager loading to ensure your manual relations take precedence
             loadEagerRelations: false,
             relations: {
+                user: true,
                 action: {
                     template: true,
                 },
                 mission: {
                     project: true,
                 },
+                projects: true,
+                missions: {
+                    project: true,
+                },
             },
         });
+        if (!apiKey?.user) {
+            throw new UnauthorizedException('unknown API key');
+        }
 
-        const rejection = actionKeyRejection(apiKey);
+        const rejection =
+            actionKeyRejection(apiKey) ?? personalKeyRejection(apiKey);
         if (rejection !== undefined) {
             throw new UnauthorizedException(rejection);
         }
 
+        const { user } = apiKey;
         return { user, apiKey };
     }
 
@@ -519,8 +527,7 @@ export class UserService implements OnModuleInit {
         sortBy?: string,
         sortOrder: SortOrder = SortOrder.DESC,
     ): Promise<ApiKeysDto> {
-        // only metadata columns: sorting by `apikey` would order the list by
-        // the secret keys
+        // only the columns the UI shows can be sorted by
         const sortField = sortBy ?? 'createdAt';
         if (!API_KEY_SORT_FIELDS.includes(sortField)) {
             throw new BadRequestException(
@@ -533,11 +540,13 @@ export class UserService implements OnModuleInit {
 
         const [keys, count] = await this.apikeyRepository.findAndCount({
             withDeleted: true,
-            where: { user: { uuid: userUuid } },
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            where: { user: { uuid: userUuid }, key_type: KeyTypes.ACTION },
             select: {
                 uuid: true,
                 // eslint-disable-next-line @typescript-eslint/naming-convention
                 key_type: true,
+                displayHint: true,
                 rights: true,
                 createdAt: true,
                 updatedAt: true,

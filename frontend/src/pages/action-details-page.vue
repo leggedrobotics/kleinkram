@@ -18,7 +18,7 @@
                 active-color="primary"
             >
                 <q-tab
-                    name="info"
+                    name="details"
                     label="Execution details"
                     style="color: #222"
                 />
@@ -47,14 +47,14 @@
                     name="logs"
                     label="Logs"
                     style="color: #222"
-                    :disable="!logs?.data || logs?.data.length === 0"
+                    :disable="!hasLogs"
                 >
-                    <q-tooltip v-if="!logs?.data || logs?.data.length === 0">
+                    <q-tooltip v-if="!hasLogs">
                         <span>No logs available</span>
                     </q-tooltip>
                 </q-tab>
                 <q-tab
-                    name="auditLogs"
+                    name="audit-log"
                     label="Audit logs"
                     style="color: #222"
                     :disable="
@@ -129,7 +129,7 @@
         class="q-mt-lg"
         style="background: transparent"
     >
-        <q-tab-panel name="info">
+        <q-tab-panel name="details">
             <div v-if="activeHints.length > 0" class="q-mb-md">
                 <InfoBanner
                     v-for="hint in activeHints"
@@ -327,7 +327,7 @@
             </q-card>
         </q-tab-panel>
 
-        <q-tab-panel name="auditLogs">
+        <q-tab-panel name="audit-log">
             <p style="max-width: 650px; color: #525252; font-size: 0.8em">
                 Audit log help to understand which elements are being accessed
                 by the action. This is useful for debugging and security
@@ -391,6 +391,7 @@ import {
     useActionFileEvents,
     useActionLogs,
 } from 'src/composables/use-actions-queries';
+import { useRouteTab } from 'src/composables/use-route-tab';
 import {
     canCancelAction,
     canLaunchActionOnMissions,
@@ -402,8 +403,6 @@ import { notify } from 'src/services/notify';
 import { computed, ref, watch } from 'vue';
 import 'vue-json-pretty/lib/styles.css';
 import { useRoute, useRouter } from 'vue-router';
-
-const tab = ref('info');
 
 const $route = useRoute();
 const $router = useRouter();
@@ -469,6 +468,43 @@ const isRetentionExpired = computed(() => {
     );
 });
 
+// A filter that matches no line keeps the tab open, with the controls to
+// clear it.
+const hasLogs = computed(
+    () =>
+        !!logs.value?.data.length ||
+        logsSearch.value !== '' ||
+        logsLevel.value !== 'all',
+);
+
+// Tabs without data stay disabled; one requested by a link opens once its
+// data has loaded.
+const { tab, openTab } = useRouteTab(
+    ['details', 'template', 'script', 'resources', 'logs', 'audit-log'],
+    'details',
+    {
+        isAvailable: (name) => {
+            switch (name) {
+                case 'script': {
+                    return !!action.value?.hasScript;
+                }
+                case 'resources': {
+                    return !!action.value?.resourceUsage;
+                }
+                case 'logs': {
+                    return hasLogs.value;
+                }
+                case 'audit-log': {
+                    return !!action.value?.auditLogs.length;
+                }
+                default: {
+                    return true;
+                }
+            }
+        },
+    },
+);
+
 watch(logs, (newLogs) => {
     if (newLogs) {
         totalLogsCount.value = newLogs.count;
@@ -479,7 +515,7 @@ const { activeHints, executeHint } = useActionErrorHints(
     action,
     logs,
     $router,
-    { tab, highlightedLogIndex },
+    { openLogs: () => openTab('logs'), highlightedLogIndex },
 );
 
 const downloadLogs = async () => {

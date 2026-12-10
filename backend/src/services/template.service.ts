@@ -1,3 +1,4 @@
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { actionTemplateEntityToDto } from '@/serialization/action-template';
 import {
@@ -32,7 +33,6 @@ import {
     TemplateOwnerKind,
     TemplateVisibility,
     TriggerType,
-    UserRole,
 } from '@kleinkram/shared';
 import {
     isImageInDockerNamespace,
@@ -500,7 +500,7 @@ export class TemplateService {
             .leftJoinAndSelect('template.ownerProject', 'ownerProject')
             .setParameter('callerUuid', auth.user.uuid);
 
-        if (auth.user.role === UserRole.ADMIN) {
+        if (isAdmin(auth.user)) {
             qb.addSelect('NOT "template"."isSystem"', 'canEdit');
         } else {
             qb.andWhere(usableTemplatesSql('template', 'callerUuid'));

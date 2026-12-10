@@ -1,4 +1,5 @@
 import { addAccessConstraintsToTriggerQuery } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import {
     ActionTriggerDto,
@@ -25,7 +26,6 @@ import {
     isValidCron,
     TriggerEvent,
     TriggerType,
-    UserRole,
 } from '@kleinkram/shared';
 import { getNameValidationError } from '@kleinkram/validation';
 import {
@@ -69,7 +69,7 @@ export class TriggerService implements OnModuleInit {
         apiKey?: ApiKeyEntity,
         page: { skip?: number | undefined; take?: number | undefined } = {},
     ): Promise<{ triggers: ActionTriggerDto[]; count: number }> {
-        if (missionUuid && user.role !== UserRole.ADMIN) {
+        if (missionUuid && !isAdmin(user)) {
             const hasAccess = apiKey
                 ? this.missionGuardService.canKeyAccessMission(
                       apiKey,
@@ -102,7 +102,7 @@ export class TriggerService implements OnModuleInit {
 
         // API keys are scoped to their mission (verified above); skip user-level
         // access constraints for them. Session users get SQL-level filtering.
-        if (user.role !== UserRole.ADMIN && !apiKey) {
+        if (!isAdmin(user) && !apiKey) {
             addAccessConstraintsToTriggerQuery(query, user.uuid);
         }
 

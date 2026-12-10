@@ -151,6 +151,18 @@ export default {
         if (url === undefined || url === null || url === '') return undefined;
         return asString(url);
     },
+    /**
+     * @returns the address of `attachment-sandbox.html` on a host of its own,
+     * where HTML attachments may load resources from the internet, or
+     * undefined to render them offline in this page's sandbox
+     */
+    get ATTACHMENT_SANDBOX_URL(): string | undefined {
+        const url = readEnvironment(
+            import.meta.env.VITE_ATTACHMENT_SANDBOX_URL,
+        );
+        if (url === undefined || url === null || url === '') return undefined;
+        return asString(url);
+    },
     get S3_ENDPOINT(): string {
         const endpoint = readEnvironment(import.meta.env.VITE_S3_ENDPOINT);
         if (endpoint !== undefined && endpoint !== null && endpoint !== '') {

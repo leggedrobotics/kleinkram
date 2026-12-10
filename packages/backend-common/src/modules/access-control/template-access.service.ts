@@ -1,3 +1,4 @@
+import { currentKeyScope } from '@backend-common/auth/key-scope-context';
 import { AccessGroupEntity } from '@backend-common/entities/auth/access-group.entity';
 import {
     AccessGroupRights,
@@ -27,6 +28,10 @@ interface Caller {
     uuid: string;
     role?: UserRole | undefined;
 }
+
+/** A personal API key of an admin has the rights of the admin's groups only. */
+const isAdmin = (user: Caller): boolean =>
+    user.role === UserRole.ADMIN && currentKeyScope() === undefined;
 
 /**
  * Groups that can own templates. The public group has no members, so nobody
@@ -107,7 +112,7 @@ export class TemplateAccessService {
     constructor(@InjectDataSource() private dataSource: DataSource) {}
 
     async canUse(user: Caller, template: TemplateOwnership): Promise<boolean> {
-        if (user.role === UserRole.ADMIN) return true;
+        if (isAdmin(user)) return true;
         if (template.isSystem) return true;
         if (template.visibility === TemplateVisibility.EVERYONE) return true;
         return this.holds(
@@ -125,7 +130,7 @@ export class TemplateAccessService {
         template: TemplateOwnership,
     ): Promise<boolean> {
         if (template.isSystem) return false;
-        if (user.role === UserRole.ADMIN) return true;
+        if (isAdmin(user)) return true;
         return this.isMaintainerOf(user, {
             groupUuid: template.ownerGroupUuid,
             projectUuid: template.ownerProjectUuid,
@@ -140,7 +145,7 @@ export class TemplateAccessService {
         user: Caller,
         owner: TemplateOwnerReference,
     ): Promise<boolean> {
-        if (user.role === UserRole.ADMIN) return true;
+        if (isAdmin(user)) return true;
         return this.holds(user, owner, AccessGroupRights.WRITE);
     }
 

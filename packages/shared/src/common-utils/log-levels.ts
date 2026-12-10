@@ -37,11 +37,17 @@ const BRACKETED_LEVEL =
     /\[\s*(fatal|critical|crit|error|err|warning|warn|info|notice|debug|trace)\s*\]/i;
 /** glog / ROS C++: `E1203 12:32:55.104 ...` */
 const GLOG_PREFIX = /^([FEWI])\d{4} \d{2}:\d{2}:\d{2}/;
+/** NovAtel Inertial Explorer: `_MSG_ Converted IMU data`, `_WARNING_ ...` */
+const UNDERSCORE_PREFIX =
+    /^_(MSG|FATAL|ERROR|WARNING|WARN|INFO|DEBUG)_(?=\s|$)/;
 
 /** The level a single line announces, if any. */
 export const detectLineLevel = (line: string): LogLevel | undefined => {
     const glog = GLOG_PREFIX.exec(line);
     if (glog?.[1]) return GLOG_LEVELS[glog[1]];
+    const underscore = UNDERSCORE_PREFIX.exec(line)?.[1];
+    if (underscore === 'MSG') return 'INFO';
+    if (underscore !== undefined) return LEVEL_ALIASES.get(underscore);
 
     // The first marker wins: in `[error] could not enable DEBUG` the level is
     // the bracket, the uppercase word is part of the message.

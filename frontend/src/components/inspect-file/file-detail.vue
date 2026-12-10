@@ -139,11 +139,24 @@
                 <MarkdownViewer
                     :content="textContent"
                     :truncated="textTruncated"
+                    :images="{ files: missionImages }"
                 />
             </div>
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
             </div>
+        </div>
+
+        <div v-else-if="isPdf" class="q-mb-lg">
+            <PdfViewer :url="documentUrl" />
+        </div>
+
+        <div v-else-if="isImage" class="q-mb-lg">
+            <ImageViewer
+                :url="documentUrl"
+                :type="file.type"
+                :alt="file.filename"
+            />
         </div>
 
         <!-- CSV Preview -->
@@ -342,8 +355,10 @@
 
     <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
         <FileAttachments
+            :key="attachmentSource.listingId.value"
             :attachments="attachments"
-            :read="preview.readAttachment"
+            :read="attachmentSource.read"
+            :unindexed-count="attachmentSource.unindexedCount.value"
         />
     </div>
 
@@ -405,14 +420,18 @@ import type { FileTopicStats, LogFormat } from '@kleinkram/shared';
 import {
     FileState,
     FileType,
+    IMAGE_FILE_TYPES,
     LOG_LEVEL_ORDER,
     rebaseSpans,
     storedFileTopicStats,
 } from '@kleinkram/shared';
 import { copyToClipboard } from 'quasar';
 import PageErrorState from 'src/components/common/page-error-state.vue';
+import { useMissionImages } from 'src/composables/use-markdown-images';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
+import { useRouteTab } from 'src/composables/use-route-tab';
+import { useStoredAttachments } from 'src/composables/use-stored-attachments';
 import {
     useFile,
     useFileEvents,
@@ -443,10 +462,12 @@ import FileRecordingDetails from './file-recording-details.vue';
 import FileTopicTable from './file-topic-table.vue';
 import FileVersions from './file-versions.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
+import ImageViewer from './viewers/image-viewer.vue';
 import LogFacts from './viewers/log-facts.vue';
 import LogTopicPreview from './viewers/log-topic-preview.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
 import NovatelTrack from './viewers/novatel-track.vue';
+import PdfViewer from './viewers/pdf-viewer.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumPosesTable from './viewers/tum-poses-table.vue';
@@ -498,15 +519,16 @@ const { data: events } = useFileEvents(fileUuid);
 
 const preview = useRosmsgPreview();
 
-type FileTab =
-    | 'content'
-    | 'track'
-    | 'poses'
-    | 'attachments'
-    | 'details'
-    | 'versions'
-    | 'audit-log';
-const tab = ref<FileTab>('content');
+const FILE_TABS = [
+    'content',
+    'track',
+    'poses',
+    'attachments',
+    'details',
+    'versions',
+    'audit-log',
+] as const;
+type FileTab = (typeof FILE_TABS)[number];
 
 // Most files only ever have one version: the tab shows up with the second.
 const hasMultipleVersions = computed(
@@ -514,7 +536,15 @@ const hasMultipleVersions = computed(
 );
 
 const insights = computed(() => preview.insights.value);
-const attachments = computed(() => insights.value?.attachments ?? []);
+const attachmentSource = useStoredAttachments(
+    fileUuid,
+    computed(() => file.value?.type === FileType.MCAP),
+    {
+        attachments: computed(() => insights.value?.attachments ?? []),
+        read: preview.readAttachment,
+    },
+);
+const attachments = attachmentSource.attachments;
 
 /**
  * Span, rate and coverage per topic: stored with the file once it has been
@@ -539,33 +569,56 @@ const metadataCount = computed(
     () => new Set(insights.value?.metadataNames).size,
 );
 
-const selectTab = (name: FileTab): void => {
-    tab.value = name;
-};
+const yamlContent = ref<string | undefined>(undefined);
+// `null`: the file could not be read
+const tumPreview = ref<TumPreview | null | undefined>(undefined);
+const textContent = ref<string | undefined>(undefined);
+const textTruncated = ref(false);
+const svo2Url = ref<string | undefined>(undefined);
+const logUrl = ref<string | undefined>(undefined);
+/** Where a PDF or an image is read from. */
+const documentUrl = ref<string | undefined>(undefined);
+// `failed`: the first bytes could not be read, so the format is not known.
+const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
+// Tracks which file the loaded preview belongs to, so navigating to another
+// file clears it instead of showing the previous file's content.
+const loadedFileUuid = ref<string | undefined>(undefined);
 
 /**
- * The details tab only exists once the file's index has been read, and the
- * attachments tab only if that index lists some, so a tab can go away under
- * the selection (another file, a failed read). The content tab is always
- * there to fall back to.
+ * The details tab only exists once the file's index has been read, the
+ * attachments tab only if that index lists some, and the track and poses tabs
+ * once the file has been read, so a requested tab can be missing for a while
+ * or for good. The content tab is always there to fall back to.
  */
-const activeTab = computed<FileTab>(() => {
-    if (tab.value === 'attachments' && attachments.value.length === 0) {
-        return 'content';
-    }
-    if (tab.value === 'details' && !insights.value) {
-        return 'content';
-    }
-    if (tab.value === 'versions' && !hasMultipleVersions.value) {
-        return 'content';
-    }
-    if (tab.value === 'track' && logFormat.value !== 'novatel') {
-        return 'content';
-    }
-    if (tab.value === 'poses' && !tumPreview.value?.trajectory.count)
-        return 'content';
-    return tab.value;
+const { tab: activeTab } = useRouteTab(FILE_TABS, 'content', {
+    // the open attachments belong to their tab, not to a link to another
+    dropOnSwitch: ['attachment'],
+    isAvailable: (tab) => {
+        switch (tab) {
+            case 'attachments': {
+                return attachments.value.length > 0;
+            }
+            case 'details': {
+                return !!insights.value;
+            }
+            case 'versions': {
+                return hasMultipleVersions.value;
+            }
+            case 'track': {
+                return logFormat.value === 'novatel';
+            }
+            case 'poses': {
+                return !!tumPreview.value?.trajectory.count;
+            }
+            default: {
+                return true;
+            }
+        }
+    },
 });
+const selectTab = (name: FileTab): void => {
+    activeTab.value = name;
+};
 // The file whose details tab has been opened; another file starts closed.
 const detailsOpenedFor = ref<string | undefined>(undefined);
 watch(
@@ -582,18 +635,6 @@ watch(
 watch(fileUuid, () => {
     detailsOpenedFor.value = undefined;
 });
-const yamlContent = ref<string | undefined>(undefined);
-// `null`: the file could not be read
-const tumPreview = ref<TumPreview | null | undefined>(undefined);
-const textContent = ref<string | undefined>(undefined);
-const textTruncated = ref(false);
-const svo2Url = ref<string | undefined>(undefined);
-const logUrl = ref<string | undefined>(undefined);
-// `failed`: the first bytes could not be read, so the format is not known.
-const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
-// Tracks which file the loaded preview belongs to, so navigating to another
-// file clears it instead of showing the previous file's content.
-const loadedFileUuid = ref<string | undefined>(undefined);
 
 const fileExtension = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -619,6 +660,10 @@ const isMarkdown = computed(
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.MD && file.value?.state === FileState.OK,
 );
+/** The images a Markdown file may show: those of its mission. */
+const missionImages = useMissionImages(
+    computed(() => (isMarkdown.value ? file.value?.mission.uuid : undefined)),
+);
 const isCsv = computed(
     () =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -628,6 +673,17 @@ const isLog = computed(
     () =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.LOG && file.value?.state === FileState.OK,
+);
+const isPdf = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.PDF && file.value?.state === FileState.OK,
+);
+const isImage = computed(
+    () =>
+        file.value !== undefined &&
+        IMAGE_FILE_TYPES.includes(file.value.type) &&
+        file.value.state === FileState.OK,
 );
 const isSvo2 = computed(
     () =>
@@ -729,7 +785,7 @@ watch(
             svo2Url.value = undefined;
             logUrl.value = undefined;
             logFormat.value = undefined;
-            tab.value = 'content';
+            documentUrl.value = undefined;
             preview.reset();
         }
 
@@ -760,6 +816,8 @@ watch(
                 textTruncated.value = loaded?.truncated ?? false;
             } else if (isLog.value) {
                 await loadLogPreview(url, currentFile.size, isStale);
+            } else if (isPdf.value || isImage.value) {
+                documentUrl.value = url;
             } else if (isSvo2.value) {
                 // For SVO2, we just need the URL to be available for the viewer
                 // The viewer will handle the range requests

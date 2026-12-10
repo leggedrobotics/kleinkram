@@ -123,6 +123,28 @@ klein --no-verbose verify -p testProject -m testMission -r ./recordings || exit 
 
 See the [Setup Guide](./setup.md#authentication) for how the login works.
 
+### API Keys
+
+Personal API keys let scripts and `klein` on other machines act as you (see
+[API Keys](../access-control/api-keys.md)). Managing them needs a regular login, not an API key.
+
+| Command                                 | What it does                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `klein key list`                        | Lists your keys, including those revoked or expired in the last 30 days; with `--no-verbose` only the UUIDs of the active keys.                  |
+| `klein key create <name>`               | Creates a key and prints only the key, so `$(klein key create …)` captures it. What it reaches and when it expires go to stderr.                 |
+| `klein key create -p <project>`         | The key reaches this project (name or UUID). Repeat for several projects.                                                                        |
+| `klein key create -m <project/mission>` | The key reaches this mission (`PROJECT/MISSION` or UUID). Repeat for several missions; combine with `--project`. Up to 100 in total.             |
+| `klein key create --all-projects`       | The key reaches every project you can access, now and later.                                                                                     |
+| `klein key create --permission <p>`     | The highest permission: `read` (default), `create` (also upload), `write` (also edit) or `delete`. The key never gets more than your own rights. |
+| `klein key create --expires-in <days>`  | Days until the key expires, 1 to 365 (default 30).                                                                                               |
+| `klein key revoke <key>`                | Revokes a key by UUID or name, after asking; `--yes` skips the question.                                                                         |
+
+```bash
+# read-only access to one mission for a week, stored on a robot
+key=$(klein key create "robot-07 uploads" -m forest/run_04 --expires-in 7)
+ssh robot-07 klein login datasets.example.org --key "$key"
+```
+
 ## Core Workflows
 
 ### Listing Resources
@@ -349,6 +371,23 @@ small files are downloaded several at a time. Change the number with `--concurre
 with a long round trip or packet loss. A file is written to a hidden `.<name>.<random>.part` next to it and renamed once
 complete, and its MD5 hash is checked while it downloads. On Ctrl+C or an error the `.part` file is removed, and a file
 that `--overwrite` would have replaced stays as it was; it also stays when the downloaded file's hash does not match.
+
+#### MCAP Attachments
+
+`--attachments` also saves the attachments embedded in each `.mcap` into a folder `<name>_attachments` next to it, and
+`--attachments-only` saves only that folder. Attachment names that contain slashes keep their folders
+(`calibration/cam0.yaml`). Each attachment is read from the recording on its own through range requests, so
+`--attachments-only` transfers none of the messages and cannot be combined with `--topics`, `--start-time` or
+`--end-time`.
+
+```bash
+klein download -p testProject -m testMission --dest ./downloaded_data --attachments-only
+```
+
+An attachment is checked against the CRC stored in the recording before it replaces anything. One that is already
+in the folder with the same size and CRC is skipped; a different file in its place is kept unless you pass
+`--overwrite`. Two attachments with the same name are saved as `report.json` and `report (2).json`. Files that are not
+`.mcap` have no attachments and only get a note.
 
 `download` asks before it creates a missing destination directory and before it downloads files marked as `CORRUPTED`
 (`--include-corrupt-files`). `--create-dirs` and `--allow-corrupt` answer the respective prompt with yes, and `--yes`

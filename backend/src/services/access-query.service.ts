@@ -1,3 +1,4 @@
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
     groupMembershipEntityToDto,
@@ -26,7 +27,6 @@ import {
     AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
-    UserRole,
 } from '@kleinkram/shared';
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -98,7 +98,7 @@ export class AccessQueryService {
 
         if (
             !leftGroup &&
-            dbuser.role !== UserRole.ADMIN &&
+            !isAdmin(dbuser) &&
             !(await this.canViewAccessGroup(uuid, dbuser))
         ) {
             throw new ForbiddenException('Access denied to this access group');
@@ -254,7 +254,7 @@ export class AccessQueryService {
         const dbuser = await userRepository.findOneOrFail({
             where: { uuid: auth.user.uuid },
         });
-        if (dbuser.role === UserRole.ADMIN) {
+        if (isAdmin(dbuser)) {
             return true;
         }
 
@@ -303,7 +303,7 @@ export class AccessQueryService {
                 name: `%${escapeLike(search)}%`,
             });
         }
-        if (requester.role !== UserRole.ADMIN) {
+        if (!isAdmin(requester)) {
             query.andWhere(visibleGroupsSql('accessGroup'));
         }
         const [found, count] = await query.getManyAndCount();
@@ -324,13 +324,13 @@ export class AccessQueryService {
             const withRelations = byUuid.get(group.uuid);
             return withRelations ? [withRelations] : [];
         });
-        const isAdmin = requester.role === UserRole.ADMIN;
-        if (isAdmin) await this.loadMemberEmails(groups);
+        const callerIsAdmin = isAdmin(requester);
+        if (callerIsAdmin) await this.loadMemberEmails(groups);
 
         return {
             data: await this.toVisibleDtos(
                 requester,
-                groups.map((group) => this.toListDto(group, isAdmin)),
+                groups.map((group) => this.toListDto(group, callerIsAdmin)),
             ),
             count,
             skip,
@@ -347,7 +347,7 @@ export class AccessQueryService {
         requester: UserEntity,
         groups: AccessGroupDto[],
     ): Promise<AccessGroupDto[]> {
-        if (requester.role === UserRole.ADMIN || groups.length === 0) {
+        if (isAdmin(requester) || groups.length === 0) {
             return groups;
         }
         const ownMemberships = await this.groupMembershipRepository

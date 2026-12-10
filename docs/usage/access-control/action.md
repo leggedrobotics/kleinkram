@@ -107,6 +107,20 @@ Listing triggers without naming a mission returns every trigger in a mission you
 The action container gets its key in `KLEINKRAM_API_KEY`. The key only works while the action runs: it is revoked
 when the action ends, and it never outlives the action's runtime limit by more than one hour.
 
+An action key looks like `kka_` followed by 36 letters and digits, the last six of which are a checksum. Kleinkram
+stores only a SHA-256 hash of the key, so nobody can read it back from the database, and your profile lists each key by
+its prefix and last four characters (`kka_…a1b2`). Treat the value as an opaque string: do not parse it or check its
+length in your action.
+
+Secret scanners can find leaked keys with this regular expression; it also matches
+[personal API keys](./api-keys.md) (`kkp_`):
+
+```text
+kk[ap]_[0-9A-Za-z]{36}
+```
+
+The queue consumer masks the action's own key, and every other string that matches this pattern, in the action logs.
+
 An API key is scoped to exactly one mission and carries its own rights level. On
 trigger endpoints that scope is the ceiling, and nothing widens it:
 

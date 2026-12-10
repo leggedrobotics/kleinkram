@@ -30,7 +30,7 @@ For programmatic access, you can use an API key. Pass it in the `x-api-key` head
 
 ```bash
 curl 'http://localhost:3000/user/me' \
-  -H 'x-api-key: YOUR_API_KEY' \
+  -H 'x-api-key: kka_…' \
   -H 'Kleinkram-Client-Version: 0.50.0'
 ```
 

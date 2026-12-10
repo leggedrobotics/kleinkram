@@ -2,6 +2,7 @@ export * from './access-config';
 export * from './audit/access-group-audit.service';
 export * from './audit/audit.types';
 export * from './audit/file-audit.service';
+export * from './auth/key-scope-context';
 export * from './consts';
 export * from './entities/action/action-diagnostic.entity';
 export * from './entities/action/action-state-transition.entity';
@@ -11,7 +12,9 @@ export * from './entities/action/action.entity';
 export * from './entities/auth/access-group-event.entity';
 export * from './entities/auth/access-group.entity';
 export * from './entities/auth/account.entity';
+export * from './entities/auth/api-key-request.entity';
 export * from './entities/auth/api-key.entity';
+export * from './entities/auth/api-key.helpers';
 export * from './entities/auth/group-membership.entity';
 export * from './entities/auth/mission-access.entity';
 export * from './entities/auth/project-access.entity';
@@ -23,6 +26,7 @@ export * from './entities/file/file-version.entity';
 export * from './entities/file/file-version.helpers';
 export * from './entities/file/file.entity';
 export * from './entities/file/ingestion-job.entity';
+export * from './entities/file/mcap-attachment.entity';
 export * from './entities/file/upload.entity';
 export * from './entities/metadata/metadata-type.entity';
 export * from './entities/metadata/metadata.entity';
@@ -34,7 +38,7 @@ export * from './entities/system/system-setting.entity';
 export * from './entities/topic/topic.entity';
 export * from './entities/user/user.entity';
 export * from './entities/worker/worker.entity';
-export { default as environment } from './environment';
+export { default as environment, trustProxy } from './environment';
 export * from './exceptions/dependency-unavailable.exception';
 export * from './modules/access-control/access-control.module';
 export * from './modules/access-control/access-control.service';
@@ -52,6 +56,7 @@ export * from './scheduling-logic';
 export * from './seeds/user/seed-users';
 export * from './services/action-state-transition';
 export * from './services/affiliation-group.service';
+export * from './services/attachment-index-backfill';
 export * from './services/recording-times-backfill';
 export * from './services/topic-stats-backfill';
 export * from './typeorm-config';
@@ -67,6 +72,7 @@ import { ActionEntity } from './entities/action/action.entity';
 import { AccessGroupEventEntity } from './entities/auth/access-group-event.entity';
 import { AccessGroupEntity } from './entities/auth/access-group.entity';
 import { AccountEntity } from './entities/auth/account.entity';
+import { ApiKeyRequestEntity } from './entities/auth/api-key-request.entity';
 import { ApiKeyEntity } from './entities/auth/api-key.entity';
 import { GroupMembershipEntity } from './entities/auth/group-membership.entity';
 import { MissionAccessEntity } from './entities/auth/mission-access.entity';
@@ -77,6 +83,7 @@ import { FileEventEntity } from './entities/file/file-event.entity';
 import { FileVersionEntity } from './entities/file/file-version.entity';
 import { FileEntity } from './entities/file/file.entity';
 import { IngestionJobEntity } from './entities/file/ingestion-job.entity';
+import { McapAttachmentEntity } from './entities/file/mcap-attachment.entity';
 import { UploadEntity } from './entities/file/upload.entity';
 import { MetadataTypeEntity } from './entities/metadata/metadata-type.entity';
 import { MetadataEntity } from './entities/metadata/metadata.entity';
@@ -102,6 +109,7 @@ export const ALL_ENTITIES = [
     AccessGroupEntity,
     AccountEntity,
     ApiKeyEntity,
+    ApiKeyRequestEntity,
     GroupMembershipEntity,
     MissionAccessEntity,
     ProjectAccessEntity,
@@ -120,6 +128,7 @@ export const ALL_ENTITIES = [
     SystemEventEntity,
     SystemSettingEntity,
     TopicEntity,
+    McapAttachmentEntity,
     UploadEntity,
     UserEntity,
     WorkerEntity,

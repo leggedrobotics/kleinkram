@@ -19,11 +19,12 @@ import {
 import { ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { ApiCreatedResponse, ApiOkResponse, OutputDto } from '../../decorators';
-import { AddUser, AuthHeader } from '../auth/parameter-decorator';
+import { actionKeyOf, AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     CanDeleteTrigger,
     CanModifyTrigger,
     CanReadTrigger,
+    CanRunTriggerTemplate,
     CanWriteMissionByBody,
     fromBody,
     LoggedIn,
@@ -52,13 +53,14 @@ export class TriggerController {
         @Query() query: ActionTriggerQueryDto,
         @Res({ passthrough: true }) response: Response,
     ): Promise<ActionTriggerDto[]> {
-        const scopedMissionUuid = auth.apiKey
-            ? auth.apiKey.mission.uuid
+        const actionKey = actionKeyOf(auth);
+        const scopedMissionUuid = actionKey
+            ? actionKey.mission.uuid
             : query.missionUuid;
         const { triggers, count } = await this.triggerService.findAll(
             auth.user,
             scopedMissionUuid,
-            auth.apiKey,
+            actionKey,
             { skip: query.skip, take: query.take },
         );
         response.setHeader('X-Total-Count', count);
@@ -78,6 +80,7 @@ export class TriggerController {
     // A trigger runs actions as its creator, and running an action needs
     // Write on the mission, so creating one needs Write too.
     @CanWriteMissionByBody(fromBody('missionUuid'))
+    @CanRunTriggerTemplate()
     @ApiCreatedResponse({ type: ActionTriggerDto })
     async create(
         @Body() dto: CreateActionTriggerDto,
@@ -88,6 +91,7 @@ export class TriggerController {
 
     @Patch(':uuid')
     @CanModifyTrigger()
+    @CanRunTriggerTemplate()
     @ApiOkResponse({ type: ActionTriggerDto })
     async update(
         @ParameterUuid('uuid') uuid: string,

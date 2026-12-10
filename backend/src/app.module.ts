@@ -13,6 +13,7 @@ import * as pg from 'pg';
 import { appVersion } from './app-version';
 import { AccessModule } from './endpoints/access/access.module';
 import { ActionModule } from './endpoints/action/action.module';
+import { ApiKeyModule } from './endpoints/api-key/api-key.module';
 import { AuthModule } from './endpoints/auth/auth.module';
 import { CategoryModule } from './endpoints/category/category.module';
 import { CliModule } from './endpoints/cli/cli.module';
@@ -94,6 +95,7 @@ import { VersionCheckerMiddlewareService } from './routing/middlewares/version-c
         SystemSettingsModule,
         CategoryModule,
         CliModule,
+        ApiKeyModule,
         ScheduleModule.forRoot(),
         StorageModule,
     ],

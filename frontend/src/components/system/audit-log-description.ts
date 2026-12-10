@@ -178,6 +178,12 @@ const describeAccess = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
     }
 };
 
+const API_KEY_VERBS: Partial<Record<SystemEventType, string>> = {
+    [SystemEventType.API_KEY_CREATED]: 'Created',
+    [SystemEventType.API_KEY_REGENERATED]: 'Regenerated',
+    [SystemEventType.API_KEY_REVOKED]: 'Revoked',
+};
+
 const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
     const { details } = entry;
     if (
@@ -195,6 +201,14 @@ const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
             strong(string(details.from)),
             text(' to '),
             strong(string(details.to)),
+        ];
+    }
+    const apiKeyVerb = API_KEY_VERBS[entry.type as SystemEventType];
+    if (apiKeyVerb !== undefined) {
+        return [
+            text(`${apiKeyVerb} the API key `),
+            strong(string(details.name)),
+            text(` (${string(details.displayHint)})`),
         ];
     }
     if (

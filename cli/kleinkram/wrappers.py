@@ -26,6 +26,7 @@ from uuid import UUID
 
 import kleinkram.api.file_transfer
 import kleinkram.api.routes
+import kleinkram.api_keys
 import kleinkram.core
 import kleinkram.naming
 import kleinkram.utils
@@ -163,6 +164,8 @@ def download(
     topics: Optional[Sequence[str]] = None,
     start_time: Optional[int] = None,
     end_time: Optional[int] = None,
+    attachments: bool = False,
+    attachments_only: bool = False,
     concurrency: int = DOWNLOAD_CONNECTIONS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
@@ -190,6 +193,13 @@ def download(
     `concurrency` is the number of connections to the storage server, shared by
     all files: a large file is fetched in parts over all of them, small files
     several at a time.
+
+    `attachments=True` also saves the files embedded in each `.mcap` into a
+    folder `<name>_attachments` next to it, keeping the folders in the
+    attachment names; `attachments_only=True` saves only that folder. Each
+    attachment is read from the recording on its own and checked against the
+    CRC stored with it. `DownloadResult.attachments_saved`,
+    `attachments_present` and `attachments_not_done` count them.
 
     On Ctrl+C, running downloads stop, partial files are removed, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
@@ -222,6 +232,8 @@ def download(
         overwrite=overwrite,
         allow_corrupt_files=allow_corrupt_files,
         mcap_slice=mcap_slice if mcap_slice else None,
+        attachments=attachments,
+        attachments_only=attachments_only,
         concurrency=concurrency,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,
@@ -1228,3 +1240,55 @@ def run_script(
         script_path=Path(script),
         max_runtime_hours=max_runtime_hours,
     )
+
+
+def list_api_keys(*, client: Optional[AuthenticatedClient] = None) -> List[kleinkram.api_keys.ApiKey]:
+    """\
+    your personal API keys: the active ones, then those revoked or expired in
+    the last 30 days
+    """
+    client = client or AuthenticatedClient()
+    return kleinkram.api_keys.list_api_keys(client)
+
+
+def create_api_key(
+    name: str,
+    *,
+    project_ids: Optional[Sequence[IdLike]] = None,
+    mission_ids: Optional[Sequence[IdLike]] = None,
+    all_projects: bool = False,
+    permission: Union[kleinkram.api_keys.Permission, str] = "read",
+    expires_in_days: int = 30,
+    client: Optional[AuthenticatedClient] = None,
+) -> kleinkram.api_keys.CreatedApiKey:
+    """\
+    create a personal API key; `.key` of the result is the key itself, which
+    the server cannot show again
+
+    the key reaches `all_projects` or the given projects and missions, never
+    with more than `permission` (read, create, write or delete) nor more than
+    your own access; it needs a regular login, a key cannot create keys
+    """
+    level = (
+        permission
+        if isinstance(permission, kleinkram.api_keys.Permission)
+        else kleinkram.api_keys.Permission[permission.upper()]
+    )
+    client = client or AuthenticatedClient()
+    return kleinkram.api_keys.create_api_key(
+        client,
+        name=name,
+        expires_at=kleinkram.api_keys.expiry_in_days(expires_in_days),
+        permission=level,
+        all_projects=all_projects,
+        project_ids=[parse_uuid_like(i) for i in project_ids or []],
+        mission_ids=[parse_uuid_like(i) for i in mission_ids or []],
+    )
+
+
+def revoke_api_key(api_key_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> None:
+    """\
+    revoke a personal API key; scripts that use it stop working at once
+    """
+    client = client or AuthenticatedClient()
+    kleinkram.api_keys.revoke_api_key(client, parse_uuid_like(api_key_id))

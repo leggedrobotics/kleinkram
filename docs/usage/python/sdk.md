@@ -31,6 +31,19 @@ action, the SDK is already authenticated, like the CLI.
 The environment variables `KLEINKRAM_API_ENDPOINT`, `KLEINKRAM_S3_ENDPOINT` and `KLEINKRAM_API_KEY` win over the
 saved config, for the current process only (see [API keys for scripts and CI](./setup.md#authentication)).
 
+`list_api_keys()`, `create_api_key()` and `revoke_api_key()` manage your personal API keys (see
+[API Keys](../access-control/api-keys.md)). They need a regular login, not an API key:
+
+```python
+created = kleinkram.create_api_key(
+    "nightly export", project_ids=["..."], permission="read", expires_in_days=90
+)
+print(created.key)  # shown only once
+for key in kleinkram.list_api_keys():
+    print(key.name, key.summary)
+kleinkram.revoke_api_key(created.api_key.id)
+```
+
 If you are not logged in, every call raises `kleinkram.errors.NotAuthenticated`.
 
 A project, mission, file, template, execution or trigger that does not exist, or that you cannot access, raises a
@@ -120,6 +133,21 @@ kleinkram.download(
 
 See [Partial Download](../files/partial-download.md) for what actually saves
 bandwidth.
+
+### Downloading MCAP Attachments
+
+`attachments=True` also saves the attachments embedded in each `.mcap` into a
+folder `<name>_attachments` next to it; `attachments_only=True` saves only that
+folder and cannot be combined with `topics`, `start_time` or `end_time`.
+
+```python
+result = kleinkram.download(
+    mission_ids=["5bd4ab3a-77a4-4e1c-a0f4-5b1e2b7c9d10"],
+    dest="./reports",
+    attachments_only=True,
+)
+result.attachments_saved, result.attachments_present, result.attachments_not_done
+```
 
 ### Inspecting a Recording Without Downloading It
 

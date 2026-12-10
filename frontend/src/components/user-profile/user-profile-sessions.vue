@@ -75,6 +75,18 @@
                 </q-td>
             </template>
 
+            <template #body-cell-lastUsedAt="props">
+                <q-td :props="props">
+                    <div>{{ formatDate(new Date(props.row.lastUsedAt)) }}</div>
+                    <div
+                        v-if="props.row.lastUsedIp"
+                        class="sessions__secondary"
+                    >
+                        {{ props.row.lastUsedIp }}
+                    </div>
+                </q-td>
+            </template>
+
             <template #body-cell-actions="props">
                 <q-td :props="props">
                     <q-btn
@@ -122,6 +134,9 @@
                                                 new Date(props.row.lastUsedAt),
                                             )
                                         }}
+                                        <template v-if="props.row.lastUsedIp">
+                                            · {{ props.row.lastUsedIp }}
+                                        </template>
                                     </div>
                                 </div>
                             </div>

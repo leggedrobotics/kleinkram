@@ -2,17 +2,19 @@
 
 Kleinkram supports a variety of robotics data formats. All other files should be stored in a different Cloud Storage Solution like Google Drive.
 
-| Extension        | Description                                                      |
-| :--------------- | :--------------------------------------------------------------- |
-| `.mcap`          | Standard container format for multimodal data (ROS2, Foxglove).  |
-| `.bag`           | Legacy ROS1 bag file. Optionally converted to MCAP on upload.    |
-| `.db3`           | ROS2 bag file (SQLite3).                                         |
-| `.svo2`          | ZED camera recording (v2)                                        |
-| `.tum`           | TUM trajectory, see [TUM trajectories](#tum-trajectories)        |
-| `.yaml` / `.yml` | YAML configuration files                                         |
-| `.md`            | Markdown notes, rendered in the file preview                     |
-| `.csv`           | Comma/semicolon/tab separated tables, shown as a table preview   |
-| `.log`           | Text logs and NovAtel receiver logs, see [Log files](#log-files) |
+| Extension                                    | Description                                                          |
+| :------------------------------------------- | :------------------------------------------------------------------- |
+| `.mcap`                                      | Standard container format for multimodal data (ROS2, Foxglove).      |
+| `.bag`                                       | Legacy ROS1 bag file. Optionally converted to MCAP on upload.        |
+| `.db3`                                       | ROS2 bag file (SQLite3).                                             |
+| `.svo2`                                      | ZED camera recording (v2)                                            |
+| `.tum`                                       | TUM trajectory, see [TUM trajectories](#tum-trajectories)            |
+| `.yaml` / `.yml`                             | YAML configuration files                                             |
+| `.md`                                        | Markdown notes, rendered in the file preview                         |
+| `.csv`                                       | Comma/semicolon/tab separated tables, shown as a table preview       |
+| `.log`                                       | Text logs and NovAtel receiver logs, see [Log files](#log-files)     |
+| `.pdf`                                       | Reports and documents, shown page by page in the file preview        |
+| `.png` / `.jpg` / `.jpeg` / `.webp` / `.svg` | Images such as plots and camera snapshots, shown in the file preview |
 
 ::: tip Requesting New File Types
 If you need support for additional file types, please [open a new issue](https://github.com/leggedrobotics/kleinkram/issues/new) on GitHub.
@@ -50,6 +52,9 @@ sets the file's recording time to the first and last time stamp found:
 - NovAtel: the GPS time of each message.
 - Text: a date and time near the start of an entry (`2024-12-03 13:12:05.123`, ISO 8601 with `T` and a time zone, or
   ROS-style `[1733231525.123]`). A time without a time zone is read as UTC.
+
+A line's level is a keyword near its start: in capitals (`ERROR:`, `| WARN |`), in brackets in any case (`[warning]`),
+a glog prefix (`E1203 12:32:55`) or an Inertial Explorer prefix (`_WARNING_`, `_ERROR_`; `_MSG_` counts as `INFO`).
 
 An entry is a line with a level or a time stamp, together with the lines that follow it without one, such as a
 traceback. A log without any time stamp has no recording time and no coverage, but its levels are still counted. A quiet
@@ -142,6 +147,7 @@ as deleting the file, see [File access](../access-control/file.md).
 The **Audit log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
 by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
 expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
+Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user.
 
 ## File States
 
@@ -217,6 +223,34 @@ and the pauses of the whole recording. The file's metadata records follow below.
 A pause also shows in orange next to the duration at the top of the page. Its length is an upper bound: a pause is
 found as one chunk spanning far more time than the others, and lies somewhere inside that chunk.
 
+## MCAP Attachments
+
+When a `.mcap` embeds files (such as calibrations, URDFs or reports), its page shows a read-only **Attachments** tab.
+Select rows to download several at once. The page URL keeps the tab and open attachments, and **Copy link** in a row's
+menu copies a direct link to that attachment.
+
+Expand a row to preview it: JSON, YAML, XML, Markdown, CSV and plain text show inline; GPX shows on a map; `.log` opens
+in the log viewer with level chips; and HTML renders with its scripts, isolated from Kleinkram (**Source** switches
+rendered previews to raw text). Other types can only be downloaded.
+
+Whether an HTML page may load libraries and map tiles from the internet depends on whether the instance has an
+[attachment sandbox host](../../development/self-hosting.md#attachment-sandbox). Without one, the page starts offline
+and **Load external resources** lets it load them.
+
+The search box matches names, suggests terms and values as you type, and supports:
+
+| Term                | Matches                                            |
+| ------------------- | -------------------------------------------------- |
+| `folder:inspection` | attachments whose path contains `inspection/`      |
+| `type:json`         | the file extension or the media type               |
+| `name:review`       | the file name without its folder                   |
+| `<field>:<value>`   | JSON or YAML attachments with that field and value |
+
+Switch from **Rows** to **Fields** to view JSON and YAML contents as columns with dot paths (such as
+`settings.thresholds.face`).
+
+An attachment that the recording's own attachment index leaves out is not listed; the tab says how many are missing.
+
 ## Downloading Several Files
 
 Select files in the file table of a mission and click **Download**.
@@ -243,7 +277,8 @@ lets you:
 - copy the equivalent `klein file move` / `klein file copy` command.
 
 Moving needs <Delete /> rights on the files, copying <Read /> rights; both need <Create /> rights on the target
-mission. API keys cannot move or copy files.
+mission. Action keys cannot move or copy files; [personal API keys](../access-control/api-keys.md) can, within what
+they reach.
 
 Both are all-or-nothing: if a name conflict is left, Kleinkram rejects the request, lists the conflicting names and
 changes nothing. A copy keeps the topics, dates and hash of its original. Categories belong to a project, so a copy into

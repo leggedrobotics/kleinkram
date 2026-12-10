@@ -92,12 +92,23 @@ klein login datasets.example.org --headless
 :::
 
 ::: details API keys for scripts and CI
+Create a personal API key in the web app under **Profile → API keys**, or with `klein key create` on a machine where
+you are logged in. The key reaches only the projects and missions you choose, with the permission you choose; see
+[API Keys](../access-control/api-keys.md).
+
+```bash
+# a key that can upload into one project, valid for 90 days
+klein key create "upload script on lab PC" --project forest --permission create --expires-in 90
+```
+
 `klein login --key <API_KEY>` stores an API key for the active server instead of logging in. In a fresh environment
 (for example a CI job) there is no active server yet, so give the address as well:
 
 ```bash
 klein login datasets.example.org --key "$API_KEY"
 ```
+
+After storing a personal key, `klein login` prints its name, what it reaches and when it expires.
 
 Instead of `klein login`, a script can also set the server and the key as environment variables:
 
@@ -148,8 +159,8 @@ backup or on another machine) stops working as well. API keys are not logins and
 ### Sessions
 
 Every login is a session that you can see and end in the web app under **Profile → Sessions**: browsers and CLI
-logins (named after the machine, e.g. `anymal-d-042`). **Sign out** ends a session at once, for example on a lost
-laptop or a robot you no longer use. Admins can sign out all sessions of a user.
+logins (named after the machine, e.g. `anymal-d-042`), each with when and from which address it was last used.
+**Sign out** ends a session at once, for example on a lost laptop or a robot you no longer use. Admins can sign out all sessions of a user.
 
 | Login   | Ends after this long without use | Ends at the latest after |
 | ------- | -------------------------------- | ------------------------ |

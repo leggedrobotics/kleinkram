@@ -16,11 +16,11 @@ Kleinkram supports four types of triggers:
 | After Another Action          | Pipeline       | Build a report once the conversion of the mission's recordings is done    |
 
 Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
-access rights of the user who created the trigger. That user must also be able to see the template, and for an
-_After another action_ trigger also the template it waits for. Once either is hidden from them, the trigger starts no
-more actions and creates no failed execution either, and its actions that are already queued fail with
-`TEMPLATE_ACCESS_LOST`. Deleting the mission deletes its
-triggers. The only exception is the
+access rights of the user who created the trigger. Creating or changing a trigger takes the rights needed to start its
+template on the mission by hand, also with a personal API key. The user who created the trigger must also be able to
+see the template, and for an _After another action_ trigger also the template it waits for. Once either is hidden from
+them, the trigger starts no more actions and creates no failed execution either, and its actions that are already
+queued fail with `TEMPLATE_ACCESS_LOST`. Deleting the mission deletes its triggers. The only exception is the
 [automatic MCAP recovery](#automatic-mcap-recovery), which Kleinkram manages for a whole project.
 
 ## Time Schedule (Cron) Triggers

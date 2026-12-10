@@ -1,3 +1,4 @@
+import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { creatorRights } from '@/services/file-guard.service';
 import { TriggerService } from '@/services/trigger.service';
@@ -16,6 +17,7 @@ import {
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import {
     cancelVersion,
+    copyAttachmentIndex,
     copyTopic,
     lockFile,
     reserveVersion,
@@ -55,6 +57,7 @@ import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/
 import {
     AccessGroupRights,
     ActionTriggerSource,
+    FILE_TYPE_EXTENSIONS,
     FileEventType,
     FileOrigin,
     FileState,
@@ -62,7 +65,6 @@ import {
     RECOVER_MCAP_TEMPLATE_NAME,
     RECOVER_MCAP_TEMPLATE_UUID,
     TriggerEvent,
-    UserRole,
 } from '@kleinkram/shared';
 import {
     getFileNameValidationError,
@@ -98,18 +100,11 @@ import {
 import logger from '../logger';
 import { updateStorageTags } from './storage-tags';
 
-const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map([
-    ['.bag', FileType.BAG],
-    ['.mcap', FileType.MCAP],
-    ['.yaml', FileType.YAML],
-    ['.yml', FileType.YAML],
-    ['.svo2', FileType.SVO2],
-    ['.tum', FileType.TUM],
-    ['.db3', FileType.DB3],
-    ['.md', FileType.MD],
-    ['.csv', FileType.CSV],
-    ['.log', FileType.LOG],
-]);
+const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map(
+    Object.entries(FILE_TYPE_EXTENSIONS).flatMap(([type, extensions]) =>
+        extensions.map((extension) => [extension, type as FileType] as const),
+    ),
+);
 
 /**
  * While Redis is away, adding a job waits for it, for minutes or longer. The
@@ -707,6 +702,9 @@ export class FileLifecycleService implements OnModuleInit {
                         recordingTimesCheckedAt:
                             source.recordingTimesCheckedAt ?? null,
                         topicStatsVersion: source.topicStatsVersion,
+                        attachmentIndexVersion: source.attachmentIndexVersion,
+                        unindexedAttachmentCount:
+                            source.unindexedAttachmentCount ?? null,
                         size: source.size,
                         type: source.type,
                         // OK only once the queue consumer copied the data
@@ -730,6 +728,11 @@ export class FileLifecycleService implements OnModuleInit {
                             ),
                         );
                     }
+                    await copyAttachmentIndex(
+                        manager,
+                        source.storageUuid,
+                        saved.storageUuid,
+                    );
                     created.push(saved);
                 }
                 await recomputeMissionRecordingRange(manager, [
@@ -1441,7 +1444,7 @@ export class FileLifecycleService implements OnModuleInit {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: userUUID },
         });
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
         const mission = await this.missionRepository.findOneOrFail({
@@ -1455,6 +1458,11 @@ export class FileLifecycleService implements OnModuleInit {
             logger.error(
                 `Project of mission ${mission.uuid} is undefined, skipping`,
             );
+            return false;
+        }
+        if (
+            !keyScopeAllowsMission(mission.project.uuid, mission.uuid, rights)
+        ) {
             return false;
         }
 

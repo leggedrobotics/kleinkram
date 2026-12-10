@@ -1,5 +1,6 @@
 import { ApiKeyEntity } from '@kleinkram/backend-common';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import { KeyTypes } from '@kleinkram/shared';
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
 /**
@@ -27,3 +28,10 @@ export interface AuthHeader {
     /** the login session of the access token, missing for API keys */
     sessionUuid?: string;
 }
+
+/**
+ * The action key of the request. A personal key is left out: it acts as its
+ * owner, limited by its scope (see `key-scope.ts`), not by one mission.
+ */
+export const actionKeyOf = (auth: AuthHeader): ApiKeyEntity | undefined =>
+    auth.apiKey?.key_type === KeyTypes.ACTION ? auth.apiKey : undefined;

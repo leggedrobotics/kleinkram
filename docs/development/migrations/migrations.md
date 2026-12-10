@@ -400,9 +400,63 @@ writes it when changing the email of a user from **Access control → Users**.
 - The old backend keeps working against the migrated schema; it never writes the new value.
 - `down` deletes the `USER_EMAIL_CHANGED` events before it recreates the enum without the value.
 
-### Template Ownership (`1798200000000`)
+### Hashed API Keys (`1798200000000`)
 
-`1798200000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
+`1798200000000-hash-api-keys.ts` replaces the plaintext column `apikey."apikey"` with `keyDigest` (`bytea`, the
+SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the unique index `unique_apikey_active` with
+`unique_apikey_digest_active` on `keyDigest`, again only over keys that are not revoked.
+
+- The digest of every existing key is computed in SQL from the lowercase UUID (`sha256(convert_to("apikey"::text,
+'UTF8'))`), the same value the API computes from the key a client sends. Actions that run during the deploy keep
+  their key.
+- One `UPDATE` touches every row of `apikey`, one per action run, revoked keys included, under an `ACCESS EXCLUSIVE`
+  lock until the transaction commits: no action can start and no action request can authenticate meanwhile. On a
+  laptop the migration takes about 7.5 s for 1,000,000 keys. Dropping the column only changes the catalog, and the new
+  index covers only the live keys.
+- The migration is not compatible with the backend and queue consumer that are still running: the old backend looks
+  keys up in the dropped column, so action requests fail, and the old queue consumer cannot create keys, so actions
+  fail at start. Run the migration right before the deploy and deploy the API and the queue consumers together.
+- `down` cannot restore the keys. It gives every key a new random `apikey` and revokes the keys that are still live,
+  so running actions lose access.
+
+### PDF and Image File Types (`1798300000000`)
+
+`1798300000000-add-pdf-and-image-file-types.ts` adds `PDF`, `PNG`, `JPEG`, `WEBP` and `SVG` to
+`file_entity_type_enum` and `file_version_entity_type_enum`, before `ALL`.
+
+- Adding an enum value only changes the catalog. It takes no table lock and runs instantly on any instance.
+- `ADD VALUE IF NOT EXISTS` lets the migration run where the values were added by hand.
+- The old backend keeps working against the migrated schema; it rejects the new extensions on upload, so it never
+  writes the new values.
+- `down` refuses while any file or file version has one of the new types, then rewrites both tables to the previous
+  enums.
+
+### Personal API Keys (`1798400000000`)
+
+`1798400000000-personal-api-keys.ts` adds [personal API keys](../../usage/access-control/api-keys.md): the key type
+`PERSONAL`, the columns `name`, `expiresAt`, `allProjects` and `lastUsed*` on `apikey`, the tables `apikey_project`,
+`apikey_mission` (what a key reaches) and `apikey_request` (the request log, kept 90 days), the nullable column
+`file_event."apiKeyUuid"` and the system events `API_KEY_CREATED`, `API_KEY_REGENERATED` and `API_KEY_REVOKED`.
+
+- Every new column is nullable or has a constant default, so no table is rewritten.
+- The index on `file_event."apiKeyUuid"` is built with a plain `CREATE INDEX`: it blocks writes to `file_event`
+  (uploads, downloads, moves) for one scan of the table: on a laptop about 0.8 s for 3,000,000 file events.
+- The old backend keeps working against the migrated schema; it never creates personal keys.
+- `down` deletes the personal keys and the new system events before it recreates the enums without the new values.
+
+### Session Client Address (`1798500000000`)
+
+`1798500000000-session-last-used-ip.ts` adds the nullable column `lastUsedIp` (`character varying(64)`) to
+`user_session`. It holds the client address of the sign-in or the last refresh.
+
+- A nullable column without a default only changes the catalog. It takes a brief `ACCESS EXCLUSIVE` lock and runs
+  instantly on any instance.
+- Existing sessions keep `NULL` until their next refresh.
+- The old backend keeps working against the migrated schema; it never reads or writes the column.
+
+### Template Ownership (`1798600000000`)
+
+`1798600000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
 one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_template_visibility_enum`, `EVERYONE` or
 `OWNER`).
 
@@ -422,3 +476,16 @@ one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_templat
 2. Run `migration:show` against the target database and review the pending list.
 3. Review each pending migration for backward compatibility with the backend version that is still running (adding columns, enum values or constraints is usually safe; dropping or renaming columns is not). Then run `migration:run` against the target database. Use an expand-and-contract rollout, deploying compatible application code first, when a migration is not safe to apply against the running version.
 4. Deploy the new backend.
+
+### MCAP Attachment Index (`1798400000000`)
+
+`1798400000000-mcap-attachment-index.ts` creates the table `mcap_attachment` (one row per attachment of a file
+version, cascading with the version) and adds `attachmentIndexVersion` (`integer`, default 0) and
+`unindexedAttachmentCount` (`integer`, nullable) to `file_version_entity`.
+
+- The new table is empty, and both columns have constant defaults, which Postgres adds without rewriting
+  `file_version_entity`. The migration runs instantly on any instance.
+- The old backend and queue consumer keep working against the migrated schema; they never read the new table.
+- Existing MCAP files stay at version 0 until the
+  [attachment index backfill](../cron/CronJobs.md#attachment-index-backfill) reads them.
+- `down` drops the table and both columns.

@@ -97,6 +97,12 @@ export enum SystemEventType {
     MAINTENANCE_STARTED = 'MAINTENANCE_STARTED',
     /** An admin changed the email of a user; details hold the user and both addresses. */
     USER_EMAIL_CHANGED = 'USER_EMAIL_CHANGED',
+    /** A user created a personal API key; details hold the key's name, hint, access and rights. */
+    API_KEY_CREATED = 'API_KEY_CREATED',
+    /** A user replaced the secret of a personal API key; details as for `API_KEY_CREATED`. */
+    API_KEY_REGENERATED = 'API_KEY_REGENERATED',
+    /** A user revoked a personal API key; details hold its name and hint. */
+    API_KEY_REVOKED = 'API_KEY_REVOKED',
 }
 
 /** The part of Kleinkram an audit log entry belongs to. */
@@ -178,7 +184,10 @@ export enum DiagnosticSeverity {
 }
 
 export enum KeyTypes {
+    /** Issued to an action run; valid only while the run lasts. */
     ACTION = 'ACTION',
+    /** Created by a user for scripts and the CLI; see `ApiKeyEntity`. */
+    PERSONAL = 'PERSONAL',
 }
 
 /** Where a login session was started: the web app or the CLI. */
@@ -203,6 +212,11 @@ export enum FileType {
     MD = 'MD',
     CSV = 'CSV',
     LOG = 'LOG',
+    PDF = 'PDF',
+    PNG = 'PNG',
+    JPEG = 'JPEG',
+    WEBP = 'WEBP',
+    SVG = 'SVG',
     ALL = 'ALL',
 }
 
