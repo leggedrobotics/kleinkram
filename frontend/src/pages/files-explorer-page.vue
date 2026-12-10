@@ -66,6 +66,7 @@
                                 @click="copyMissionUuidToClipboard"
                             />
                             <create-api-key-dialog-opener
+                                v-if="!isReadOnlyPublicView"
                                 :scope-to="{
                                     kind: 'mission',
                                     uuid: mission.uuid,
@@ -208,6 +209,7 @@ import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import { visibleMissionTab } from 'src/composables/use-mission-neighbours';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
+import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import {
     canModifyMission,
     useMission,
@@ -224,6 +226,7 @@ const $q = useQuasar();
 
 const missionUuid = useMissionUUID();
 const projectUuid = useProjectUUID();
+const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 const { isEnabled: isPreviewEnabled, isDisabled: isPreviewDisabled } =
     useFoxglovePreviewEnabled(missionUuid);
 
