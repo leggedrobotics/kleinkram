@@ -148,6 +148,22 @@ const unmounted = new AbortController();
 // A function, so the check is made again after every await.
 const isUnmounted = (): boolean => unmounted.signal.aborted;
 
+/**
+ * Whether the browser can show the image. A file can pass the signature
+ * check on upload and still be truncated or corrupt; the README then shows
+ * the reason instead of a broken image.
+ */
+async function isDecodable(url: string): Promise<boolean> {
+    const image = new Image();
+    image.src = url;
+    try {
+        await image.decode();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 /** Starts loading the images the text refers to. */
 async function loadImages(sources: string[]): Promise<void> {
     const images = properties.images;
@@ -180,8 +196,12 @@ async function loadImages(sources: string[]): Promise<void> {
                 file.type,
                 unmounted.signal,
             );
-            if (isUnmounted()) URL.revokeObjectURL(objectUrl);
-            else objectUrls.set(key, objectUrl);
+            if (!isUnmounted() && (await isDecodable(objectUrl)))
+                objectUrls.set(key, objectUrl);
+            else {
+                URL.revokeObjectURL(objectUrl);
+                if (!isUnmounted()) failed.add(key);
+            }
         } catch (error: unknown) {
             if (isUnmounted()) return;
             console.error(error);
