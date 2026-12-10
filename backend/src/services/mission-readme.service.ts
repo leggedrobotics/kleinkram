@@ -325,8 +325,12 @@ export class MissionReadmeService {
         manager: EntityManager,
         missionUuid: string,
     ): Promise<FileEntity | undefined> {
-        const marked = await this.lockMarkedReadme(manager, missionUuid);
-        if (marked) return marked;
+        const mission = await manager.findOne(MissionEntity, {
+            where: { uuid: missionUuid },
+            select: { uuid: true, readmeFileUuid: true },
+            loadEagerRelations: false,
+        });
+        const markedUuid = mission?.readmeFileUuid ?? undefined;
         const candidates = await manager.find(FileEntity, {
             where: {
                 mission: { uuid: missionUuid },
@@ -337,6 +341,31 @@ export class MissionReadmeService {
             pickReadme(
                 candidates.filter((file) => file.state === FileState.OK),
             ) ?? pickReadme(candidates);
+
+        // Whether the marked file is the README is only known once it is read
+        // under its lock, so both files are locked first, together and in
+        // uuid order: the order in which a move locks files.
+        const uuids = [markedUuid, readme?.uuid].filter(
+            (uuid): uuid is string => uuid !== undefined,
+        );
+        if (uuids.length > 0) {
+            await manager.query(
+                `SELECT 1 FROM "file_entity"
+                 WHERE "uuid" = ANY($1::uuid[])
+                 ORDER BY "uuid"
+                 FOR NO KEY UPDATE`,
+                [uuids],
+            );
+        }
+
+        if (markedUuid !== undefined) {
+            const marked = await this.readMarkedReadme(
+                manager,
+                missionUuid,
+                markedUuid,
+            );
+            if (marked) return marked;
+        }
         if (!readme) return undefined;
 
         // Read again under the lock. A move or rename may have committed
@@ -353,17 +382,12 @@ export class MissionReadmeService {
         return locked;
     }
 
-    private async lockMarkedReadme(
+    /** The marked file, read under its lock, if it is the README. */
+    private async readMarkedReadme(
         manager: EntityManager,
         missionUuid: string,
+        fileUuid: string,
     ): Promise<FileEntity | undefined> {
-        const mission = await manager.findOne(MissionEntity, {
-            where: { uuid: missionUuid },
-            select: { uuid: true, readmeFileUuid: true },
-            loadEagerRelations: false,
-        });
-        const fileUuid = mission?.readmeFileUuid;
-        if (!fileUuid) return undefined;
         if ((await lockFile(manager, fileUuid)) === undefined) return undefined;
         const file = await manager.findOne(FileEntity, {
             where: { uuid: fileUuid, mission: { uuid: missionUuid } },
