@@ -292,6 +292,17 @@
                                     "
                                     :xml="texts[props.row.index] ?? ''"
                                 />
+                                <MarkdownViewer
+                                    v-else-if="
+                                        renderKindOf(props.row.attachment) ===
+                                        'markdown'
+                                    "
+                                    :content="texts[props.row.index] ?? ''"
+                                    :images="
+                                        embeddedImages(props.row.attachment)
+                                    "
+                                    bare
+                                />
                                 <PdfViewer
                                     v-else-if="
                                         renderKindOf(props.row.attachment) ===
@@ -398,12 +409,14 @@ import SmartSearchInput from 'components/common/smart-search-input.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import type { QTableColumn } from 'quasar';
 import { copyToClipboard } from 'quasar';
+import type { EmbeddedImages } from 'src/composables/use-markdown-images';
 import {
     DEFAULT_TABLE_PAGE_SIZE,
     loadTablePageSize,
 } from 'src/composables/use-table-page-size';
 import {
     type FieldValue,
+    folderOf,
     isMediaKind,
     isStructured,
     isText,
@@ -442,6 +455,7 @@ import AttachmentName from './attachment-name.vue';
 import GpxAttachmentView from './gpx-attachment-view.vue';
 import HtmlAttachmentView from './html-attachment-view.vue';
 import ImageViewer from './viewers/image-viewer.vue';
+import MarkdownViewer from './viewers/markdown-viewer.vue';
 import PdfViewer from './viewers/pdf-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 
@@ -730,6 +744,42 @@ async function loadText(index: number): Promise<string | undefined> {
     texts[index] = text;
     return text;
 }
+
+async function readImage(path: string): Promise<Blob | undefined> {
+    const index = properties.attachments.findIndex(
+        (attachment) => attachment.name === path,
+    );
+    const attachment = properties.attachments[index];
+    if (!attachment) return undefined;
+    const data = await properties.read(index);
+    return (
+        data &&
+        new Blob([new Uint8Array(data)], { type: mediaMimeType(attachment) })
+    );
+}
+
+/**
+ * The images a Markdown attachment can show: the recording's other
+ * attachments. One object per folder, so an open preview keeps its images
+ * across renders.
+ */
+const embeddedImages = computed(() => {
+    const paths = new Set(
+        properties.attachments
+            .filter((attachment) => renderKindOf(attachment) === 'image')
+            .map((attachment) => attachment.name),
+    );
+    const byFolder = new Map<string, EmbeddedImages>();
+    return (attachment: RecordingAttachment): EmbeddedImages => {
+        const folder = folderOf(attachment.name);
+        let images = byFolder.get(folder);
+        if (!images) {
+            images = { folder, paths, read: readImage };
+            byFolder.set(folder, images);
+        }
+        return images;
+    };
+});
 
 function forgetMedia(index: number): void {
     const url = media[index]?.url;

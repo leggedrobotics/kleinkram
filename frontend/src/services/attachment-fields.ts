@@ -5,7 +5,8 @@ import type { RecordingAttachment } from 'src/services/decoding-strategies/recor
 export const MAX_INLINE_BYTES = 512 * 1024;
 
 const TEXT_TYPES = /^text\/|json|yaml|xml|urdf|toml|gpx/i;
-const TEXT_NAMES = /\.(ya?ml|json|txt|log|xml|urdf|xacro|toml|md|csv|gpx)$/i;
+const TEXT_NAMES =
+    /\.(ya?ml|json|txt|log|xml|urdf|xacro|toml|md|markdown|csv|gpx)$/i;
 const STRUCTURED_TYPES = /json|yaml/i;
 const STRUCTURED_NAMES = /\.(json|ya?ml)$/i;
 
@@ -15,7 +16,8 @@ export const MAX_RENDER_BYTES = 16 * 1024 * 1024;
 /** The text log viewer shows this much of a file at once. */
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
-export type RenderKind = 'html' | 'gpx' | 'log' | 'pdf' | 'image' | 'video';
+export type RenderKind =
+    'html' | 'gpx' | 'log' | 'markdown' | 'pdf' | 'image' | 'video';
 
 /** Kinds the browser shows from the attachment's bytes rather than its text. */
 export type MediaKind = Extract<RenderKind, 'pdf' | 'image' | 'video'>;
@@ -84,6 +86,13 @@ export function renderKindOf(
     }
     if (/gpx/i.test(attachment.mediaType) || /\.gpx$/i.test(attachment.name)) {
         return 'gpx';
+    }
+    if (
+        isText(attachment) &&
+        (/markdown/i.test(attachment.mediaType) ||
+            /\.(md|markdown)$/i.test(attachment.name))
+    ) {
+        return 'markdown';
     }
     if (
         attachment.size <= MAX_LOG_BYTES &&

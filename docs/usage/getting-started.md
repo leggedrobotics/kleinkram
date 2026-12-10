@@ -52,7 +52,8 @@ A mission README shows the images stored in its mission (PNG, JPEG, WebP or SVG)
 
 Paste or drop an image into the editor to upload it to the mission; the reference is added where the cursor is. The
 image is uploaded right away, also if you cancel the edit. Images from other missions or from the web are not shown;
-the README shows a placeholder with the reason instead. Raw HTML is not rendered.
+the README shows a placeholder with the reason instead. Task lists (`- [ ]`, `- [x]`) show as checkboxes; raw HTML is
+not rendered.
 
 ### Naming Rules
 

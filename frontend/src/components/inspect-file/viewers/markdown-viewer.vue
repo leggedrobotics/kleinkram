@@ -61,7 +61,10 @@ import { IMAGE_FILE_TYPES } from '@kleinkram/shared';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import { copyToClipboard } from 'quasar';
-import type { MarkdownImages } from 'src/composables/use-markdown-images';
+import type {
+    EmbeddedImages,
+    MarkdownImages,
+} from 'src/composables/use-markdown-images';
 import { fetchImageObjectUrl, imageMimeType } from 'src/services/image-blob';
 import { notify } from 'src/services/notify';
 import { downloadFile } from 'src/services/queries/file';
@@ -75,10 +78,11 @@ const properties = withDefaults(
         /** Only the rendered text, without the source toggle and copy button. */
         bare?: boolean;
         /**
-         * The images the text may show by file name, from the mission it
-         * belongs to. Without them, no image is shown.
+         * The images the text may show: by file name from the mission it
+         * belongs to, or by path from where it is embedded. Without them, no
+         * image is shown.
          */
-        images?: MarkdownImages;
+        images?: MarkdownImages | EmbeddedImages;
     }>(),
     { truncated: false, bare: false },
 );
@@ -93,6 +97,34 @@ const markdown = new MarkdownIt({
     typographer: true,
 });
 
+// `- [ ] item` and `- [x] item` become checkboxes, as on GitHub. Pushed last,
+// so the item's leading text is already joined into one token.
+markdown.core.ruler.push('task_lists', (state) => {
+    const { tokens } = state;
+    for (let index = 2; index < tokens.length; index++) {
+        const inline = tokens[index];
+        if (
+            inline?.type !== 'inline' ||
+            tokens[index - 1]?.type !== 'paragraph_open' ||
+            tokens[index - 2]?.type !== 'list_item_open'
+        )
+            continue;
+        const first = inline.children?.[0];
+        const match =
+            first?.type === 'text'
+                ? /^\[([ Xx])\](?: |$)/.exec(first.content)
+                : null;
+        if (!first || !match) continue;
+        first.content = first.content.slice(match[0].length);
+        const checkbox = new state.Token('html_inline', '', 0);
+        checkbox.content = `<input type="checkbox" class="task-list-checkbox" disabled${
+            match[1] === ' ' ? '' : ' checked'
+        }>`;
+        inline.children?.unshift(checkbox);
+        tokens[index - 2]?.attrJoin('class', 'task-list-item');
+    }
+});
+
 /**
  * Object URLs of the images on screen, by file name and version, or by the
  * pending blob. Only images stored in the mission are shown: the browser
@@ -103,8 +135,11 @@ const objectUrls = reactive(new Map<string | Blob, string>());
 const failed = reactive(new Set<string | Blob>());
 const loading = new Set<string>();
 
-/** The file name an image source points at, or why it is not shown. */
-function imageName(source: string): { name: string } | { reason: string } {
+/** The path an image source points at, or why it is not shown. */
+function imagePath(
+    source: string,
+    home: 'mission' | 'file',
+): { path: string } | { reason: string } {
     let decoded = source;
     try {
         decoded = decodeURIComponent(source);
@@ -112,10 +147,31 @@ function imageName(source: string): { name: string } | { reason: string } {
         // keep the source as written
     }
     if (/^[a-z][\d+.a-z-]*:/i.test(decoded) || decoded.startsWith('//'))
-        return { reason: 'only images stored in this mission are shown' };
-    const name = decoded.replace(/^\.\//, '');
-    if (name.includes('/')) return { reason: `${name} is not in this mission` };
-    return { name };
+        return { reason: `only images stored in this ${home} are shown` };
+    return { path: decoded.replace(/^\.\//, '') };
+}
+
+/** `../figures/map.png` in `reports/` is `figures/map.png`. */
+function resolvePath(folder: string, path: string): string | undefined {
+    const parts = folder.split('/').filter(Boolean);
+    for (const part of path.split('/')) {
+        if (part === '' || part === '.') continue;
+        if (part !== '..') parts.push(part);
+        else if (parts.pop() === undefined) return undefined;
+    }
+    return parts.join('/');
+}
+
+const isEmbedded = (
+    images: MarkdownImages | EmbeddedImages,
+): images is EmbeddedImages => 'read' in images;
+
+/** The embedded image a source points at, as the key of its object URL. */
+function embeddedKey(images: EmbeddedImages, path: string): string | undefined {
+    const resolved = resolvePath(images.folder, path);
+    return resolved !== undefined && images.paths.has(resolved)
+        ? `embedded:${resolved}`
+        : undefined;
 }
 
 type ResolvedImage = { url: string } | { reason: string } | { loading: true };
@@ -123,9 +179,19 @@ type ResolvedImage = { url: string } | { reason: string } | { loading: true };
 function resolveImage(source: string): ResolvedImage {
     const images = properties.images;
     if (!images) return { reason: 'images are not shown here' };
-    const target = imageName(source);
+    const target = imagePath(source, isEmbedded(images) ? 'file' : 'mission');
     if ('reason' in target) return target;
-    const { name } = target;
+    if (isEmbedded(images)) {
+        const key = embeddedKey(images, target.path);
+        if (key === undefined)
+            return { reason: `${target.path} is not in this file` };
+        if (failed.has(key))
+            return { reason: `${target.path} could not be loaded` };
+        const url = objectUrls.get(key);
+        return url ? { url } : { loading: true };
+    }
+    const name = target.path;
+    if (name.includes('/')) return { reason: `${name} is not in this mission` };
 
     const pending = images.pending?.get(name);
     if (pending) {
@@ -164,51 +230,69 @@ async function isDecodable(url: string): Promise<boolean> {
     }
 }
 
+/** Loads one image into an object URL under `key`, unless it is known. */
+async function loadImage(
+    key: string,
+    objectUrlOf: () => Promise<string | undefined>,
+): Promise<void> {
+    if (objectUrls.has(key) || failed.has(key) || loading.has(key)) return;
+    loading.add(key);
+    try {
+        const objectUrl = await objectUrlOf();
+        if (
+            objectUrl !== undefined &&
+            !isUnmounted() &&
+            (await isDecodable(objectUrl))
+        )
+            objectUrls.set(key, objectUrl);
+        else {
+            if (objectUrl !== undefined) URL.revokeObjectURL(objectUrl);
+            if (!isUnmounted()) failed.add(key);
+        }
+    } catch (error: unknown) {
+        if (isUnmounted()) return;
+        console.error(error);
+        failed.add(key);
+    } finally {
+        loading.delete(key);
+    }
+}
+
 /** Starts loading the images the text refers to. */
 async function loadImages(sources: string[]): Promise<void> {
     const images = properties.images;
     if (!images) return;
     for (const source of sources) {
         if (isUnmounted()) return;
-        const target = imageName(source);
-        if (!('name' in target)) continue;
-        const pending = images.pending?.get(target.name);
+        const target = imagePath(
+            source,
+            isEmbedded(images) ? 'file' : 'mission',
+        );
+        if (!('path' in target)) continue;
+        if (isEmbedded(images)) {
+            const key = embeddedKey(images, target.path);
+            if (key === undefined) continue;
+            await loadImage(key, async () => {
+                const blob = await images.read(key.slice('embedded:'.length));
+                return blob && URL.createObjectURL(blob);
+            });
+            continue;
+        }
+        const pending = images.pending?.get(target.path);
         if (pending) {
             if (!objectUrls.has(pending))
                 objectUrls.set(pending, URL.createObjectURL(pending));
             continue;
         }
-        const file = images.files?.get(target.name);
+        const file = images.files?.get(target.path);
         if (!file || !IMAGE_FILE_TYPES.includes(file.type)) continue;
-        const key = `${file.uuid}:${file.versionUuid ?? ''}`;
-        if (objectUrls.has(key) || failed.has(key) || loading.has(key))
-            continue;
-        loading.add(key);
-        try {
-            const url = await downloadFile(
-                file.uuid,
-                false,
-                true,
-                file.versionUuid,
-            );
-            const objectUrl = await fetchImageObjectUrl(
-                url,
+        await loadImage(`${file.uuid}:${file.versionUuid ?? ''}`, async () =>
+            fetchImageObjectUrl(
+                await downloadFile(file.uuid, false, true, file.versionUuid),
                 imageMimeType(file.type),
                 unmounted.signal,
-            );
-            if (!isUnmounted() && (await isDecodable(objectUrl)))
-                objectUrls.set(key, objectUrl);
-            else {
-                URL.revokeObjectURL(objectUrl);
-                if (!isUnmounted()) failed.add(key);
-            }
-        } catch (error: unknown) {
-            if (isUnmounted()) return;
-            console.error(error);
-            failed.add(key);
-        } finally {
-            loading.delete(key);
-        }
+            ),
+        );
     }
 }
 
@@ -379,6 +463,13 @@ async function copyRaw(): Promise<void> {
 }
 .markdown-body :deep(th) {
     background: #fafafa;
+}
+.markdown-body :deep(.task-list-item) {
+    list-style: none;
+}
+.markdown-body :deep(.task-list-checkbox) {
+    margin: 0 6px 0 -20px;
+    vertical-align: middle;
 }
 .markdown-body :deep(img) {
     max-width: 100%;

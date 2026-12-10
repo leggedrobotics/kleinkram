@@ -12,6 +12,19 @@ export interface MarkdownImages {
     pending?: ReadonlyMap<string, Blob>;
 }
 
+/**
+ * Images stored next to the text rather than in a mission, such as the other
+ * attachments of an MCAP. The text refers to them by path, relative to its
+ * own folder.
+ */
+export interface EmbeddedImages {
+    /** The folder the text is in, e.g. `reports/`; empty at the top. */
+    folder: string;
+    /** The paths of the images that can be shown. */
+    paths: ReadonlySet<string>;
+    read: (path: string) => Promise<Blob | undefined>;
+}
+
 const PAGE_SIZE = 100;
 
 async function fetchMissionImages(missionUuid: string): Promise<FileDto[]> {
