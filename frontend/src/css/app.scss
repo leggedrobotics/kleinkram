@@ -3,6 +3,13 @@
 /////////////////////////////////////////////////////////////////
 @import 'https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200';
 
+// Kleinkram has a light theme only. The pdf.js stylesheet, loaded with the
+// first PDF, sets `color-scheme: light dark` on :root, which turns text
+// without its own colour white on dark systems; `html:root` outranks it.
+html:root {
+    color-scheme: only light;
+}
+
 body {
     overflow-y: scroll;
 

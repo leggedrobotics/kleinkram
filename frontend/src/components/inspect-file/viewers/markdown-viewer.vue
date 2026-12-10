@@ -57,11 +57,15 @@
 </template>
 
 <script setup lang="ts">
+import { IMAGE_FILE_TYPES } from '@kleinkram/shared';
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import { copyToClipboard } from 'quasar';
+import type { MarkdownImages } from 'src/composables/use-markdown-images';
+import { fetchImageObjectUrl } from 'src/services/image-blob';
 import { notify } from 'src/services/notify';
-import { computed, ref } from 'vue';
+import { downloadFile } from 'src/services/queries/file';
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
 
 const properties = withDefaults(
     defineProps<{
@@ -70,6 +74,11 @@ const properties = withDefaults(
         truncated?: boolean;
         /** Only the rendered text, without the source toggle and copy button. */
         bare?: boolean;
+        /**
+         * The images the text may show by file name, from the mission it
+         * belongs to. Without them, no image is shown.
+         */
+        images?: MarkdownImages;
     }>(),
     { truncated: false, bare: false },
 );
@@ -84,26 +93,195 @@ const markdown = new MarkdownIt({
     typographer: true,
 });
 
-// Images are not rendered. The browser fetches an image as soon as the page
-// renders, so a README pointing at a remote image would tell its host who
-// opened the mission and when. An image shows as a placeholder with its alt
-// text instead, and DOMPurify drops any `<img>` that slips through.
+/**
+ * Object URLs of the images on screen, by file name and version, or by the
+ * pending blob. Only images stored in the mission are shown: the browser
+ * fetches an image as soon as the page renders, so a README pointing at a
+ * remote image would tell its host who opened the mission and when.
+ */
+const objectUrls = reactive(new Map<string | Blob, string>());
+const failed = reactive(new Set<string | Blob>());
+const loading = new Set<string>();
+
+/** The file name an image source points at, or why it is not shown. */
+function imageName(source: string): { name: string } | { reason: string } {
+    let decoded = source;
+    try {
+        decoded = decodeURIComponent(source);
+    } catch {
+        // keep the source as written
+    }
+    if (/^[a-z][\d+.a-z-]*:/i.test(decoded) || decoded.startsWith('//'))
+        return { reason: 'only images stored in this mission are shown' };
+    const name = decoded.replace(/^\.\//, '');
+    if (name.includes('/')) return { reason: `${name} is not in this mission` };
+    return { name };
+}
+
+type ResolvedImage = { url: string } | { reason: string } | { loading: true };
+
+function resolveImage(source: string): ResolvedImage {
+    const images = properties.images;
+    if (!images) return { reason: 'images are not shown here' };
+    const target = imageName(source);
+    if ('reason' in target) return target;
+    const { name } = target;
+
+    const pending = images.pending?.get(name);
+    if (pending) {
+        const url = objectUrls.get(pending);
+        return url ? { url } : { loading: true };
+    }
+    if (!images.files) return { loading: true };
+    const file = images.files.get(name);
+    if (!file) return { reason: `${name} is not in this mission` };
+    if (!IMAGE_FILE_TYPES.includes(file.type))
+        return { reason: `${name} is not an image` };
+    const key = `${file.uuid}:${file.versionUuid ?? ''}`;
+    if (failed.has(key)) return { reason: `${name} could not be loaded` };
+    const url = objectUrls.get(key);
+    return url ? { url } : { loading: true };
+}
+
+/** Cancels the image reads still running when the viewer goes away. */
+const unmounted = new AbortController();
+// A function, so the check is made again after every await.
+const isUnmounted = (): boolean => unmounted.signal.aborted;
+
+/**
+ * Whether the browser can show the image. A file can pass the signature
+ * check on upload and still be truncated or corrupt; the README then shows
+ * the reason instead of a broken image.
+ */
+async function isDecodable(url: string): Promise<boolean> {
+    const image = new Image();
+    image.src = url;
+    try {
+        await image.decode();
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Starts loading the images the text refers to. */
+async function loadImages(sources: string[]): Promise<void> {
+    const images = properties.images;
+    if (!images) return;
+    for (const source of sources) {
+        if (isUnmounted()) return;
+        const target = imageName(source);
+        if (!('name' in target)) continue;
+        const pending = images.pending?.get(target.name);
+        if (pending) {
+            if (!objectUrls.has(pending))
+                objectUrls.set(pending, URL.createObjectURL(pending));
+            continue;
+        }
+        const file = images.files?.get(target.name);
+        if (!file || !IMAGE_FILE_TYPES.includes(file.type)) continue;
+        const key = `${file.uuid}:${file.versionUuid ?? ''}`;
+        if (objectUrls.has(key) || failed.has(key) || loading.has(key))
+            continue;
+        loading.add(key);
+        try {
+            const url = await downloadFile(
+                file.uuid,
+                false,
+                true,
+                file.versionUuid,
+            );
+            const objectUrl = await fetchImageObjectUrl(
+                url,
+                file.type,
+                unmounted.signal,
+            );
+            if (!isUnmounted() && (await isDecodable(objectUrl)))
+                objectUrls.set(key, objectUrl);
+            else {
+                URL.revokeObjectURL(objectUrl);
+                if (!isUnmounted()) failed.add(key);
+            }
+        } catch (error: unknown) {
+            if (isUnmounted()) return;
+            console.error(error);
+            failed.add(key);
+        } finally {
+            loading.delete(key);
+        }
+    }
+}
+
+const imageSources = computed(() => {
+    const sources: string[] = [];
+    const visit = (tokens: ReturnType<typeof markdown.parse>): void => {
+        for (const token of tokens) {
+            if (token.type === 'image') {
+                const source = token.attrGet('src');
+                if (source) sources.push(source);
+            }
+            if (token.children) visit(token.children);
+        }
+    };
+    visit(markdown.parse(properties.content, {}));
+    return sources;
+});
+
+watch(
+    [imageSources, () => properties.images],
+    ([sources]) => {
+        void loadImages(sources);
+    },
+    { immediate: true },
+);
+
+onBeforeUnmount(() => {
+    unmounted.abort();
+    for (const url of objectUrls.values()) URL.revokeObjectURL(url);
+});
+
+interface RenderEnvironment {
+    /** The <img> tags to put in place of their markers after sanitizing. */
+    images: string[];
+}
+
+// An image becomes a marker that DOMPurify keeps; the <img> is put in only
+// after sanitizing, so DOMPurify can keep removing every other <img>.
 markdown.renderer.rules.image = (tokens, index, options, environment) => {
+    const token = tokens[index];
     const alt = markdown.renderer.renderInlineAsText(
-        tokens[index]?.children ?? [],
+        token?.children ?? [],
         options,
         environment,
     );
-    const label = alt ? `Image: ${alt}` : 'Image';
-    return `<span class="image-placeholder">[${markdown.utils.escapeHtml(label)}]</span>`;
+    const resolved = resolveImage(token?.attrGet('src') ?? '');
+    const escape = markdown.utils.escapeHtml;
+    if ('url' in resolved) {
+        const { images } = environment as RenderEnvironment;
+        images.push(
+            `<img src="${escape(resolved.url)}" alt="${escape(alt)}" loading="lazy">`,
+        );
+        return `<span data-markdown-image="${String(images.length - 1)}"></span>`;
+    }
+    const detail = 'reason' in resolved ? resolved.reason : 'loading';
+    const label = alt ? `Image: ${alt} · ${detail}` : `Image · ${detail}`;
+    return `<span class="image-placeholder">[${escape(label)}]</span>`;
 };
 
-const renderedHtml = computed(() =>
-    DOMPurify.sanitize(markdown.render(properties.content), {
-        ADD_ATTR: ['target', 'rel'],
-        FORBID_TAGS: ['img', 'picture', 'source', 'image'],
-    }),
-);
+const renderedHtml = computed(() => {
+    const environment: RenderEnvironment = { images: [] };
+    const html = DOMPurify.sanitize(
+        markdown.render(properties.content, environment),
+        {
+            ADD_ATTR: ['target', 'rel'],
+            FORBID_TAGS: ['img', 'picture', 'source', 'image'],
+        },
+    );
+    return html.replaceAll(
+        /<span data-markdown-image="(\d+)"><\/span>/g,
+        (_marker, index: string) => environment.images[Number(index)] ?? '',
+    );
+});
 
 async function copyRaw(): Promise<void> {
     await copyToClipboard(properties.content);
@@ -201,6 +379,10 @@ async function copyRaw(): Promise<void> {
 }
 .markdown-body :deep(th) {
     background: #fafafa;
+}
+.markdown-body :deep(img) {
+    max-width: 100%;
+    height: auto;
 }
 .markdown-body :deep(.image-placeholder) {
     color: #757575;

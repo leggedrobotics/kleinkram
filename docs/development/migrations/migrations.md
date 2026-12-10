@@ -419,6 +419,18 @@ SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the u
 - `down` cannot restore the keys. It gives every key a new random `apikey` and revokes the keys that are still live,
   so running actions lose access.
 
+### PDF and Image File Types (`1798300000000`)
+
+`1798300000000-add-pdf-and-image-file-types.ts` adds `PDF`, `PNG`, `JPEG`, `WEBP` and `SVG` to
+`file_entity_type_enum` and `file_version_entity_type_enum`, before `ALL`.
+
+- Adding an enum value only changes the catalog. It takes no table lock and runs instantly on any instance.
+- `ADD VALUE IF NOT EXISTS` lets the migration run where the values were added by hand.
+- The old backend keeps working against the migrated schema; it rejects the new extensions on upload, so it never
+  writes the new values.
+- `down` refuses while any file or file version has one of the new types, then rewrites both tables to the previous
+  enums.
+
 ### Personal API Keys (`1798400000000`)
 
 `1798400000000-personal-api-keys.ts` adds [personal API keys](../../usage/access-control/api-keys.md): the key type

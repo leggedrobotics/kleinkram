@@ -212,6 +212,11 @@ export enum FileType {
     MD = 'MD',
     CSV = 'CSV',
     LOG = 'LOG',
+    PDF = 'PDF',
+    PNG = 'PNG',
+    JPEG = 'JPEG',
+    WEBP = 'WEBP',
+    SVG = 'SVG',
     ALL = 'ALL',
 }
 

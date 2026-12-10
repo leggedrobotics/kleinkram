@@ -9,6 +9,7 @@ export * from './adaptive-chunk-optimizer';
 export * from './api-key-limits';
 export * from './cron-utilities';
 export * from './enum';
+export * from './file-types';
 export * from './file-versions';
 export * from './foxglove-limits';
 export * from './link-url';
