@@ -24,6 +24,7 @@ export * from './entities/file/file-version.entity';
 export * from './entities/file/file-version.helpers';
 export * from './entities/file/file.entity';
 export * from './entities/file/ingestion-job.entity';
+export * from './entities/file/mcap-attachment.entity';
 export * from './entities/file/upload.entity';
 export * from './entities/metadata/metadata-type.entity';
 export * from './entities/metadata/metadata.entity';
@@ -52,6 +53,7 @@ export * from './scheduling-logic';
 export * from './seeds/user/seed-users';
 export * from './services/action-state-transition';
 export * from './services/affiliation-group.service';
+export * from './services/attachment-index-backfill';
 export * from './services/recording-times-backfill';
 export * from './services/topic-stats-backfill';
 export * from './typeorm-config';
@@ -77,6 +79,7 @@ import { FileEventEntity } from './entities/file/file-event.entity';
 import { FileVersionEntity } from './entities/file/file-version.entity';
 import { FileEntity } from './entities/file/file.entity';
 import { IngestionJobEntity } from './entities/file/ingestion-job.entity';
+import { McapAttachmentEntity } from './entities/file/mcap-attachment.entity';
 import { UploadEntity } from './entities/file/upload.entity';
 import { MetadataTypeEntity } from './entities/metadata/metadata-type.entity';
 import { MetadataEntity } from './entities/metadata/metadata.entity';
@@ -120,6 +123,7 @@ export const ALL_ENTITIES = [
     SystemEventEntity,
     SystemSettingEntity,
     TopicEntity,
+    McapAttachmentEntity,
     UploadEntity,
     UserEntity,
     WorkerEntity,

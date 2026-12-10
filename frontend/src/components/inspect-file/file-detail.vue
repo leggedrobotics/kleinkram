@@ -355,8 +355,10 @@
 
     <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
         <FileAttachments
+            :key="attachmentSource.listingId.value"
             :attachments="attachments"
-            :read="preview.readAttachment"
+            :read="attachmentSource.read"
+            :unindexed-count="attachmentSource.unindexedCount.value"
         />
     </div>
 
@@ -429,6 +431,7 @@ import { useMissionImages } from 'src/composables/use-markdown-images';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import { useRouteTab } from 'src/composables/use-route-tab';
+import { useStoredAttachments } from 'src/composables/use-stored-attachments';
 import {
     useFile,
     useFileEvents,
@@ -533,7 +536,15 @@ const hasMultipleVersions = computed(
 );
 
 const insights = computed(() => preview.insights.value);
-const attachments = computed(() => insights.value?.attachments ?? []);
+const attachmentSource = useStoredAttachments(
+    fileUuid,
+    computed(() => file.value?.type === FileType.MCAP),
+    {
+        attachments: computed(() => insights.value?.attachments ?? []),
+        read: preview.readAttachment,
+    },
+);
+const attachments = attachmentSource.attachments;
 
 /**
  * Span, rate and coverage per topic: stored with the file once it has been
@@ -580,6 +591,8 @@ const loadedFileUuid = ref<string | undefined>(undefined);
  * or for good. The content tab is always there to fall back to.
  */
 const { tab: activeTab } = useRouteTab(FILE_TABS, 'content', {
+    // the open attachments belong to their tab, not to a link to another
+    dropOnSwitch: ['attachment'],
     isAvailable: (tab) => {
         switch (tab) {
             case 'attachments': {

@@ -121,6 +121,21 @@ kleinkram.download(
 See [Partial Download](../files/partial-download.md) for what actually saves
 bandwidth.
 
+### Downloading MCAP Attachments
+
+`attachments=True` also saves the attachments embedded in each `.mcap` into a
+folder `<name>_attachments` next to it; `attachments_only=True` saves only that
+folder and cannot be combined with `topics`, `start_time` or `end_time`.
+
+```python
+result = kleinkram.download(
+    mission_ids=["5bd4ab3a-77a4-4e1c-a0f4-5b1e2b7c9d10"],
+    dest="./reports",
+    attachments_only=True,
+)
+result.attachments_saved, result.attachments_present, result.attachments_not_done
+```
+
 ### Inspecting a Recording Without Downloading It
 
 `inspect_file` reads the header and summary section of a remote `.mcap` through

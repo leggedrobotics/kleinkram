@@ -437,3 +437,16 @@ SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the u
 2. Run `migration:show` against the target database and review the pending list.
 3. Review each pending migration for backward compatibility with the backend version that is still running (adding columns, enum values or constraints is usually safe; dropping or renaming columns is not). Then run `migration:run` against the target database. Use an expand-and-contract rollout, deploying compatible application code first, when a migration is not safe to apply against the running version.
 4. Deploy the new backend.
+
+### MCAP Attachment Index (`1798400000000`)
+
+`1798400000000-mcap-attachment-index.ts` creates the table `mcap_attachment` (one row per attachment of a file
+version, cascading with the version) and adds `attachmentIndexVersion` (`integer`, default 0) and
+`unindexedAttachmentCount` (`integer`, nullable) to `file_version_entity`.
+
+- The new table is empty, and both columns have constant defaults, which Postgres adds without rewriting
+  `file_version_entity`. The migration runs instantly on any instance.
+- The old backend and queue consumer keep working against the migrated schema; they never read the new table.
+- Existing MCAP files stay at version 0 until the
+  [attachment index backfill](../cron/CronJobs.md#attachment-index-backfill) reads them.
+- `down` drops the table and both columns.

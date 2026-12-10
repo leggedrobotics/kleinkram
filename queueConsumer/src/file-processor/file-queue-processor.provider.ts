@@ -2,6 +2,7 @@ import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { ATTACHMENT_INDEX_BACKFILL_JOB } from '@kleinkram/backend-common/services/attachment-index-backfill';
 import { RECORDING_TIMES_BACKFILL_JOB } from '@kleinkram/backend-common/services/recording-times-backfill';
 import { TOPIC_STATS_BACKFILL_JOB } from '@kleinkram/backend-common/services/topic-stats-backfill';
 import { FileLocation, FileState, QueueState } from '@kleinkram/shared';
@@ -11,6 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Job, Queue } from 'bull';
 import { Repository } from 'typeorm';
 import logger from '../logger';
+import { AttachmentIndexBackfillService } from './attachment-index-backfill.service';
 import { FileIngestionService } from './file-ingestion.service';
 import { RecordingTimesBackfillService } from './recording-times-backfill.service';
 import { GoogleDriveStrategy } from './strategies/google-drive.strategy';
@@ -36,6 +38,7 @@ export class FileQueueProcessorProvider {
         @InjectQueue('file-queue') private fileQueue: Queue,
         private readonly recordingTimesBackfillService: RecordingTimesBackfillService,
         private readonly topicStatsBackfillService: TopicStatsBackfillService,
+        private readonly attachmentIndexBackfillService: AttachmentIndexBackfillService,
     ) {}
 
     @Process({ name: 'processDriveFile', concurrency: 1 })
@@ -164,6 +167,20 @@ export class FileQueueProcessorProvider {
     @TraceJob()
     async backfillTopicStats(job: Job<{ fileUuid: string }>): Promise<void> {
         await this.topicStatsBackfillService.backfillFile(job.data.fileUuid);
+    }
+
+    /**
+     * Indexes the attachments of an already ingested MCAP. Scheduled by the
+     * attachment index backfill.
+     */
+    @Process({ name: ATTACHMENT_INDEX_BACKFILL_JOB, concurrency: 2 })
+    @TraceJob()
+    async backfillAttachmentIndex(
+        job: Job<{ fileUuid: string }>,
+    ): Promise<void> {
+        await this.attachmentIndexBackfillService.backfillFile(
+            job.data.fileUuid,
+        );
     }
 
     private calculateHash(stream: NodeJS.ReadableStream): Promise<string> {

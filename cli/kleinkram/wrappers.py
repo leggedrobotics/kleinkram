@@ -163,6 +163,8 @@ def download(
     topics: Optional[Sequence[str]] = None,
     start_time: Optional[int] = None,
     end_time: Optional[int] = None,
+    attachments: bool = False,
+    attachments_only: bool = False,
     concurrency: int = DOWNLOAD_CONNECTIONS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
@@ -190,6 +192,13 @@ def download(
     `concurrency` is the number of connections to the storage server, shared by
     all files: a large file is fetched in parts over all of them, small files
     several at a time.
+
+    `attachments=True` also saves the files embedded in each `.mcap` into a
+    folder `<name>_attachments` next to it, keeping the folders in the
+    attachment names; `attachments_only=True` saves only that folder. Each
+    attachment is read from the recording on its own and checked against the
+    CRC stored with it. `DownloadResult.attachments_saved`,
+    `attachments_present` and `attachments_not_done` count them.
 
     On Ctrl+C, running downloads stop, partial files are removed, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
@@ -222,6 +231,8 @@ def download(
         overwrite=overwrite,
         allow_corrupt_files=allow_corrupt_files,
         mcap_slice=mcap_slice if mcap_slice else None,
+        attachments=attachments,
+        attachments_only=attachments_only,
         concurrency=concurrency,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,

@@ -186,6 +186,21 @@ export default {
     },
 
     /**
+     * Whether the queue consumer runs the hourly backfill that indexes the
+     * attachments of MCAP files ingested before attachments were indexed.
+     * Off unless set to `true`, so it can be rolled out one deployment at a
+     * time.
+     *
+     * @returns whether the attachment index backfill cron is enabled
+     */
+    get ATTACHMENT_INDEX_BACKFILL(): boolean {
+        if (asOptionalString('ATTACHMENT_INDEX_BACKFILL') === undefined) {
+            return false;
+        }
+        return asBoolean('ATTACHMENT_INDEX_BACKFILL');
+    },
+
+    /**
      * @returns backend port for lambda functions
      */
     get SERVER_PORT(): number {

@@ -81,7 +81,9 @@ In principle the setup works similar to running the project locally, however, th
   :::
 
 3. You can now open the projects:
-    - frontend at `http://localhost:8003`.
+    - frontend at `http://localhost:8003`. Open it at `localhost`, not `127.0.0.1`: HTML attachments render from
+      `http://127.0.0.1:8003/attachment-sandbox.html` (`VITE_ATTACHMENT_SANDBOX_URL` in `.env`), which must be another
+      origin than the web app.
     - seaweedfs console at `http://localhost:9333`.
     - documentation at `http://localhost:4000`.
 

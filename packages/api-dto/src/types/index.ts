@@ -65,6 +65,7 @@ export * from '@api-dto/file/file.dto';
 export * from '@api-dto/file/files.dto';
 export * from '@api-dto/file/foxglove-link-response.dto';
 export * from '@api-dto/file/is-uploading.dto';
+export * from '@api-dto/file/mcap-attachment.dto';
 export * from '@api-dto/file/move-files-response.dto';
 export * from '@api-dto/file/recalculate-hashes-response.dto';
 export * from '@api-dto/file/reextract-topics-response.dto';

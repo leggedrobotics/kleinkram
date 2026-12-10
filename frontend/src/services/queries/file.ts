@@ -9,6 +9,7 @@ import type {
     FoxgloveLinksResponseDto,
 } from '@kleinkram/api-dto/types/file/foxglove-link-response.dto';
 import type { IsUploadingDto } from '@kleinkram/api-dto/types/file/is-uploading.dto';
+import type { McapAttachmentsDto } from '@kleinkram/api-dto/types/file/mcap-attachment.dto';
 import type { ExistingFilenamesResponseDto } from '@kleinkram/api-dto/types/file/transfer-files.dto';
 import type { StorageInsightsDto } from '@kleinkram/api-dto/types/storage-insights.dto';
 import type { StorageOverviewDto } from '@kleinkram/api-dto/types/storage-overview.dto';
@@ -127,6 +128,16 @@ export const fetchFile = async (uuid: string): Promise<FileWithTopicDto> => {
         throw error; // Rethrow or handle as appropriate
     }
 };
+/** The attachments indexed for the active version of an MCAP file. */
+export const fetchMcapAttachments = async (
+    uuid: string,
+): Promise<McapAttachmentsDto> => {
+    const response = await axios.get<McapAttachmentsDto>(
+        `/files/${uuid}/attachments`,
+    );
+    return response.data;
+};
+
 /**
  * Resolves a download url for a file. `versionUuid` picks a specific - possibly
  * superseded - version; without it the active version is served.
