@@ -159,6 +159,11 @@ const scaleValue = ref('auto');
 const FITTED_SCALES = new Set(['auto', 'page-width', 'page-fit']);
 
 let task: PDFDocumentLoadingTask | undefined;
+/**
+ * Counts the calls of `open`. A call goes on only while it is the latest:
+ * one that resumes after a newer call started must not show its document.
+ */
+let request = 0;
 let pdf: PDFDocumentProxy | undefined;
 let resizeObserver: ResizeObserver | undefined;
 let linkService: PDFLinkService | undefined;
@@ -232,12 +237,15 @@ async function close(): Promise<void> {
 }
 
 async function open(url: string): Promise<void> {
+    const current = ++request;
+    const isCurrent = (): boolean => current === request;
     await close();
+    if (!isCurrent()) return;
     loading.value = true;
     error.value = '';
     try {
         const { library, viewer: viewerModule } = await loadPdfjs();
-        if (!container.value) return;
+        if (!isCurrent() || !container.value) return;
         if (!viewer.value) {
             const eventBus = new viewerModule.EventBus();
             linkService = new viewerModule.PDFLinkService({
@@ -273,16 +281,18 @@ async function open(url: string): Promise<void> {
         });
         task = loadingTask;
         const loaded = await loadingTask.promise;
-        if (task !== loadingTask) return;
+        if (!isCurrent()) return;
         pdf = loaded;
         viewer.value.setDocument(loaded);
         linkService?.setDocument(loaded);
         pageCount.value = loaded.numPages;
         page.value = 1;
     } catch (error_: unknown) {
-        error.value = error_ instanceof Error ? error_.message : String(error_);
+        if (isCurrent())
+            error.value =
+                error_ instanceof Error ? error_.message : String(error_);
     } finally {
-        loading.value = false;
+        if (isCurrent()) loading.value = false;
     }
 }
 
@@ -307,6 +317,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
     document.removeEventListener('fullscreenchange', onFullscreenChange);
     resizeObserver?.disconnect();
+    request++;
     void close();
 });
 </script>
