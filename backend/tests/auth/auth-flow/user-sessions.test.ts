@@ -150,9 +150,23 @@ describe('User Sessions', () => {
         expect(loginIp).toMatch(/^[\d.]+$|:/);
         expect(loginIp.startsWith('::ffff:')).toBe(false);
 
-        const refreshed = await refresh(tokens.refreshToken);
-        expect(refreshed.status).toBe(200);
-        expect(await currentSessionIp(refreshed.authToken ?? '')).toBe(loginIp);
+        const sessionUuid = sessionUuidOf(tokens.authToken);
+        const storeStaleIp = async (): Promise<void> => {
+            await database
+                .getRepository(SessionEntity)
+                .update({ uuid: sessionUuid }, { lastUsedIp: '198.51.100.1' });
+        };
+
+        await storeStaleIp();
+        const rotated = await refresh(tokens.refreshToken);
+        expect(rotated.status).toBe(200);
+        expect(await currentSessionIp(rotated.authToken ?? '')).toBe(loginIp);
+
+        // a parallel refresh with the previous token, within the grace period
+        await storeStaleIp();
+        const parallel = await refresh(tokens.refreshToken);
+        expect(parallel.status).toBe(200);
+        expect(await currentSessionIp(parallel.authToken ?? '')).toBe(loginIp);
     });
 
     test('if no proxy is trusted, should ignore X-Forwarded-For', async () => {
