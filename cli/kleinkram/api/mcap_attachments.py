@@ -93,25 +93,37 @@ def local_attachment_path(folder: Path, name: str) -> Path:
     parts = [
         part
         for part in PurePosixPath(name.replace("\\", "/")).parts
-        if part not in ("", ".", "..", "/") and not part.endswith(":")
+        if part not in ("", ".", "..") and not part.startswith("/") and not part.endswith(":")
     ]
     if not parts:
         parts = ["attachment"]
-    return folder.joinpath(*parts)
+    path = folder.joinpath(*parts)
+    if not path.resolve().is_relative_to(folder.resolve()):
+        raise AttachmentCorrupted(f"attachment name {name!r} points outside {folder}")
+    return path
+
+
+# Name and media type of one attachment; more is not an attachment header.
+_MAX_HEAD_SIZE = 1 << 20
+_MIN_HEAD_SIZE = _RECORD_PREFIX.size + _TIMES.size + _U32.size + _U32.size + _U64.size
 
 
 def _body_start(record: AttachmentRecord) -> int:
-    """Offset of the attachment's data, from the name and media type the index repeats."""
-    head = (
-        _RECORD_PREFIX.size
-        + _TIMES.size
-        + _U32.size
-        + len(record.name.encode())
-        + _U32.size
-        + len(record.media_type.encode())
-        + _U64.size
-    )
-    return record.offset + head
+    """Offset of the attachment's data: the record ends with the data and its CRC.
+
+    Taken from the record's length rather than from its name, which the
+    server's index stores cleaned up for display.
+    """
+    head_size = record.length - record.size - _U32.size
+    if not _MIN_HEAD_SIZE <= head_size <= _MAX_HEAD_SIZE:
+        raise AttachmentCorrupted(
+            f"attachment {record.name!r} at offset {record.offset} has a record length that does not fit its size"
+        )
+    return record.offset + head_size
+
+
+def _strip_nul(value: str) -> str:
+    return value.replace("\0", "")
 
 
 def _check_head(stream: HttpRangeReader, record: AttachmentRecord) -> Tuple[int, int]:
@@ -127,14 +139,16 @@ def _check_head(stream: HttpRangeReader, record: AttachmentRecord) -> Tuple[int,
     name_length = _U32.unpack_from(head, position)[0]
     name_start = position + _U32.size
     name_end = name_start + name_length
-    name = head[name_start:name_end]
+    media_type_length = _U32.unpack_from(head, name_end)[0] if name_end + _U32.size <= len(head) else -1
+    fields_end = name_end + _U32.size + media_type_length + _U64.size
+    name = head[name_start:name_end].decode("utf-8", errors="replace")
     data_size = _U64.unpack_from(head, len(head) - _U64.size)[0]
-    expected_length = start - record.offset - _RECORD_PREFIX.size + record.size + _U32.size
     if (
         opcode != _ATTACHMENT_OPCODE
-        or name != record.name.encode()
+        or fields_end != len(head)
+        or _strip_nul(name) != _strip_nul(record.name)
         or data_size != record.size
-        or record_length != expected_length
+        or record_length != record.length - _RECORD_PREFIX.size
     ):
         raise AttachmentCorrupted(
             f"no attachment {record.name!r} at offset {record.offset}, where the file's attachment index points"
@@ -151,13 +165,18 @@ def _crc_of_file(path: Path, crc: int) -> int:
     return crc
 
 
-def local_copy_matches(stream: HttpRangeReader, record: AttachmentRecord, path: Path) -> bool:
-    """Whether `path` already holds this attachment, by size and stored CRC."""
+def local_copy_matches(stream: HttpRangeReader, record: AttachmentRecord, path: Path) -> Optional[bool]:
+    """Whether `path` already holds this attachment, by size and stored CRC.
+
+    None when a file of the right size is there but the recording stores no
+    CRC to compare it with.
+    """
     if not path.is_file() or path.stat().st_size != record.size:
         return False
     stored_crc, head_crc = _check_head(stream, record)
-    # Without a stored CRC there is nothing to compare but the size.
-    return stored_crc == 0 or _crc_of_file(path, head_crc) == stored_crc
+    if stored_crc == 0:
+        return None
+    return _crc_of_file(path, head_crc) == stored_crc
 
 
 def save_attachment(

@@ -79,6 +79,7 @@ def test_local_path_keeps_folders_and_stays_inside(tmp_path: Path) -> None:
     assert local_attachment_path(folder, "/etc/passwd") == folder / "etc" / "passwd"
     assert local_attachment_path(folder, "C:\\Windows\\x.dll") == folder / "Windows" / "x.dll"
     assert local_attachment_path(folder, "..") == folder / "attachment"
+    assert local_attachment_path(folder, "//home/user/.ssh/keys") == folder / "home" / "user" / ".ssh" / "keys"
 
 
 def test_index_lists_every_attachment_in_file_order(recording) -> None:
@@ -327,3 +328,53 @@ def test_cli_rejects_attachments_only_with_a_slice(monkeypatch, tmp_path: Path) 
 
     assert outcome.exit_code == 2
     assert "--attachments-only downloads no messages" in plain(outcome.output)
+
+
+def test_without_a_stored_crc_overwrite_replaces_a_same_size_file(recording, tmp_path: Path, monkeypatch) -> None:
+    url, _requests, _path = recording
+    from kleinkram.api import mcap_attachments
+
+    check_head = mcap_attachments._check_head
+    monkeypatch.setattr(mcap_attachments, "_check_head", lambda stream, record: (0, check_head(stream, record)[1]))
+    folder = tmp_path / "recording_attachments"
+    folder.mkdir()
+    same_size = b"x" * len(ATTACHMENTS["report.json"])
+    (folder / "report.json").write_bytes(same_size)
+
+    kept = _download_attachments(url, folder)
+    assert (folder / "report.json").read_bytes() == same_size
+    assert kept.attachments_not_done == 0
+
+    _download_attachments(url, folder, overwrite=True)
+    assert (folder / "report.json").read_bytes() == ATTACHMENTS["report.json"]
+
+
+def test_server_index_with_a_cleaned_name_still_reads_the_record(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "remote" / "recording.mcap"
+    path.parent.mkdir()
+    _write(path, {"notes\0.json": b'{"a": 1}'})
+    with serve(path) as (url, _requests):
+        with HttpRangeReader(url) as stream:
+            server_index = [replace(record, name="notes.json") for record in read_attachment_index(stream)]
+        monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, id, version_id=None: url)
+        monkeypatch.setattr(file_transfer, "_get_indexed_attachments", lambda client, id: ("v", server_index))
+        result = DownloadResult()
+        folder = tmp_path / "recording_attachments"
+
+        download_mcap_attachments(MagicMock(), file=remote_file("recording.mcap"), folder=folder, result=result)
+
+    assert result.attachments_saved == 1
+    assert (folder / "notes.json").read_bytes() == b'{"a": 1}'
+
+
+def test_failing_download_link_is_counted_and_does_not_raise(tmp_path: Path, monkeypatch) -> None:
+    def no_link(client, id, version_id=None):
+        raise RuntimeError("server unavailable")
+
+    monkeypatch.setattr(file_transfer, "_get_file_download", no_link)
+    monkeypatch.setattr(file_transfer, "_get_indexed_attachments", lambda client, id: None)
+    result = DownloadResult()
+
+    download_mcap_attachments(MagicMock(), file=remote_file("recording.mcap"), folder=tmp_path, result=result)
+
+    assert result.attachments_not_done == 1

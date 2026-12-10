@@ -31,63 +31,50 @@ const U64 = 8;
 const CRC = 4;
 const ATTACHMENT_OPCODE = 0x09;
 
-const utf8Length = (text: string): number =>
-    new TextEncoder().encode(text).length;
-
 /** A time Postgres `bigint` can hold, null otherwise. */
 const storableTime = (value: bigint): bigint | null =>
     value > MAX_INT64 ? null : value;
 
+// Name and media type of one attachment; more is not an attachment header.
+const MAX_HEAD = 1 << 20;
+const MIN_HEAD = FIXED_HEAD + U32 + U32 + U64;
+
 /**
- * Where an attachment's data starts.
+ * Where an attachment's data starts, after checking that the record there is
+ * the attachment the index describes: the browser and the CLI later read the
+ * bytes at that offset without looking at the record again.
  *
- * The index repeats the name and media type, which gives the offset counted
- * from the front; the data size gives it counted from the end of the record.
- * They disagree when a name is not valid UTF-8 (the reader decoded it with
- * replacement characters) or when a later version of the format added fields;
- * then the record's own head decides. Undefined when that does not check out
- * either.
+ * The data ends the record, before its CRC, so the offset is counted from the
+ * end. The record's own head has to agree with it field by field, which also
+ * holds for names that are not valid UTF-8. Undefined when it does not.
  */
 async function dataOffsetOf(
     readable: IReadable,
     index: McapIndexedReader['attachmentIndexes'][number],
 ): Promise<bigint | undefined> {
-    const fromEnd = index.offset + index.length - BigInt(CRC) - index.dataSize;
-    const fromFront =
-        index.offset +
-        BigInt(
-            FIXED_HEAD +
-                U32 +
-                utf8Length(index.name) +
-                U32 +
-                utf8Length(index.mediaType) +
-                U64,
-        );
-    if (fromFront === fromEnd) return fromEnd;
+    const dataOffset =
+        index.offset + index.length - BigInt(CRC) - index.dataSize;
+    const headSize = Number(dataOffset - index.offset);
+    if (!(headSize >= MIN_HEAD && headSize <= MAX_HEAD)) return undefined;
 
-    const head = await readable.read(index.offset, BigInt(FIXED_HEAD + U32));
+    const head = await readable.read(index.offset, BigInt(headSize));
     const view = new DataView(head.buffer, head.byteOffset, head.byteLength);
     if (view.getUint8(0) !== ATTACHMENT_OPCODE) return undefined;
+    if (view.getBigUint64(1, true) !== index.length - 9n) return undefined;
     const nameLength = view.getUint32(FIXED_HEAD, true);
-    const mediaTypeAt = index.offset + BigInt(FIXED_HEAD + U32 + nameLength);
-    const mediaTypeHead = await readable.read(mediaTypeAt, BigInt(U32));
-    const mediaTypeLength = new DataView(
-        mediaTypeHead.buffer,
-        mediaTypeHead.byteOffset,
-        mediaTypeHead.byteLength,
-    ).getUint32(0, true);
-    const dataSizeAt = mediaTypeAt + BigInt(U32 + mediaTypeLength);
-    const dataOffset = dataSizeAt + BigInt(U64);
-    return dataOffset + index.dataSize + BigInt(CRC) <=
-        index.offset + index.length
-        ? dataOffset
-        : undefined;
+    const mediaTypeAt = FIXED_HEAD + U32 + nameLength;
+    if (mediaTypeAt + U32 + U64 > headSize) return undefined;
+    const mediaTypeLength = view.getUint32(mediaTypeAt, true);
+    const dataSizeAt = mediaTypeAt + U32 + mediaTypeLength;
+    if (dataSizeAt + U64 !== headSize) return undefined;
+    if (view.getBigUint64(dataSizeAt, true) !== index.dataSize)
+        return undefined;
+    return dataOffset;
 }
 
 /**
  * The attachments the summary section of an MCAP indexes, in file order. It
- * reads the summary the reader already holds, plus a few bytes of a record in
- * the rare case its offsets have to be checked.
+ * reads the summary the reader already holds, plus the head of each record.
  */
 export async function readAttachmentIndex(
     reader: McapIndexedReader,

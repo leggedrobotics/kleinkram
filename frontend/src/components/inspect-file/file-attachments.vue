@@ -662,11 +662,15 @@ async function load(
     }
 }
 
+/** Counts listings; a read started for an earlier one is dropped. */
+let listing = 0;
+
 async function loadText(index: number): Promise<string | undefined> {
     const known = texts[index];
     if (known !== undefined) return known;
+    const started = listing;
     const data = await load(index, 'view');
-    if (!data) return undefined;
+    if (!data || started !== listing) return undefined;
     const text = new TextDecoder().decode(data);
     texts[index] = text;
     return text;
@@ -771,9 +775,11 @@ async function loadAllFields(): Promise<void> {
     const pending = rows.value.filter((row) => isStructured(row.attachment));
     fieldsProgress.total = pending.length;
     fieldsProgress.done = 0;
+    const started = listing;
     const next = async (): Promise<void> => {
         for (let row = pending.shift(); row; row = pending.shift()) {
             const text = await loadText(row.index);
+            if (started !== listing) return;
             if (text !== undefined) {
                 fields[row.index] = parseFields(row.attachment, text);
             }
@@ -790,6 +796,39 @@ watch(
     },
     { immediate: true },
 );
+
+/*
+ * Texts and fields are kept per row position, so another listing (a new
+ * version arriving on a refetch) starts them over, and the open rows read
+ * their new content.
+ */
+const listingKey = computed(() =>
+    JSON.stringify(
+        properties.attachments.map((a) => [
+            a.name,
+            a.size.toString(),
+            a.logTime.toString(),
+            a.createTime.toString(),
+        ]),
+    ),
+);
+watch(listingKey, () => {
+    listing++;
+    for (const store of [texts, fields, busy, showAs]) {
+        for (const key of Object.keys(store)) {
+            // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+            delete store[Number(key)];
+        }
+    }
+    fieldsStarted = false;
+    fieldsProgress.done = 0;
+    fieldsProgress.total = 0;
+    for (const index of open) {
+        const attachment = properties.attachments[index];
+        if (attachment && hasPreview(attachment)) void loadText(index);
+    }
+    if (needsFields.value) void loadAllFields();
+});
 
 function save(attachment: RecordingAttachment, data: Uint8Array): void {
     const url = URL.createObjectURL(

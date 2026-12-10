@@ -117,6 +117,23 @@ describe('MCAP attachment index', () => {
         expect(data).toEqual(ATTACHMENTS[0]?.data);
     });
 
+    it('should skip an index entry that points at bytes other than its record', async () => {
+        const buffer = await writeMcap(ATTACHMENTS);
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        // Lengths that agree with each other, at an offset inside the data.
+        const shifted = {
+            attachmentIndexes: reader.attachmentIndexes.map((index) => ({
+                ...index,
+                offset: index.offset + 8n,
+            })),
+            statistics: reader.statistics,
+        } as unknown as McapIndexedReader;
+
+        const { attachments } = await readAttachmentIndex(shifted, buffer);
+
+        expect(attachments).toEqual([]);
+    });
+
     it('if the summary leaves out the attachment index, should count the attachments it misses', async () => {
         const buffer = await writeMcap(ATTACHMENTS, {
             useAttachmentIndex: false,

@@ -1496,8 +1496,13 @@ def download_mcap_attachments(
         result.attachments_not_done += 1
         return
 
-    # With the server's index, the download link has to be for the version that index describes.
-    stream = HttpRangeReader(_get_file_download(client, file.id, indexed[0] if indexed else None))
+    try:
+        # With the server's index, the download link has to be for the version that index describes.
+        stream = HttpRangeReader(_get_file_download(client, file.id, indexed[0] if indexed else None))
+    except Exception as e:
+        tell(f"Error opening {file.name}: {redact_urls(str(e))}", True)
+        result.attachments_not_done += 1
+        return
     try:
         try:
             records = indexed[1] if indexed else read_attachment_index(stream)
@@ -1511,12 +1516,15 @@ def download_mcap_attachments(
 
         taken: Set[Path] = set()
         for record in records:
-            path = _unique_path(local_attachment_path(folder, record.name), taken)
+            path = folder / record.name
             try:
-                if local_copy_matches(stream, record, path):
+                path = _unique_path(local_attachment_path(folder, record.name), taken)
+                matches = local_copy_matches(stream, record, path)
+                if matches or (matches is None and not overwrite):
                     result.attachments_present += 1
                     result.total_bytes += record.size
-                    tell(f"skipped {path}, already present", False)
+                    unverified = "" if matches else " (the recording stores no CRC to compare it with)"
+                    tell(f"skipped {path}, already present{unverified}", False)
                     continue
                 if path.exists() and not overwrite:
                     result.attachments_not_done += 1
