@@ -1,12 +1,9 @@
+import { isAdmin, keyScopeAllowsProject } from '@/endpoints/auth/key-scope';
 import { AccessGroupEntity } from '@kleinkram/backend-common';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
-import {
-    AccessGroupRights,
-    AccessGroupType,
-    UserRole,
-} from '@kleinkram/shared';
+import { AccessGroupRights, AccessGroupType } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { MoreThanOrEqual, Repository } from 'typeorm';
@@ -32,8 +29,20 @@ export class ProjectGuardService {
         if (!projectUuid || !user) {
             return false;
         }
+        if (!keyScopeAllowsProject(projectUuid, rights)) return false;
+        return this.hasOwnProjectRights(user, projectUuid, rights);
+    }
 
-        if (user.role === UserRole.ADMIN) {
+    /**
+     * Whether the user holds `rights` on the project, regardless of the API
+     * key the request was made with. Callers check the key's scope themselves.
+     */
+    async hasOwnProjectRights(
+        user: UserEntity,
+        projectUuid: string,
+        rights: AccessGroupRights,
+    ): Promise<boolean> {
+        if (isAdmin(user)) {
             return true;
         }
         const isExisting = await this.projectAccessView.exists({
@@ -74,7 +83,7 @@ export class ProjectGuardService {
         if (!user) {
             return false;
         }
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 

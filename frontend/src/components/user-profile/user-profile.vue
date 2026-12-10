@@ -24,8 +24,8 @@
                         style="color: #222"
                     />
                     <q-tab
-                        name="API tokens"
-                        label="API tokens"
+                        name="API keys"
+                        label="API keys"
                         style="color: #222"
                     />
                 </q-tabs>
@@ -51,7 +51,13 @@
             <q-tab-panel name="Sessions">
                 <user-profile-sessions />
             </q-tab-panel>
-            <q-tab-panel name="API tokens">
+            <q-tab-panel name="API keys">
+                <user-profile-personal-keys />
+                <h5 class="q-mt-xl q-mb-sm">Action keys</h5>
+                <p class="action-keys__intro">
+                    Kleinkram creates a key for each action run. It reaches the
+                    action's mission and stops working when the run ends.
+                </p>
                 <user-profile-api-keys />
             </q-tab-panel>
         </q-tab-panels>
@@ -69,13 +75,12 @@ import TitleSection from 'components/title-section.vue';
 import UserProfileApiKeys from 'components/user-profile/user-profile-api-keys.vue';
 import UserProfileBanner from 'components/user-profile/user-profile-banner.vue';
 import UserProfileDetails from 'components/user-profile/user-profile-details.vue';
+import UserProfilePersonalKeys from 'components/user-profile/user-profile-personal-keys.vue';
 import UserProfileSessions from 'components/user-profile/user-profile-sessions.vue';
-import { useQuasar } from 'quasar';
 import { useHandler, useUser } from 'src/hooks/query-hooks';
 import { ref } from 'vue';
 import 'vue-json-pretty/lib/styles.css';
 
-const $q = useQuasar();
 const { data: user } = useUser();
 const tab = ref('Details');
 
@@ -86,3 +91,10 @@ const handler = useHandler();
 // eslint-disable-next-line @typescript-eslint/naming-convention
 handler.value.searchParams = { 'creator.uuid': user.value?.uuid ?? '' };
 </script>
+
+<style scoped>
+.action-keys__intro {
+    color: #525252;
+    max-width: 640px;
+}
+</style>

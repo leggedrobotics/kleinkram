@@ -1,10 +1,12 @@
 // Base guards
 export {
+    API_KEYS_FORBIDDEN,
     AdminOnlyGuard,
     BaseGuard,
     LoggedInUserGuard,
     PublicGuard,
     UserGuard,
+    UserOrPersonalKeyGuard,
 } from './base.guards';
 
 // Project guards

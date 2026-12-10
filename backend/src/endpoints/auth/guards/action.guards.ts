@@ -1,4 +1,5 @@
 import { ActionGuardService } from '@/endpoints/auth/action-guard.service';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
@@ -9,7 +10,6 @@ import {
     KeyTypes,
     rightsRequiredToRunAction,
     SCRIPT_RUNNER_TEMPLATE_NAME,
-    UserRole,
 } from '@kleinkram/shared';
 import { normalizeUuid } from '@kleinkram/validation';
 import {
@@ -216,7 +216,7 @@ export class CanReadTriggerGuard extends BaseGuard {
             return true;
         }
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 
@@ -495,7 +495,7 @@ export class CancelActionGuard extends BaseActionModificationGuard {
         if (action.template === undefined)
             throw new BadRequestException('Action does not have a template');
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 

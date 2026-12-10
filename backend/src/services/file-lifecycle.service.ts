@@ -1,3 +1,4 @@
+import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { creatorRights } from '@/services/file-guard.service';
 import { TriggerService } from '@/services/trigger.service';
@@ -62,7 +63,6 @@ import {
     RECOVER_MCAP_TEMPLATE_NAME,
     RECOVER_MCAP_TEMPLATE_UUID,
     TriggerEvent,
-    UserRole,
 } from '@kleinkram/shared';
 import {
     getFileNameValidationError,
@@ -1441,7 +1441,7 @@ export class FileLifecycleService implements OnModuleInit {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: userUUID },
         });
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
         const mission = await this.missionRepository.findOneOrFail({
@@ -1455,6 +1455,11 @@ export class FileLifecycleService implements OnModuleInit {
             logger.error(
                 `Project of mission ${mission.uuid} is undefined, skipping`,
             );
+            return false;
+        }
+        if (
+            !keyScopeAllowsMission(mission.project.uuid, mission.uuid, rights)
+        ) {
             return false;
         }
 

@@ -104,3 +104,37 @@ export const getMissions = async (uuids: string[]): Promise<MissionsDto> => {
     );
     return response.data;
 };
+
+/**
+ * Missions whose project matches `projectPattern` and, if given, whose name
+ * matches `missionPattern` (`*` matches anything).
+ */
+export const missionsMatching = async (
+    projectPattern: string,
+    missionPattern: string | undefined,
+    take: number,
+): Promise<MissionsDto> => {
+    const response = await axios.get<MissionsDto>('/missions', {
+        params: {
+            projectPatterns: [projectPattern],
+            ...(missionPattern === undefined
+                ? {}
+                : { missionPatterns: [missionPattern] }),
+            take,
+        },
+        paramsSerializer: (parameters) =>
+            qs.stringify(parameters, { arrayFormat: 'repeat' }),
+    });
+    return response.data;
+};
+
+/** Missions in any project whose name contains every word of `search`. */
+export const searchMissions = async (
+    search: string,
+    take: number,
+): Promise<MissionsDto> => {
+    const response = await axios.get<MissionsDto>('/missions', {
+        params: { search, take },
+    });
+    return response.data;
+};
