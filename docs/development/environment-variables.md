@@ -9,14 +9,21 @@ neither. The variables marked _Optional_ can be left unset.
 
 ## Server Configuration
 
-| Variable                  | Description                                                                                                                                                                                             | Default |
-| :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------ |
-| `SERVER_PORT`             | The port on which the backend server listens.                                                                                                                                                           | `3000`  |
-| `API_COMPRESSION_ENABLED` | Optional. Compress API responses larger than 1 KB with Brotli or gzip, depending on the client's `Accept-Encoding`. Set to `false` if a reverse proxy in front of the API already compresses responses. | `true`  |
+| Variable                  | Description                                                                                                                                                                                                                                                                                                        | Default |
+| :------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| `SERVER_PORT`             | The port on which the backend server listens.                                                                                                                                                                                                                                                                      | `3000`  |
+| `API_COMPRESSION_ENABLED` | Optional. Compress API responses larger than 1 KB with Brotli or gzip, depending on the client's `Accept-Encoding`. Set to `false` if a reverse proxy in front of the API already compresses responses.                                                                                                            | `true`  |
+| `TRUST_PROXY`             | Optional. The reverse proxies in front of the API whose `X-Forwarded-For` entries the API believes: their number (e.g. `1`) or their addresses and subnets (e.g. `10.0.0.0/8, loopback`). Unset, the API takes the client address from the connection, which behind a proxy is the proxy's own. `true` is refused. | -       |
 
 Compression runs in the API server itself, so every deployment gets it without proxy configuration. Server-sent
 events (`text/event-stream`) are never compressed, and a client can opt out for a single request by sending the
 `x-no-compression` header.
+
+The API uses the client address for the list of sessions and for the rate limits of webhooks. Behind a reverse
+proxy, set `TRUST_PROXY` so it takes the address from `X-Forwarded-For`, skipping the trusted proxies from the right.
+Trust only proxies that append the address they received to `X-Forwarded-For` (Traefik, nginx with
+`$proxy_add_x_forwarded_for` and Caddy do), and keep the API port unreachable except through them: a client that
+reaches the API directly could otherwise name any address.
 
 ## Background Jobs
 

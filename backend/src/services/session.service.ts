@@ -59,6 +59,7 @@ export interface SessionClient {
     name?: string | undefined;
     platform?: string | undefined;
     clientVersion?: string | undefined;
+    ip?: string | null | undefined;
 }
 
 export interface SessionTokens {
@@ -221,6 +222,7 @@ export class SessionService {
                 platform: client.platform?.slice(0, 255) ?? null,
                 clientVersion: client.clientVersion?.slice(0, 64) ?? null,
                 lastUsedAt: now,
+                lastUsedIp: client.ip ?? null,
                 expiresAt: new Date(
                     now.getTime() + SESSION_LIFETIMES[client.kind].absoluteMs,
                 ),
@@ -266,11 +268,13 @@ export class SessionService {
      *
      * @param refreshToken - the presented refresh token
      * @param clientVersion - the `kleinkram-client-version` header, if any
+     * @param ip - the client address, if known
      * @throws InvalidSessionError when the token is invalid or the session ended
      */
     async refresh(
         refreshToken: string,
         clientVersion: string | undefined,
+        ip: string | null = null,
     ): Promise<RefreshResult> {
         const parsed = this.parseRefreshToken(refreshToken);
         if (!parsed) throw new InvalidSessionError('Malformed refresh token');
@@ -311,7 +315,7 @@ export class SessionService {
             // stale. Claiming an old version gains a thief nothing beyond
             // what the current token already allows.
             if (!session.rotating || !clientRotates) {
-                await this.touch(session, now);
+                await this.touch(session, now, ip);
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -323,7 +327,7 @@ export class SessionService {
             // grace period would turn a still delayed request with the
             // previous token into "reuse" and end a legitimate session
             if (this.rotatedRecently(session, now)) {
-                await this.touch(session, now);
+                await this.touch(session, now, ip);
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -334,12 +338,18 @@ export class SessionService {
             // others continue below as "previous token within grace"
             const result = await this.sessionRepository.update(
                 { uuid: session.uuid, generation: current },
-                { generation: current + 1, rotatedAt: now, lastUsedAt: now },
+                {
+                    generation: current + 1,
+                    rotatedAt: now,
+                    lastUsedAt: now,
+                    lastUsedIp: ip,
+                },
             );
             if (result.affected === 1) {
                 session.generation = current + 1;
                 session.rotatedAt = now;
                 session.lastUsedAt = now;
+                session.lastUsedIp = ip;
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -348,10 +358,10 @@ export class SessionService {
             }
             const reloaded = await this.findWithSecret(session.uuid);
             if (!reloaded) throw new InvalidSessionError('Unknown session');
-            return this.withinGrace(reloaded, parsed.generation, now);
+            return this.withinGrace(reloaded, parsed.generation, now, ip);
         }
 
-        return this.withinGrace(session, parsed.generation, now);
+        return this.withinGrace(session, parsed.generation, now, ip);
     }
 
     /** Ends the session a refresh token belongs to (logout). */
@@ -435,6 +445,7 @@ export class SessionService {
                 clientVersion: session.clientVersion ?? undefined,
                 createdAt: session.createdAt,
                 lastUsedAt: session.lastUsedAt,
+                lastUsedIp: session.lastUsedIp ?? undefined,
                 expiresAt: sessionEndsAt(session),
                 current: session.uuid === currentSessionUuid,
             }));
@@ -519,6 +530,7 @@ export class SessionService {
         session: SessionEntity,
         presented: number,
         now: Date,
+        ip: string | null,
     ): Promise<RefreshResult> {
         const inGrace =
             presented === session.generation - 1 &&
@@ -532,7 +544,7 @@ export class SessionService {
             throw new InvalidSessionError('Refresh token was already used');
         }
 
-        await this.touch(session, now);
+        await this.touch(session, now, ip);
         return {
             session,
             tokens: this.issueTokens(session, session.secret),
@@ -548,11 +560,16 @@ export class SessionService {
         );
     }
 
-    private async touch(session: SessionEntity, now: Date): Promise<void> {
+    private async touch(
+        session: SessionEntity,
+        now: Date,
+        ip: string | null,
+    ): Promise<void> {
         session.lastUsedAt = now;
+        session.lastUsedIp = ip;
         await this.sessionRepository.update(
             { uuid: session.uuid },
-            { lastUsedAt: now },
+            { lastUsedAt: now, lastUsedIp: ip },
         );
     }
 
