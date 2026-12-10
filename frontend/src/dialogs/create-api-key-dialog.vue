@@ -226,6 +226,13 @@
                                     {{ chip.opt.label }}
                                 </q-chip>
                             </template>
+                            <template v-if="moreThanShown" #after-options>
+                                <q-item dense>
+                                    <q-item-section class="text-grey-8">
+                                        Type to search for more
+                                    </q-item-section>
+                                </q-item>
+                            </template>
                             <template #no-option>
                                 <q-item>
                                     <q-item-section class="text-grey-8">
@@ -298,7 +305,11 @@ import {
     createPersonalApiKey,
     regeneratePersonalApiKey,
 } from 'src/services/queries/api-key';
-import { missionsMatching, searchMissions } from 'src/services/queries/mission';
+import {
+    missionsMatching,
+    recentMissions,
+    searchMissions,
+} from 'src/services/queries/mission';
 import { filteredProjects } from 'src/services/queries/project';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 
@@ -417,8 +428,11 @@ interface PickerOption {
 const selected = ref<PickerOption[]>([]);
 const pickerOptions = ref<PickerOption[]>([]);
 const searching = ref(false);
+/** The empty-input list leaves out some projects or missions. */
+const moreThanShown = ref(false);
 
 const SEARCH_TAKE = 10;
+const DEFAULT_TAKE = 20;
 const noProjects = { data: [] as { uuid: string; name: string }[] };
 
 const uniqueMissions = (
@@ -469,38 +483,75 @@ const searchScope = (
     ];
 };
 
+const projectOption = (project: {
+    uuid: string;
+    name: string;
+}): PickerOption => ({
+    label: project.name,
+    caption: 'Project',
+    value: project.uuid,
+    kind: 'project',
+    icon: 'sym_o_box',
+});
+
+const missionOption = (mission: MissionsDto['data'][number]): PickerOption => ({
+    label: mission.name,
+    caption: `Mission in ${mission.project.name}`,
+    value: mission.uuid,
+    kind: 'mission',
+    icon: 'sym_o_explore',
+});
+
+/**
+ * Projects first, then the newest missions, so that a user with a few projects
+ * can pick without typing; everything else is found by search.
+ */
+const defaultScope = async (): Promise<{
+    options: PickerOption[];
+    truncated: boolean;
+}> => {
+    const [projects, missions] = await Promise.all([
+        filteredProjects(DEFAULT_TAKE, 0, 'name', false),
+        recentMissions(DEFAULT_TAKE),
+    ]);
+    const options = [
+        ...projects.data.map((project) => projectOption(project)),
+        ...missions.data.map((mission) => missionOption(mission)),
+    ];
+    return {
+        options: options.slice(0, DEFAULT_TAKE),
+        truncated: projects.count + missions.count > DEFAULT_TAKE,
+    };
+};
+
 const search = (
     term: string,
     update: (callback: () => void) => void,
     abort: () => void,
 ): void => {
     const trimmed = term.trim();
-    if (trimmed === '') {
-        update(() => {
-            pickerOptions.value = [];
-        });
-        return;
-    }
     searching.value = true;
-    Promise.all(searchScope(trimmed))
-        .then(([projects, missions]) => {
+    const request =
+        trimmed === ''
+            ? defaultScope()
+            : Promise.all(searchScope(trimmed)).then(
+                  ([projects, missions]) => ({
+                      options: [
+                          ...projects.data.map((project) =>
+                              projectOption(project),
+                          ),
+                          ...missions.data.map((mission) =>
+                              missionOption(mission),
+                          ),
+                      ],
+                      truncated: false,
+                  }),
+              );
+    request
+        .then(({ options, truncated }) => {
             update(() => {
-                pickerOptions.value = [
-                    ...projects.data.map((project): PickerOption => ({
-                        label: project.name,
-                        caption: 'Project',
-                        value: project.uuid,
-                        kind: 'project',
-                        icon: 'sym_o_box',
-                    })),
-                    ...missions.data.map((mission): PickerOption => ({
-                        label: mission.name,
-                        caption: `Mission in ${mission.project.name}`,
-                        value: mission.uuid,
-                        kind: 'mission',
-                        icon: 'sym_o_explore',
-                    })),
-                ];
+                pickerOptions.value = options;
+                moreThanShown.value = truncated;
             });
         })
         .catch(() => {
