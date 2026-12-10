@@ -24,6 +24,32 @@ export interface PdfPageColumnOptions {
     onScaleChange: (scale: number) => void;
 }
 
+/** Marks a page that could not be loaded or drawn; the viewer styles it. */
+export const FAILED_PAGE_CLASS = 'pdf-page--failed';
+
+/**
+ * How far below the top of its page a link destination lies, in pixels.
+ * Destinations without a vertical position point at the page's top.
+ */
+function destinationTop(view: PDFPageView, destination: unknown[]): number {
+    const kind = (destination[1] as { name?: string } | undefined)?.name;
+    // [page, kind, ...positions]; where the top is depends on the kind.
+    const topIndex: Partial<Record<string, number>> = {
+        XYZ: 3,
+        FitH: 2,
+        FitBH: 2,
+        FitR: 5,
+    };
+    const index = kind === undefined ? undefined : topIndex[kind];
+    const top = index === undefined ? undefined : destination[index];
+    if (typeof top !== 'number') return 0;
+    const viewport = view.viewport as {
+        convertToViewportPoint: (x: number, y: number) => number[];
+    };
+    const [, y] = viewport.convertToViewportPoint(0, top);
+    return Math.max(0, y ?? 0);
+}
+
 /** pdf.js `auto` fits the width, but no larger than this. */
 const MAX_AUTO_SCALE = 1.25;
 /** Drawn pages beyond this give their canvases back, the oldest first. */
@@ -51,6 +77,8 @@ export class PdfPageColumn {
     #scale = 1;
     #page = 1;
     #destroyed = false;
+    /** A link target still to be scrolled to once its page has text. */
+    #pendingLink: { page: number; destination: unknown[] } | undefined;
 
     private constructor(
         pdfjs: Pdfjs,
@@ -65,14 +93,27 @@ export class PdfPageColumn {
         this.pageCount = pdf.numPages;
 
         const eventBus = new pdfjs.viewer.EventBus();
+        // After following a link, the link service focuses the target
+        // page's text layer for screen readers, and the browser scrolls the
+        // focused layer into view; the link's position is applied again
+        // once that has happened.
+        eventBus.on('textlayerrendered', (event: { pageNumber: number }) => {
+            const pending = this.#pendingLink;
+            if (pending?.page !== event.pageNumber) return;
+            this.#pendingLink = undefined;
+            requestAnimationFrame(() => {
+                if (!this.#destroyed)
+                    this.goToPage(pending.page, pending.destination);
+            });
+        });
         const linkService = new pdfjs.viewer.PDFLinkService({
             eventBus,
             externalLinkTarget: pdfjs.viewer.LinkTarget.BLANK,
             externalLinkRel: 'noopener noreferrer nofollow',
         });
         const currentPage = (): number => this.#page;
-        const goToPage = (page: number): void => {
-            this.goToPage(page);
+        const goToPage = (page: number, destination?: unknown[]): void => {
+            this.goToPage(page, destination);
         };
         // Links inside the PDF jump to pages of this column.
         linkService.setViewer({
@@ -87,8 +128,14 @@ export class PdfPageColumn {
             },
             pagesRotation: 0,
             isInPresentationMode: false,
-            scrollPageIntoView: ({ pageNumber }: { pageNumber: number }) => {
-                goToPage(pageNumber);
+            scrollPageIntoView: ({
+                pageNumber,
+                destArray,
+            }: {
+                pageNumber: number;
+                destArray?: unknown[];
+            }) => {
+                goToPage(pageNumber, destArray);
             },
         });
         linkService.setDocument(pdf);
@@ -175,7 +222,9 @@ export class PdfPageColumn {
     resolveScale(value: PdfScale): number {
         if (typeof value === 'number') return value;
         const cssUnits = this.#pdfjs.library.PixelsPerInch.PDF_TO_CSS_UNITS;
-        const { width, height } = this.#firstPage.getViewport({
+        const current = this.#views[this.#page - 1]?.pdfPage as
+            PDFPageProxy | null | undefined;
+        const { width, height } = (current ?? this.#firstPage).getViewport({
             scale: cssUnits,
         });
         const widthScale =
@@ -218,12 +267,37 @@ export class PdfPageColumn {
         this.#options.onScaleChange(scale);
     }
 
-    /** Scrolls so that page `pageNumber` starts at the top of what is seen. */
-    goToPage(pageNumber: number): void {
+    /**
+     * Scrolls so that page `pageNumber` starts at the top of what is seen,
+     * or, for a link `destination` with a position, that position. The
+     * reader's zoom stays; a zoom in the destination is not applied.
+     */
+    goToPage(pageNumber: number, destination?: unknown[]): void {
         const view = this.#views[pageNumber - 1];
         if (!view) return;
+        if (destination && !view.pdfPage) {
+            // The position is measured on the page's own size, which the
+            // first page's size only stands in for until it is loaded.
+            void this.#pdf
+                .getPage(pageNumber)
+                .then((pdfPage) => {
+                    if (this.#destroyed) return;
+                    if (!view.pdfPage) view.setPdfPage(pdfPage);
+                    this.goToPage(pageNumber, destination);
+                })
+                .catch(() => {
+                    this.goToPage(pageNumber);
+                });
+            return;
+        }
+        const { RenderingStates } = this.#pdfjs.viewer;
+        this.#pendingLink =
+            destination && view.renderingState !== RenderingStates.FINISHED
+                ? { page: pageNumber, destination }
+                : undefined;
         const { top } = view.div.getBoundingClientRect();
-        this.#options.scrollBy(top - this.#options.visibleArea().top);
+        const offset = destination ? destinationTop(view, destination) : 0;
+        this.#options.scrollBy(top + offset - this.#options.visibleArea().top);
     }
 
     /** Takes the page that fills the largest part of the screen as current. */
@@ -263,22 +337,32 @@ export class PdfPageColumn {
     async #draw(view: PDFPageView): Promise<void> {
         const { RenderingStates } = this.#pdfjs.viewer;
         if (view.renderingState !== RenderingStates.INITIAL) return;
-        if (!view.pdfPage) {
-            const pdfPage = await this.#pdf.getPage(
-                this.#views.indexOf(view) + 1,
-            );
-            if (this.#destroyed || view.pdfPage) return;
-            view.setPdfPage(pdfPage);
-            if (view.renderingState !== RenderingStates.INITIAL) return;
-        }
-        this.#drawn = this.#drawn.filter((drawn) => drawn !== view);
-        this.#drawn.push(view);
-        this.#release();
         try {
+            if (!view.pdfPage) {
+                const pdfPage = await this.#pdf.getPage(
+                    this.#views.indexOf(view) + 1,
+                );
+                if (this.#destroyed || view.pdfPage) return;
+                view.setPdfPage(pdfPage);
+                if (view.renderingState !== RenderingStates.INITIAL) return;
+            }
+            this.#drawn = this.#drawn.filter((drawn) => drawn !== view);
+            this.#drawn.push(view);
+            this.#release();
             await view.draw();
-        } catch {
+            view.div.classList.remove(FAILED_PAGE_CLASS);
+        } catch (error: unknown) {
             // A page whose drawing is cancelled by a reset is drawn again
             // when it comes near the screen.
+            if (
+                this.#destroyed ||
+                error instanceof this.#pdfjs.library.RenderingCancelledException
+            )
+                return;
+            // pdf.js keeps a page that failed to load as failed for the rest
+            // of the document, so the page tells the reader to reload.
+            view.div.classList.add(FAILED_PAGE_CLASS);
+            this.#drawn = this.#drawn.filter((drawn) => drawn !== view);
         }
     }
 

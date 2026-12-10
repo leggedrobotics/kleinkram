@@ -325,8 +325,13 @@ onMounted(() => {
         passive: true,
     });
     if (properties.url) void open(properties.url);
-    // A fitted scale is recomputed when the column changes width.
-    resizeObserver = new ResizeObserver(() => {
+    // A fitted scale is recomputed when the column changes width; the
+    // column also grows taller as pages change size, which must not refit.
+    let width = 0;
+    resizeObserver = new ResizeObserver(([entry]) => {
+        const changed = entry?.contentRect.width ?? width;
+        if (changed === width) return;
+        width = changed;
         if (typeof scaleValue.value === 'string')
             column?.setScale(scaleValue.value);
     });
@@ -400,6 +405,17 @@ onBeforeUnmount(() => {
     position: absolute;
     inset: 0;
     gap: 8px;
+}
+.pdf-viewer :deep(.pdfViewer .page.pdf-page--failed)::before {
+    content: 'This page could not be loaded. Reload to try again.';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+    color: #757575;
+    background: white;
 }
 .pdf-viewer :deep(.pdfViewer .page) {
     margin: 12px auto;
