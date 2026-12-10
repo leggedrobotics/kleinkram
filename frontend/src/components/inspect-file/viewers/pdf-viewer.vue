@@ -270,6 +270,12 @@ async function open(url: string): Promise<void> {
         if (!isCurrent()) return;
         const loadingTask = pdfjs.library.getDocument({
             url,
+            // Only the parts of the file that the drawn pages need are
+            // downloaded, in range requests, so a large scanned PDF does
+            // not load in full.
+            disableStream: true,
+            disableAutoFetch: true,
+            rangeChunkSize: 1024 * 1024,
         });
         task = loadingTask;
         const pdf = await loadingTask.promise;
