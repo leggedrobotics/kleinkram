@@ -44,15 +44,6 @@
                             Loading files...
                         </q-item-section>
                     </q-item>
-                    <template v-if="markedUuid">
-                        <q-separator />
-                        <q-item clickable @click="reset">
-                            <q-item-section avatar>
-                                <q-icon name="sym_o_undo" size="18px" />
-                            </q-item-section>
-                            <q-item-section>Use README.md</q-item-section>
-                        </q-item>
-                    </template>
                 </q-list>
             </q-menu>
         </q-btn>
@@ -73,8 +64,6 @@ const properties = defineProps<{
     missionUuid: string;
     /** The file the mission shows as its README, marked or not. */
     readme: FileDto | undefined;
-    /** The file marked as the README; null if README.md is used. */
-    markedUuid: string | null | undefined;
     canEdit: boolean;
 }>();
 
@@ -114,10 +103,6 @@ const markReadme = useMarkReadme();
 async function choose(file: FileDto): Promise<void> {
     if (file.uuid === properties.readme?.uuid) return;
     await markReadme(properties.missionUuid, file.uuid, file.filename);
-}
-
-async function reset(): Promise<void> {
-    await markReadme(properties.missionUuid, null, 'README.md');
 }
 </script>
 

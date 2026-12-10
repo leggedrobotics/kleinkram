@@ -7,7 +7,6 @@
             <ReadmeFilePicker
                 :mission-uuid="missionUuid ?? ''"
                 :readme="readme"
-                :marked-uuid="mission?.readmeFileUuid"
                 :can-edit="canEdit"
             />
             <q-space />
@@ -41,7 +40,6 @@
             <ReadmeFilePicker
                 :mission-uuid="missionUuid ?? ''"
                 :readme="readme"
-                :marked-uuid="mission?.readmeFileUuid"
                 :can-edit="canEdit"
             />
         </template>

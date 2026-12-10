@@ -38,8 +38,8 @@ A mission can show another of its Markdown files or a PDF instead, for example a
 the file's ⋯ menu on the **Files** tab, or pick the file from the arrow next to the README's name on **Mission info**
 (`klein mission readme set` in the [CLI](./python/cli.md#mission-readme)). The Files tab marks the README with a
 **README** chip. A PDF README is shown in the PDF viewer and changed by uploading a new version of it; a Markdown one is
-edited on **Mission info** like `README.md`. **Use README.md** in the same list, or deleting or moving the file, shows
-`README.md` again.
+edited on **Mission info** like `README.md`. **Stop showing as README** in the file's ⋯ menu, or deleting or moving the
+file, shows `README.md` again.
 
 A project or mission with a README opens on that tab. Editing needs <Write/> rights. If someone else saves while you
 are editing, you can look at their text and decide whether to overwrite it.
