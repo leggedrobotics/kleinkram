@@ -2,6 +2,7 @@ import { FileType } from '@kleinkram/shared';
 import { watch } from 'vue';
 import { RouteLocationNormalizedLoaded, Router } from 'vue-router';
 
+import { TAB_QUERY_KEY } from 'src/composables/use-route-tab';
 import { DEFAULT_PAGINATION_SIZE } from 'src/constants';
 
 const DEFAULT_SORT = { sortBy: 'name', descending: false };
@@ -314,6 +315,7 @@ export class QueryURLHandler extends QueryHandler {
             'missionUuid',
             'file_type',
             'categories',
+            TAB_QUERY_KEY,
         ]);
 
         for (const key of Object.keys(route.query)) {
@@ -397,6 +399,10 @@ export class QueryURLHandler extends QueryHandler {
 
             categories:
                 this.categories.length > 0 ? this.categories : undefined,
+
+            // the page's tab, which the table is shown in
+            [TAB_QUERY_KEY]:
+                this.router.currentRoute.value.query[TAB_QUERY_KEY],
         };
 
         const queries = this.router.currentRoute.value.query;

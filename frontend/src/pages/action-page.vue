@@ -148,7 +148,7 @@ const onTabChange = (value: string | number | null) => {
         route.name === ROUTES.ACTION.routeName &&
         route.meta.drawerAction === undefined
     ) {
-        void router.replace({
+        void router.push({
             name: ROUTES.ACTION.routeName,
             params: { ...route.params, tab: tabSlug ?? 'templates' },
             query: route.query,

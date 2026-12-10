@@ -103,7 +103,7 @@
                 <q-tab name="projects" label="Projects" style="color: #222" />
                 <q-tab
                     v-if="!personal && currentUserCanEdit"
-                    name="auditLogs"
+                    name="audit-log"
                     label="Audit logs"
                     style="color: #222"
                 />
@@ -737,7 +737,7 @@
                 </template>
             </app-table>
         </q-tab-panel>
-        <q-tab-panel v-if="!personal && currentUserCanEdit" name="auditLogs">
+        <q-tab-panel v-if="!personal && currentUserCanEdit" name="audit-log">
             <app-table
                 table-id="access-group-audit-log"
                 flat
@@ -1003,6 +1003,7 @@ import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
+import { useRouteTab } from 'src/composables/use-route-tab';
 import { useUrlPagination } from 'src/composables/use-url-pagination';
 import AddProjectToAccessGroupDialog from 'src/dialogs/add-project-access-group-dialog.vue';
 import SetAccessGroupExpirationDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
@@ -1022,21 +1023,12 @@ import {
 } from 'src/services/mutations/access';
 import { notify } from 'src/services/notify';
 import { searchRows } from 'src/services/table-search';
-import { computed, ComputedRef, ref, watch } from 'vue';
+import { computed, ComputedRef, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const $q = useQuasar();
 const router = useRouter();
 const route = useRoute();
-const TABS = ['members', 'projects', 'auditLogs'];
-// The tab and search live in the URL, so Back restores the list the page
-// number belongs to.
-const tab = computed({
-    get: () => TABS.find((name) => name === route.query.tab) ?? 'members',
-    set: (name: string) => {
-        void router.replace({ query: { ...route.query, tab: name } });
-    },
-});
 const uuid: ComputedRef<string> = computed(
     () => router.currentRoute.value.params.uuid,
 ) as ComputedRef<string>;
@@ -1177,16 +1169,6 @@ const personalAvatarUrl = computed(
     () => accessGroup.value?.memberships?.[0]?.user.avatarUrl ?? null,
 );
 
-watch(
-    () => personal.value,
-    (value) => {
-        if (value) {
-            tab.value = 'projects';
-        }
-    },
-    { immediate: true },
-);
-
 const projectRows = computed(() =>
     searchRows(
         accessGroup.value?.projectAccesses ?? [],
@@ -1317,15 +1299,21 @@ const currentUserCanEdit = computed(() => {
     );
 });
 
-// The audit log tab is not shown to users who cannot edit the group.
-watch(
-    () => [accessGroup.value, currentUserCanEdit.value] as const,
-    ([group, canEdit]) => {
-        if (group !== undefined && !canEdit && tab.value === 'auditLogs') {
-            tab.value = 'members';
-        }
+// Personal groups have no members tab, and the audit log is only shown to
+// those who may edit the group. The search and each table's page live in the
+// URL too, so Back restores the list the page number belongs to.
+const { tab } = useRouteTab(
+    ['members', 'projects', 'audit-log'],
+    () => (personal.value ? 'projects' : 'members'),
+    {
+        isAvailable: (name) => {
+            if (name === 'members') return !personal.value;
+            if (name === 'audit-log')
+                return !personal.value && currentUserCanEdit.value;
+            return true;
+        },
+        aliases: { auditLogs: 'audit-log' },
     },
-    { immediate: true },
 );
 
 /**
