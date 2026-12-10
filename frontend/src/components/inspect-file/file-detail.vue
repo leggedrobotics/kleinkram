@@ -430,6 +430,7 @@ import PageErrorState from 'src/components/common/page-error-state.vue';
 import { useMissionImages } from 'src/composables/use-markdown-images';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
+import { useRouteTab } from 'src/composables/use-route-tab';
 import { useStoredAttachments } from 'src/composables/use-stored-attachments';
 import {
     useFile,
@@ -451,7 +452,6 @@ import { fetchTextPreview } from 'src/services/text-preview';
 import type { TumPreview } from 'src/services/tum-preview';
 import { fetchTumPreview } from 'src/services/tum-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
 import AuditLog from './audit-log.vue';
 import CorruptedMcapState from './corrupted-mcap-state.vue';
 import FileAttachments from './file-attachments.vue';
@@ -519,15 +519,7 @@ const { data: events } = useFileEvents(fileUuid);
 
 const preview = useRosmsgPreview();
 
-type FileTab =
-    | 'content'
-    | 'track'
-    | 'poses'
-    | 'attachments'
-    | 'details'
-    | 'versions'
-    | 'audit-log';
-const FILE_TABS: FileTab[] = [
+const FILE_TABS = [
     'content',
     'track',
     'poses',
@@ -535,14 +527,8 @@ const FILE_TABS: FileTab[] = [
     'details',
     'versions',
     'audit-log',
-];
-const route = useRoute();
-const router = useRouter();
-// The tab lives in the URL, so a link or a reload opens the same tab. The
-// content tab is the default and stays out of the URL.
-const tab = computed<FileTab>(
-    () => FILE_TABS.find((name) => name === route.query.tab) ?? 'content',
-);
+] as const;
+type FileTab = (typeof FILE_TABS)[number];
 
 // Most files only ever have one version: the tab shows up with the second.
 const hasMultipleVersions = computed(
@@ -583,41 +569,56 @@ const metadataCount = computed(
     () => new Set(insights.value?.metadataNames).size,
 );
 
-const selectTab = (name: FileTab): void => {
-    void router.replace({
-        query: {
-            ...route.query,
-            tab: name === 'content' ? undefined : name,
-            // The open attachments belong to their tab, not to a link to another.
-            attachment:
-                name === 'attachments' ? route.query.attachment : undefined,
-        },
-    });
-};
+const yamlContent = ref<string | undefined>(undefined);
+// `null`: the file could not be read
+const tumPreview = ref<TumPreview | null | undefined>(undefined);
+const textContent = ref<string | undefined>(undefined);
+const textTruncated = ref(false);
+const svo2Url = ref<string | undefined>(undefined);
+const logUrl = ref<string | undefined>(undefined);
+/** Where a PDF or an image is read from. */
+const documentUrl = ref<string | undefined>(undefined);
+// `failed`: the first bytes could not be read, so the format is not known.
+const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
+// Tracks which file the loaded preview belongs to, so navigating to another
+// file clears it instead of showing the previous file's content.
+const loadedFileUuid = ref<string | undefined>(undefined);
 
 /**
- * The details tab only exists once the file's index has been read, and the
- * attachments tab only if that index lists some, so a tab can go away under
- * the selection (another file, a failed read). The content tab is always
- * there to fall back to.
+ * The details tab only exists once the file's index has been read, the
+ * attachments tab only if that index lists some, and the track and poses tabs
+ * once the file has been read, so a requested tab can be missing for a while
+ * or for good. The content tab is always there to fall back to.
  */
-const activeTab = computed<FileTab>(() => {
-    if (tab.value === 'attachments' && attachments.value.length === 0) {
-        return 'content';
-    }
-    if (tab.value === 'details' && !insights.value) {
-        return 'content';
-    }
-    if (tab.value === 'versions' && !hasMultipleVersions.value) {
-        return 'content';
-    }
-    if (tab.value === 'track' && logFormat.value !== 'novatel') {
-        return 'content';
-    }
-    if (tab.value === 'poses' && !tumPreview.value?.trajectory.count)
-        return 'content';
-    return tab.value;
+const { tab: activeTab } = useRouteTab(FILE_TABS, 'content', {
+    // the open attachments belong to their tab, not to a link to another
+    dropOnSwitch: ['attachment'],
+    isAvailable: (tab) => {
+        switch (tab) {
+            case 'attachments': {
+                return attachments.value.length > 0;
+            }
+            case 'details': {
+                return !!insights.value;
+            }
+            case 'versions': {
+                return hasMultipleVersions.value;
+            }
+            case 'track': {
+                return logFormat.value === 'novatel';
+            }
+            case 'poses': {
+                return !!tumPreview.value?.trajectory.count;
+            }
+            default: {
+                return true;
+            }
+        }
+    },
 });
+const selectTab = (name: FileTab): void => {
+    activeTab.value = name;
+};
 // The file whose details tab has been opened; another file starts closed.
 const detailsOpenedFor = ref<string | undefined>(undefined);
 watch(
@@ -634,20 +635,6 @@ watch(
 watch(fileUuid, () => {
     detailsOpenedFor.value = undefined;
 });
-const yamlContent = ref<string | undefined>(undefined);
-// `null`: the file could not be read
-const tumPreview = ref<TumPreview | null | undefined>(undefined);
-const textContent = ref<string | undefined>(undefined);
-const textTruncated = ref(false);
-const svo2Url = ref<string | undefined>(undefined);
-const logUrl = ref<string | undefined>(undefined);
-/** Where a PDF or an image is read from. */
-const documentUrl = ref<string | undefined>(undefined);
-// `failed`: the first bytes could not be read, so the format is not known.
-const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
-// Tracks which file the loaded preview belongs to, so navigating to another
-// file clears it instead of showing the previous file's content.
-const loadedFileUuid = ref<string | undefined>(undefined);
 
 const fileExtension = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition

@@ -491,7 +491,7 @@ const triggerSourceLabel = computed(() => {
 const goToTriggers = async (): Promise<void> => {
     await $router.push({
         name: ROUTES.ACTION.routeName,
-        query: { tab: 'triggers' },
+        params: { tab: 'triggers' },
     });
 };
 

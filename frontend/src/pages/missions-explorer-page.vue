@@ -305,7 +305,8 @@ const activeTab = computed({
         return showInfo ? 'info' : 'missions';
     },
     set: (value: string) => {
-        void $router.replace({
+        // the query holds the mission list's search, page and sorting
+        void $router.push({
             params: { ...$route.params, projectTab: value },
             query: {},
         });
