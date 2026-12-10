@@ -673,6 +673,7 @@ Defined in: `mission/mission.entity.ts`
 | `@Index('unique_mission_name_per_project', ['name', 'project'], { where: '"deletedAt" IS NULL', unique: true, })`     |
 | `@Index('IDX_6d71c0142267fbeaba6cae0e5d', ['project'])`                                                               |
 | `@Index('IDX_mission_project_recording_start', ['project', 'recordingStartDate'], { where: '"deletedAt" IS NULL', })` |
+| `@Index('IDX_mission_readme_file', ['readmeFileUuid'], { where: '"readmeFileUuid" IS NOT NULL', })`                   |
 
 ### Columns
 
@@ -687,6 +688,8 @@ Defined in: `mission/mission.entity.ts`
 | `api_keys`           | [ApiKeyEntity](#apikeyentity-apikey)[]                       | OneToMany                         |                                                                                                                                                                                                                                                               |
 | `mission_accesses`   | [MissionAccessEntity](#missionaccessentity-mission_access)[] | OneToMany                         |                                                                                                                                                                                                                                                               |
 | `metadata`           | [MetadataEntity](#metadataentity-metadata)[]                 | OneToMany                         |                                                                                                                                                                                                                                                               |
+| `readmeFile`         | [FileEntity](#fileentity-fileentity) \| null                 | FK, On Delete SET NULL, Nullable  | The file shown as the README of the mission, a Markdown file or a PDF of the mission. Null: the file called `README.md` is shown, if any.                                                                                                                     |
+| `readmeFileUuid`     | `uuid`                                                       | Nullable                          |                                                                                                                                                                                                                                                               |
 | `recordingStartDate` | `timestamptz`                                                | Nullable                          | First message timestamp over the current versions of the files of the mission, null when none of them has one. Derived data, written only by `recomputeMissionRecordingRange`, so that the mission list can sort and filter by it without reading every file. |
 | `recordingEndDate`   | `timestamptz`                                                | Nullable                          | Last message timestamp, see `recordingStartDate`.                                                                                                                                                                                                             |
 

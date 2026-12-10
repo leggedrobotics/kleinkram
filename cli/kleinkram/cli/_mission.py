@@ -8,8 +8,10 @@ import typer
 import kleinkram.api.routes
 import kleinkram.core
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.query import FileQuery
 from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
+from kleinkram.api.routes import get_file
 from kleinkram.api.routes import get_mission
 from kleinkram.api.routes import get_mission_listing
 from kleinkram.api.routes import get_missions
@@ -44,7 +46,17 @@ UPDATE_HELP = (
 DELETE_HELP = "delete a mission"
 INFO_HELP = "get information about a mission"
 
+README_HELP = "choose the file shown as the README of a mission"
+README_SET_HELP = """\
+Show a Markdown file or PDF of the mission as its README.
+
+FILE is the name or id of a file in the mission.
+"""
+README_UNSET_HELP = "show the file called README.md as the README of a mission again"
+
 mission_typer = typer.Typer(no_args_is_help=True, context_settings={"help_option_names": ["-h", "--help"]})
+readme_typer = typer.Typer(no_args_is_help=True, context_settings={"help_option_names": ["-h", "--help"]})
+mission_typer.add_typer(readme_typer, name="readme", help=README_HELP)
 
 
 MISSION_ARG_HELP = "mission id or name"
@@ -202,3 +214,32 @@ def list_missions(
     print_missions(listing.entries, pprint=verbose, server_order=sort is not None)
     if verbose:
         print_listing_footer(shown=len(listing.entries), total=listing.total, noun="missions", sort=sort)
+
+
+@readme_typer.command(name="set", help=README_SET_HELP)
+def readme_set(
+    mission: str = typer.Argument(..., metavar="MISSION", help=MISSION_ARG_HELP),
+    file: str = typer.Argument(..., metavar="FILE", help="file name or id in the mission"),
+    project: Optional[str] = typer.Option(None, "--project", "-p", help=PROJECT_OPT_HELP),
+) -> None:
+    client = AuthenticatedClient()
+    mission_parsed = get_mission(client, _mission_query(mission, project), strict=True)
+    file_ids, file_patterns = split_args([file])
+    file_parsed = get_file(
+        client,
+        FileQuery(ids=file_ids, patterns=file_patterns, mission_query=MissionQuery(ids=[mission_parsed.id])),
+        strict=True,
+    )
+    kleinkram.api.routes._set_mission_readme_file(client, mission_parsed.id, file_parsed.id)
+    typer.echo(f"{file_parsed.name} is shown as the README of {mission_parsed.name}", err=True)
+
+
+@readme_typer.command(name="unset", help=README_UNSET_HELP)
+def readme_unset(
+    mission: str = typer.Argument(..., metavar="MISSION", help=MISSION_ARG_HELP),
+    project: Optional[str] = typer.Option(None, "--project", "-p", help=PROJECT_OPT_HELP),
+) -> None:
+    client = AuthenticatedClient()
+    mission_parsed = get_mission(client, _mission_query(mission, project), strict=True)
+    kleinkram.api.routes._set_mission_readme_file(client, mission_parsed.id, None)
+    typer.echo(f"README.md is shown as the README of {mission_parsed.name}", err=True)

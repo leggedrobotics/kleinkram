@@ -74,6 +74,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['MissionController.createMission', fromBody('projectUUID')],
     ['MissionController.updateMissionName', fromParameter('uuid')],
     ['MissionReadmeController.updateMissionReadme', fromParameter('uuid')],
+    ['MissionReadmeController.setMissionReadmeFile', fromParameter('uuid')],
     ['MissionController.getMissionById', fromParameter('uuid')],
     ['MissionController.downloadWithToken', fromParameter('uuid')],
     ['MissionController.deleteMission', fromParameter('uuid')],

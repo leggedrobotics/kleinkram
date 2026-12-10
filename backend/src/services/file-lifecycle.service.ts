@@ -98,6 +98,7 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { clearReadmeMarks } from './mission-readme-mark';
 import { updateStorageTags } from './storage-tags';
 
 const FILE_EXTENSION_TO_FILE_TYPE_MAP: ReadonlyMap<string, FileType> = new Map(
@@ -289,11 +290,14 @@ export class FileLifecycleService implements OnModuleInit {
                     },
                 );
                 if (oldMissionUuid !== undefined) {
+                    // Locks both missions in uuid order, which the mark is
+                    // then cleared under; see `moveFiles`.
                     await recomputeMissionRecordingRange(manager, [
                         ...currentMissions,
                         oldMissionUuid,
                         mission.uuid,
                     ]);
+                    await clearReadmeMarks(manager, [uuid]);
                 }
                 if (categories) {
                     const relation = manager
@@ -563,6 +567,9 @@ export class FileLifecycleService implements OnModuleInit {
                         { filename, mission: { uuid: targetMission.uuid } },
                     );
                 }
+                // Locks the source and target missions in uuid order. The marks
+                // are cleared after it, under those locks, so that two moves
+                // in opposite directions take the missions in the same order.
                 await recomputeMissionRecordingRange(manager, [
                     targetMission.uuid,
                     ...currentMissions,
@@ -570,6 +577,10 @@ export class FileLifecycleService implements OnModuleInit {
                         (before) => before.missionUuid,
                     ),
                 ]);
+                await clearReadmeMarks(
+                    manager,
+                    files.map((file) => file.uuid),
+                );
             });
         } catch (error: unknown) {
             throw this.toConflictOnDuplicateName(error, targetMission);
@@ -879,6 +890,9 @@ export class FileLifecycleService implements OnModuleInit {
                 await transactionalEntityManager.softDelete(FileEntity, {
                     uuid: fileToDelete.uuid,
                 });
+                await clearReadmeMarks(transactionalEntityManager, [
+                    fileToDelete.uuid,
+                ]);
                 await schedulePurgeOfFiles(transactionalEntityManager, [
                     fileToDelete.uuid,
                 ]);
@@ -1544,6 +1558,10 @@ export class FileLifecycleService implements OnModuleInit {
 
                 await transactionalEntityManager.softDelete(
                     FileEntity,
+                    uniqueDatabaseFilesUuids,
+                );
+                await clearReadmeMarks(
+                    transactionalEntityManager,
                     uniqueDatabaseFilesUuids,
                 );
                 await schedulePurgeOfFiles(

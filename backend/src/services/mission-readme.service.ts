@@ -27,6 +27,7 @@ import {
     TriggerEvent,
 } from '@kleinkram/shared';
 import {
+    BadRequestException,
     ConflictException,
     Inject,
     Injectable,
@@ -41,6 +42,12 @@ import { updateStorageTags } from './storage-tags';
 import { TriggerService } from './trigger.service';
 
 const NEW_README_FILENAME = 'README.md';
+
+/** The types a file shown as the README can have. */
+const README_FILE_TYPES: ReadonlySet<FileType> = new Set([
+    FileType.MD,
+    FileType.PDF,
+]);
 
 const README_CHANGED_MESSAGE =
     'The README was changed by someone else in the meantime';
@@ -60,6 +67,53 @@ export class MissionReadmeService {
         private readonly auditService: FileAuditService,
         private readonly triggerService: TriggerService,
     ) {}
+
+    /**
+     * Marks a Markdown file or PDF of the mission as its README, or with
+     * null, goes back to the file called README.md.
+     */
+    async setReadmeFile(
+        missionUuid: string,
+        fileUuid: string | null,
+    ): Promise<void> {
+        await this.dataSource.transaction(async (manager) => {
+            // File before mission, in the order a move locks them. The lock on
+            // the file keeps a move from committing in between and leaving
+            // the mark on a file of another mission.
+            if (
+                fileUuid !== null &&
+                (await lockFile(manager, fileUuid)) === undefined
+            ) {
+                throw new NotFoundException('File not found');
+            }
+            const mission = await manager.findOne(MissionEntity, {
+                where: { uuid: missionUuid },
+                lock: { mode: 'pessimistic_write' },
+                loadEagerRelations: false,
+            });
+            if (!mission) throw new NotFoundException('Mission not found');
+            if (fileUuid !== null) {
+                const file = await manager.findOne(FileEntity, {
+                    where: { uuid: fileUuid, mission: { uuid: missionUuid } },
+                });
+                if (!file) {
+                    throw new NotFoundException(
+                        'The file is not in this mission',
+                    );
+                }
+                if (!README_FILE_TYPES.has(file.type)) {
+                    throw new BadRequestException(
+                        'Only a Markdown file or a PDF can be the README',
+                    );
+                }
+            }
+            await manager.update(
+                MissionEntity,
+                { uuid: missionUuid },
+                { readmeFileUuid: fileUuid },
+            );
+        });
+    }
 
     async update(
         missionUuid: string,
@@ -264,12 +318,19 @@ export class MissionReadmeService {
 
     /**
      * The README file, locked until the transaction ends. It is chosen like
-     * the page chooses it: a readable README before one whose upload failed.
+     * the page chooses it: the marked file if it is readable, else a readable
+     * README.md before one whose upload failed.
      */
     private async lockReadme(
         manager: EntityManager,
         missionUuid: string,
     ): Promise<FileEntity | undefined> {
+        const mission = await manager.findOne(MissionEntity, {
+            where: { uuid: missionUuid },
+            select: { uuid: true, readmeFileUuid: true },
+            loadEagerRelations: false,
+        });
+        const markedUuid = mission?.readmeFileUuid ?? undefined;
         const candidates = await manager.find(FileEntity, {
             where: {
                 mission: { uuid: missionUuid },
@@ -280,6 +341,31 @@ export class MissionReadmeService {
             pickReadme(
                 candidates.filter((file) => file.state === FileState.OK),
             ) ?? pickReadme(candidates);
+
+        // Whether the marked file is the README is only known once it is read
+        // under its lock, so both files are locked first, together and in
+        // uuid order: the order in which a move locks files.
+        const uuids = [markedUuid, readme?.uuid].filter(
+            (uuid): uuid is string => uuid !== undefined,
+        );
+        if (uuids.length > 0) {
+            await manager.query(
+                `SELECT 1 FROM "file_entity"
+                 WHERE "uuid" = ANY($1::uuid[])
+                 ORDER BY "uuid"
+                 FOR NO KEY UPDATE`,
+                [uuids],
+            );
+        }
+
+        if (markedUuid !== undefined) {
+            const marked = await this.readMarkedReadme(
+                manager,
+                missionUuid,
+                markedUuid,
+            );
+            if (marked) return marked;
+        }
         if (!readme) return undefined;
 
         // Read again under the lock. A move or rename may have committed
@@ -294,5 +380,29 @@ export class MissionReadmeService {
             throw new ConflictException(README_CHANGED_MESSAGE);
         }
         return locked;
+    }
+
+    /** The marked file, read under its lock, if it is the README. */
+    private async readMarkedReadme(
+        manager: EntityManager,
+        missionUuid: string,
+        fileUuid: string,
+    ): Promise<FileEntity | undefined> {
+        if ((await lockFile(manager, fileUuid)) === undefined) return undefined;
+        const file = await manager.findOne(FileEntity, {
+            where: { uuid: fileUuid, mission: { uuid: missionUuid } },
+        });
+        // Like the page: a marked file that is not readable (still uploading,
+        // or failed) is passed over for README.md, so that what is saved is
+        // the README the editor showed.
+        if (file?.state !== FileState.OK || !README_FILE_TYPES.has(file.type)) {
+            return undefined;
+        }
+        if (file.type === FileType.PDF) {
+            throw new ConflictException(
+                'The README of this mission is a PDF. Upload a new version of it instead.',
+            );
+        }
+        return file;
     }
 }
