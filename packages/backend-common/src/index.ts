@@ -38,7 +38,7 @@ export * from './entities/system/system-setting.entity';
 export * from './entities/topic/topic.entity';
 export * from './entities/user/user.entity';
 export * from './entities/worker/worker.entity';
-export { default as environment } from './environment';
+export { default as environment, trustProxy } from './environment';
 export * from './exceptions/dependency-unavailable.exception';
 export * from './modules/access-control/access-control.module';
 export * from './modules/access-control/access-control.service';

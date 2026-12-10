@@ -159,8 +159,8 @@ backup or on another machine) stops working as well. API keys are not logins and
 ### Sessions
 
 Every login is a session that you can see and end in the web app under **Profile → Sessions**: browsers and CLI
-logins (named after the machine, e.g. `anymal-d-042`). **Sign out** ends a session at once, for example on a lost
-laptop or a robot you no longer use. Admins can sign out all sessions of a user.
+logins (named after the machine, e.g. `anymal-d-042`), each with when and from which address it was last used.
+**Sign out** ends a session at once, for example on a lost laptop or a robot you no longer use. Admins can sign out all sessions of a user.
 
 | Login   | Ends after this long without use | Ends at the latest after |
 | ------- | -------------------------------- | ------------------------ |

@@ -143,7 +143,7 @@ export class PersonalApiKeyDto {
         required: false,
         nullable: true,
         description:
-            'The address of that request, as seen by the proxy in front of Kleinkram.',
+            'Client address of that request. Behind a reverse proxy, the API sees the real address only if `TRUST_PROXY` names that proxy.',
     })
     @IsOptional()
     @IsString()
@@ -284,7 +284,12 @@ export class ApiKeyRequestDto {
     @IsInt()
     status!: number;
 
-    @ApiProperty({ required: false, nullable: true })
+    @ApiProperty({
+        required: false,
+        nullable: true,
+        description:
+            'Client address of the request. Behind a reverse proxy, the API sees the real address only if `TRUST_PROXY` names that proxy.',
+    })
     @IsOptional()
     @IsString()
     ip!: string | null;

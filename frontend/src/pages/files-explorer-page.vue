@@ -273,9 +273,10 @@ const activeTab = computed({
         return showInfo ? 'info' : 'files';
     },
     set: (value: string) => {
-        void $router.replace({
+        // the query holds the file list's filters, page and sorting
+        void $router.push({
             params: { ...$route.params, tab: value },
-            query: {}, // Clear query on tab switch to avoid pollution
+            query: {},
         });
     },
 });

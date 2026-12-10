@@ -112,7 +112,7 @@ export function useActionErrorHints(
     logs: Ref<ActionLogsDto | undefined>,
     router: Router,
     context: {
-        tab: Ref<string>;
+        openLogs: () => Promise<void>;
         highlightedLogIndex: Ref<number | null>;
     },
 ) {
@@ -127,8 +127,8 @@ export function useActionErrorHints(
     // Internal implementation of scrollToLog
     const scrollToLog = (index: number) => {
         void (async () => {
-            context.tab.value = 'logs';
             context.highlightedLogIndex.value = index;
+            await context.openLogs();
             await nextTick();
             const element = document.querySelector(
                 `#log-line-${String(index)}`,
