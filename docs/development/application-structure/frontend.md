@@ -116,6 +116,11 @@ Side drawers start with `<drawer-header>` (`components/common/drawer-header.vue`
 A value people paste elsewhere, such as a UUID, is a `<copy-value :value="uuid" />`
 (`components/common/copy-value.vue`): a click on the text copies it, and the icon next to it confirms the copy.
 
+A command, API key or URL people paste into a terminal is a `<copy-command :command="command" />`
+(`components/common/copy-command.vue`): a gray monospace box with a copy button that turns into a check for a moment.
+Long text stays on one line and scrolls; add `wrap` to show all of it, and `inverse` on a dark background such as the
+table selection bar. The check is the confirmation, so no toast follows.
+
 ### Toasts
 
 Use `notify.success`, `notify.info`, `notify.warning` or `notify.error` from `src/services/notify.ts` instead of

@@ -18,41 +18,18 @@
                     <q-icon name="sym_o_warning" size="20px" />
                     <span>Copy the key now. It is shown only once.</span>
                 </div>
-                <q-input
-                    :model-value="created.key"
-                    outlined
-                    dense
-                    readonly
-                    aria-label="API key"
-                    input-class="api-key-dialog__mono"
-                >
-                    <template #append>
-                        <q-btn
-                            flat
-                            dense
-                            no-caps
-                            icon="sym_o_content_copy"
-                            :label="copied ? 'Copied' : 'Copy'"
-                            @click="copyKey"
-                        />
-                    </template>
-                </q-input>
+                <copy-command
+                    :command="created.key"
+                    label="API key"
+                    @copied="markCopied"
+                />
                 <div>
                     <div class="api-key-dialog__label">Use with the CLI</div>
-                    <div class="api-key-dialog__command">
-                        <code class="api-key-dialog__mono">{{
-                            loginCommand
-                        }}</code>
-                        <q-btn
-                            flat
-                            dense
-                            round
-                            size="sm"
-                            icon="sym_o_content_copy"
-                            aria-label="Copy command"
-                            @click="copyCommand"
-                        />
-                    </div>
+                    <copy-command
+                        :command="loginCommand"
+                        wrap
+                        @copied="markCopied"
+                    />
                 </div>
                 <div class="api-key-dialog__hint">
                     {{ summary(created.apiKey) }}
@@ -289,9 +266,10 @@ import {
     API_KEY_MAX_SCOPE_ENTRIES,
     PersonalApiKeyStatus,
 } from '@kleinkram/shared';
+import CopyCommand from 'components/common/copy-command.vue';
 import DialogAction from 'components/common/dialog-action.vue';
 import type { QInput, QSelect } from 'quasar';
-import { copyToClipboard, useDialogPluginComponent } from 'quasar';
+import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import {
@@ -300,7 +278,6 @@ import {
     apiKeySummary as summary,
 } from 'src/services/api-key-labels';
 import { formatDay } from 'src/services/date-formating';
-import { notify } from 'src/services/notify';
 import {
     createPersonalApiKey,
     regeneratePersonalApiKey,
@@ -335,6 +312,9 @@ const done = (): void => {
     onDialogOK(created.value);
 };
 const copied = ref(false);
+const markCopied = (): void => {
+    copied.value = true;
+};
 
 const title = computed(() => {
     if (created.value) return 'API key created';
@@ -676,19 +656,6 @@ const loginCommand = computed(() =>
         ? `klein login ${globalThis.location.origin} --key ${created.value.key}`
         : '',
 );
-
-const copyKey = async (): Promise<void> => {
-    if (!created.value) return;
-    await copyToClipboard(created.value.key);
-    copied.value = true;
-    notify.success('API key copied');
-};
-
-const copyCommand = async (): Promise<void> => {
-    await copyToClipboard(loginCommand.value);
-    copied.value = true;
-    notify.success('Command copied');
-};
 </script>
 
 <style scoped>
@@ -716,24 +683,5 @@ const copyCommand = async (): Promise<void> => {
     display: flex;
     gap: 8px;
     padding: 8px 12px;
-}
-
-.api-key-dialog__command {
-    align-items: center;
-    background: #f4f4f4;
-    display: flex;
-    gap: 8px;
-    padding: 4px 4px 4px 8px;
-}
-
-.api-key-dialog__command code {
-    flex: 1;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-}
-
-:deep(.api-key-dialog__mono),
-.api-key-dialog__mono {
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 </style>

@@ -139,37 +139,12 @@
                         <!-- Webhook Config -->
                         <div v-if="localTrigger.type === TriggerType.WEBHOOK">
                             <template v-if="isEditing">
-                                <div
-                                    class="q-pa-sm bg-grey-2 rounded-borders q-mt-xs"
-                                >
-                                    <div class="row items-center no-wrap">
-                                        <div
-                                            class="q-mr-sm"
-                                            style="
-                                                flex: 1 1 auto;
-                                                word-break: break-all;
-                                                font-family: monospace;
-                                            "
-                                        >
-                                            {{
-                                                ENV.BACKEND_URL
-                                            }}/hooks/actions/{{
-                                                localTrigger.uuid
-                                            }}
-                                        </div>
-                                        <q-btn
-                                            aria-label="Copy URL"
-                                            icon="sym_o_content_copy"
-                                            flat
-                                            dense
-                                            round
-                                            color="primary"
-                                            @click="copyWebhookUrl"
-                                        >
-                                            <q-tooltip>Copy URL</q-tooltip>
-                                        </q-btn>
-                                    </div>
-                                </div>
+                                <copy-command
+                                    class="q-mt-xs"
+                                    :command="webhookUrl"
+                                    label="URL"
+                                    wrap
+                                />
                                 <div class="q-mt-sm text-caption text-grey-7">
                                     Send a POST request to this URL to trigger
                                     the action.
@@ -381,6 +356,7 @@ import {
     TriggerType,
 } from '@kleinkram/shared';
 import { getNameValidationError } from '@kleinkram/validation/frontend';
+import CopyCommand from 'components/common/copy-command.vue';
 import DrawerHeader from 'components/common/drawer-header.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import { QForm, useQuasar } from 'quasar';
@@ -681,12 +657,9 @@ const saveTrigger = async () => {
     }
 };
 
-const copyWebhookUrl = async () => {
-    if (!localTrigger.value.uuid) return;
-    const url = `${ENV.BACKEND_URL}/hooks/actions/${localTrigger.value.uuid}`;
-    await navigator.clipboard.writeText(url);
-    notify.success('Webhook URL copied to clipboard');
-};
+const webhookUrl = computed(
+    () => `${ENV.BACKEND_URL}/hooks/actions/${localTrigger.value.uuid ?? ''}`,
+);
 </script>
 
 <style scoped>

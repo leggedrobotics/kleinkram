@@ -250,20 +250,8 @@
                     </div>
                 </div>
 
-                <div v-if="cliCommand" class="cli-hint q-pa-sm">
-                    <div class="row no-wrap items-start">
-                        <code class="col cli-hint__code">{{ cliCommand }}</code>
-                        <q-btn
-                            aria-label="Copy command"
-                            flat
-                            dense
-                            size="sm"
-                            icon="sym_o_content_copy"
-                            @click="copyCliCommand"
-                        >
-                            <q-tooltip>Copy command</q-tooltip>
-                        </q-btn>
-                    </div>
+                <div v-if="cliCommand">
+                    <copy-command :command="cliCommand" wrap />
                     <div
                         v-if="isNewMission"
                         class="text-caption text-grey-7 q-mt-xs"
@@ -308,6 +296,7 @@ import {
     useQueryClient,
 } from '@tanstack/vue-query';
 import AppSelect from 'components/common/app-select.vue';
+import CopyCommand from 'components/common/copy-command.vue';
 import DialogAction from 'components/common/dialog-action.vue';
 import SelectMissionMetadata from 'components/select-mission-metadata.vue';
 import { useDialogPluginComponent } from 'quasar';
@@ -692,10 +681,6 @@ const cliCommand = computed(() => {
     return `klein file ${mode.value} ${files} ${target}${renames}`;
 });
 
-const copyCliCommand = async (): Promise<void> => {
-    await navigator.clipboard.writeText(cliCommand.value);
-};
-
 // --- submit ------------------------------------------------------------
 const { mutate: submitMutation, isPending } = useMutation({
     mutationFn: async (request: TransferRequest) => {
@@ -810,17 +795,5 @@ const submit = (): void => {
 
 .text-warning-dark {
     color: #9a6700;
-}
-
-.cli-hint {
-    background: #f6f8fa;
-    border: 1px solid #e5e7eb;
-    border-radius: 4px;
-}
-
-.cli-hint__code {
-    font-size: 12px;
-    white-space: pre-wrap;
-    word-break: break-all;
 }
 </style>
