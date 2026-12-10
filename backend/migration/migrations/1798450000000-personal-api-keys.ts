@@ -9,8 +9,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * while writes to `file_event` wait, which takes as long as a scan of that
  * table.
  */
-export class PersonalApiKeys1798400000000 implements MigrationInterface {
-    name = 'PersonalApiKeys1798400000000';
+export class PersonalApiKeys1798450000000 implements MigrationInterface {
+    name = 'PersonalApiKeys1798450000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(
