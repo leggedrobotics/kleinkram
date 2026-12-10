@@ -10,6 +10,7 @@ import * as fsPromises from 'node:fs/promises';
 import { Repository } from 'typeorm';
 import { AbstractMetadataService } from './abstract-metadata.service';
 import { ExtractedTopicInfo } from './file-handler.interface';
+import { AttachmentIndex, readAttachmentIndex } from './mcap-attachments';
 import { getDurationSeconds, RecordingTimes, toRecordingTimes } from './time';
 import { mcapTopicStats, TopicStatsByName } from './topic-stats';
 
@@ -114,6 +115,22 @@ export class McapMetadataService extends AbstractMetadataService {
         return mcapTopicStats(reader);
     }
 
+    /**
+     * Reads the attachment index of a stored MCAP from its summary section,
+     * without touching the messages.
+     */
+    async probeAttachmentIndexFromUrl(
+        presignedUrl: string,
+        headers: Record<string, string> = {},
+    ): Promise<AttachmentIndex> {
+        const fileReader = new UniversalHttpReader(presignedUrl, headers);
+        await fileReader.init();
+        const reader = await McapIndexedReader.Initialize({
+            readable: fileReader,
+        });
+        return readAttachmentIndex(reader, fileReader);
+    }
+
     private async processReader(
         readable: IReadable,
         targetEntity: FileEntity,
@@ -175,6 +192,7 @@ export class McapMetadataService extends AbstractMetadataService {
             'mcap_indexed_reader',
             startTime,
             actor,
+            await readAttachmentIndex(reader, readable),
         );
     }
 }

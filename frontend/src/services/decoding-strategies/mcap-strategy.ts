@@ -125,6 +125,8 @@ interface ParsedChunkMessage {
 const MESSAGE_INDEX_HEADER_LEN = 15;
 /** Length of one Message Index entry (log time and offset). */
 const MESSAGE_INDEX_ENTRY_LEN = 16;
+/** Room for an attachment record's name and media type around its data. */
+const MAX_ATTACHMENT_HEADER_BYTES = 1n << 20n;
 
 /** Chunk decompressors for `@mcap/core`, which passes the size as bigint. */
 const DECOMPRESS_HANDLERS = Object.fromEntries(
@@ -212,6 +214,7 @@ export class McapStrategy extends DecodingStrategy {
                 mediaType: attachment.mediaType,
                 size: Number(attachment.dataSize),
                 logTime: attachment.logTime,
+                createTime: attachment.createTime,
             })),
             metadataNames: reader.metadataIndexes.map((index) => index.name),
         };
@@ -226,6 +229,13 @@ export class McapStrategy extends DecodingStrategy {
         // Read the record the index entry points at. Neither the name nor the
         // log time has to be unique, so looking the attachment up by them can
         // return a different one.
+        // The record holds the data plus its name, media type and fixed
+        // fields; a length far beyond that is an index pointing elsewhere.
+        if (wanted.length > wanted.dataSize + MAX_ATTACHMENT_HEADER_BYTES) {
+            throw new Error(
+                `Attachment record at offset ${wanted.offset.toString()} is larger than its data`,
+            );
+        }
         const bytes = await this.httpReader.read(wanted.offset, wanted.length);
         const record = parseRecord(
             new McapByteReader(
@@ -236,6 +246,11 @@ export class McapStrategy extends DecodingStrategy {
         if (record?.type !== 'Attachment') {
             throw new Error(
                 `No attachment record at offset ${wanted.offset.toString()}`,
+            );
+        }
+        if (BigInt(record.data.byteLength) !== wanted.dataSize) {
+            throw new Error(
+                `Attachment at offset ${wanted.offset.toString()} does not have the size its index names`,
             );
         }
         return record.data;

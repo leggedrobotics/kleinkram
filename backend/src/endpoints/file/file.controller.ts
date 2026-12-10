@@ -50,6 +50,7 @@ import {
     FoxgloveLinksResponseDto,
     IsUploadingDto,
     KeepFileVersionDto,
+    McapAttachmentsDto,
     MoveFilesResponseDto,
     NoQueryParametersDto,
     RecalculateHashesResponseDto,
@@ -215,6 +216,24 @@ export class FileController {
         );
         recordDownloadedVersion(response, link.versionUuid);
         return { url: link.url };
+    }
+
+    @Get(':uuid/attachments')
+    @CanReadFile()
+    @ApiOkResponse({
+        description:
+            'The attachments embedded in an MCAP file, with the byte offsets to read each one from the file.',
+        type: McapAttachmentsDto,
+    })
+    async getAttachments(
+        @ParameterUuid('uuid') uuid: string,
+        @QueryOptionalUUID(
+            'versionUuid',
+            'UUID of the file version, defaults to the active version',
+        )
+        versionUuid: string | undefined,
+    ): Promise<McapAttachmentsDto> {
+        return this.fileStorageService.getAttachments(uuid, versionUuid);
     }
 
     @Post(':uuid/recover')

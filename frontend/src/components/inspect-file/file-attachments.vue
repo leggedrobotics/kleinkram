@@ -1,107 +1,645 @@
 <template>
-    <div>
-        <h2 class="text-h5 text-md-h4 q-mt-none q-mb-md">Attachments</h2>
-        <q-list bordered separator class="rounded-borders bg-white">
-            <q-item
-                v-for="(attachment, index) in attachments"
-                :key="`${String(index)}:${attachment.name}`"
-                class="column"
-            >
-                <div class="row items-center no-wrap full-width">
-                    <q-item-section avatar>
-                        <q-icon name="sym_o_description" />
-                    </q-item-section>
-                    <q-item-section>
-                        <q-item-label class="attachment__name">
-                            {{ attachment.name }}
-                        </q-item-label>
-                        <q-item-label caption>
-                            {{ attachment.mediaType || 'unknown type' }} ·
-                            {{ formatSize(attachment.size) }}
-                        </q-item-label>
-                    </q-item-section>
-                    <q-item-section side>
-                        <div class="row no-wrap q-gutter-x-xs">
-                            <q-btn
-                                v-if="isText(attachment)"
-                                flat
-                                round
-                                dense
-                                color="primary"
-                                :icon="
-                                    shown[index] === undefined
-                                        ? 'sym_o_visibility'
-                                        : 'sym_o_visibility_off'
-                                "
-                                :loading="busy[index] === 'view'"
-                                :aria-label="`Show ${attachment.name}`"
-                                @click="() => toggle(index)"
-                            >
-                                <q-tooltip>
-                                    {{
-                                        shown[index] === undefined
-                                            ? 'Show content'
-                                            : 'Hide content'
-                                    }}
-                                </q-tooltip>
-                            </q-btn>
-                            <q-btn
-                                flat
-                                round
-                                dense
-                                color="primary"
-                                icon="sym_o_download"
-                                :loading="busy[index] === 'download'"
-                                :aria-label="`Download ${attachment.name}`"
-                                @click="() => download(index)"
-                            >
-                                <q-tooltip>Download attachment</q-tooltip>
-                            </q-btn>
-                        </div>
-                    </q-item-section>
+    <div class="file-attachments">
+        <div class="row items-end justify-between no-wrap q-mb-md">
+            <div>
+                <h2 class="text-h5 text-md-h4 q-my-none flex items-center">
+                    MCAP attachments
+                    <q-icon
+                        name="sym_o_info"
+                        size="20px"
+                        class="q-ml-sm text-grey-7 cursor-help"
+                    >
+                        <q-tooltip max-width="320px">
+                            Files embedded in this MCAP recording. Kleinkram
+                            reads them from the recording when you open or
+                            download one.
+                        </q-tooltip>
+                    </q-icon>
+                </h2>
+                <div class="text-caption text-grey-7 q-mt-xs">
+                    {{ summary }}
                 </div>
-                <!-- eslint-disable vue/no-v-html -- the highlighter escapes its input -->
-                <pre
-                    v-if="shown[index] !== undefined && isYaml(attachment)"
-                    class="attachment__content bg-grey-1 q-pa-md q-mt-sm q-mb-none rounded-borders"
-                    v-html="highlightYaml(shown[index] ?? '')"
-                ></pre>
-                <!-- eslint-enable vue/no-v-html -->
-                <pre
-                    v-else-if="shown[index] !== undefined"
-                    class="attachment__content bg-grey-1 q-pa-md q-mt-sm q-mb-none rounded-borders"
-                    >{{ shown[index] }}</pre>
-            </q-item>
-        </q-list>
+                <div
+                    v-if="unindexedCount"
+                    class="text-caption text-warning q-mt-xs row items-center q-gutter-x-xs"
+                >
+                    <q-icon name="sym_o_warning" size="16px" />
+                    <span>
+                        {{ unindexedCount }} more
+                        {{
+                            unindexedCount === 1
+                                ? 'attachment is'
+                                : 'attachments are'
+                        }}
+                        in the recording but missing from its attachment index,
+                        so they are not listed.
+                    </span>
+                </div>
+            </div>
+            <q-btn-toggle
+                v-if="structuredCount >= 2"
+                v-model="view"
+                :options="VIEWS"
+                unelevated
+                no-caps
+                dense
+                padding="2px 12px"
+                toggle-color="dark"
+                class="file-attachments__view"
+            />
+        </div>
+
+        <smart-search-input
+            v-model="search"
+            :provider="attachmentSearchProvider"
+            :context-data="searchData"
+            :highlight-keys="searchKeys"
+            :placeholder="
+                view === 'fields'
+                    ? 'Search, e.g. folder:inspection status:ok'
+                    : 'Search, e.g. folder:inspection type:json'
+            "
+            no-advanced
+            class="q-mb-md"
+        />
+
+        <table-selection-bar
+            :count="selected.length"
+            noun="attachment"
+            class="q-mb-md q-px-md"
+            @clear="clearSelection"
+        >
+            <q-btn
+                flat
+                dense
+                no-caps
+                padding="6px"
+                icon="sym_o_download"
+                color="white"
+                label="Download"
+                :loading="downloadingSelected"
+                @click="downloadSelected"
+            />
+        </table-selection-bar>
+
+        <div
+            v-if="needsFields && fieldsProgress.done < fieldsProgress.total"
+            class="row items-center q-gutter-sm text-grey-7 q-mb-sm"
+        >
+            <q-spinner size="1.2em" />
+            <span>
+                Reading {{ fieldsProgress.done }} of
+                {{ fieldsProgress.total }} attachments…
+            </span>
+        </div>
+
+        <app-table
+            v-if="view === 'rows'"
+            v-model:selected="selected"
+            v-model:pagination="rowsPagination"
+            table-id="file-attachments"
+            :rows="filteredRows"
+            :columns="rowColumns"
+            row-key="index"
+            selection="multiple"
+            flat
+            bordered
+        >
+            <template #body="props">
+                <q-tr
+                    :key="props.key"
+                    :props="props"
+                    :data-attachment-row="props.row.index"
+                    class="cursor-pointer"
+                    @click="() => toggle(props.row.index)"
+                >
+                    <q-td auto-width @click.stop>
+                        <q-checkbox
+                            v-model="props.selected"
+                            color="grey-8"
+                            dense
+                            :aria-label="`Select ${props.row.attachment.name}`"
+                        />
+                    </q-td>
+                    <q-td auto-width>
+                        <q-icon
+                            :name="
+                                open.has(props.row.index)
+                                    ? 'sym_o_expand_less'
+                                    : 'sym_o_expand_more'
+                            "
+                            size="20px"
+                            class="text-grey-8"
+                        />
+                    </q-td>
+                    <q-td
+                        v-for="col in props.cols.slice(1)"
+                        :key="col.name"
+                        :props="props"
+                    >
+                        <template v-if="col.name === 'name'">
+                            <AttachmentName
+                                :attachment="props.row.attachment"
+                                :prefix="prefix"
+                            />
+                        </template>
+                        <template v-else-if="col.name === 'logTime'">
+                            <app-timestamp :value="props.row.logTime" />
+                        </template>
+                        <template v-else-if="col.name === 'createTime'">
+                            <app-timestamp :value="props.row.createTime" />
+                        </template>
+                        <template v-else-if="col.name === 'actions'">
+                            <q-btn
+                                flat
+                                round
+                                dense
+                                color="primary"
+                                icon="sym_o_more_vert"
+                                :aria-label="`Actions for ${props.row.attachment.name}`"
+                                @click.stop
+                            >
+                                <action-menu>
+                                    <menu-item
+                                        icon="sym_o_download"
+                                        label="Download"
+                                        @click="() => download(props.row.index)"
+                                    />
+                                    <menu-item
+                                        icon="sym_o_link"
+                                        label="Copy link"
+                                        @click="
+                                            () =>
+                                                copy(
+                                                    linkTo(
+                                                        props.row.attachment,
+                                                    ),
+                                                    'Link',
+                                                )
+                                        "
+                                    />
+                                    <menu-item
+                                        icon="sym_o_content_copy"
+                                        label="Copy name"
+                                        @click="
+                                            () =>
+                                                copy(
+                                                    props.row.attachment.name,
+                                                    'Name',
+                                                )
+                                        "
+                                    />
+                                </action-menu>
+                            </q-btn>
+                        </template>
+                        <template v-else>{{ col.value }}</template>
+                    </q-td>
+                </q-tr>
+
+                <q-tr
+                    v-if="open.has(props.row.index)"
+                    :key="`${props.key}:open`"
+                    :props="props"
+                >
+                    <q-td colspan="100%" class="file-attachments__open">
+                        <div class="file-attachments__open-body">
+                            <div
+                                class="row items-center q-gutter-x-md text-caption text-grey-7 q-mb-sm"
+                            >
+                                <span class="col">
+                                    {{
+                                        props.row.attachment.mediaType ||
+                                        'unknown type'
+                                    }}
+                                    ·
+                                    {{ formatSize(props.row.attachment.size) }}
+                                </span>
+                                <q-btn
+                                    v-if="texts[props.row.index] !== undefined"
+                                    flat
+                                    dense
+                                    no-caps
+                                    size="sm"
+                                    color="primary"
+                                    icon="sym_o_content_copy"
+                                    label="Copy"
+                                    @click="
+                                        () =>
+                                            copy(
+                                                texts[props.row.index] ?? '',
+                                                'Content',
+                                            )
+                                    "
+                                />
+                                <q-btn
+                                    flat
+                                    dense
+                                    no-caps
+                                    size="sm"
+                                    color="primary"
+                                    icon="sym_o_download"
+                                    label="Download"
+                                    :loading="
+                                        busy[props.row.index] === 'download'
+                                    "
+                                    @click="() => download(props.row.index)"
+                                />
+                            </div>
+                            <q-btn-toggle
+                                v-if="hasSourceToggle(props.row.attachment)"
+                                :model-value="shownAs(props.row.index)"
+                                :options="SHOW_AS"
+                                unelevated
+                                no-caps
+                                dense
+                                padding="2px 12px"
+                                toggle-color="dark"
+                                class="q-mb-sm bg-white"
+                                @update:model-value="
+                                    (value: ShowAs) =>
+                                        (showAs[props.row.index] = value)
+                                "
+                            />
+                            <div
+                                v-if="!hasPreview(props.row.attachment)"
+                                class="text-grey-7"
+                            >
+                                No preview for this type. Download it to open
+                                it.
+                            </div>
+                            <q-spinner
+                                v-else-if="texts[props.row.index] === undefined"
+                                size="1.5em"
+                                color="grey-7"
+                            />
+                            <template
+                                v-else-if="
+                                    shownAs(props.row.index) === 'rendered'
+                                "
+                            >
+                                <HtmlAttachmentView
+                                    v-if="
+                                        renderKindOf(props.row.attachment) ===
+                                        'html'
+                                    "
+                                    :html="texts[props.row.index] ?? ''"
+                                    :title="props.row.attachment.name"
+                                />
+                                <GpxAttachmentView
+                                    v-else-if="
+                                        renderKindOf(props.row.attachment) ===
+                                        'gpx'
+                                    "
+                                    :xml="texts[props.row.index] ?? ''"
+                                />
+                                <TextLogViewer
+                                    v-else
+                                    :text="texts[props.row.index] ?? ''"
+                                    :size="props.row.attachment.size"
+                                />
+                            </template>
+                            <!-- eslint-disable vue/no-v-html -- the highlighter escapes its input -->
+                            <pre
+                                v-else-if="isYaml(props.row.attachment)"
+                                class="attachment__content bg-white q-pa-md q-ma-none rounded-borders"
+                                v-html="
+                                    highlightYaml(texts[props.row.index] ?? '')
+                                "
+                            ></pre>
+                            <!-- eslint-enable vue/no-v-html -->
+                            <pre
+                                v-else
+                                class="attachment__content bg-white q-pa-md q-ma-none rounded-borders"
+                                >{{ texts[props.row.index] }}</pre>
+                        </div>
+                    </q-td>
+                </q-tr>
+            </template>
+        </app-table>
+
+        <app-table
+            v-else
+            v-model:selected="selected"
+            table-id="file-attachment-fields"
+            :rows="filteredRows"
+            :columns="fieldColumns"
+            row-key="index"
+            selection="multiple"
+            flat
+            bordered
+            class="file-attachments__fields"
+        >
+            <template #body-selection="props">
+                <q-checkbox v-model="props.selected" color="grey-8" dense />
+            </template>
+            <template #body-cell-name="props">
+                <q-td :props="props">
+                    <AttachmentName
+                        :attachment="props.row.attachment"
+                        :prefix="prefix"
+                    />
+                </q-td>
+            </template>
+            <template #no-data>
+                <div class="full-width text-center text-grey-7 q-pa-md">
+                    {{
+                        fieldsProgress.done < fieldsProgress.total
+                            ? 'Reading attachments…'
+                            : 'No JSON or YAML attachment matches.'
+                    }}
+                </div>
+            </template>
+        </app-table>
+        <div
+            v-if="view === 'fields' && hiddenInFields > 0"
+            class="text-caption text-grey-7 q-mt-sm"
+        >
+            {{ hiddenInFields }} matching
+            {{ hiddenInFields === 1 ? 'attachment is' : 'attachments are' }}
+            not JSON or YAML and not shown here.
+        </div>
     </div>
 </template>
 
 <script setup lang="ts">
+import ActionMenu from 'components/common/action-menu.vue';
+import AppTable from 'components/common/app-table.vue';
+import AppTimestamp from 'components/common/app-timestamp.vue';
+import MenuItem from 'components/common/menu-item.vue';
+import SmartSearchInput from 'components/common/smart-search-input.vue';
+import TableSelectionBar from 'components/common/table-selection-bar.vue';
+import type { QTableColumn } from 'quasar';
+import { copyToClipboard } from 'quasar';
+import {
+    DEFAULT_TABLE_PAGE_SIZE,
+    loadTablePageSize,
+} from 'src/composables/use-table-page-size';
+import {
+    type FieldValue,
+    isStructured,
+    isText,
+    isYaml,
+    matchesQuery,
+    parseAttachmentQuery,
+    parseFields,
+    renderKindOf,
+    sharedFieldPaths,
+    sharedPrefix,
+    typeLabelOf,
+    usesFields,
+} from 'src/services/attachment-fields';
+import { formatDate } from 'src/services/date-formating';
 import type { RecordingAttachment } from 'src/services/decoding-strategies/recording-insights';
 import { formatSize } from 'src/services/general-formatting';
 import { highlightYaml } from 'src/services/highlight-yaml';
 import { notify } from 'src/services/notify';
-import { reactive } from 'vue';
+import {
+    type AttachmentSearchData,
+    attachmentSearchKeys,
+    attachmentSearchProvider,
+} from 'src/services/suggestions/attachment-search-provider';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import AttachmentName from './attachment-name.vue';
+import GpxAttachmentView from './gpx-attachment-view.vue';
+import HtmlAttachmentView from './html-attachment-view.vue';
+import TextLogViewer from './viewers/text-log-viewer.vue';
 
 const properties = defineProps<{
     attachments: RecordingAttachment[];
     read: (index: number) => Promise<Uint8Array | undefined>;
+    /** Attachments in the recording that its attachment index leaves out. */
+    unindexedCount?: number | null;
 }>();
 
-/** Attachments shown inline are decoded as text up to this size. */
-const MAX_INLINE_BYTES = 512 * 1024;
-const TEXT_TYPES = /^text\/|json|yaml|xml|urdf|toml/i;
-const TEXT_NAMES = /\.(ya?ml|json|txt|xml|urdf|xacro|toml|md|csv)$/i;
+type View = 'rows' | 'fields';
+const VIEWS = [
+    { label: 'Rows', value: 'rows' },
+    { label: 'Fields', value: 'fields' },
+];
+type ShowAs = 'rendered' | 'source';
+const SHOW_AS = [
+    { label: 'Rendered', value: 'rendered' },
+    { label: 'Source', value: 'source' },
+];
 
-const isYaml = (attachment: RecordingAttachment): boolean =>
-    /yaml/i.test(attachment.mediaType) || /\.ya?ml$/i.test(attachment.name);
+/** A wider table stops being readable; the search narrows it further. */
+const MAX_FIELD_COLUMNS = 24;
+const PARALLEL_READS = 6;
 
-const shown = reactive<Record<number, string | undefined>>({});
+interface Row {
+    index: number;
+    attachment: RecordingAttachment;
+    logTime: Date;
+    createTime: Date;
+}
+
+const view = ref<View>('rows');
+const search = ref('');
+const selected = ref<Row[]>([]);
+const open = reactive(new Set<number>());
+const texts = reactive<Record<number, string | undefined>>({});
+const fields = reactive<Record<number, Record<string, FieldValue> | undefined>>(
+    {},
+);
 const busy = reactive<Record<number, 'view' | 'download' | undefined>>({});
+const downloadingSelected = ref(false);
+const showAs = reactive<Record<number, ShowAs | undefined>>({});
 
-const isText = (attachment: RecordingAttachment): boolean =>
-    attachment.size <= MAX_INLINE_BYTES &&
-    (TEXT_TYPES.test(attachment.mediaType) || TEXT_NAMES.test(attachment.name));
+const hasPreview = (attachment: RecordingAttachment): boolean =>
+    isText(attachment) || renderKindOf(attachment) !== undefined;
+
+/** The log viewer already shows the text, so only HTML and GPX switch. */
+const hasSourceToggle = (attachment: RecordingAttachment): boolean => {
+    const kind = renderKindOf(attachment);
+    return kind !== undefined && kind !== 'log' && isText(attachment);
+};
+
+const shownAs = (index: number): ShowAs => {
+    const attachment = properties.attachments[index];
+    if (!attachment || !renderKindOf(attachment)) return 'source';
+    return showAs[index] ?? 'rendered';
+};
+const fieldsProgress = reactive({ done: 0, total: 0 });
+
+const nanosToDate = (nanos: bigint): Date =>
+    new Date(Number(nanos / 1_000_000n));
+
+const rows = computed<Row[]>(() =>
+    properties.attachments.map((attachment, index) => ({
+        index,
+        attachment,
+        logTime: nanosToDate(attachment.logTime),
+        createTime: nanosToDate(attachment.createTime),
+    })),
+);
+
+/** Left out of the names shown, so rows of one kind differ where they differ. */
+const prefix = computed(() =>
+    sharedPrefix(filteredRows.value.map((row) => row.attachment.name)),
+);
+
+const allSame = (values: unknown[]): boolean =>
+    values.length > 1 && values.every((value) => value === values[0]);
+
+const sameMediaType = computed(() =>
+    allSame(properties.attachments.map((a) => a.mediaType)),
+);
+const sameLogTime = computed(() =>
+    allSame(properties.attachments.map((a) => a.logTime)),
+);
+const sameCreateTime = computed(() =>
+    allSame(properties.attachments.map((a) => a.createTime)),
+);
+
+/** Values every attachment shares move here instead of filling a column. */
+const summary = computed(() => {
+    const list = properties.attachments;
+    const matching = matchingRows.value.map((row) => row.attachment);
+    const total = matching.reduce((sum, a) => sum + a.size, 0);
+    const noun = list.length === 1 ? 'attachment' : 'attachments';
+    const parts = [
+        matching.length === list.length
+            ? `${list.length.toLocaleString()} ${noun}`
+            : `${matching.length.toLocaleString()} of ${list.length.toLocaleString()} ${noun}`,
+        formatSize(total),
+    ];
+    const first = list[0];
+    if (first && sameMediaType.value) parts.push(`all ${first.mediaType}`);
+    if (first && sameLogTime.value) {
+        parts.push(`all logged at ${formatDate(nanosToDate(first.logTime))}`);
+    }
+    if (prefix.value) parts.push(`names start with ${prefix.value}`);
+    return parts.join(' · ');
+});
+
+const structuredCount = computed(
+    () => properties.attachments.filter((a) => isStructured(a)).length,
+);
+
+const searchData = computed<AttachmentSearchData>(() => ({
+    attachments: properties.attachments,
+    fields: Object.values(fields).filter((row) => row !== undefined),
+}));
+const searchKeys = computed(() => attachmentSearchKeys(searchData.value));
+
+const query = computed(() => parseAttachmentQuery(search.value));
+const needsFields = computed(
+    () => view.value === 'fields' || usesFields(query.value),
+);
+
+const matchingRows = computed(() =>
+    rows.value.filter((row) =>
+        matchesQuery(row.attachment, fields[row.index], query.value),
+    ),
+);
+
+const filteredRows = computed(() =>
+    view.value === 'fields'
+        ? matchingRows.value.filter((row) => fields[row.index] !== undefined)
+        : matchingRows.value,
+);
+
+const hiddenInFields = computed(
+    () => matchingRows.value.length - filteredRows.value.length,
+);
+
+const rowColumns = computed<QTableColumn<Row>[]>(() => [
+    { name: 'expand', label: '', field: () => '', align: 'left' },
+    {
+        name: 'name',
+        label: 'Name',
+        field: (row) => row.attachment.name,
+        align: 'left',
+        sortable: true,
+    },
+    ...(sameMediaType.value
+        ? []
+        : [
+              {
+                  name: 'type',
+                  label: 'Type',
+                  field: (row: Row) => typeLabelOf(row.attachment),
+                  align: 'left' as const,
+                  sortable: true,
+              },
+          ]),
+    ...(sameLogTime.value
+        ? []
+        : [
+              {
+                  name: 'logTime',
+                  label: 'Log time',
+                  field: (row: Row) => row.logTime.getTime(),
+                  align: 'left' as const,
+                  sortable: true,
+              },
+          ]),
+    ...(sameCreateTime.value
+        ? []
+        : [
+              {
+                  name: 'createTime',
+                  label: 'Created',
+                  field: (row: Row) => row.createTime.getTime(),
+                  align: 'left' as const,
+                  sortable: true,
+              },
+          ]),
+    {
+        name: 'size',
+        label: 'Size',
+        field: (row) => row.attachment.size,
+        format: (value: number) => formatSize(value),
+        align: 'right',
+        sortable: true,
+    },
+    { name: 'actions', label: '', field: () => '', align: 'right' },
+]);
+
+const formatField = (value: FieldValue | undefined): string => {
+    if (value === undefined) return '';
+    if (value === null) return 'null';
+    if (typeof value === 'number') return value.toLocaleString('en-US');
+    return String(value);
+};
+
+const compareFields = (
+    a: FieldValue | undefined,
+    b: FieldValue | undefined,
+): number => {
+    if (a === undefined || a === null)
+        return b === undefined || b === null ? 0 : 1;
+    if (b === undefined || b === null) return -1;
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    return String(a).localeCompare(String(b), undefined, { numeric: true });
+};
+
+const fieldColumns = computed<QTableColumn<Row>[]>(() => {
+    const parsed = filteredRows.value
+        .map((row) => fields[row.index])
+        .filter((value) => value !== undefined);
+    const paths = sharedFieldPaths(parsed, MAX_FIELD_COLUMNS);
+    return [
+        {
+            name: 'name',
+            label: 'Name',
+            field: (row) => row.attachment.name,
+            align: 'left',
+            sortable: true,
+        },
+        ...paths.map((path): QTableColumn<Row> => ({
+            name: `field:${path}`,
+            label: path,
+            field: (row) => fields[row.index]?.[path],
+            format: (value: FieldValue | undefined) => formatField(value),
+            align: 'left',
+            sortable: true,
+            sort: compareFields,
+            classes: 'file-attachments__field',
+        })),
+    ];
+});
 
 async function load(
     index: number,
@@ -124,20 +662,136 @@ async function load(
     }
 }
 
-async function toggle(index: number): Promise<void> {
-    if (shown[index] !== undefined) {
-        shown[index] = undefined;
-        return;
-    }
+async function loadText(index: number): Promise<string | undefined> {
+    const known = texts[index];
+    if (known !== undefined) return known;
     const data = await load(index, 'view');
-    if (data) shown[index] = new TextDecoder().decode(data);
+    if (!data) return undefined;
+    const text = new TextDecoder().decode(data);
+    texts[index] = text;
+    return text;
 }
 
-async function download(index: number): Promise<void> {
-    const attachment = properties.attachments[index];
-    const data = await load(index, 'download');
-    if (!attachment || !data) return;
+/*
+ * The open rows live in the URL as `?attachment=<name>`, so a link shows the
+ * same previews. Names rather than positions: a link to a file keeps working
+ * for its other versions.
+ */
+const route = useRoute();
+const router = useRouter();
+const linkedNames = computed(() => {
+    const value = route.query.attachment;
+    return (Array.isArray(value) ? value : [value]).filter(
+        (name): name is string => typeof name === 'string' && name !== '',
+    );
+});
 
+function linkTo(attachment: RecordingAttachment): string {
+    const { href } = router.resolve({
+        query: {
+            ...route.query,
+            tab: 'attachments',
+            attachment: attachment.name,
+        },
+    });
+    return new URL(href, globalThis.location.href).href;
+}
+
+function toggle(index: number): void {
+    const attachment = properties.attachments[index];
+    if (!attachment) return;
+    const others = linkedNames.value.filter((name) => name !== attachment.name);
+    const names = open.has(index) ? others : [...others, attachment.name];
+    void router.replace({
+        query: {
+            ...route.query,
+            attachment: names.length > 0 ? names : undefined,
+        },
+    });
+}
+
+watch(
+    [linkedNames, () => properties.attachments],
+    ([names, attachments]) => {
+        const wanted = new Set(
+            attachments.flatMap((attachment, index) =>
+                names.includes(attachment.name) ? [index] : [],
+            ),
+        );
+        for (const index of open) if (!wanted.has(index)) open.delete(index);
+        for (const index of wanted) {
+            if (open.has(index)) continue;
+            open.add(index);
+            const attachment = attachments[index];
+            if (attachment && hasPreview(attachment)) void loadText(index);
+        }
+    },
+    { immediate: true },
+);
+
+const rowsPagination = ref({
+    page: 1,
+    rowsPerPage:
+        loadTablePageSize('file-attachments') ?? DEFAULT_TABLE_PAGE_SIZE,
+});
+
+// A link opens on the page of the attachment it names and scrolls it into view.
+let revealed = false;
+watch(
+    () => properties.attachments,
+    async (attachments) => {
+        const name = linkedNames.value[0];
+        if (revealed || attachments.length === 0 || !name) return;
+        revealed = true;
+        const position = filteredRows.value.findIndex(
+            (row) => row.attachment.name === name,
+        );
+        const row = filteredRows.value[position];
+        if (!row) return;
+        rowsPagination.value = {
+            ...rowsPagination.value,
+            page: Math.floor(position / rowsPagination.value.rowsPerPage) + 1,
+        };
+        await nextTick();
+        document
+            .querySelector(
+                `[data-attachment-row="${CSS.escape(String(row.index))}"]`,
+            )
+            ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    },
+    { immediate: true },
+);
+
+let fieldsStarted = false;
+
+/** Reads every JSON and YAML attachment once, a few at a time. */
+async function loadAllFields(): Promise<void> {
+    if (fieldsStarted) return;
+    fieldsStarted = true;
+    const pending = rows.value.filter((row) => isStructured(row.attachment));
+    fieldsProgress.total = pending.length;
+    fieldsProgress.done = 0;
+    const next = async (): Promise<void> => {
+        for (let row = pending.shift(); row; row = pending.shift()) {
+            const text = await loadText(row.index);
+            if (text !== undefined) {
+                fields[row.index] = parseFields(row.attachment, text);
+            }
+            fieldsProgress.done++;
+        }
+    };
+    await Promise.all(Array.from({ length: PARALLEL_READS }, next));
+}
+
+watch(
+    needsFields,
+    (needed) => {
+        if (needed) void loadAllFields();
+    },
+    { immediate: true },
+);
+
+function save(attachment: RecordingAttachment, data: Uint8Array): void {
     const url = URL.createObjectURL(
         new Blob([new Uint8Array(data)], {
             type: attachment.mediaType || 'application/octet-stream',
@@ -150,11 +804,49 @@ async function download(index: number): Promise<void> {
     link.click();
     URL.revokeObjectURL(url);
 }
+
+async function download(index: number): Promise<void> {
+    const attachment = properties.attachments[index];
+    const data = await load(index, 'download');
+    if (attachment && data) save(attachment, data);
+}
+
+async function downloadSelected(): Promise<void> {
+    downloadingSelected.value = true;
+    try {
+        for (const row of selected.value) await download(row.index);
+    } finally {
+        downloadingSelected.value = false;
+    }
+}
+
+function clearSelection(): void {
+    selected.value = [];
+}
+
+async function copy(value: string, what: string): Promise<void> {
+    await copyToClipboard(value);
+    notify.success(`${what} copied`);
+}
 </script>
 
 <style scoped>
-.attachment__name {
-    overflow-wrap: anywhere;
+.file-attachments__open {
+    background: #f4f4f4;
+    padding: 12px 16px 16px 76px;
+}
+
+/* The table keeps the width its columns need; a long log or source line
+   scrolls inside its own box instead of widening every row. */
+.file-attachments__open-body {
+    contain: inline-size;
+}
+
+.file-attachments__fields :deep(.file-attachments__field) {
+    white-space: nowrap;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* Same muted palette as the action script viewer. */

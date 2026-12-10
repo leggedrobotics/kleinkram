@@ -53,6 +53,9 @@ sets the file's recording time to the first and last time stamp found:
 - Text: a date and time near the start of an entry (`2024-12-03 13:12:05.123`, ISO 8601 with `T` and a time zone, or
   ROS-style `[1733231525.123]`). A time without a time zone is read as UTC.
 
+A line's level is a keyword near its start: in capitals (`ERROR:`, `| WARN |`), in brackets in any case (`[warning]`),
+a glog prefix (`E1203 12:32:55`) or an Inertial Explorer prefix (`_WARNING_`, `_ERROR_`; `_MSG_` counts as `INFO`).
+
 An entry is a line with a level or a time stamp, together with the lines that follow it without one, such as a
 traceback. A log without any time stamp has no recording time and no coverage, but its levels are still counted. A quiet
 stretch is not marked as missing data on a level's coverage bar: levels are events, not a stream.
@@ -218,6 +221,34 @@ and the pauses of the whole recording. The file's metadata records follow below.
 
 A pause also shows in orange next to the duration at the top of the page. Its length is an upper bound: a pause is
 found as one chunk spanning far more time than the others, and lies somewhere inside that chunk.
+
+## MCAP Attachments
+
+When a `.mcap` embeds files (such as calibrations, URDFs or reports), its page shows a read-only **Attachments** tab.
+Select rows to download several at once. The page URL keeps the tab and open attachments, and **Copy link** in a row's
+menu copies a direct link to that attachment.
+
+Expand a row to preview it: JSON, YAML, XML, Markdown, CSV and plain text show inline; GPX shows on a map; `.log` opens
+in the log viewer with level chips; and HTML renders with its scripts, isolated from Kleinkram (**Source** switches
+rendered previews to raw text). Other types can only be downloaded.
+
+Whether an HTML page may load libraries and map tiles from the internet depends on whether the instance has an
+[attachment sandbox host](../../development/self-hosting.md#attachment-sandbox). Without one, the page starts offline
+and **Load external resources** lets it load them.
+
+The search box matches names, suggests terms and values as you type, and supports:
+
+| Term                | Matches                                            |
+| ------------------- | -------------------------------------------------- |
+| `folder:inspection` | attachments whose path contains `inspection/`      |
+| `type:json`         | the file extension or the media type               |
+| `name:review`       | the file name without its folder                   |
+| `<field>:<value>`   | JSON or YAML attachments with that field and value |
+
+Switch from **Rows** to **Fields** to view JSON and YAML contents as columns with dot paths (such as
+`settings.thresholds.face`).
+
+An attachment that the recording's own attachment index leaves out is not listed; the tab says how many are missing.
 
 ## Downloading Several Files
 

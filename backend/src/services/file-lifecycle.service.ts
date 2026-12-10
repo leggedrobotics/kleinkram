@@ -16,6 +16,7 @@ import {
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import {
     cancelVersion,
+    copyAttachmentIndex,
     copyTopic,
     lockFile,
     reserveVersion,
@@ -701,6 +702,9 @@ export class FileLifecycleService implements OnModuleInit {
                         recordingTimesCheckedAt:
                             source.recordingTimesCheckedAt ?? null,
                         topicStatsVersion: source.topicStatsVersion,
+                        attachmentIndexVersion: source.attachmentIndexVersion,
+                        unindexedAttachmentCount:
+                            source.unindexedAttachmentCount ?? null,
                         size: source.size,
                         type: source.type,
                         // OK only once the queue consumer copied the data
@@ -724,6 +728,11 @@ export class FileLifecycleService implements OnModuleInit {
                             ),
                         );
                     }
+                    await copyAttachmentIndex(
+                        manager,
+                        source.storageUuid,
+                        saved.storageUuid,
+                    );
                     created.push(saved);
                 }
                 await recomputeMissionRecordingRange(manager, [

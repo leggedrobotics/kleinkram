@@ -350,6 +350,23 @@ with a long round trip or packet loss. A file is written to a hidden `.<name>.<r
 complete, and its MD5 hash is checked while it downloads. On Ctrl+C or an error the `.part` file is removed, and a file
 that `--overwrite` would have replaced stays as it was; it also stays when the downloaded file's hash does not match.
 
+#### MCAP Attachments
+
+`--attachments` also saves the attachments embedded in each `.mcap` into a folder `<name>_attachments` next to it, and
+`--attachments-only` saves only that folder. Attachment names that contain slashes keep their folders
+(`calibration/cam0.yaml`). Each attachment is read from the recording on its own through range requests, so
+`--attachments-only` transfers none of the messages and cannot be combined with `--topics`, `--start-time` or
+`--end-time`.
+
+```bash
+klein download -p testProject -m testMission --dest ./downloaded_data --attachments-only
+```
+
+An attachment is checked against the CRC stored in the recording before it replaces anything. One that is already
+in the folder with the same size and CRC is skipped; a different file in its place is kept unless you pass
+`--overwrite`. Two attachments with the same name are saved as `report.json` and `report (2).json`. Files that are not
+`.mcap` have no attachments and only get a note.
+
 `download` asks before it creates a missing destination directory and before it downloads files marked as `CORRUPTED`
 (`--include-corrupt-files`). `--create-dirs` and `--allow-corrupt` answer the respective prompt with yes, and `--yes`
 answers both.

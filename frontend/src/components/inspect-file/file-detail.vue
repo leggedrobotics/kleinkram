@@ -356,7 +356,8 @@
     <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
         <FileAttachments
             :attachments="attachments"
-            :read="preview.readAttachment"
+            :read="attachmentSource.read"
+            :unindexed-count="attachmentSource.unindexedCount.value"
         />
     </div>
 
@@ -428,6 +429,7 @@ import PageErrorState from 'src/components/common/page-error-state.vue';
 import { useMissionImages } from 'src/composables/use-markdown-images';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
+import { useStoredAttachments } from 'src/composables/use-stored-attachments';
 import {
     useFile,
     useFileEvents,
@@ -448,6 +450,7 @@ import { fetchTextPreview } from 'src/services/text-preview';
 import type { TumPreview } from 'src/services/tum-preview';
 import { fetchTumPreview } from 'src/services/tum-preview';
 import { computed, onUnmounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import AuditLog from './audit-log.vue';
 import CorruptedMcapState from './corrupted-mcap-state.vue';
 import FileAttachments from './file-attachments.vue';
@@ -523,7 +526,22 @@ type FileTab =
     | 'details'
     | 'versions'
     | 'audit-log';
-const tab = ref<FileTab>('content');
+const FILE_TABS: FileTab[] = [
+    'content',
+    'track',
+    'poses',
+    'attachments',
+    'details',
+    'versions',
+    'audit-log',
+];
+const route = useRoute();
+const router = useRouter();
+// The tab lives in the URL, so a link or a reload opens the same tab. The
+// content tab is the default and stays out of the URL.
+const tab = computed<FileTab>(
+    () => FILE_TABS.find((name) => name === route.query.tab) ?? 'content',
+);
 
 // Most files only ever have one version: the tab shows up with the second.
 const hasMultipleVersions = computed(
@@ -531,7 +549,15 @@ const hasMultipleVersions = computed(
 );
 
 const insights = computed(() => preview.insights.value);
-const attachments = computed(() => insights.value?.attachments ?? []);
+const attachmentSource = useStoredAttachments(
+    fileUuid,
+    computed(() => file.value?.type === FileType.MCAP),
+    {
+        attachments: computed(() => insights.value?.attachments ?? []),
+        read: preview.readAttachment,
+    },
+);
+const attachments = attachmentSource.attachments;
 
 /**
  * Span, rate and coverage per topic: stored with the file once it has been
@@ -557,7 +583,15 @@ const metadataCount = computed(
 );
 
 const selectTab = (name: FileTab): void => {
-    tab.value = name;
+    void router.replace({
+        query: {
+            ...route.query,
+            tab: name === 'content' ? undefined : name,
+            // The open attachments belong to their tab, not to a link to another.
+            attachment:
+                name === 'attachments' ? route.query.attachment : undefined,
+        },
+    });
 };
 
 /**
@@ -764,7 +798,6 @@ watch(
             logUrl.value = undefined;
             logFormat.value = undefined;
             documentUrl.value = undefined;
-            tab.value = 'content';
             preview.reset();
         }
 
