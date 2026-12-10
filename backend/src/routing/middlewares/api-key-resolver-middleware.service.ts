@@ -1,5 +1,6 @@
 import { AuthenticatedUser } from '@/endpoints/auth/auth.types';
 import { keyScopeOf, runWithKeyScope } from '@/endpoints/auth/key-scope';
+import { clientIp } from '@/routing/client-ip';
 import { ApiKeyService } from '@/services/api-key.service';
 import { UserService } from '@/services/user.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
@@ -7,22 +8,6 @@ import { CookieNames, KeyTypes } from '@kleinkram/shared';
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { NextFunction, Request, Response } from 'express';
 import logger from '../../logger';
-
-/**
- * The client address. The last `X-Forwarded-For` entry is the one the proxy
- * in front of Kleinkram added; the entries before it come from the client.
- */
-const clientIp = (request: Request): string | null => {
-    const forwarded = request.headers['x-forwarded-for'];
-    const list = Array.isArray(forwarded) ? forwarded.join(',') : forwarded;
-    const entries = (list ?? '')
-        .split(',')
-        .map((entry) => entry.trim())
-        .filter((entry) => entry !== '');
-    const ip = entries.at(-1) ?? request.socket.remoteAddress ?? null;
-    // a dual-stack socket reports IPv4 clients as `::ffff:10.0.0.1`
-    return ip?.replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/, '') ?? null;
-};
 
 const clientVersion = (request: Request): string | null => {
     const header = request.headers['kleinkram-client-version'];
