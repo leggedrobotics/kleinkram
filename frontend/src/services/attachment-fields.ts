@@ -17,7 +17,7 @@ export const MAX_RENDER_BYTES = 16 * 1024 * 1024;
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
 export type RenderKind =
-    'html' | 'gpx' | 'log' | 'markdown' | 'pdf' | 'image' | 'video';
+    'html' | 'gpx' | 'log' | 'markdown' | 'csv' | 'pdf' | 'image' | 'video';
 
 /** Kinds the browser shows from the attachment's bytes rather than its text. */
 export type MediaKind = Extract<RenderKind, 'pdf' | 'image' | 'video'>;
@@ -93,6 +93,12 @@ export function renderKindOf(
             /\.(md|markdown)$/i.test(attachment.name))
     ) {
         return 'markdown';
+    }
+    if (
+        isText(attachment) &&
+        (/csv/i.test(attachment.mediaType) || /\.csv$/i.test(attachment.name))
+    ) {
+        return 'csv';
     }
     if (
         attachment.size <= MAX_LOG_BYTES &&

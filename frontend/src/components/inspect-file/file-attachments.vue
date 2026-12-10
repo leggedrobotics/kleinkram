@@ -303,6 +303,14 @@
                                     "
                                     bare
                                 />
+                                <CsvViewer
+                                    v-else-if="
+                                        renderKindOf(props.row.attachment) ===
+                                        'csv'
+                                    "
+                                    :content="texts[props.row.index] ?? ''"
+                                    bare
+                                />
                                 <PdfViewer
                                     v-else-if="
                                         renderKindOf(props.row.attachment) ===
@@ -454,6 +462,7 @@ import { useRoute, useRouter } from 'vue-router';
 import AttachmentName from './attachment-name.vue';
 import GpxAttachmentView from './gpx-attachment-view.vue';
 import HtmlAttachmentView from './html-attachment-view.vue';
+import CsvViewer from './viewers/csv-viewer.vue';
 import ImageViewer from './viewers/image-viewer.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
 import PdfViewer from './viewers/pdf-viewer.vue';
@@ -507,7 +516,7 @@ const media = shallowReactive<
 const hasPreview = (attachment: RecordingAttachment): boolean =>
     isText(attachment) || renderKindOf(attachment) !== undefined;
 
-/** The log viewer already shows the text, so only HTML and GPX switch. */
+/** The log viewer already shows the text, so it has no source view. */
 const hasSourceToggle = (attachment: RecordingAttachment): boolean => {
     const kind = renderKindOf(attachment);
     return kind !== undefined && kind !== 'log' && isText(attachment);
