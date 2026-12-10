@@ -290,12 +290,14 @@ export class FileLifecycleService implements OnModuleInit {
                     },
                 );
                 if (oldMissionUuid !== undefined) {
-                    await clearReadmeMarks(manager, [uuid]);
+                    // Locks both missions in uuid order, which the mark is
+                    // then cleared under; see `moveFiles`.
                     await recomputeMissionRecordingRange(manager, [
                         ...currentMissions,
                         oldMissionUuid,
                         mission.uuid,
                     ]);
+                    await clearReadmeMarks(manager, [uuid]);
                 }
                 if (categories) {
                     const relation = manager
@@ -565,10 +567,9 @@ export class FileLifecycleService implements OnModuleInit {
                         { filename, mission: { uuid: targetMission.uuid } },
                     );
                 }
-                await clearReadmeMarks(
-                    manager,
-                    files.map((file) => file.uuid),
-                );
+                // Locks the source and target missions in uuid order. The marks
+                // are cleared after it, under those locks, so that two moves
+                // in opposite directions take the missions in the same order.
                 await recomputeMissionRecordingRange(manager, [
                     targetMission.uuid,
                     ...currentMissions,
@@ -576,6 +577,10 @@ export class FileLifecycleService implements OnModuleInit {
                         (before) => before.missionUuid,
                     ),
                 ]);
+                await clearReadmeMarks(
+                    manager,
+                    files.map((file) => file.uuid),
+                );
             });
         } catch (error: unknown) {
             throw this.toConflictOnDuplicateName(error, targetMission);

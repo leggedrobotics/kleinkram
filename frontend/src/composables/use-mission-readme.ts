@@ -138,6 +138,13 @@ export async function fetchLatestReadme(
     return toReadme(file, await fetchReadmeContent(file));
 }
 
+/** Whether the mission shows a PDF as its README, as the server has it now. */
+export async function isReadmePdf(missionUuid: string): Promise<boolean> {
+    const mission = await getMission(missionUuid);
+    const file = await findReadme(missionUuid, mission.readmeFileUuid);
+    return file?.type === FileType.PDF;
+}
+
 /**
  * Loads a README's text (at most the text preview cap). Called from the
  * Mission info tab, so opening Files or Action executions directly never

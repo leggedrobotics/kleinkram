@@ -45,7 +45,13 @@ def client(monkeypatch, tmp_path) -> MagicMock:
     path.write_bytes(b"%PDF-1.7")
     report = remote_file(Path(path))
     monkeypatch.setattr(kleinkram.cli._mission, "AuthenticatedClient", lambda: client)
-    monkeypatch.setattr(kleinkram.cli._mission, "get_mission", lambda *_, **__: MISSION)
+    client.mission_lookups = []
+
+    def get_mission(*_: Any, **kwargs: Any):
+        client.mission_lookups.append(kwargs)
+        return MISSION
+
+    monkeypatch.setattr(kleinkram.cli._mission, "get_mission", get_mission)
     monkeypatch.setattr(kleinkram.cli._mission, "get_file", lambda *_, **__: report)
     client.report = report
     return client
@@ -56,6 +62,19 @@ def test_set_should_mark_the_file(client):
 
     assert result.exit_code == 0
     client.put.assert_called_once_with(f"/missions/{MISSION.id}/readme-file", json={"fileUuid": str(client.report.id)})
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["set", "run42", "report.pdf", "-p", "survey"], ["unset", "run42", "-p", "survey"]],
+)
+def test_should_look_up_the_mission_strictly(client, args):
+    # a mission named in two projects whose names share "survey" must not
+    # resolve to whichever comes first
+    result = runner.invoke(app, ["mission", "readme", *args])
+
+    assert result.exit_code == 0
+    assert client.mission_lookups == [{"strict": True}]
 
 
 def test_unset_should_send_null(client):

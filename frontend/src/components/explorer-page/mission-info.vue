@@ -1,5 +1,5 @@
 <template>
-    <div v-if="isPdf && readme">
+    <div v-if="isPdf && readme && !editing">
         <div
             class="row no-wrap items-center q-mb-sm text-grey-8 mission-info__bar"
         >
@@ -19,7 +19,13 @@
                 }}
             </span>
         </div>
-        <PdfViewer :url="pdfUrl" />
+        <ReadmeErrorState
+            v-if="pdfUrlError"
+            :error="pdfUrlError"
+            :retry="retryPdfUrl"
+            :is-retrying="isPdfUrlFetching"
+        />
+        <PdfViewer v-else :url="pdfUrl" />
     </div>
     <ReadmePanel
         v-else
@@ -54,16 +60,19 @@ import type {
 import { FileType } from '@kleinkram/shared';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import PdfViewer from 'components/inspect-file/viewers/pdf-viewer.vue';
+import ReadmeErrorState from 'components/readme/readme-error-state.vue';
 import ReadmeFilePicker from 'components/readme/readme-file-picker.vue';
 import ReadmePanel from 'components/readme/readme-panel.vue';
 import { useMissionImages } from 'src/composables/use-markdown-images';
 import {
     fetchLatestReadme,
+    isReadmePdf,
     useReadmeContent,
 } from 'src/composables/use-mission-readme';
 import { useMission } from 'src/hooks/query-hooks';
 import { useMissionUUID } from 'src/hooks/router-hooks';
 import { formatDate } from 'src/services/date-formating';
+import { getErrorStatus } from 'src/services/error-handling';
 import { createFileAction } from 'src/services/file-service';
 import { updateMissionReadme } from 'src/services/mutations/mission';
 import { downloadFile } from 'src/services/queries/file';
@@ -79,7 +88,14 @@ const emit = defineEmits<{
     editing: [editing: boolean];
 }>();
 
+/**
+ * Whether the Markdown editor is open. It stays on screen when another
+ * editor marks a PDF meanwhile, so that the draft is not thrown away.
+ */
+const editing = ref(false);
+
 function forwardEditing(value: boolean): void {
+    editing.value = value;
     emit('editing', value);
 }
 
@@ -98,7 +114,12 @@ const {
 );
 
 // The listed version, like the text of a Markdown README.
-const { data: pdfUrl } = useQuery({
+const {
+    data: pdfUrl,
+    error: pdfUrlError,
+    isFetching: isPdfUrlFetching,
+    refetch: refetchPdfUrl,
+} = useQuery({
     queryKey: computed(() => [
         'files',
         'readmePdf',
@@ -118,18 +139,38 @@ const { data: pdfUrl } = useQuery({
     gcTime: 0,
 });
 
+async function retryPdfUrl(): Promise<void> {
+    await refetchPdfUrl();
+}
+
 const missionUuid = useMissionUUID();
 const queryClient = useQueryClient();
+
+/** A draft can't be saved into a PDF; the editor shows this instead. */
+const PDF_README_MESSAGE =
+    'This mission now shows a PDF as its README. Copy your text before you close the editor.';
 
 async function save(
     text: string,
     baseVersion: ReadmeVersion | undefined,
 ): Promise<void> {
-    const saved = await updateMissionReadme(
-        missionUuid.value ?? '',
-        text,
-        baseVersion === undefined ? null : String(baseVersion),
-    );
+    if (isPdf.value) throw new Error(PDF_README_MESSAGE);
+    let saved: Awaited<ReturnType<typeof updateMissionReadme>>;
+    try {
+        saved = await updateMissionReadme(
+            missionUuid.value ?? '',
+            text,
+            baseVersion === undefined ? null : String(baseVersion),
+        );
+    } catch (error: unknown) {
+        // A 409 is also an edit conflict, which the editor resolves.
+        if (
+            getErrorStatus(error) === 409 &&
+            (await isReadmePdf(missionUuid.value ?? ''))
+        )
+            throw new Error(PDF_README_MESSAGE);
+        throw error;
+    }
     await Promise.all([
         // the README lookup lives under the file list of the mission
         queryClient.invalidateQueries({

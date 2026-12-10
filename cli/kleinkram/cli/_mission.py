@@ -223,7 +223,7 @@ def readme_set(
     project: Optional[str] = typer.Option(None, "--project", "-p", help=PROJECT_OPT_HELP),
 ) -> None:
     client = AuthenticatedClient()
-    mission_parsed = get_mission(client, _mission_query(mission, project))
+    mission_parsed = get_mission(client, _mission_query(mission, project), strict=True)
     file_ids, file_patterns = split_args([file])
     file_parsed = get_file(
         client,
@@ -240,6 +240,6 @@ def readme_unset(
     project: Optional[str] = typer.Option(None, "--project", "-p", help=PROJECT_OPT_HELP),
 ) -> None:
     client = AuthenticatedClient()
-    mission_parsed = get_mission(client, _mission_query(mission, project))
+    mission_parsed = get_mission(client, _mission_query(mission, project), strict=True)
     kleinkram.api.routes._set_mission_readme_file(client, mission_parsed.id, None)
     typer.echo(f"README.md is shown as the README of {mission_parsed.name}", err=True)
