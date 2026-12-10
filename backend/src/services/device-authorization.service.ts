@@ -279,7 +279,13 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
      * Called by the CLI. Returns the tokens exactly once after approval;
      * the login is deleted at that point.
      */
-    async poll(deviceCode: string): Promise<DeviceTokenDto> {
+    /**
+     * @param ip - the address of the polling CLI, stored on the session it gets
+     */
+    async poll(
+        deviceCode: string,
+        ip: string | null = null,
+    ): Promise<DeviceTokenDto> {
         const result = (await this.redis.eval(
             POLL_SCRIPT,
             1,
@@ -316,6 +322,7 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
                 name: nonEmpty(hostname),
                 platform: nonEmpty(platform),
                 clientVersion: nonEmpty(cliVersion),
+                ip,
             });
             return {
                 status: 'approved',

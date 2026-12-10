@@ -1,4 +1,5 @@
 import { ApiOkResponse } from '@/decorators';
+import { clientIp } from '@/routing/client-ip';
 import { MIN_CLIENT_VERSION } from '@/routing/middlewares/version-checker-middleware.service';
 import {
     DEVICE_LOGINS_PER_MINUTE,
@@ -22,8 +23,10 @@ import {
     HttpCode,
     Param,
     Post,
+    Req,
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
+import { Request } from 'express';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import { UserOnly } from '../auth/roles.decorator';
 
@@ -93,8 +96,12 @@ export class CliController {
     @ApiOkResponse({ description: 'Login state', type: DeviceTokenDto })
     async pollDeviceAuthorization(
         @Body() body: DeviceTokenRequestDto,
+        @Req() request: Request,
     ): Promise<DeviceTokenDto> {
-        return this.deviceAuthorizationService.poll(body.deviceCode);
+        return this.deviceAuthorizationService.poll(
+            body.deviceCode,
+            clientIp(request),
+        );
     }
 
     @Get('device/:userCode')

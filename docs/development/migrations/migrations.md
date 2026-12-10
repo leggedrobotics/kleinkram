@@ -444,6 +444,16 @@ SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the u
 - The old backend keeps working against the migrated schema; it never creates personal keys.
 - `down` deletes the personal keys and the new system events before it recreates the enums without the new values.
 
+### Session Client Address (`1798500000000`)
+
+`1798500000000-session-last-used-ip.ts` adds the nullable column `lastUsedIp` (`character varying(64)`) to
+`user_session`. It holds the client address of the sign-in or the last refresh.
+
+- A nullable column without a default only changes the catalog. It takes a brief `ACCESS EXCLUSIVE` lock and runs
+  instantly on any instance.
+- Existing sessions keep `NULL` until their next refresh.
+- The old backend keeps working against the migrated schema; it never reads or writes the column.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

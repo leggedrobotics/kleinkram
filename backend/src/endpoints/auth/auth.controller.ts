@@ -1,5 +1,6 @@
 import { OutputDto } from '@/decorators';
 import logger from '@/logger';
+import { clientIp } from '@/routing/client-ip';
 import { EMAIL_CHANGED_DURING_LOGIN_MESSAGE } from '@/services/auth.service';
 import { loginRouteOf } from '@/services/oauth-login-state.service';
 import {
@@ -114,10 +115,15 @@ export class AuthController {
         const { tokens: token, session } = await this.sessionService.create(
             user,
             isCli
-                ? { kind: SessionKind.CLI, name: 'klein (browser login)' }
+                ? {
+                      kind: SessionKind.CLI,
+                      name: 'klein (browser login)',
+                      ip: clientIp(request),
+                  }
                 : {
                       kind: SessionKind.WEB,
                       ...describeBrowser(request.headers['user-agent']),
+                      ip: clientIp(request),
                   },
         );
         if (
@@ -222,6 +228,7 @@ export class AuthController {
                     typeof clientVersion === 'string'
                         ? clientVersion
                         : undefined,
+                    clientIp(request),
                 );
                 setAuthCookie(response, result.tokens[CookieNames.AUTH_TOKEN]);
                 if (result.rotated) {
