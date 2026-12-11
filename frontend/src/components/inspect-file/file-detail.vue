@@ -425,6 +425,8 @@
             v-if="events !== undefined"
             :events="events"
             :versions="file.versions ?? []"
+            :file-uuid="file.uuid"
+            :can-revoke-links="canWrite"
         />
     </div>
 
@@ -447,6 +449,7 @@
 import type { TopicDto } from '@kleinkram/api-dto/types/topic.dto';
 import type { FileTopicStats, LogFormat } from '@kleinkram/shared';
 import {
+    AccessGroupRights,
     FileState,
     FileType,
     IMAGE_FILE_TYPES,
@@ -462,10 +465,13 @@ import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import { useRouteTab } from 'src/composables/use-route-tab';
 import { useStoredAttachments } from 'src/composables/use-stored-attachments';
 import {
+    canModifyFiles,
     useFile,
     useFileEvents,
     useMission,
+    usePermissionsQuery,
     useProjectQuery,
+    useUser,
 } from 'src/hooks/query-hooks';
 import {
     useFileUUID,
@@ -552,6 +558,20 @@ const backTo = computed(() => {
     return { to: { name: 'ProjectsPage' }, label: 'All projects' };
 });
 const { data: events } = useFileEvents(fileUuid);
+const { data: permissions } = usePermissionsQuery();
+const { data: me } = useUser();
+const canWrite = computed(
+    () =>
+        file.value !== undefined &&
+        canModifyFiles(
+            [file.value],
+            file.value.mission.uuid,
+            file.value.mission.project.uuid,
+            AccessGroupRights.WRITE,
+            me.value?.uuid,
+            permissions.value,
+        ),
+);
 
 const preview = useRosmsgPreview();
 

@@ -55,6 +55,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['FileController.getOneFileByName', fromQuery('uuid')],
     ['FileController.existingFilenames', fromBody('missionUUID')],
     ['FileController.createDownloadLink', fromParameter('uuid')],
+    ['FileController.revokeDownloadLink', fromParameter('uuid')],
     ['FileController.deleteFile', fromParameter('uuid')],
     ['FileController.getTemporaryAccess', fromBody('missionUUID')],
     ['FileController.deleteMultiple', fromBody('missionUUID')],

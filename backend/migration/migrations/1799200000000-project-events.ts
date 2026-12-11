@@ -8,8 +8,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * `user`, `apikey`, `project` and `mission` briefly against writes, as the
  * new table has no rows to check.
  */
-export class ProjectEvents1799100000000 implements MigrationInterface {
-    name = 'ProjectEvents1799100000000';
+export class ProjectEvents1799200000000 implements MigrationInterface {
+    name = 'ProjectEvents1799200000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(

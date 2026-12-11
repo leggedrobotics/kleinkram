@@ -36,4 +36,14 @@ export class DownloadLinkEntity extends BaseEntity {
 
     @Column({ type: 'timestamptz' })
     expiresAt!: Date;
+
+    @Column({ type: 'timestamptz', nullable: true })
+    revokedAt!: Date | null;
+
+    @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
+    @JoinColumn({ name: 'revokedByUuid' })
+    revokedBy?: UserEntity | null;
+
+    @Column({ type: 'uuid', nullable: true })
+    revokedByUuid!: string | null;
 }

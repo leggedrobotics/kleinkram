@@ -563,9 +563,18 @@ indexed) to `access_group_event` and `system_event`; `file_event` already has it
 - The old backend keeps working against the migrated schema; it never reads or writes the columns.
 - `down` deletes the `API_KEY_RENAMED` events before it recreates the enum without that value.
 
-### Project Events (`1799100000000`)
+### Download Link Revocation (`1799100000000`)
 
-`1799100000000-project-events.ts` adds the table `project_event` (enum `project_event_type_enum`): the history of
+`1799100000000-download-link-revoke.ts` adds the nullable columns `revokedAt` and `revokedByUuid` (with a foreign key
+to `user`) to `download_link` and adds `DOWNLOAD_LINK_REVOKED` to `file_event_type_enum`.
+
+- Nullable columns without a default and a new enum value only change the catalog, so the migration runs instantly.
+  The foreign key briefly locks `user` against writes.
+- `down` drops the two columns. The enum value stays.
+
+### Project Events (`1799200000000`)
+
+`1799200000000-project-events.ts` adds the table `project_event` (enum `project_event_type_enum`): the history of
 projects, missions, their metadata, metadata fields, categories and project READMEs that the audit log of a project or
 mission and the area _Projects_ of the instance-wide audit log show. Every reference (`projectUuid`, `missionUuid`,
 `previousProjectUuid`, `actorUuid`, `apiKeyUuid`) has a foreign key with `ON DELETE SET NULL`, and the columns
