@@ -5,7 +5,12 @@ import {
     FileType,
     HealthStatus,
 } from '@kleinkram/shared';
-import { keepPreviousData, useQuery } from '@tanstack/vue-query';
+import {
+    keepPreviousData,
+    type QueryClient,
+    useQuery,
+    useQueryClient,
+} from '@tanstack/vue-query';
 import {
     useFileUUID,
     useMissionUUID,
@@ -126,6 +131,9 @@ const readMissionFileList = (
 
 const PAGE_SIZE = 500;
 
+/** Stepping on to the next file reuses the pages read for the one before. */
+const PAGE_STALE_MS = 60_000;
+
 interface ListPrefix {
     /** The list up to one file past the current one. */
     files: FileDto[];
@@ -139,6 +147,7 @@ interface ListPrefix {
  * find the neighbours of an early file.
  */
 const fetchListPrefix = async (
+    queryClient: QueryClient,
     missionUuid: string,
     fileUuid: string,
     list: MissionFileList,
@@ -146,9 +155,15 @@ const fetchListPrefix = async (
     const files: FileDto[] = [];
     let count = 0;
     for (;;) {
-        const page = await fetchFilteredFiles(
-            missionFilesQuery(missionUuid, list, PAGE_SIZE, files.length),
-        );
+        const skip = files.length;
+        const page = await queryClient.query({
+            queryKey: ['files', 'neighbour-pages', missionUuid, list, skip],
+            queryFn: () =>
+                fetchFilteredFiles(
+                    missionFilesQuery(missionUuid, list, PAGE_SIZE, skip),
+                ),
+            staleTime: PAGE_STALE_MS,
+        });
         count = page.count;
         files.push(...page.data);
         const index = files.findIndex((file) => file.uuid === fileUuid);
@@ -183,15 +198,21 @@ export const useFileNeighbours = (): FileNeighbours => {
     const projectUuid = useProjectUUID();
     const missionUuid = useMissionUUID();
     const fileUuid = useFileUUID();
+    const queryClient = useQueryClient();
 
     const list = computed(() => readMissionFileList(missionUuid.value));
 
     const fetchNeighbours = async (): Promise<ListPrefix> => {
         const mission = missionUuid.value ?? '';
         const file = fileUuid.value ?? '';
-        const filtered = await fetchListPrefix(mission, file, list.value);
+        const filtered = await fetchListPrefix(
+            queryClient,
+            mission,
+            file,
+            list.value,
+        );
         if (filtered.found) return filtered;
-        return fetchListPrefix(mission, file, {
+        return fetchListPrefix(queryClient, mission, file, {
             ...DEFAULT_LIST,
             sortBy: list.value.sortBy,
             descending: list.value.descending,

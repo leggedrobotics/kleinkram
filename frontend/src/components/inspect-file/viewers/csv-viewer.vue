@@ -125,6 +125,16 @@ const mode = ref<'table' | 'source'>('table');
  * Splits CSV text into records of fields, honoring quoted fields (which may
  * contain the delimiter, newlines, and `""` escapes).
  */
+/**
+ * Field count without trailing empty fields: rows often end in a delimiter
+ * their header does not have ("a,1," under "name,value").
+ */
+const filledWidth = (record: string[]): number => {
+    let width = record.length;
+    while (width > 1 && record[width - 1] === '') width--;
+    return width;
+};
+
 const isBlankRecord = (record: string[]): boolean =>
     record.length <= 1 && (record[0] ?? '').length === 0;
 
@@ -217,8 +227,8 @@ function parseCsv(
 }
 
 /**
- * Picks the delimiter under which the most records share one field count of at
- * least two. Exports often put a few "key;value" lines or a note before and
+ * Picks the delimiter under which the most records share one filled field count
+ * of at least two. Exports often put a few "key;value" lines or a note before and
  * after the table, so the records do not all have to agree.
  */
 const detection = computed<{ delimiter: Delimiter; width: number }>(() => {
@@ -236,9 +246,10 @@ const detection = computed<{ delimiter: Delimiter; width: number }>(() => {
             maxRecords: DETECTION_SAMPLE_RECORDS,
         });
         const counts = new Map<number, number>();
-        for (const record of records)
-            if (record.length >= 2)
-                counts.set(record.length, (counts.get(record.length) ?? 0) + 1);
+        for (const record of records) {
+            const width = filledWidth(record);
+            if (width >= 2) counts.set(width, (counts.get(width) ?? 0) + 1);
+        }
         for (const [width, agreeing] of counts) {
             if (
                 agreeing > best.agreeing ||
@@ -267,7 +278,7 @@ const headerIndex = computed(() =>
     Math.max(
         0,
         records.value.findIndex(
-            (record) => record.length === detection.value.width,
+            (record) => filledWidth(record) === detection.value.width,
         ),
     ),
 );
