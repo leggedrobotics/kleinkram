@@ -500,8 +500,9 @@ one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_templat
 `userAgent` (`character varying(512)`) to `file_event`, `access_group_event` and `system_event`. They hold the client
 address and user agent of the HTTP request that caused the event.
 
-- Nullable columns without a default only change the catalog. Each statement takes a brief `ACCESS EXCLUSIVE` lock on
-  its table and runs instantly on any instance, however many events it holds.
+- Nullable columns without a default only change the catalog. One statement per table takes a brief `ACCESS EXCLUSIVE`
+  lock and runs instantly on any instance, however many events it holds. The lock waits for queries already running on
+  the table, such as a long audit log search, and blocks other reads and writes of the table while it waits.
 - Existing events keep `NULL`, as do events of the queue consumer and of background jobs.
 - `ADD COLUMN IF NOT EXISTS` lets the migration run where the columns were added by hand.
 - The old backend keeps working against the migrated schema; it never reads or writes the columns.

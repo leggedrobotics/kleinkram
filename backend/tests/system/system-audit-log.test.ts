@@ -1,5 +1,6 @@
 import { FileEventEntity, UserEntity } from '@kleinkram/backend-common';
 import { AuditArea, FileEventType } from '@kleinkram/shared';
+import { isIP } from 'node:net';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import { createAccessGroupUsingPost, getAuthHeaders } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
@@ -125,7 +126,26 @@ describe('System Audit Log', () => {
 
         const { data } = await readAuditLog(user, { area: AuditArea.SYSTEM });
         expect(data[0]?.userAgent).toBe('audit-log-test/1.0');
-        expect(data[0]?.ipAddress).toEqual(expect.any(String));
+        expect(isIP(data[0]?.ipAddress ?? '')).not.toBe(0);
+    });
+
+    test('if the request has an empty user agent, should record null', async () => {
+        const user = await admin();
+
+        await setFoxglovePreview(user, false, ' '.repeat(3));
+
+        const { data } = await readAuditLog(user, { area: AuditArea.SYSTEM });
+        expect(data[0]?.userAgent).toBeNull();
+    });
+
+    test('should record the IP address and user agent of an access group event', async () => {
+        const user = await admin();
+
+        await createAccessGroupUsingPost({ name: 'origin-group' }, user, []);
+
+        const { data } = await readAuditLog(user, { area: AuditArea.ACCESS });
+        expect(data[0]?.userAgent).toEqual(expect.any(String));
+        expect(isIP(data[0]?.ipAddress ?? '')).not.toBe(0);
     });
 
     test('should cut a long user agent to 512 characters', async () => {

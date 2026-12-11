@@ -26,7 +26,12 @@ export const runWithRequestOrigin = <T>(
 export const currentRequestOrigin = (): RequestOrigin =>
     storage.getStore() ?? NO_ORIGIN;
 
+/** The user agent as stored: control characters replaced, trimmed, cut to length. */
 export const truncateUserAgent = (
     userAgent: string | undefined,
-): string | null =>
-    userAgent ? userAgent.slice(0, MAX_USER_AGENT_LENGTH) : null;
+): string | null => {
+    const cleaned = (userAgent ?? '')
+        .replaceAll(/[\u0000-\u001F\u007F]/g, ' ')
+        .trim();
+    return cleaned === '' ? null : cleaned.slice(0, MAX_USER_AGENT_LENGTH);
+};

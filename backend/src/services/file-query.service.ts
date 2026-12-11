@@ -890,7 +890,7 @@ export class FileQueryService {
                     fromMission: missionOf(event.details.fromMission),
                     toMission: missionOf(event.details.toMission),
                     apiKey: apiKeyOf(event),
-                    ...originVisibleTo(event, user),
+                    ...originVisibleTo(event, user, apiKey),
                     actor: event.actor
                         ? {
                               uuid: event.actor.uuid,
@@ -1266,13 +1266,17 @@ export class FileQueryService {
 
 /**
  * The client address and user agent are personal data of the actor, so only
- * admins and the actor themselves see them.
+ * admins and the actor themselves see them. An action reads with the key of
+ * the user who launched it but runs code that user may not have written, so
+ * it sees neither.
  */
 const originVisibleTo = (
     event: FileEventEntity,
     viewer: UserEntity,
+    actionKey: ApiKeyEntity | undefined,
 ): Pick<FileEventDto, 'ipAddress' | 'userAgent'> =>
-    isAdmin(viewer) || event.actor?.uuid === viewer.uuid
+    actionKey === undefined &&
+    (isAdmin(viewer) || event.actor?.uuid === viewer.uuid)
         ? { ipAddress: event.ipAddress, userAgent: event.userAgent }
         : {};
 
