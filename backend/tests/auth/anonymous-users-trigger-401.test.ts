@@ -19,6 +19,8 @@ const UNAUTHENTICATED_ENDPOINTS: string[] = [
     '/hooks/actions/',
     '/cli/config',
     '/cli/device/token',
+    // the signed token in the path is the credential of a download link
+    '/download/',
 ];
 
 // public only for exactly this path, not for the routes below it
