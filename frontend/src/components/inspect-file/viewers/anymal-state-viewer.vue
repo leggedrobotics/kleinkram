@@ -3,20 +3,26 @@
         <ViewerLayout
             :messages="messages"
             :total-count="totalCount"
-            :is-loading="isLoading"
+            :is-loading="messages.length === 0"
+            :copy-message="cursor.current.value"
+            hide-summary
         >
-            <div v-if="latestMessage" class="row q-col-gutter-md">
+            <div
+                v-if="shownState"
+                class="row q-col-gutter-md relative-position"
+            >
+                <PendingOverlay :show="cursor.isPending.value" unit="State" />
                 <!-- State & Frame -->
                 <div class="col-12 row q-col-gutter-md">
                     <div class="col-6">
                         <div class="text-caption text-grey-7">State</div>
-                        <div class="text-h6">{{ latestMessage.state }}</div>
+                        <div class="text-h6">{{ shownState.state }}</div>
                     </div>
                     <div class="col-6">
                         <div class="text-caption text-grey-7">Frame ID</div>
                         <div>
                             <q-badge color="grey-3" text-color="black">
-                                {{ latestMessage.header.frame_id }}
+                                {{ shownState.header.frame_id }}
                             </q-badge>
                         </div>
                     </div>
@@ -32,23 +38,13 @@
                             <div class="text-caption text-grey-7">Position</div>
                             <div class="text-body2">
                                 X:
-                                {{
-                                    latestMessage.pose.pose.position.x.toFixed(
-                                        4,
-                                    )
+                                {{ shownState.pose.pose.position.x.toFixed(4)
                                 }}<br />
                                 Y:
-                                {{
-                                    latestMessage.pose.pose.position.y.toFixed(
-                                        4,
-                                    )
+                                {{ shownState.pose.pose.position.y.toFixed(4)
                                 }}<br />
                                 Z:
-                                {{
-                                    latestMessage.pose.pose.position.z.toFixed(
-                                        4,
-                                    )
-                                }}
+                                {{ shownState.pose.pose.position.z.toFixed(4) }}
                             </div>
                         </div>
                         <div class="col-12 col-sm-6">
@@ -58,25 +54,25 @@
                             <div class="text-body2">
                                 X:
                                 {{
-                                    latestMessage.pose.pose.orientation.x.toFixed(
+                                    shownState.pose.pose.orientation.x.toFixed(
                                         4,
                                     )
                                 }}<br />
                                 Y:
                                 {{
-                                    latestMessage.pose.pose.orientation.y.toFixed(
+                                    shownState.pose.pose.orientation.y.toFixed(
                                         4,
                                     )
                                 }}<br />
                                 Z:
                                 {{
-                                    latestMessage.pose.pose.orientation.z.toFixed(
+                                    shownState.pose.pose.orientation.z.toFixed(
                                         4,
                                     )
                                 }}<br />
                                 W:
                                 {{
-                                    latestMessage.pose.pose.orientation.w.toFixed(
+                                    shownState.pose.pose.orientation.w.toFixed(
                                         4,
                                     )
                                 }}
@@ -95,45 +91,27 @@
                             <div class="text-caption text-grey-7">Linear</div>
                             <div class="text-body2">
                                 X:
-                                {{
-                                    latestMessage.twist.twist.linear.x.toFixed(
-                                        4,
-                                    )
+                                {{ shownState.twist.twist.linear.x.toFixed(4)
                                 }}<br />
                                 Y:
-                                {{
-                                    latestMessage.twist.twist.linear.y.toFixed(
-                                        4,
-                                    )
+                                {{ shownState.twist.twist.linear.y.toFixed(4)
                                 }}<br />
                                 Z:
-                                {{
-                                    latestMessage.twist.twist.linear.z.toFixed(
-                                        4,
-                                    )
-                                }}
+                                {{ shownState.twist.twist.linear.z.toFixed(4) }}
                             </div>
                         </div>
                         <div class="col-12 col-sm-6">
                             <div class="text-caption text-grey-7">Angular</div>
                             <div class="text-body2">
                                 X:
-                                {{
-                                    latestMessage.twist.twist.angular.x.toFixed(
-                                        4,
-                                    )
+                                {{ shownState.twist.twist.angular.x.toFixed(4)
                                 }}<br />
                                 Y:
-                                {{
-                                    latestMessage.twist.twist.angular.y.toFixed(
-                                        4,
-                                    )
+                                {{ shownState.twist.twist.angular.y.toFixed(4)
                                 }}<br />
                                 Z:
                                 {{
-                                    latestMessage.twist.twist.angular.z.toFixed(
-                                        4,
-                                    )
+                                    shownState.twist.twist.angular.z.toFixed(4)
                                 }}
                             </div>
                         </div>
@@ -147,52 +125,69 @@
                     <div class="col-6">
                         <div class="text-caption text-grey-7">Joints</div>
                         <div class="text-body1">
-                            {{ latestMessage.joints?.name?.length || 0 }}
+                            {{ shownState.joints?.name?.length || 0 }}
                         </div>
                     </div>
                     <div class="col-6">
                         <div class="text-caption text-grey-7">Contacts</div>
                         <div class="text-body1">
-                            {{ latestMessage.contacts?.length || 0 }}
+                            {{ shownState.contacts?.length || 0 }}
                         </div>
                     </div>
                 </div>
             </div>
+            <template #footer>
+                <TopicScrubber
+                    :timeline="timeline"
+                    :messages="messages"
+                    :position="cursor.position.value"
+                    :current="cursor.current.value"
+                    :is-pending="cursor.isPending.value"
+                    unit="State"
+                    playable
+                    :is-playing="cursor.isPlaying.value"
+                    @seek="cursor.seek"
+                    @toggle-play="cursor.togglePlay"
+                />
+            </template>
         </ViewerLayout>
     </div>
 </template>
 
 <script setup lang="ts">
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { computed } from 'vue';
 import ViewerLayout from './common/viewer-layout.vue';
+import PendingOverlay from './timeline/pending-overlay.vue';
+import TopicScrubber from './timeline/topic-scrubber.vue';
+import type { TimedMessage, TopicTimeline } from './timeline/topic-timeline';
+import { useFrameCursor } from './timeline/use-frame-cursor';
 
 const properties = defineProps<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     messages: any[];
     totalCount: number;
     topicName: string;
+    timeline: TopicTimeline;
+    isLoading?: boolean;
 }>();
 
-// Render as soon as there is something to draw, then keep filling in.
-// Waiting for the last message means watching a skeleton while the data is
-// already on screen-worthy scale: the loaded count in the header shows
-// progress, so there is nothing to gain by withholding the plot.
-const MIN_RENDERABLE_MESSAGES = 2;
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
 
-// Capped at what the topic actually holds: a topic of a single message would
-// otherwise never reach the floor, and sit on its skeleton after loading has
-// finished.
-const isLoading = computed(
-    () =>
-        properties.messages.length <
-        Math.min(MIN_RENDERABLE_MESSAGES, properties.totalCount),
-);
-
-const latestMessage = computed(() => {
-    if (properties.messages.length === 0) return null;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
-    return properties.messages.at(-1).data;
+const cursor = useFrameCursor({
+    messages: () => properties.messages as TimedMessage[],
+    timeline: () => properties.timeline,
+    isLoading: () => properties.isLoading,
+    load: (request) => {
+        emit('load-range', request);
+    },
+    retain: 2000,
+    ahead: 20,
+    playInterval: 100,
 });
+
+// eslint-disable-next-line @typescript-eslint/no-unsafe-return
+const shownState = computed(() => cursor.current.value?.data);
 </script>
 
 <style scoped>

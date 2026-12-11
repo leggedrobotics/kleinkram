@@ -2,6 +2,7 @@ import type { PermissionsDto } from '@kleinkram/api-dto/types/permissions.dto';
 import type { ApiKeysDto } from '@kleinkram/api-dto/types/user/api-keys.dto';
 import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-api-user.dto';
 import type { SessionsDto } from '@kleinkram/api-dto/types/user/session.dto';
+import type { SignInEventsDto } from '@kleinkram/api-dto/types/user/sign-in-event.dto';
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
@@ -58,6 +59,11 @@ export const getMyApiKeys = async (
 
 export const getMySessions = async (): Promise<SessionsDto> => {
     const response = await axios.get<SessionsDto>('/users/me/sessions');
+    return response.data;
+};
+
+export const getMySignIns = async (): Promise<SignInEventsDto> => {
+    const response = await axios.get<SignInEventsDto>('/users/me/sign-ins');
     return response.data;
 };
 

@@ -526,6 +526,9 @@ importers:
       echarts:
         specifier: ^6.1.0
         version: 6.1.0
+      highlight.js:
+        specifier: ^11.12.0
+        version: 11.12.0
       js-yaml:
         specifier: ^5.5.0
         version: 5.5.0
@@ -6044,6 +6047,10 @@ packages:
 
   heap@0.2.7:
     resolution: {integrity: sha512-2bsegYkkHO+h/9MGbn6KWcE45cHZgPANo5LXF7EvWdT0yT2EguSVO1nDgU5c8+ZOPwp2vMNa7YFsJhVcDR9Sdg==}
+
+  highlight.js@11.12.0:
+    resolution: {integrity: sha512-nbfWpyRMcMrPMmDwJB+dhX/eiaPKtc2RB+0QZskqJ3WjRA/FDS0e9hZrx8EC/lbEv8gXy98FcDbNa/dspAaJMg==}
+    engines: {node: '>=12.0.0'}
 
   hmac-drbg@1.0.1:
     resolution: {integrity: sha512-Tti3gMqLdZfhOQY1Mzf/AanLiqh1WTiJgEj26ZuYQ9fbkLomzGchCws4FyrSd4VkpBfiNhaE1On+lOz894jvXg==}
@@ -14644,6 +14651,8 @@ snapshots:
   heap-js@2.7.3: {}
 
   heap@0.2.7: {}
+
+  highlight.js@11.12.0: {}
 
   hmac-drbg@1.0.1:
     dependencies:

@@ -12,6 +12,8 @@ import {
     ReadOptions,
     SampleCostModel,
     sampleCostModel,
+    TopicIndex,
+    topicIndexOf,
     YieldBudget,
 } from './utilities';
 
@@ -106,6 +108,7 @@ export class RosbagStrategy extends DecodingStrategy {
         connectionIds: Set<number>,
         keepEvery: number,
         window?: { start: bigint; end: bigint },
+        indexRange?: { start: number; end: number },
     ): { chunk: ChunkInfo; index: number; offset: number }[] {
         if (!this.bag) return [];
         const selected: { chunk: ChunkInfo; index: number; offset: number }[] =
@@ -128,6 +131,12 @@ export class RosbagStrategy extends DecodingStrategy {
             ) {
                 continue;
             }
+            if (
+                indexRange &&
+                (offset + count <= indexRange.start || offset >= indexRange.end)
+            ) {
+                continue;
+            }
             selected.push({ chunk, index, offset });
         }
         return selected;
@@ -140,6 +149,41 @@ export class RosbagStrategy extends DecodingStrategy {
                 .filter((connection) => connection.topic === topic)
                 .map((connection) => connection.conn),
         );
+    }
+
+    override topicIndexes(): Record<string, TopicIndex> {
+        const bag = this.bag;
+        if (!bag) return {};
+        const indexes: Record<string, TopicIndex> = {};
+        const topics = new Set(
+            [...bag.connections.values()].map((connection) => connection.topic),
+        );
+        for (const topic of topics) {
+            const ids = this.connectionIdsOf(topic);
+            const chunks: {
+                start: bigint;
+                end: bigint;
+                first: number;
+                next: number;
+            }[] = [];
+            let cumulative = 0;
+            for (const chunk of bag.chunkInfos) {
+                let count = 0;
+                for (const c of chunk.connections) {
+                    if (ids.has(c.conn)) count += c.count;
+                }
+                if (count === 0) continue;
+                chunks.push({
+                    start: toNano(chunk.startTime),
+                    end: toNano(chunk.endTime),
+                    first: cumulative,
+                    next: cumulative + count,
+                });
+                cumulative += count;
+            }
+            if (chunks.length > 0) indexes[topic] = topicIndexOf(chunks, true);
+        }
+        return indexes;
     }
 
     override sampleCostModels(): Record<string, SampleCostModel> {
@@ -184,8 +228,9 @@ export class RosbagStrategy extends DecodingStrategy {
         limit: number,
         onMessage?: (message: LogMessage) => void,
         signal?: AbortSignal,
-        skip?: (logTime: bigint) => boolean,
+        skip?: (logTime: bigint, index?: number) => boolean,
         window?: { start: bigint; end: bigint },
+        indexRange?: { start: number; end: number },
     ): Promise<LogMessage[]> {
         if (!this.bag || !this.httpReader) return [];
         const bag = this.bag;
@@ -212,10 +257,16 @@ export class RosbagStrategy extends DecodingStrategy {
             ]),
         );
 
-        const chunks = this.selectChunks(connectionIds, keepEvery, window);
-        const order = window
-            ? chunks.map((_chunk, index) => index)
-            : coarseToFineOrder(chunks.length);
+        const chunks = this.selectChunks(
+            connectionIds,
+            keepEvery,
+            window,
+            indexRange,
+        );
+        const order =
+            window || indexRange
+                ? chunks.map((_chunk, index) => index)
+                : coarseToFineOrder(chunks.length);
 
         for await (const { item: entryIndex, result: records } of mapInOrder(
             order,
@@ -240,7 +291,14 @@ export class RosbagStrategy extends DecodingStrategy {
             for (const record of records) {
                 if (signal?.aborted) break;
                 if (msgs.length >= hardLimit) break;
-                if ((chunkOffset + seen++) % keepEvery !== 0) continue;
+                const position = chunkOffset + seen++;
+                if (position % keepEvery !== 0) continue;
+                if (
+                    indexRange &&
+                    (position < indexRange.start || position >= indexRange.end)
+                ) {
+                    continue;
+                }
                 if (!record.data) continue;
                 const logTime = toNano(record.time);
                 if (
@@ -249,11 +307,11 @@ export class RosbagStrategy extends DecodingStrategy {
                 ) {
                     continue;
                 }
-                if (skip?.(logTime)) continue;
+                if (skip?.(logTime, position)) continue;
                 const reader = readers.get(record.conn);
                 const messageObject: LogMessage = {
                     logTime,
-                    index: chunkOffset + seen - 1,
+                    index: position,
                     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
                     data: reader
                         ? reader.readMessage(record.data)
@@ -279,6 +337,7 @@ export class RosbagStrategy extends DecodingStrategy {
 
         if (
             options.window ||
+            options.indexRange ||
             (options.progressive && startTime === undefined)
         ) {
             return this.getMessagesProgressive(
@@ -289,6 +348,7 @@ export class RosbagStrategy extends DecodingStrategy {
                 signal,
                 options.skip,
                 options.window,
+                options.indexRange,
             );
         }
 

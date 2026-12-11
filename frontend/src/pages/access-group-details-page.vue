@@ -118,25 +118,27 @@
         style="background: transparent"
     >
         <q-tab-panel name="projects">
-            <div class="flex justify-between items-center q-mb-lg ag-toolbar">
-                <div />
-                <button-group class="ag-toolbar__actions">
-                    <app-search-bar
-                        v-model="search"
-                        placeholder="Search"
-                        class="q-mr-sm ag-toolbar__search"
-                    />
+            <search-panel v-if="selectedProjects.length === 0" class="q-mb-lg">
+                <app-search-bar
+                    v-model="search"
+                    panel
+                    placeholder="Search projects"
+                />
+                <template #actions>
                     <app-refresh-button @click="refetchOnClick" />
                     <app-create-button
                         v-if="canAddProject"
                         label="Add project"
                         @click="openAddProject"
                     />
-                </button-group>
-            </div>
+                </template>
+            </search-panel>
 
             <!-- TODO: bulk actions go in the default slot as they arrive -->
             <table-selection-bar
+                v-else
+                replaces-search-panel
+                class="q-mb-lg"
                 noun="project"
                 :count="selectedProjects.length"
                 @clear="deselectProjects"
@@ -378,17 +380,13 @@
             </app-table>
         </q-tab-panel>
         <q-tab-panel v-if="!personal" name="members">
-            <div
-                v-if="selectedUsers.length === 0"
-                class="flex justify-between items-center q-mb-lg ag-toolbar"
-            >
-                <div />
-                <button-group class="ag-toolbar__actions">
-                    <app-search-bar
-                        v-model="search"
-                        placeholder="Search"
-                        class="q-mr-sm ag-toolbar__search"
-                    />
+            <search-panel v-if="selectedUsers.length === 0" class="q-mb-lg">
+                <app-search-bar
+                    v-model="search"
+                    panel
+                    placeholder="Search members"
+                />
+                <template #actions>
                     <app-refresh-button @click="refetchOnClick" />
 
                     <DialogOpenerAddUser
@@ -397,10 +395,12 @@
                     >
                         <app-create-button label="Add user" />
                     </DialogOpenerAddUser>
-                </button-group>
-            </div>
+                </template>
+            </search-panel>
             <table-selection-bar
                 v-else
+                replaces-search-panel
+                class="q-mb-lg"
                 noun="user"
                 :count="selectedUsers.length"
                 @clear="deselectUsers"
@@ -989,7 +989,6 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import DialogOpenerAddUser from 'components/button-wrapper/dialog-opener-add-user.vue';
 import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-opener-change-project-rights.vue';
 import RemoveProjectDialogOpener from 'components/button-wrapper/remove-project-dialog-opener.vue';
-import ButtonGroup from 'components/buttons/button-group.vue';
 import ActionMenu from 'components/common/action-menu.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
@@ -998,6 +997,7 @@ import AppStatusChip from 'components/common/app-status-chip.vue';
 import AppTable from 'components/common/app-table.vue';
 import MenuItem from 'components/common/menu-item.vue';
 import PageErrorState from 'components/common/page-error-state.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
@@ -1472,28 +1472,5 @@ const activeAuditLogCols = computed(() =>
 
 .ag-card--selected {
     background-color: #e7efff;
-}
-
-/* below 1024px the toolbars stack: search on its own row, buttons below */
-@media (max-width: 1023px) {
-    .ag-toolbar {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 12px;
-    }
-
-    .ag-toolbar__actions {
-        flex-wrap: wrap;
-    }
-
-    .ag-toolbar__search {
-        flex: 1 0 100%;
-        margin-right: 0;
-    }
-
-    .ag-toolbar :deep(.q-btn) {
-        min-height: 40px;
-        min-width: 40px;
-    }
 }
 </style>

@@ -1,10 +1,4 @@
 <template>
-    <table-selection-bar
-        noun="project"
-        :count="selected.length"
-        @clear="clearSelection"
-    />
-
     <app-table
         v-if="!isLoading"
         v-model:pagination="pagination"
@@ -347,7 +341,6 @@ import ProjectStarButton from 'components/common/project-star-button.vue';
 import PublicProjectChip from 'components/common/public-project-chip.vue';
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
-import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import { useQuasar } from 'quasar';
 import { explorerPageTableColumns } from 'src/components/explorer-page/explorer-page-table-columns';
 import { useRowActivation } from 'src/composables/use-row-activation';
@@ -362,7 +355,7 @@ import { formatDate } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import { TableRequest } from 'src/services/query-handler';
 import type { ProjectScope } from 'src/types/project-scope';
-import { computed, ref, watch } from 'vue';
+import { computed, watch } from 'vue';
 import { RouteLocationRaw, useRouter } from 'vue-router';
 
 const urlHandler = useHandler();
@@ -449,7 +442,10 @@ const pagination = computed({
     }),
 });
 
-const selected = ref<ProjectWithMissionCountDto[]>([]);
+/** The page shows the selection bar in place of the search panel. */
+const selected = defineModel<ProjectWithMissionCountDto[]>('selected', {
+    default: () => [],
+});
 
 const {
     data: rawData,
@@ -506,10 +502,6 @@ const openProject = async (row: ProjectWithMissionCountDto): Promise<void> => {
  * See use-row-activation for why that is safe here.
  */
 const { onRowClick } = useRowActivation(selected, openProject);
-
-function clearSelection(): void {
-    selected.value = [];
-}
 </script>
 
 <style scoped>

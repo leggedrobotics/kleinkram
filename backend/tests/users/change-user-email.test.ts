@@ -1,3 +1,4 @@
+import { AuthAuditService } from '@/services/auth-audit.service';
 import { AuthService, createNewUser } from '@/services/auth.service';
 import { SessionService } from '@/services/session.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
@@ -10,6 +11,7 @@ import {
     GroupMembershipEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
 import env from '@kleinkram/backend-common/environment';
@@ -85,6 +87,7 @@ const sessionServiceFor = (config: AccessGroupConfig): SessionService =>
         database.getRepository(SessionEntity),
         jwtService,
         configServiceFor(config),
+        new AuthAuditService(database.getRepository(AuthEventEntity)),
     );
 
 const groupsOf = async (userUuid: string): Promise<string[]> => {

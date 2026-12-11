@@ -21,6 +21,7 @@ import {
     Repository,
 } from 'typeorm';
 import logger from '../logger';
+import { AuthAuditService } from './auth-audit.service';
 import { signingKey } from './signing-keys';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -179,6 +180,7 @@ export class SessionService {
         private readonly sessionRepository: Repository<SessionEntity>,
         private readonly jwtService: JwtService,
         private readonly configService: ConfigService,
+        private readonly authAudit: AuthAuditService,
     ) {}
 
     private get accessConfig(): AccessGroupConfig {
@@ -364,16 +366,22 @@ export class SessionService {
         return this.withinGrace(session, parsed.generation, now, ip);
     }
 
-    /** Ends the session a refresh token belongs to (logout). */
-    async revokeByRefreshToken(refreshToken: string): Promise<boolean> {
+    /**
+     * Ends the session a refresh token belongs to (logout).
+     *
+     * @returns the session that ended, or null if the token named no active one
+     */
+    async revokeByRefreshToken(
+        refreshToken: string,
+    ): Promise<Pick<SessionEntity, 'uuid' | 'userUuid'> | null> {
         const parsed = this.parseRefreshToken(refreshToken);
-        if (!parsed) return false;
+        if (!parsed) return null;
         const session = await this.findWithSecret(parsed.sessionUuid);
-        if (!session) return false;
+        if (!session) return null;
         if (!this.macMatches(session, parsed.generation, parsed.mac)) {
-            return false;
+            return null;
         }
-        return this.revoke(session.uuid, 'logout');
+        return (await this.revoke(session.uuid, 'logout')) ? session : null;
     }
 
     async revoke(
@@ -537,7 +545,15 @@ export class SessionService {
             this.rotatedRecently(session, now);
 
         if (!inGrace) {
-            await this.revoke(session.uuid, 'reuse');
+            if (await this.revoke(session.uuid, 'reuse')) {
+                await this.authAudit.recordSessionRevoked(
+                    null,
+                    session.userUuid,
+                    session.uuid,
+                    'reuse',
+                    { ip },
+                );
+            }
             logger.warn(
                 `Refresh token reuse for session ${session.uuid}: session revoked`,
             );
