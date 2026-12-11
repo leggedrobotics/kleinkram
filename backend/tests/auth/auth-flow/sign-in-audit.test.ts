@@ -176,31 +176,23 @@ describe('Sign-in Audit', () => {
         ]);
     });
 
-    test('if the callback was not started in this browser, should record a failure with its reason', async () => {
+    test('if the callback was not started in this browser, should not write an audit row', async () => {
         const response = await fetch(
             `${DEFAULT_URL}/auth/fake-oauth/callback?code=${CODE}&state=made-up`,
             { redirect: 'manual' },
         );
         expect(response.status).toBe(302);
 
-        const [event] = await events(AuthEventType.SIGN_IN_FAILED);
-        expect(event.actorUuid).toBeNull();
-        expect(event.userUuid).toBeNull();
-        expect(event.details).toMatchObject({
-            method: Providers.FakeOAuth,
-            reason: SignInFailureReason.LOGIN_NOT_STARTED,
-        });
-        expectNoSecrets(event, ['made-up']);
+        expect(await events()).toHaveLength(0);
     });
 
-    test('if the user cancels at the provider, should record a denied sign-in', async () => {
+    test('if the user cancels at the provider, should not write an audit row', async () => {
         await fetch(
             `${DEFAULT_URL}/auth/fake-oauth/callback?error=access_denied&state=anything`,
             { redirect: 'manual' },
         );
 
-        const [event] = await events(AuthEventType.SIGN_IN_FAILED);
-        expect(event.details.reason).toBe(SignInFailureReason.PROVIDER_DENIED);
+        expect(await events()).toHaveLength(0);
     });
 
     test('should not record token refreshes', async () => {

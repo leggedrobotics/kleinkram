@@ -85,6 +85,7 @@ export const failureOf = (error: unknown): AuthFlowException['failure'] => {
 
 /**
  * Writes sign-ins, sign-outs and CLI device logins to `auth_event`.
+ * Refused sign-ins that name no account or email only go to the app log.
  *
  * Writing is best effort: an audit row that cannot be stored is logged and
  * does not fail the sign-in or sign-out it describes. Token refreshes are not
@@ -133,6 +134,25 @@ export class AuthAuditService {
         origin: RequestOrigin,
     ): Promise<void> {
         const failure = failureOf(error);
+        // Without an account or email, a refusal costs the caller one or two
+        // anonymous requests; only the app log takes those, so they cannot
+        // grow the table or crowd the audit log.
+        if (
+            failure.userUuid === undefined &&
+            failure.email === undefined &&
+            failure.subject === undefined
+        ) {
+            logger.info(
+                `Refused anonymous ${method} sign-in: ${failure.reason} from ${origin.ip ?? 'unknown address'}`,
+                {
+                    event: AuthEventType.SIGN_IN_FAILED,
+                    method,
+                    reason: failure.reason,
+                    ...originDetails(origin),
+                },
+            );
+            return;
+        }
         await this.write(() =>
             this.save({
                 type: AuthEventType.SIGN_IN_FAILED,

@@ -180,7 +180,14 @@ The _Sign-ins_ area of the audit log records:
 The reasons of a refused sign-in are `LOGIN_NOT_STARTED` (the sign-in was not started in this browser or took longer
 than 10 minutes), `PROVIDER_DENIED` (canceled at the provider), `PROVIDER_ERROR`, `NO_EMAIL`, `EMAIL_NOT_VERIFIED`,
 `DOMAIN_NOT_ALLOWED`, `STORED_EMAIL_NOT_VERIFIED`, `ACCOUNT_LINKED_ELSEWHERE` (the email belongs to an account that signs
-in with another provider), `EMAIL_CHANGED_DURING_SIGN_IN` and `OTHER`. Each entry also holds the client address and the
+in with another provider), `EMAIL_CHANGED_DURING_SIGN_IN` and `OTHER`.
+
+The audit log only lists a refused sign-in when the provider named an account or an email. A refusal that names neither
+(a callback this browser did not start, a sign-in canceled at the provider, a provider error before the account is
+known) goes to the API log (`Refused anonymous … sign-in`, with reason and client address): anyone can cause these with
+a single request, and they would crowd out the real entries.
+
+Each entry also holds the client address and the
 browser's user agent. Tokens, authorization codes and CLI login codes are never recorded. Token refreshes are not
 recorded either; the last use of each session is shown under **Profile → Sessions**.
 
