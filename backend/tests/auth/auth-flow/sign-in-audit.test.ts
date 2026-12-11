@@ -407,4 +407,24 @@ describe('Sign-in Audit', () => {
             }),
         ]);
     });
+
+    test('if a session was signed out, should list it without a failure reason', async () => {
+        const { user } = await generateAndFetchDatabaseUser('internal', 'user');
+        const revoke = await fetch(
+            `${DEFAULT_URL}/users/me/sessions/revoke-others`,
+            { method: 'POST', headers: getAuthHeaders(user) },
+        );
+        expect(revoke.status).toBe(200);
+
+        const response = await fetch(`${DEFAULT_URL}/users/me/sign-ins`, {
+            headers: getAuthHeaders(user),
+        });
+        expect(response.status).toBe(200);
+        const { events: own } = (await response.json()) as {
+            events: { type: string; reason?: string }[];
+        };
+        expect(own).toHaveLength(1);
+        expect(own[0]?.type).toBe(AuthEventType.SESSIONS_REVOKED);
+        expect(own[0]).not.toHaveProperty('reason');
+    });
 });

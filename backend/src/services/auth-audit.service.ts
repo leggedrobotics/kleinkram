@@ -265,7 +265,11 @@ export class AuthAuditService {
                 method: text('method'),
                 device: text('device') ?? text('hostname'),
                 ip: text('ip'),
-                reason: text('reason') as SignInFailureReason | undefined,
+                // revocations store `user`, `admin` or `reuse` under the same key
+                reason:
+                    event.type === AuthEventType.SIGN_IN_FAILED
+                        ? (text('reason') as SignInFailureReason | undefined)
+                        : undefined,
                 newDevice: details.newDevice === true,
                 byOtherUser: event.actorUuid !== userUuid,
             };
