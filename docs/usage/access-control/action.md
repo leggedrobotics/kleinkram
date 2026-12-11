@@ -37,19 +37,49 @@ files to it. Its template asks for `Write` access.
 
 ## Action Template
 
+Every template has an **owner** and a **visibility**, shared by all of its versions.
+
+- The **owner** is an access group or a project. Its **maintainers** are the members of the owning group, or the users
+  with <Write/> on the owning project. A template you create belongs to you: its owner is your personal group, so you
+  are its only maintainer.
+- The **visibility** is either _Owner only_ or _Everyone_. An _Owner only_ template is seen and run by the members of
+  the owning group, or by everyone with any access to the owning project (<Read/> is enough). An _Everyone_ template is
+  seen and run by every user. New templates start as _Owner only_.
+
+Administrators see and maintain every template. Platform templates such as `script-runner` are owned by Kleinkram,
+visible to everyone, and cannot be changed or deleted through the API.
+
 The valid operations that can be performed on an action template are:
 
-| **Operation** | **Description**                                        | **Access Level**            |
-| ------------- | ------------------------------------------------------ | --------------------------- |
-| view          | View an existing Action Template                       | <Any />                     |
-| create        | Create a new Action Template                           | <Create />                  |
-| new version   | Save a new version of an Action Template               | <Creator/> or administrator |
-| delete        | Delete (or archive, if it has run) all of its versions | <Creator/> or administrator |
+| **Operation**     | **Description**                                         | **Access Level**                                |
+| ----------------- | ------------------------------------------------------- | ----------------------------------------------- |
+| view and run      | See the template and launch actions or triggers from it | Everyone, or the owner's users (see visibility) |
+| create            | Create a new Action Template                            | <Create />                                      |
+| new version       | Save a new version of an Action Template                | Maintainer or administrator                     |
+| change owner      | Move all versions to another group or project           | Maintainer of the template and of the new owner |
+| change visibility | Switch between _Owner only_ and _Everyone_              | Maintainer or administrator                     |
+| delete            | Delete (or archive, if it has run) all of its versions  | Maintainer or administrator                     |
 
-The creator of a template is the person who saved its first version. Saving a later version does not make you an owner,
-so only the original creator (or an administrator) can keep changing or deleting it. To run a changed copy of someone
-else's template, save it as a new template under a new name. A new version always keeps the template's name.
-Platform templates such as `script-runner` cannot be changed or deleted by anyone through the API.
+When you create a template you can give it to a group you are a member of or a project you have <Write/> on.
+Personal groups of other users and the public group cannot own templates. To run a changed copy of a template you do
+not maintain, save it as a new template under a new name.
+
+If the owning group or project is deleted, only administrators maintain the template until one of them gives it a new
+owner. An _Everyone_ template keeps running for every user meanwhile; an _Owner only_ template is then seen by
+administrators only.
+
+A template hidden from a user stops working for them everywhere: they cannot launch it, their queued actions fail with
+`TEMPLATE_ACCESS_LOST`, and their triggers that use it stop starting actions without recording a failure. Before switching a template to _Owner only_, check its triggers.
+
+### Template ownership
+
+**Scenario**: The perception team keeps its preprocessing actions in the project `Perception`.
+
+- A researcher creates the template `undistort-images` and sets its owner to the project `Perception`. Everyone with
+  <Write/> on the project can now save new versions of it, and anyone who can read the project can run it.
+- A student with <Read/> on the project can run the template but cannot change it. To experiment, they copy it under a
+  new name, which becomes their own personal template.
+- The team later sets the visibility to _Everyone_ so that other groups can run it. Only the team still maintains it.
 
 ## Action Trigger
 

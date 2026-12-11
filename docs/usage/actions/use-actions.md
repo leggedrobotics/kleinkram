@@ -67,9 +67,12 @@ Action Templates are version-controlled. When you create or modify an action tem
 allows you to track changes over time and revert to previous versions if needed. Each execution of an action is tied to
 a specific version of the template, ensuring consistency and reproducibility.
 
-Only the creator of a template (the person who saved its first version) and administrators can save new versions of it
-or delete it. If you want to change a template someone else made, save your changes as a new template with its own
-name. See [Access Control for Actions](../access-control/action.md#action-template).
+Every template has an owner: you, an access group or a project. Its maintainers (you, the members of the group, or
+the users with Write on the project) and administrators can save new versions of it, change its owner or visibility,
+or delete it. A new template belongs to you and only you see it until you give it to a group or project or make it
+visible to everyone. Set both when you create the template, or later with "Change owner" and "Change visibility" in
+its menu. If you want to change a template you do not maintain, save your changes as a new template with its own name.
+See [Access Control for Actions](../access-control/action.md#action-template).
 
 Deleting a template removes it if it never ran. A template with executions is archived instead, so the executions keep
 their template. A template that a [trigger](triggers.md) still runs can't be deleted or archived: delete the trigger or

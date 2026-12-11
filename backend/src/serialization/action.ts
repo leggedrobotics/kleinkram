@@ -93,7 +93,13 @@ export const actionEntityToDto = (action: ActionEntity): ActionDto => {
                 },
             ) ?? '',
         stateCauseCode: action.state_cause_code ?? null,
-        template: actionTemplateEntityToDto(action.template),
+        // the template as it ran; who maintains it now is the templates API's
+        template: actionTemplateEntityToDto(action.template, {
+            executionCount: 0,
+            triggerCount: 0,
+            canEdit: false,
+            owner: null,
+        }),
         updatedAt: action.updatedAt,
         uuid: action.uuid,
         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion

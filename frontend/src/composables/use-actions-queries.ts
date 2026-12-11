@@ -1,6 +1,7 @@
 import type { ActionDiagnosticsDto } from '@kleinkram/api-dto/types/actions/action-diagnostic.dto';
 import type { ActionLogsDto } from '@kleinkram/api-dto/types/actions/action-logs.dto';
 import type { ActionStateHistoryDto } from '@kleinkram/api-dto/types/actions/action-state-history.dto';
+import type { TemplateOwnerOptionsDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import type { ActionTemplatesDto } from '@kleinkram/api-dto/types/actions/action-templates.dto';
 import type { ActionDto } from '@kleinkram/api-dto/types/actions/action.dto';
 import type { ActionsDto } from '@kleinkram/api-dto/types/actions/actions.dto';
@@ -44,6 +45,17 @@ export function useActionList(
 }
 
 const MAX_TEMPLATES = 1000;
+
+/** The owners the signed-in user may give a template. */
+export function useTemplateOwnerOptions(
+    enabled: MaybeRef<boolean> = true,
+): UseQueryReturnType<TemplateOwnerOptionsDto, Error> {
+    return useQuery({
+        queryKey: actionKeys.templates.ownerOptions(),
+        queryFn: () => ActionService.getTemplateOwnerOptions(),
+        enabled: computed(() => unref(enabled)),
+    });
+}
 
 export function useTemplateList(
     parameters: MaybeRef<{ search?: string; includeArchived?: boolean }>,

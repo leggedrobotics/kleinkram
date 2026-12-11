@@ -478,6 +478,22 @@ foreign key to `file_entity` (`ON DELETE SET NULL`) and the partial index `IDX_m
 - `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` let the migration run where they were added by hand.
 - The old backend keeps working against the migrated schema; it never reads or writes the column.
 
+### Template Ownership (`1798700000000`)
+
+`1798700000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
+one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_template_visibility_enum`, `EVERYONE` or
+`OWNER`).
+
+- Every version of a template goes to the primary group of the user who saved its first version, and stays visible to
+  everyone, so each creator keeps maintaining their templates and every user still sees them. System templates get no
+  owner. Templates whose creator was deleted get no owner either; only administrators maintain those.
+- `action_template` has one row per template version, so the backfill `UPDATE`, the two indexes and the check
+  constraint take milliseconds even on a large instance. They lock only `action_template`, which blocks saving
+  templates and launching actions for that time.
+- The old backend keeps working against the migrated schema. Templates it creates between `migration:run` and the
+  deploy get no owner and the visibility `EVERYONE`; only administrators maintain them until one gives them an owner.
+  Run the migration right before the deploy.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

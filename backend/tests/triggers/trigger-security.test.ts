@@ -9,6 +9,7 @@ import { ProjectEntity } from '@kleinkram/backend-common/entities/project/projec
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
 import { AccessControlService } from '@kleinkram/backend-common/modules/access-control/access-control.service';
+import { TemplateAccessService } from '@kleinkram/backend-common/modules/access-control/template-access.service';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import { LokiHealthService } from '@kleinkram/backend-common/modules/loki-health/loki-health.service';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
@@ -120,6 +121,7 @@ describe('Trigger Security', () => {
             mockGauge, // backend_completed_jobs
             mockGauge, // backend_failed_jobs
             accessControlService,
+            new TemplateAccessService(database),
             new LokiHealthService(),
         );
     });

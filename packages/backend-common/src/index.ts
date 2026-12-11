@@ -42,6 +42,7 @@ export { default as environment, trustProxy } from './environment';
 export * from './exceptions/dependency-unavailable.exception';
 export * from './modules/access-control/access-control.module';
 export * from './modules/access-control/access-control.service';
+export * from './modules/access-control/template-access.service';
 export * from './modules/action-dispatcher/action-dispatcher.module';
 export * from './modules/action-dispatcher/action-dispatcher.service';
 export * from './modules/loki-health/loki-health.module';
