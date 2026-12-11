@@ -1,17 +1,19 @@
 <template>
+    <!-- Persistent, so the drawer stays open when picking a project writes
+         it to the URL. -->
     <q-drawer
         v-model="_open"
         side="right"
         :width="$q.screen.lt.md ? $q.screen.width : 1000"
         style="bottom: 0 !important"
         bordered
+        overlay
+        persistent
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
         <DrawerHeader
             title="Run action"
-            :subtitle="
-                template ? `${template.name} (v${template.version})` : ''
-            "
+            :subtitle="subtitle"
             @close="closeDrawer"
         />
 
@@ -19,93 +21,127 @@
 
         <div :class="$q.screen.xs ? 'q-pa-md' : 'q-pa-lg'">
             <InfoBanner
-                v-if="canCreateTemplate"
+                v-if="canCreateTemplate && !isPickingTemplate"
                 text="Need a different action configuration?"
                 button-label="Create new action"
                 @click="createAction"
             />
 
             <q-form @submit.prevent="submitAnalysis">
+                <template v-if="isPickingTemplate">
+                    <AppSelect
+                        v-model="pickedTemplateUuid"
+                        label="Action"
+                        placeholder="Search actions"
+                        required
+                        searchable
+                        :options="runnableTemplates"
+                        option-label="name"
+                        option-value="uuid"
+                        :loading="isTemplatesLoading"
+                        :rules="[(val) => !!val || 'Action is required']"
+                    >
+                        <template #option="{ itemProps, opt }">
+                            <q-item v-bind="itemProps">
+                                <q-item-section>
+                                    <q-item-label>{{ opt.name }}</q-item-label>
+                                    <q-item-label caption>
+                                        {{ templateSummary(opt) }}
+                                    </q-item-label>
+                                </q-item-section>
+                            </q-item>
+                        </template>
+                        <template #no-option>
+                            <q-item>
+                                <q-item-section class="text-grey-7">
+                                    No matching actions
+                                </q-item-section>
+                            </q-item>
+                        </template>
+                    </AppSelect>
+                    <q-separator class="q-my-lg" />
+                </template>
+
                 <span class="text-h5">Execution scope</span>
                 <div class="q-mt-sm">
+                    <template v-if="isBatch">
+                        <label>Missions</label>
+                        <div class="row q-gutter-xs q-mt-xs">
+                            <q-chip
+                                v-for="m in batchMissions"
+                                :key="m.uuid"
+                                :removable="batchMissionUuids.length > 1"
+                                icon="sym_o_flag"
+                                @remove="() => removeMission(m.uuid)"
+                            >
+                                {{ m.name }}
+                            </q-chip>
+                        </div>
+                    </template>
                     <ScopeSelector
+                        v-else
                         layout="column"
                         required
                         :current-mission-uuid="selectedMission?.uuid"
                         :custom-mission-rules="[
-                            (val) =>
-                                hasMissionUUIDs ||
-                                !!val ||
-                                'Mission is required',
+                            (val) => !!val || 'Mission is required',
                         ]"
-                        @mission-selected="handleMissionSelect"
+                        @mission-selected="setMission"
                     />
+                </div>
 
-                    <div v-if="hasMissionUUIDs" class="row q-gutter-xs q-mt-sm">
-                        <q-chip
-                            v-for="m in selectedMissionsData?.data ?? []"
-                            :key="m.uuid"
-                            removable
-                            color="primary"
-                            text-color="white"
-                            icon="sym_o_flag"
-                            @remove="() => removeMission(m.uuid)"
+                <q-separator class="q-my-lg" />
+
+                <template v-if="template">
+                    <span class="text-h5">Action configuration</span>
+                    <p class="text-grey-7 q-mb-md">
+                        Review the configuration for this run.
+                    </p>
+
+                    <div class="flex column q-gutter-y-md">
+                        <AppInput
+                            :model-value="template?.imageName ?? null"
+                            label="Docker image"
+                            readonly
                         >
-                            {{ m.name }}
-                        </q-chip>
+                            <template #prepend>
+                                <q-icon name="sym_o_layers" />
+                            </template>
+                            <template #default>
+                                <q-tooltip>
+                                    To change this field, a new action version
+                                    must be created.
+                                </q-tooltip>
+                            </template>
+                        </AppInput>
+
+                        <AppInput
+                            :model-value="permissionLevel"
+                            label="Permission level"
+                            readonly
+                        >
+                            <template #prepend>
+                                <q-icon name="sym_o_lock" />
+                            </template>
+                        </AppInput>
+
+                        <AppInput
+                            v-model="runtimeCommand"
+                            label="Command"
+                            placeholder="Use default"
+                            hint="Leave empty to use the template default"
+                        />
                     </div>
-                </div>
 
-                <q-separator class="q-my-lg" />
+                    <div class="q-mt-md">
+                        <ComputeResourcesFieldset
+                            :model-value="computeStats"
+                            readonly
+                        />
+                    </div>
 
-                <span class="text-h5">Action configuration</span>
-                <p class="text-grey-7 q-mb-md">
-                    Review the configuration for this run.
-                </p>
-
-                <div class="flex column q-gutter-y-md">
-                    <AppInput
-                        :model-value="template?.imageName ?? null"
-                        label="Docker image"
-                        readonly
-                    >
-                        <template #prepend>
-                            <q-icon name="sym_o_layers" />
-                        </template>
-                        <template #default>
-                            <q-tooltip>
-                                To change this field, a new action version must
-                                be created.
-                            </q-tooltip>
-                        </template>
-                    </AppInput>
-
-                    <AppInput
-                        :model-value="permissionLevel"
-                        label="Permission level"
-                        readonly
-                    >
-                        <template #prepend>
-                            <q-icon name="sym_o_lock" />
-                        </template>
-                    </AppInput>
-
-                    <AppInput
-                        v-model="runtimeCommand"
-                        label="Command"
-                        placeholder="Use default"
-                        hint="Leave empty to use the template default"
-                    />
-                </div>
-
-                <div class="q-mt-md">
-                    <ComputeResourcesFieldset
-                        :model-value="computeStats"
-                        readonly
-                    />
-                </div>
-
-                <q-separator class="q-my-lg" />
+                    <q-separator class="q-my-lg" />
+                </template>
 
                 <div
                     v-if="
@@ -133,14 +169,18 @@
                         <q-btn
                             unelevated
                             class="bg-button-secondary text-on-color"
-                            label="Run action"
+                            :label="submitLabel"
                             icon="sym_o_play_arrow"
                             type="submit"
                             :loading="isSubmitting"
                             :disable="!canSubmit || !hasLaunchPermission"
                         />
                         <q-tooltip v-if="!canSubmit">
-                            Select a mission to run this action
+                            {{
+                                template
+                                    ? 'Select a mission to run this action'
+                                    : 'Select an action to run'
+                            }}
                         </q-tooltip>
                     </div>
                 </div>
@@ -155,11 +195,12 @@ import ConfirmActionLaunchDialog from 'src/dialogs/confirm-action-launch-dialog.
 import ROUTES from 'src/router/routes';
 import { notify } from 'src/services/notify';
 import { computed, ref, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 
 // --- Shared Components ---
 import ComputeResourcesFieldset from 'components/actions/compute-resources-fieldset.vue';
 import AppInput from 'components/common/app-input.vue';
+import AppSelect from 'components/common/app-select.vue';
 import DrawerHeader from 'components/common/drawer-header.vue';
 import ScopeSelector from 'components/common/scope-selector.vue';
 import InfoBanner from 'components/info-banner.vue';
@@ -168,6 +209,7 @@ import InfoBanner from 'components/info-banner.vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { actionKeys } from 'src/api/keys/action-keys';
 import { useSubmitAction } from 'src/composables/use-action-mutations';
+import { useTemplateList } from 'src/composables/use-actions-queries';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import {
     canCreateActionTemplate,
@@ -183,7 +225,9 @@ import { AccessGroupRights } from '@kleinkram/shared';
 
 const props = defineProps<{
     open: boolean;
+    /** Without a template, the drawer asks for one first */
     template?: ActionTemplateDto | undefined;
+    /** Runs the action once on each of these missions instead of one picked in the drawer */
     missionUuids?: string[];
 }>();
 
@@ -192,11 +236,11 @@ const emits = defineEmits(['close', 'create-action']);
 // --- State ---
 const queryClient = useQueryClient();
 const router = useRouter();
-const route = useRoute();
 
 const _open = ref(false);
 const runtimeCommand = ref('');
-const addedMissions = ref<string[]>([]);
+const batchMissionUuids = ref<string[]>([]);
+const pickedTemplateUuid = ref<string | null>(null);
 
 const { mutateAsync: launchAction, isPending: isSubmitting } =
     useSubmitAction();
@@ -204,29 +248,73 @@ const { mutateAsync: launchAction, isPending: isSubmitting } =
 // --- Logic Reuse (Composable) ---
 const { selectedProject, selectedMission, setMission } = useScopeSelection();
 
-// --- Computed Helpers ---
-const allMissionUUIDs = computed(() => [
-    ...(props.missionUuids ?? []),
-    ...addedMissions.value,
-]);
-const hasMissionUUIDs = computed(() => allMissionUUIDs.value.length > 0);
+// --- Template ---
+const isPickingTemplate = computed(() => !props.template);
 
-const { data: selectedMissionsData } = useManyMissions(
-    computed(() => ['missions', allMissionUUIDs.value]),
-    allMissionUUIDs,
-    hasMissionUUIDs,
+const { data: templateList, isLoading: isTemplatesLoading } = useTemplateList(
+    computed(() => ({ includeArchived: false })),
+    computed(() => _open.value && isPickingTemplate.value),
+);
+
+const runnableTemplates = computed(() => templateList.value?.data ?? []);
+
+const template = computed<ActionTemplateDto | undefined>(
+    () =>
+        props.template ??
+        runnableTemplates.value.find(
+            (t) => t.uuid === pickedTemplateUuid.value,
+        ),
+);
+
+function templateSummary(t: ActionTemplateDto): string {
+    const parts = [
+        `v${t.version}`,
+        `${String(t.cpuCores)} ${t.cpuCores === 1 ? 'core' : 'cores'}`,
+    ];
+    if (t.gpuMemory > -1) parts.push('GPU');
+    parts.push(`${AccessGroupRights[t.accessRights].toLowerCase()} access`);
+    return parts.join(' · ');
+}
+
+// --- Missions ---
+const isBatch = computed(() => (props.missionUuids?.length ?? 0) > 0);
+
+const { data: batchMissionsData } = useManyMissions(
+    computed(() => ['missions', batchMissionUuids.value]),
+    batchMissionUuids,
+    isBatch,
+);
+
+const batchMissions = computed(() =>
+    (batchMissionsData.value?.data ?? []).filter((m) =>
+        batchMissionUuids.value.includes(m.uuid),
+    ),
+);
+
+const runCount = computed(() =>
+    isBatch.value ? batchMissionUuids.value.length : 1,
+);
+
+const subtitle = computed(() =>
+    template.value ? `${template.value.name} (v${template.value.version})` : '',
+);
+
+const submitLabel = computed(() =>
+    isBatch.value && runCount.value > 1
+        ? `Run on ${String(runCount.value)} missions`
+        : 'Run action',
 );
 
 const computeStats = computed(() => ({
-    cpuCores: props.template?.cpuCores ?? 0,
-    cpuMemory: props.template?.cpuMemory ?? 0,
-    maxRuntime: props.template?.maxRuntime ?? 0,
-    gpuMemory: props.template?.gpuMemory ?? -1,
+    cpuCores: template.value?.cpuCores ?? 0,
+    cpuMemory: template.value?.cpuMemory ?? 0,
+    maxRuntime: template.value?.maxRuntime ?? 0,
+    gpuMemory: template.value?.gpuMemory ?? -1,
 }));
 
 const permissionLevel = computed(() => {
-    if (!props.template) return '';
-    return AccessGroupRights[props.template.accessRights];
+    if (!template.value) return '';
+    return AccessGroupRights[template.value.accessRights];
 });
 
 // --- Permissions ---
@@ -238,10 +326,10 @@ const canCreateTemplate = computed(() =>
 
 // undefined while the selected missions are still loading.
 const targetMissions = computed(() => {
-    if (hasMissionUUIDs.value) {
+    if (isBatch.value) {
         return resolveLaunchTargets(
-            allMissionUUIDs.value,
-            selectedMissionsData.value?.data,
+            batchMissionUuids.value,
+            batchMissionsData.value?.data,
         );
     }
     if (!selectedMission.value) return [];
@@ -259,11 +347,11 @@ const isPermissionChecked = computed(
 
 const hasLaunchPermission = computed(
     () =>
-        !!props.template &&
+        !!template.value &&
         targetMissions.value !== undefined &&
         canLaunchActionOnMissions(
             targetMissions.value,
-            props.template.accessRights,
+            template.value.accessRights,
             permissions.value,
         ),
 );
@@ -273,12 +361,16 @@ watch(
     () => props.open,
     (value) => {
         _open.value = value;
-        if (value && props.template) {
-            runtimeCommand.value = props.template.command;
-            addedMissions.value = [];
-        }
+        if (!value) return;
+        runtimeCommand.value = props.template?.command ?? '';
+        pickedTemplateUuid.value = null;
+        batchMissionUuids.value = [...(props.missionUuids ?? [])];
     },
 );
+
+watch(template, (value) => {
+    if (!props.template) runtimeCommand.value = value?.command ?? '';
+});
 
 watch(
     () => _open.value,
@@ -288,18 +380,10 @@ watch(
 );
 
 // --- Handlers ---
-function handleMissionSelect(uuid: string): void {
-    if (hasMissionUUIDs.value) {
-        if (!addedMissions.value.includes(uuid)) {
-            addedMissions.value.push(uuid);
-        }
-    } else {
-        setMission(uuid);
-    }
-}
-
 function removeMission(uuid: string): void {
-    addedMissions.value = addedMissions.value.filter((id) => id !== uuid);
+    batchMissionUuids.value = batchMissionUuids.value.filter(
+        (id) => id !== uuid,
+    );
 }
 
 function closeDrawer(): void {
@@ -308,27 +392,35 @@ function closeDrawer(): void {
 
 const canSubmit = computed(() => {
     return (
-        !!props.template &&
-        (hasMissionUUIDs.value ||
-            (selectedProject.value && selectedMission.value))
+        !!template.value &&
+        (isBatch.value
+            ? batchMissionUuids.value.length > 0
+            : !!selectedProject.value && !!selectedMission.value)
     );
 });
 
-async function submitAnalysis(): Promise<void> {
-    if (!props.template || !hasLaunchPermission.value) return;
+const accessOf = (rights: AccessGroupRights): 'read' | 'write' | 'delete' => {
+    if (rights === AccessGroupRights.DELETE) return 'delete';
+    if (rights === AccessGroupRights.WRITE) return 'write';
+    return 'read';
+};
 
-    if (
-        props.template.accessRights === AccessGroupRights.WRITE ||
-        props.template.accessRights === AccessGroupRights.DELETE
-    ) {
+async function submitAnalysis(): Promise<void> {
+    const chosen = template.value;
+    if (!chosen || !hasLaunchPermission.value) return;
+
+    const access = accessOf(chosen.accessRights);
+
+    // Several runs, or runs that can change files, start only after the
+    // reader has seen how many and with which rights.
+    if (runCount.value > 1 || access !== 'read') {
         let launched: LaunchResult | undefined;
         Dialog.create({
             component: ConfirmActionLaunchDialog,
             componentProps: {
-                access:
-                    props.template.accessRights === AccessGroupRights.DELETE
-                        ? 'delete'
-                        : 'write',
+                access,
+                runCount: runCount.value,
+                templateName: chosen.name,
                 // the dialog launches and shows a failure itself
                 action: async () => {
                     launched = await launch();
@@ -354,21 +446,24 @@ type LaunchResult = Awaited<ReturnType<typeof launchAction>>;
 
 /** Launches the action; throws if the server rejects it */
 async function launch(): Promise<LaunchResult> {
-    if (!props.template) throw new Error('No action template selected');
-    // The Composable handles the distinction between single and multi internally
+    if (!template.value) throw new Error('No action template selected');
     return launchAction({
-        templateUUID: props.template.uuid,
+        templateUUID: template.value.uuid,
         missionUUID:
-            !hasMissionUUIDs.value && selectedMission.value
+            !isBatch.value && selectedMission.value
                 ? selectedMission.value.uuid
                 : undefined,
-        missionUUIDs: hasMissionUUIDs.value ? allMissionUUIDs.value : undefined,
+        missionUUIDs: isBatch.value ? batchMissionUuids.value : undefined,
     });
 }
 
 /** After a successful launch: confirm it and open the run(s) */
 async function afterLaunch(result: LaunchResult): Promise<void> {
-    notify.success('Action started');
+    notify.success(
+        Array.isArray(result) && result.length > 1
+            ? `Started ${String(result.length)} runs`
+            : 'Action started',
+    );
 
     await queryClient.invalidateQueries({
         queryKey: actionKeys.templates.all,
@@ -381,7 +476,6 @@ async function afterLaunch(result: LaunchResult): Promise<void> {
         ? router.push({
               name: ROUTES.ACTION.routeName,
               params: { tab: 'runs' },
-              query: route.query,
           })
         : router.push({
               name: ROUTES.ANALYSIS_DETAILS.routeName,

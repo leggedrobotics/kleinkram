@@ -47,8 +47,10 @@ const MAX_TEMPLATES = 1000;
 
 export function useTemplateList(
     parameters: MaybeRef<{ search?: string; includeArchived?: boolean }>,
+    enabled: MaybeRef<boolean> = true,
 ): UseQueryReturnType<ActionTemplatesDto, Error> {
     return useQuery({
+        enabled,
         queryKey: computed(() => actionKeys.templates.list(unref(parameters))),
         queryFn: () => {
             const p = unref(parameters);
