@@ -4,7 +4,7 @@
     <div :class="$q.screen.xs ? 'q-my-md' : 'q-my-lg'">
         <project-list-filter-options v-model="scope" />
 
-        <div style="padding-top: 10px">
+        <div class="q-mt-lg">
             <explorer-page-project-table :scope="scope" />
         </div>
     </div>

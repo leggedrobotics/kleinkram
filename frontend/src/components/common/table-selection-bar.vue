@@ -2,7 +2,11 @@
     <div
         v-if="count > 0"
         class="table-selection-bar"
-        :class="isPhone ? 'table-selection-bar--phone' : 'q-py-lg'"
+        :class="{
+            'table-selection-bar--phone': isPhone,
+            'q-py-lg': !isPhone && !replacesSearchPanel,
+            'table-selection-bar--panel': !isPhone && replacesSearchPanel,
+        }"
     >
         <!--
             Phones put the count and the way out on their own row and lay the
@@ -70,6 +74,8 @@ const props = defineProps({
     count: { type: Number, required: true },
     /** Singular noun for the rows, e.g. `file`. */
     noun: { type: String, default: 'item' },
+    /** Takes the height of the `search-panel` it stands in for. */
+    replacesSearchPanel: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['clear']);
@@ -95,6 +101,13 @@ function onClear(): void {
 <style scoped>
 .table-selection-bar {
     background: #0f62fe;
+}
+
+.table-selection-bar--panel {
+    padding-top: 16px;
+    padding-bottom: 16px;
+    border: 1px solid #0f62fe;
+    border-radius: 4px;
 }
 
 .table-selection-bar--phone {

@@ -9,19 +9,16 @@
                 @close="onClose"
             />
         </Teleport>
-        <div
+        <search-panel
             v-if="selectedMissions.length === 0"
-            class="missions-toolbar"
             :class="$q.screen.xs ? 'q-my-md' : 'q-my-lg'"
         >
-            <div class="missions-toolbar__search">
-                <app-search-bar
-                    v-model="search"
-                    placeholder="Search by mission name"
-                />
-            </div>
-
-            <div class="missions-toolbar__actions">
+            <app-search-bar
+                v-model="search"
+                panel
+                placeholder="Search by mission name"
+            />
+            <template #actions>
                 <app-refresh-button @click="refresh" />
                 <UploadMissionFolder
                     v-if="!isReadOnlyPublicView"
@@ -29,7 +26,8 @@
                 >
                     <q-btn
                         flat
-                        style="height: 100%; min-height: 40px"
+                        dense
+                        padding="5px"
                         color="icon-secondary"
                         class="button-border"
                         icon="sym_o_drive_folder_upload"
@@ -47,12 +45,14 @@
                         aria-label="Create mission"
                     />
                 </create-mission-dialog-opener>
-            </div>
-        </div>
+            </template>
+        </search-panel>
         <table-selection-bar
             v-else
             noun="mission"
+            replaces-search-panel
             class="missions-selection"
+            :class="$q.screen.xs ? 'q-my-md' : 'q-my-lg'"
             :count="selectedMissions.length"
             @clear="deselect"
         >
@@ -136,6 +136,7 @@ import KleinDownloadMissions from 'components/cli-links/klein-download-missions.
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import ExplorerPageMissionTable from 'components/explorer-page/explorer-page-mission-table.vue';
 import UploadMissionFolder from 'components/upload-mission-folder.vue';
@@ -218,66 +219,12 @@ function openMultiActions(): void {
 </script>
 
 <style scoped>
-/*
- * Desktop keeps the original single row: heading on the left, search and the
- * action buttons on the right.
- */
-.missions-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.missions-toolbar__search {
-    margin-right: auto;
-}
-
-.missions-toolbar__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
 .missions-selection__cli {
     max-width: 400px;
 }
 
-/*
- * Below 1024px the heading, the search field and the buttons each get their
- * own row and the buttons keep comfortable touch targets.
- */
+/* Below 1024px the CLI command gets a row of its own in the selection bar. */
 @media (max-width: 1023px) {
-    .missions-toolbar {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .missions-toolbar__search {
-        flex: 1 0 100%;
-        min-width: 0;
-    }
-
-    .missions-toolbar__actions {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .missions-toolbar__actions :deep(.q-btn) {
-        min-height: 40px;
-        min-width: 40px;
-    }
-
-    .missions-toolbar__search :deep(.q-field .q-field__control),
-    .missions-toolbar__search :deep(.q-field .q-field__marginal) {
-        height: 40px;
-        min-height: 40px;
-    }
-
-    /*
-     * The selection bar stacks: the counter above the wrapped actions. The
-     * horizontal inset moves from margin/padding-left to symmetric padding so
-     * a full-width row cannot push the page into horizontal scrolling.
-     */
     .missions-selection__cli {
         flex: 1 0 100%;
         max-width: 100%;
