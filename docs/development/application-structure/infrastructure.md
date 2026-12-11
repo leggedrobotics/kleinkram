@@ -134,6 +134,92 @@ vacuum is running):
 echo "lock; volume.vacuum -garbageThreshold=0.15; unlock" | weed shell -master=127.0.0.1:9333
 ```
 
+### S3 Access Log
+
+SeaweedFS can write one record per S3 request (its "audit log") and send it over the Fluent forward protocol. Kleinkram
+does not read these records; they are for operators who want to see the requests that reach the storage, for example
+to find out who fetched an object or to investigate unusual traffic. Download links record each use in the file's
+audit log; the S3 access log adds the storage's side of every request, including uploads, previews and requests with
+URLs handed out before.
+
+It is off by default. To send the records to the stack's Loki, add a Fluent Bit container and point SeaweedFS at it
+with `SEAWEEDFS_AUDIT_LOG_CONFIG`, in a `docker-compose.override.yml` next to the self-hosting compose file:
+
+```yaml
+services:
+    seaweedfs:
+        environment:
+            SEAWEEDFS_AUDIT_LOG_CONFIG: /etc/seaweedfs-audit/audit.json
+        volumes:
+            - ./seaweedfs-audit.json:/etc/seaweedfs-audit/audit.json:ro
+    fluent-bit:
+        image: fluent/fluent-bit:3.2.10
+        restart: unless-stopped
+        command:
+            [
+                '/fluent-bit/bin/fluent-bit',
+                '-c',
+                '/fluent-bit/etc/kleinkram.yaml',
+            ]
+        volumes:
+            - ./fluent-bit.yaml:/fluent-bit/etc/kleinkram.yaml:ro
+        networks:
+            - private
+```
+
+`seaweedfs-audit.json`; `timeout` is in nanoseconds, a string such as `"3s"` makes SeaweedFS fail to start:
+
+```json
+{ "fluent_host": "fluent-bit", "fluent_port": 24224, "timeout": 3000000000 }
+```
+
+`fluent-bit.yaml`:
+
+```yaml
+pipeline:
+    inputs:
+        - name: forward
+          listen: 0.0.0.0
+          port: 24224
+    outputs:
+        - name: loki
+          match: '*'
+          host: loki
+          port: 3100
+          labels: job=seaweedfs-audit
+          line_format: json
+```
+
+Each record is a JSON line with `operation` (`REST.GET.OBJECT`, `REST.PUT.PART`, …), `bucket`, `key`, `status`,
+`error_code`, `requester`, `requester_arn`, `access_key_id`, `remote_ip`, `user_agent`, `request_id` and `time`. A
+client uploads to the uuid of the upload, and confirming the upload moves the object to the uuid of the file version.
+The requests for a version after its upload are:
+
+```txt
+{job="seaweedfs-audit"} | json | key="<version uuid>"
+| line_format "{{.operation}} {{.status}} {{.remote_ip}} {{.user_agent}}"
+```
+
+For the upload itself, filter by `key="<upload uuid>"`. The `upload` table links an upload to its version for one day:
+the cleanup at 04:00 deletes the rows of uploads older than 24 hours, confirmed or not.
+
+What the records can and cannot tell:
+
+- **Who.** Downloads use URLs that the API signs with its own key, so `requester` is the backend's identity for every
+  download; match the time and the key with the file's audit log to find the user. Uploads use a temporary key per
+  upload, and `requester_arn` ends in `UploadSession-<random uuid>`, a new one for each set of upload credentials.
+- **Complete or not.** A record has neither the number of bytes sent nor the duration, and a download that the client
+  aborts is logged with status `200`. A ranged read (`206`) does not say which range.
+- **Client address.** `remote_ip` is the first entry of `X-Forwarded-For` if the request has one, which the client can
+  set. Behind a reverse proxy that appends to an existing header, the value is not trustworthy.
+- **Delivery.** SeaweedFS sends the records asynchronously. While Fluent Bit is down or unreachable, records are
+  dropped without an error in the SeaweedFS log.
+
+Each request costs SeaweedFS about 0.5 ms more. A record is about 540 bytes before Loki compresses it. The CLI
+downloads large files in 8 MiB parts, so it writes about 128 records per GB, while a browser download is one record.
+Keep the records as long as the Loki retention (`observability/loki/loki-config.yml`) allows, or set a shorter
+retention for `{job="seaweedfs-audit"}`.
+
 ### Database Backups
 
 Kleinkram does not back up its own database. The production images are distroless and contain neither a shell nor
