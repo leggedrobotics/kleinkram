@@ -329,18 +329,12 @@ label {
  * stripe colors that scanning a long table for what is selected means
  * reading each row. The accent bar on the leading edge is the thing the eye
  * can follow down the column, and it does not depend on telling two pale
- * backgrounds apart.
+ * backgrounds apart. It is an inset shadow because Quasar draws the hover
+ * shade on the cells' ::before, and the bar must not take that from the
+ * first cell.
  */
 .q-table tbody tr.selected > td:first-child {
-    position: relative;
-}
-
-.q-table tbody tr.selected > td:first-child::before {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 3px;
-    background: $border-interactive;
+    box-shadow: inset 3px 0 0 $border-interactive;
 }
 
 /*

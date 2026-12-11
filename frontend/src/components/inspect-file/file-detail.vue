@@ -100,14 +100,7 @@
         <!-- YAML/Text Preview -->
         <div v-if="isYaml" class="q-mb-lg">
             <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
-            <div
-                v-if="yamlContent"
-                class="bg-grey-1 q-pa-md rounded-borders border-solid code-block"
-            >
-                <pre class="q-ma-none text-code" style="overflow-x: auto">{{
-                    yamlContent
-                }}</pre>
-            </div>
+            <YamlViewer v-if="yamlContent" :content="yamlContent" />
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
             </div>
@@ -510,6 +503,7 @@ import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumPosesTable from './viewers/tum-poses-table.vue';
 import TumViewer from './viewers/tum-viewer.vue';
+import YamlViewer from './viewers/yaml-viewer.vue';
 
 const fileUuid = useFileUUID();
 const {

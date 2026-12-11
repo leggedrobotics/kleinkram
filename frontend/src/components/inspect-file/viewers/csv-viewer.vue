@@ -4,10 +4,12 @@
             <div class="row items-center q-gutter-x-sm">
                 <q-badge color="blue-1" text-color="blue-9">
                     <q-icon name="sym_o_table" size="xs" class="q-mr-xs" />
-                    {{ rows.length }} Rows
+                    {{ rows.length.toLocaleString() }}
+                    {{ rows.length === 1 ? 'row' : 'rows' }}
                 </q-badge>
                 <q-badge color="blue-1" text-color="blue-9">
-                    {{ columns.length }} Columns
+                    {{ columns.length }}
+                    {{ columns.length === 1 ? 'column' : 'columns' }}
                 </q-badge>
                 <div class="text-caption text-grey-7">
                     Delimiter: {{ delimiterLabel }}
@@ -54,6 +56,15 @@
             all of it.
         </q-banner>
 
+        <div
+            v-if="mode === 'table' && preamble.length > 0"
+            class="csv-preamble q-mb-md"
+        >
+            <div v-for="(line, index) in preamble" :key="index">
+                {{ line }}
+            </div>
+        </div>
+
         <div v-if="mode === 'source'" class="code-block bg-grey-1 q-pa-md">
             <pre class="q-ma-none text-code">{{ content }}</pre>
         </div>
@@ -96,7 +107,7 @@ const MAX_PREVIEW_ROWS = 5000;
 
 /** Characters scanned to pick the delimiter; a header plus a few rows is plenty. */
 const DETECTION_SAMPLE_CHARS = 64 * 1024;
-const DETECTION_SAMPLE_RECORDS = 20;
+const DETECTION_SAMPLE_RECORDS = 50;
 
 const CANDIDATE_DELIMITERS = [',', ';', '\t', '|'] as const;
 type Delimiter = (typeof CANDIDATE_DELIMITERS)[number];
@@ -114,6 +125,16 @@ const mode = ref<'table' | 'source'>('table');
  * Splits CSV text into records of fields, honoring quoted fields (which may
  * contain the delimiter, newlines, and `""` escapes).
  */
+/**
+ * Field count without trailing empty fields: rows often end in a delimiter
+ * their header does not have ("a,1," under "name,value").
+ */
+const filledWidth = (record: string[]): number => {
+    let width = record.length;
+    while (width > 1 && record[width - 1] === '') width--;
+    return width;
+};
+
 const isBlankRecord = (record: string[]): boolean =>
     record.length <= 1 && (record[0] ?? '').length === 0;
 
@@ -173,6 +194,9 @@ function parseCsv(
 
         switch (character) {
             case '"': {
+                // Spreadsheets write ="0042" to keep a value as text; the
+                // value is what is inside the quotes.
+                if (field === '=') field = '';
                 inQuotes = true;
                 break;
             }
@@ -202,34 +226,42 @@ function parseCsv(
     return records;
 }
 
-/** Picks the delimiter that yields the most consistent field count. */
-const delimiter = computed<Delimiter>(() => {
+/**
+ * Picks the delimiter under which the most records share one filled field count
+ * of at least two. Exports often put a few "key;value" lines or a note before and
+ * after the table, so the records do not all have to agree.
+ */
+const detection = computed<{ delimiter: Delimiter; width: number }>(() => {
     const sample = properties.content.slice(0, DETECTION_SAMPLE_CHARS);
     // A sample that stops short of the end cuts the last row in half, which
-    // would otherwise look like an inconsistent field count and reject the
-    // real delimiter.
+    // would otherwise count as a record of another width.
     const complete =
         !properties.truncated && sample.length === properties.content.length;
 
-    let best: Delimiter = ',';
-    let bestFields = 0;
+    let best = { delimiter: ',' as Delimiter, width: 0, agreeing: 0 };
 
     for (const candidate of CANDIDATE_DELIMITERS) {
         const records = parseCsv(sample, candidate, {
             complete,
             maxRecords: DETECTION_SAMPLE_RECORDS,
         });
-        const first = records[0];
-        if (first === undefined || first.length < 2) continue;
-        if (!records.every((record) => record.length === first.length))
-            continue;
-        if (first.length > bestFields) {
-            bestFields = first.length;
-            best = candidate;
+        const counts = new Map<number, number>();
+        for (const record of records) {
+            const width = filledWidth(record);
+            if (width >= 2) counts.set(width, (counts.get(width) ?? 0) + 1);
+        }
+        for (const [width, agreeing] of counts) {
+            if (
+                agreeing > best.agreeing ||
+                (agreeing === best.agreeing && width > best.width)
+            )
+                best = { delimiter: candidate, width, agreeing };
         }
     }
-    return best;
+    return { delimiter: best.delimiter, width: best.width };
 });
+
+const delimiter = computed(() => detection.value.delimiter);
 
 const delimiterLabel = computed(() => DELIMITER_LABELS.get(delimiter.value));
 
@@ -241,12 +273,30 @@ const records = computed(() =>
     }),
 );
 
+/** The header is the first record as wide as the table; lines above it are a note. */
+const headerIndex = computed(() =>
+    Math.max(
+        0,
+        records.value.findIndex(
+            (record) => filledWidth(record) === detection.value.width,
+        ),
+    ),
+);
+
+const preamble = computed(() =>
+    records.value
+        .slice(0, headerIndex.value)
+        .map((record) => record.join(' ').trim()),
+);
+
+const tableRecords = computed(() => records.value.slice(headerIndex.value));
+
 const truncated = computed(
     () => properties.truncated || records.value.length > MAX_PREVIEW_ROWS,
 );
 
 const columns = computed<QTableColumn[]>(() => {
-    const header = records.value[0];
+    const header = tableRecords.value[0];
     if (header === undefined) return [];
     return header.map((label, index) => ({
         name: `c${String(index)}`,
@@ -259,7 +309,7 @@ const columns = computed<QTableColumn[]>(() => {
 });
 
 const rows = computed(() =>
-    records.value.slice(1).map((record, rowIndex) => {
+    tableRecords.value.slice(1).map((record, rowIndex) => {
         const row: Record<string, number | string> = { rowIndex };
         for (const [index, value] of record.entries())
             row[`c${String(index)}`] = value;
@@ -289,6 +339,12 @@ async function copyRaw(): Promise<void> {
 }
 .csv-table {
     max-width: 100%;
+}
+/* $text-secondary */
+.csv-preamble {
+    color: #525252;
+    font-size: 12px;
+    line-height: 18px;
 }
 .csv-table :deep(td) {
     white-space: nowrap;

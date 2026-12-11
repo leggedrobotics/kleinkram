@@ -1,9 +1,11 @@
 <template>
     <title-section title="Datatable" />
 
-    <FilesFilter :use-filter="filterHook" />
+    <FilesFilter v-show="selected.length === 0" :use-filter="filterHook" />
 
     <table-selection-bar
+        replaces-search-panel
+        class="q-my-md"
         noun="file"
         :count="selected.length"
         @clear="clearSelection"

@@ -1,23 +1,7 @@
 <template>
     <div class="column q-gutter-y-md">
-        <!--
-            Below `md` the filters do not fit next to each other, so they stack
-            into a single full width column.
-        -->
-        <div
-            :class="
-                $q.screen.lt.md
-                    ? 'column q-gutter-y-sm'
-                    : 'flex justify-between items-center'
-            "
-        >
-            <div
-                :class="
-                    $q.screen.lt.md
-                        ? 'column q-gutter-y-sm'
-                        : 'row q-gutter-x-md items-center'
-                "
-            >
+        <search-panel>
+            <template #start>
                 <ScopeSelector
                     :layout="$q.screen.lt.md ? 'column' : 'row'"
                     mode="filter"
@@ -25,21 +9,20 @@
                     project-placeholder="All projects"
                     mission-placeholder="All missions"
                     :select-width="$q.screen.lt.md ? undefined : '220px'"
-                    bg-color="transparent"
+                    bg-color="white"
                 />
+            </template>
 
-                <AppSearchBar
-                    v-model="searchName"
-                    placeholder="Filter by Action Name"
-                    :style="$q.screen.lt.md ? undefined : 'min-width: 200px'"
-                />
-            </div>
-
-            <app-refresh-button
-                :class="$q.screen.lt.md ? 'self-end' : ''"
-                @click="refetchData"
+            <AppSearchBar
+                v-model="searchName"
+                panel
+                placeholder="Search by action name"
             />
-        </div>
+
+            <template #actions>
+                <app-refresh-button @click="refetchData" />
+            </template>
+        </search-panel>
 
         <ActionsTable :handler="handler" />
     </div>
@@ -50,6 +33,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import ActionsTable from 'components/actions/actions-table.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import { actionKeys } from 'src/api/keys/action-keys';
 import { useHandler } from 'src/hooks/query-hooks';
 import { computed } from 'vue';
