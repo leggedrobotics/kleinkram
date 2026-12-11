@@ -15,6 +15,7 @@ import {
     type LogMessage,
     type SampleCostModel,
     sampleCostOf,
+    type TopicIndex,
 } from '../services/decoding-strategies/utilities';
 import { PreviewClient } from '../services/preview-worker/client';
 import type { WireReadOptions } from '../services/preview-worker/protocol';
@@ -44,9 +45,60 @@ export interface FetchOptions {
     totalMessages?: number;
 }
 
+/**
+ * A part of a topic a preview shows: positions when the topic index counts
+ * them, otherwise a time range and how many of its messages to read.
+ */
+export interface RangeRequest {
+    indexRange?: { start: number; end: number };
+    window?: { start: bigint; end: bigint };
+    limit?: number;
+    /**
+     * Keep at most `max` messages, the ones logged closest to `around`, so
+     * that scrubbing through a topic of point clouds does not keep every
+     * cloud it showed.
+     */
+    retain?: { around: bigint; max: number };
+}
+
 /** The part of a decoded message this module needs to order the previews. */
 interface TimedMessage {
     logTime: bigint;
+    index?: number | undefined;
+}
+
+/** Messages of `loaded` closest in time to `around`, at most `max` of them. */
+function retainAround(
+    loaded: TimedMessage[],
+    around: bigint,
+    max: number,
+): TimedMessage[] {
+    if (loaded.length <= max) return loaded;
+    const distance = (message: TimedMessage): bigint =>
+        message.logTime > around
+            ? message.logTime - around
+            : around - message.logTime;
+    const kept = new Set(
+        loaded
+            .toSorted((a, b) => {
+                const da = distance(a);
+                const db = distance(b);
+                return da === db ? 0 : da < db ? -1 : 1;
+            })
+            .slice(0, max),
+    );
+    return loaded.filter((message) => kept.has(message));
+}
+
+/**
+ * Numbers messages read front to back from the start of the topic, for
+ * readers that do not report positions themselves.
+ */
+function numberInOrder(loaded: TimedMessage[]): TimedMessage[] {
+    for (const [position, message] of loaded.entries()) {
+        message.index ??= position;
+    }
+    return loaded;
 }
 
 /**
@@ -182,6 +234,26 @@ function createMessageBatcher(
     };
 }
 
+/** The time range of the chunks holding the positions `range`. */
+function windowOfPositions(
+    index: TopicIndex,
+    range: { start: number; end: number },
+): { start: bigint; end: bigint } | undefined {
+    let start: bigint | undefined;
+    let end: bigint | undefined;
+    for (let chunk = 0; chunk < index.first.length; chunk++) {
+        if ((index.next[chunk] ?? 0) <= range.start) continue;
+        if ((index.first[chunk] ?? 0) >= range.end) break;
+        const chunkStart = index.start[chunk] ?? 0n;
+        const chunkEnd = (index.end[chunk] ?? 0n) + 1n;
+        if (start === undefined || chunkStart < start) start = chunkStart;
+        if (end === undefined || chunkEnd > end) end = chunkEnd;
+    }
+    return start === undefined || end === undefined
+        ? undefined
+        : { start, end };
+}
+
 export function useRosmsgPreview(): {
     isReaderReady: Ref<boolean, boolean>;
     readerError: Ref<string | null, string | null>;
@@ -205,6 +277,17 @@ export function useRosmsgPreview(): {
     cancelTopic: (topicName: string) => void;
     /** Bytes a sampled read of a topic downloads at this stride. */
     sampleCost: (topicName: string, stride: number) => number | undefined;
+    /** Per topic, which messages each chunk of the open file holds. */
+    topicIndexes: Ref<Record<string, TopicIndex>>;
+    /**
+     * Load a part of a topic, keeping what is loaded already. Topics without
+     * an index, or files whose reader cannot read parts, are read front to
+     * back up to the end of the request instead.
+     */
+    fetchTopicRange: (
+        topicName: string,
+        request: RangeRequest,
+    ) => Promise<void>;
     /**
      * Load every message of a topic in [from, until), keeping only the full-
      * rate frames between `playhead` minus a short margin and `until`.
@@ -260,6 +343,8 @@ export function useRosmsgPreview(): {
     const insights = shallowRef<RecordingInsights | null>(null);
     const abortControllers = new Map<string, AbortController>();
     const windowControllers = new Map<string, AbortController>();
+    const rangeControllers = new Map<string, AbortController>();
+    const topicIndexes = shallowRef<Record<string, TopicIndex>>({});
     const sampleCosts = new Map<string, number | undefined>();
 
     // Priced here from the model the worker sent when the file opened, so
@@ -281,6 +366,11 @@ export function useRosmsgPreview(): {
         if (queued.delete(topicName)) topicLoadingState[topicName] = false;
         windowControllers.get(topicName)?.abort();
         windowControllers.delete(topicName);
+        if (rangeControllers.has(topicName)) {
+            rangeControllers.get(topicName)?.abort();
+            rangeControllers.delete(topicName);
+            topicLoadingState[topicName] = abortControllers.has(topicName);
+        }
         const controller = abortControllers.get(topicName);
         if (controller) {
             controller.abort();
@@ -302,6 +392,7 @@ export function useRosmsgPreview(): {
         dbSchema.value = null;
         insights.value = null;
         costModels = {};
+        topicIndexes.value = {};
         supportsWindow = false;
         // The worker would otherwise keep the old file's index and caches
         // until the next file opens, or forever if none does.
@@ -309,11 +400,13 @@ export function useRosmsgPreview(): {
         for (const controller of [
             ...abortControllers.values(),
             ...windowControllers.values(),
+            ...rangeControllers.values(),
         ]) {
             controller.abort();
         }
         abortControllers.clear();
         windowControllers.clear();
+        rangeControllers.clear();
         sampleCosts.clear();
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         for (const k of Object.keys(topicPreviews)) delete topicPreviews[k];
@@ -366,6 +459,7 @@ export function useRosmsgPreview(): {
             openProgress.value = null;
             if (type === 'db3') dbSchema.value = opened.schema;
             costModels = opened.sampleCostModels;
+            topicIndexes.value = opened.topicIndexes;
             supportsWindow = opened.supportsWindow;
             insights.value = opened.insights;
             isReaderReady.value = true;
@@ -462,14 +556,20 @@ export function useRosmsgPreview(): {
             );
         }
 
+        // Read front to back from the topic's start, so a message's place in
+        // the array is its position in the topic.
+        const inOrder = stride === 1 && !progressive && !merge;
         const batcher = createMessageBatcher(
             (batch) => {
-                topicPreviews[topicName] = mergeBatch(
+                const merged = mergeBatch(
                     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
                     topicPreviews[topicName] ?? [],
                     batch,
                     merge,
                 );
+                topicPreviews[topicName] = inOrder
+                    ? numberInOrder(merged)
+                    : merged;
             },
             () => controller.signal.aborted,
         );
@@ -510,8 +610,110 @@ export function useRosmsgPreview(): {
                 batcher.cancel();
             } else {
                 batcher.flush();
-                topicLoadingState[topicName] = false;
                 abortControllers.delete(topicName);
+                topicLoadingState[topicName] = rangeControllers.has(topicName);
+            }
+        }
+    }
+
+    async function fetchTopicRange(
+        topicName: string,
+        request: RangeRequest,
+    ): Promise<void> {
+        const index = topicIndexes.value[topicName];
+        const loaded = (topicPreviews[topicName] ?? []) as TimedMessage[];
+
+        // Without an index (or a reader for parts), read on from the last
+        // loaded message until the request is covered.
+        if (!client || !isReaderReady.value || !supportsWindow || !index) {
+            const wanted =
+                request.indexRange?.end ?? loaded.length + (request.limit ?? 0);
+            if (wanted <= loaded.length || abortControllers.has(topicName)) {
+                return;
+            }
+            await fetchTopicMessages(topicName, {
+                limit: wanted - loaded.length,
+                append: loaded.length > 0,
+            });
+            return;
+        }
+
+        const options: WireReadOptions = {};
+        if (request.indexRange && index.exact) {
+            options.indexRange = request.indexRange;
+        } else if (request.window) {
+            options.window = request.window;
+        } else if (request.indexRange) {
+            // Positions are estimates: read the chunks that hold them
+            const window = windowOfPositions(index, request.indexRange);
+            if (!window) return;
+            options.window = window;
+        } else {
+            return;
+        }
+
+        rangeControllers.get(topicName)?.abort();
+        const controller = new AbortController();
+        rangeControllers.set(topicName, controller);
+        topicLoadingState[topicName] = true;
+
+        const retain = request.retain;
+        if (retain) {
+            const kept = retainAround(loaded, retain.around, retain.max);
+            if (kept.length !== loaded.length) topicPreviews[topicName] = kept;
+        }
+        // Messages loaded already are not decoded a second time
+        options.skipTimes = BigInt64Array.from(
+            (topicPreviews[topicName] ?? []) as TimedMessage[],
+            (message) => message.logTime,
+        );
+
+        const batcher = createMessageBatcher(
+            (batch) => {
+                const merged = mergeBatch(
+                    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+                    topicPreviews[topicName] ?? [],
+                    batch,
+                    true,
+                );
+                topicPreviews[topicName] = retain
+                    ? retainAround(merged, retain.around, retain.max)
+                    : merged;
+            },
+            () => controller.signal.aborted,
+        );
+
+        try {
+            await client.read(
+                {
+                    topic: topicName,
+                    limit: request.limit ?? Number.MAX_SAFE_INTEGER,
+                    options,
+                },
+                (messages: LogMessage[]) => {
+                    if (controller.signal.aborted) return;
+                    for (const message of messages) {
+                        batcher.add(markRaw(message));
+                    }
+                },
+                controller.signal,
+            );
+        } catch (error: unknown) {
+            // What is loaded stays on screen; the next request tries again
+            if (!controller.signal.aborted) {
+                console.warn(`Error reading part of ${topicName}`, error);
+                if (loaded.length === 0) {
+                    topicErrors[topicName] =
+                        error instanceof Error ? error.message : String(error);
+                }
+            }
+        } finally {
+            if (controller.signal.aborted) {
+                batcher.cancel();
+            } else {
+                batcher.flush();
+                rangeControllers.delete(topicName);
+                topicLoadingState[topicName] = abortControllers.has(topicName);
             }
         }
     }
@@ -607,6 +809,8 @@ export function useRosmsgPreview(): {
         formatPayload,
         cancelTopic,
         sampleCost,
+        topicIndexes,
+        fetchTopicRange,
         fetchTopicWindow,
         reset,
     };

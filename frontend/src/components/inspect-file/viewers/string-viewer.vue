@@ -1,5 +1,15 @@
 <template>
     <div class="string-viewer bg-white rounded-borders">
+        <TopicScrubber
+            v-if="showList && randomAccess"
+            class="string-viewer__scrubber"
+            :timeline="timeline"
+            :messages="messages"
+            :position="selectedPosition"
+            :current="selected?.message"
+            :is-pending="selectedPending"
+            @seek="seek"
+        />
         <div
             class="string-viewer__body"
             :class="{ 'string-viewer__body--single': !showList }"
@@ -20,59 +30,61 @@
                         <q-tooltip>Copy all loaded messages as JSON</q-tooltip>
                     </q-btn>
                 </div>
-                <div
-                    ref="listElement"
+                <LazyMessageList
+                    ref="list"
                     class="string-viewer__rows"
                     role="listbox"
                     tabindex="0"
                     aria-label="Messages"
-                    :aria-activedescendant="`string-message-${selectedIndex}`"
+                    :timeline="timeline"
+                    :messages="messages"
+                    :is-loading="isLoading"
+                    :item-size="38"
+                    :height="436"
+                    :stage-offset="44"
+                    hide-scrubber
+                    @load-range="loadRange"
                     @keydown.down.prevent="next"
                     @keydown.up.prevent="previous"
                 >
-                    <div
-                        v-for="(entry, index) in entries"
-                        :id="`string-message-${index}`"
-                        :key="index"
-                        role="option"
-                        :aria-selected="index === selectedIndex"
-                        class="string-viewer__row"
-                        :class="{
-                            'string-viewer__row--selected':
-                                index === selectedIndex,
-                        }"
-                        @click="() => select(index)"
-                    >
-                        <span>
-                            #{{ index + 1 }} · {{ formatOffset(entry.message) }}
-                        </span>
-                        <span class="string-viewer__muted">
-                            {{ formatLength(entry.message) }}
-                        </span>
-                    </div>
-                    <div
-                        v-if="messages.length < totalCount"
-                        class="string-viewer__more"
-                    >
-                        <q-btn
-                            label="Load more"
-                            icon="sym_o_download"
-                            size="sm"
-                            flat
-                            no-caps
-                            color="primary"
-                            @click="loadMore"
-                        />
-                    </div>
-                </div>
+                    <template #default="{ message, position }">
+                        <div
+                            :id="`string-message-${position}`"
+                            role="option"
+                            :aria-selected="position === selectedPosition"
+                            class="string-viewer__row"
+                            :class="{
+                                'string-viewer__row--selected':
+                                    position === selectedPosition,
+                            }"
+                            @click="() => select(position)"
+                        >
+                            <span>
+                                #{{ position + 1 }} ·
+                                {{ clockWithMillis(message.logTime) }}
+                            </span>
+                            <span class="string-viewer__muted">
+                                {{ formatLength(message) }}
+                            </span>
+                        </div>
+                    </template>
+                </LazyMessageList>
             </div>
 
-            <div v-if="selected" class="string-viewer__reader">
+            <div
+                v-if="selected"
+                class="string-viewer__reader relative-position"
+            >
+                <PendingOverlay :show="selectedPending" />
                 <div class="string-viewer__reader-header">
                     <div class="string-viewer__title">
                         <span class="font-mono ellipsis">
-                            Message {{ selectedIndex + 1 }} ·
-                            {{ formatOffset(selected.message) }}
+                            Message
+                            {{
+                                (selected.message.index ?? selectedPosition) + 1
+                            }}
+                            ·
+                            {{ clockWithMillis(selected.message.logTime) }}
                         </span>
                         <q-badge
                             v-if="contentKind"
@@ -107,7 +119,7 @@
                             aria-label="Copy message"
                             @click="copySelected"
                         />
-                        <template v-if="messages.length > 1">
+                        <template v-if="timeline.total > 1">
                             <q-btn
                                 flat
                                 round
@@ -116,7 +128,7 @@
                                 color="grey-8"
                                 icon="sym_o_chevron_left"
                                 aria-label="Previous message"
-                                :disable="selectedIndex === 0"
+                                :disable="selectedPosition === 0"
                                 @click="previous"
                             />
                             <q-btn
@@ -127,7 +139,9 @@
                                 color="grey-8"
                                 icon="sym_o_chevron_right"
                                 aria-label="Next message"
-                                :disable="selectedIndex >= entries.length - 1"
+                                :disable="
+                                    selectedPosition >= timeline.total - 1
+                                "
                                 @click="next"
                             />
                         </template>
@@ -176,11 +190,20 @@
 
 <script setup lang="ts">
 import { copyToClipboard as quasarCopy } from 'quasar';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { notify } from 'src/services/notify';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import type { UrdfSummary } from '../../../utils/urdf';
 import { parseUrdf } from '../../../utils/urdf';
 import xmlFormat from '../../../utils/xml-formatter';
+import LazyMessageList from './timeline/lazy-message-list.vue';
+import PendingOverlay from './timeline/pending-overlay.vue';
+import TopicScrubber from './timeline/topic-scrubber.vue';
+import {
+    clockWithMillis,
+    type TimedMessage,
+    type TopicTimeline,
+} from './timeline/topic-timeline';
 import UrdfView from './urdf-view.vue';
 
 const properties = defineProps<{
@@ -188,15 +211,14 @@ const properties = defineProps<{
     messages: any[];
     totalCount: number;
     topicName: string;
+    timeline: TopicTimeline;
+    isLoading: boolean;
 }>();
 
-const emit = defineEmits(['load-required', 'load-more']);
-
-onMounted(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (!properties.messages || properties.messages.length === 0)
-        emit('load-required');
-});
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+const loadRange = (request: RangeRequest): void => {
+    emit('load-range', request);
+};
 
 // --- JSON Logic ---
 
@@ -324,31 +346,59 @@ const parseContent = (string_: string): ParsedContent => {
 };
 
 // Parsed once per message list; the template reads it many times per render.
-const entries = computed(() =>
-    properties.messages.map((message) => {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument
-        const parsed = parseContent(message.data.data);
-        const urdf = parsed.isXml
-            ? // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument
-              parseUrdf(message.data.data)
-            : undefined;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        return { message, parsed: urdf ? { ...parsed, urdf } : parsed };
-    }),
-);
+const parseEntry = (
+    message: TimedMessage,
+): { message: TimedMessage; parsed: ParsedContent } => {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+    const text = message.data.data;
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+    const parsed = parseContent(text);
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+    const urdf = parsed.isXml ? parseUrdf(text) : undefined;
+    return { message, parsed: urdf ? { ...parsed, urdf } : parsed };
+};
 
-const selectedIndex = ref(0);
+/** Rows can be addressed before they load: positions are exact. */
+const randomAccess = computed(() => properties.timeline.index?.exact === true);
+
+const messageAt = (position: number): TimedMessage | undefined =>
+    randomAccess.value
+        ? (properties.messages as TimedMessage[]).find(
+              (message) => message.index === position,
+          )
+        : (properties.messages[position] as TimedMessage | undefined);
+
+const selectedPosition = ref(0);
 const wrap = ref(true);
-const listElement = ref<HTMLElement>();
+const list = ref<{ scrollTo: (position: number) => void } | null>(null);
 
 watch(
     () => properties.topicName,
     () => {
-        selectedIndex.value = 0;
+        selectedPosition.value = 0;
     },
 );
 
-const selected = computed(() => entries.value[selectedIndex.value]);
+/** The last message shown, kept while the one picked loads. */
+const shown = ref<TimedMessage | undefined>();
+watch(
+    [selectedPosition, () => properties.messages.length],
+    () => {
+        const found = messageAt(selectedPosition.value);
+        if (found) shown.value = found;
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+        else shown.value ??= properties.messages[0];
+    },
+    { immediate: true },
+);
+const selectedPending = computed(
+    () => messageAt(selectedPosition.value) === undefined,
+);
+
+// Only the message on screen is parsed: a topic can have thousands
+const selected = computed(() =>
+    shown.value ? parseEntry(shown.value) : undefined,
+);
 
 const selectedText = computed((): string => {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
@@ -364,14 +414,17 @@ const contentKind = computed(() => {
     return '';
 });
 
-const listCaption = computed(() =>
-    properties.messages.length < properties.totalCount
-        ? `First ${properties.messages.length.toLocaleString()} of ${properties.totalCount.toLocaleString()}`
-        : `${properties.messages.length.toLocaleString()} messages`,
+const listCaption = computed(
+    () => `${properties.timeline.total.toLocaleString()} messages`,
 );
 
-function select(index: number): void {
-    selectedIndex.value = index;
+function select(position: number): void {
+    selectedPosition.value = position;
+}
+
+function seek(position: number): void {
+    select(position);
+    list.value?.scrollTo(position);
 }
 
 function toggleWrap(): void {
@@ -391,40 +444,15 @@ async function copySelected(): Promise<void> {
 }
 
 function step(delta: number): void {
-    const target = selectedIndex.value + delta;
-    if (target < 0 || target >= entries.value.length) return;
-    selectedIndex.value = target;
+    const target = selectedPosition.value + delta;
+    if (target < 0 || target >= properties.timeline.total) return;
+    select(target);
     void nextTick(() => {
-        listElement.value
-            ?.querySelector(`#string-message-${String(target)}`)
-            ?.scrollIntoView({ block: 'nearest' });
+        const row = document.querySelector(`#string-message-${String(target)}`);
+        if (row) row.scrollIntoView({ block: 'nearest' });
+        else list.value?.scrollTo(target);
     });
 }
-
-// --- Formatters ---
-// Offsets from the first loaded message read better than wall-clock times,
-// which differ only in the last digits within a burst.
-const OFFSET_UNITS: [number, string][] = [
-    [1e9, 's'],
-    [1e6, 'ms'],
-    [1e3, 'µs'],
-];
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const formatOffset = (message: any): string => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const first = properties.messages[0]?.logTime as bigint | undefined;
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-    const current = message.logTime as bigint | undefined;
-    if (first === undefined || current === undefined) return '';
-    const nanoseconds = Number(current - first);
-    if (nanoseconds === 0) return '+0 s';
-    const [scale, unit] = OFFSET_UNITS.find(
-        ([threshold]) => nanoseconds >= threshold,
-    ) ?? [1, 'ns'];
-    const value = nanoseconds / scale;
-    return `+${value.toLocaleString(undefined, { maximumFractionDigits: value < 100 ? 1 : 0 })} ${unit}`;
-};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const formatLength = (message: any): string => {
@@ -450,16 +478,7 @@ async function copyText(text: string): Promise<void> {
     notify.success('Copied to clipboard');
 }
 
-// the list also holds Load more, so it stays while messages are missing
-const showList = computed(
-    () =>
-        properties.messages.length > 1 ||
-        (properties.messages.length === 1 && properties.totalCount > 1),
-);
-
-const loadMore = (): void => {
-    emit('load-more');
-};
+const showList = computed(() => properties.timeline.total > 1);
 </script>
 
 <style scoped>
@@ -467,15 +486,19 @@ const loadMore = (): void => {
     border: 1px solid #e0e0e0;
     overflow: hidden;
 }
+.string-viewer__scrubber {
+    padding: 4px 8px;
+    border-bottom: 1px solid #e0e0e0;
+}
 .string-viewer__body {
     display: grid;
     grid-template-columns: minmax(200px, 280px) 1fr;
-    height: 480px;
+    height: var(--preview-stage-height, 480px);
 }
 .string-viewer__body--single {
     grid-template-columns: 1fr;
     height: auto;
-    max-height: 480px;
+    max-height: var(--preview-stage-height, 480px);
 }
 .string-viewer__list {
     display: flex;
@@ -524,10 +547,6 @@ const loadMore = (): void => {
     border-left-color: #0f62fe;
     background: #fff;
     color: #161616;
-}
-.string-viewer__more {
-    padding: 8px;
-    text-align: center;
 }
 .string-viewer__reader {
     display: flex;

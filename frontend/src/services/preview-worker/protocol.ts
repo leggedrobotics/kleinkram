@@ -19,6 +19,7 @@ import type {
     LogMessage,
     ReadOptions,
     SampleCostModel,
+    TopicIndex,
 } from '../decoding-strategies/utilities';
 
 export type FileKind = 'mcap' | 'rosbag' | 'db3';
@@ -30,7 +31,12 @@ export interface OpenedFile {
     schema: string | null;
     /** Per topic, the input to `sampleCostOf`; see `sampleCostModels`. */
     sampleCostModels: Record<string, SampleCostModel | null>;
-    /** Whether reads honor `ReadOptions.window` (playback windows). */
+    /** Per topic, which messages each chunk holds; see `topicIndexes`. */
+    topicIndexes: Record<string, TopicIndex>;
+    /**
+     * Whether reads honor `ReadOptions.window` and `ReadOptions.indexRange`
+     * (playback windows, lazily loaded previews).
+     */
     supportsWindow: boolean;
 }
 
