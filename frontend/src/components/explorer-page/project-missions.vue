@@ -1,10 +1,14 @@
 <template>
     <div>
-        <ActionConfiguration
-            :open="createAction"
-            :mission-uuids="selectedMissionUuids"
-            @close="onClose"
-        />
+        <!-- Teleported to the layout root: the drawer is absolutely
+             positioned and would otherwise anchor to the tab panel. -->
+        <Teleport to=".q-layout">
+            <ActionConfiguration
+                :open="createAction"
+                :mission-uuids="selectedMissionUuids"
+                @close="onClose"
+            />
+        </Teleport>
         <div
             v-if="selectedMissions.length === 0"
             class="missions-toolbar"

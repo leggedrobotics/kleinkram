@@ -1,11 +1,13 @@
 <template>
+    <!-- The drawer shrinks the page only where at least ~900px of page stay
+         beside it; narrower windows get the overlay. -->
     <q-drawer
         v-model="_open"
         side="right"
         :width="$q.screen.lt.md ? $q.screen.width : 1000"
         style="bottom: 0 !important"
         bordered
-        :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
+        :behavior="$q.screen.width < 1920 ? 'mobile' : 'desktop'"
     >
         <DrawerHeader
             :title="selectedTemplate ? 'Configure action' : 'Create action'"
