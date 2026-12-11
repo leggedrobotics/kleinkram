@@ -283,9 +283,14 @@ describe('Audit log credential', () => {
                 entry.type === (SystemEventType.API_KEY_RENAMED as string),
         );
         expect(renames).toHaveLength(2);
-        const [second, first] = renames;
-        expect(first.details.previousName).toBe('ci');
-        expect(second.details.previousName).toBe(first.details.name);
+        // createdAt is the transaction start, so list order need not follow
+        // the order in which the renames took the row lock.
+        const first = renames.find(
+            (entry) => entry.details.previousName === 'ci',
+        );
+        const second = renames.find((entry) => entry !== first);
+        expect(first).toBeDefined();
+        expect(second?.details.previousName).toBe(first?.details.name);
     });
 
     test('if filtered by a key, should list its lifecycle and the events made with it', async () => {
