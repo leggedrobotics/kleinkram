@@ -7,6 +7,7 @@ import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { fileEntityToDto, fileEntityToDtoWithTopic } from '@/serialization';
 import {
+    FileEventActionDto,
     FileEventApiKeyDto,
     FileEventDto,
     FileEventMissionDto,
@@ -915,7 +916,7 @@ export class FileQueryService {
                                     }
                                   : undefined,
                           }
-                        : undefined,
+                        : deletedActionOf(event),
                 })) ?? [],
         };
     }
@@ -1279,6 +1280,13 @@ const originVisibleTo = (
     (isAdmin(viewer) || event.actor?.uuid === viewer.uuid)
         ? { ipAddress: event.ipAddress, userAgent: event.userAgent }
         : {};
+
+const deletedActionOf = (
+    event: FileEventEntity,
+): FileEventActionDto | undefined =>
+    event.actionName === null
+        ? undefined
+        : { uuid: null, name: event.actionName };
 
 const apiKeyOf = (event: FileEventEntity): FileEventApiKeyDto | undefined =>
     event.apiKey

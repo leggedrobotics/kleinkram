@@ -8,6 +8,7 @@ import {
     ActionDiagnosticsDto,
     ActionDto,
     ActionLogsDto,
+    ActionLogsQueryDto,
     ActionQuery,
     ActionScriptDto,
     ActionsDto,
@@ -15,7 +16,6 @@ import {
     ActionSubmitResponseDto,
     CreateActionDiagnosticDto,
     FileEventsDto,
-    PaginatedQueryDto,
     SubmitActionDto,
     SubmitActionMulti,
     SubmitScriptActionDto,
@@ -131,7 +131,7 @@ export class ActionsController {
     @ApiOkResponse({ type: ActionLogsDto })
     async getLogs(
         @ParameterUuid('uuid') uuid: string,
-        @Query() query: PaginatedQueryDto,
+        @Query() query: ActionLogsQueryDto,
     ): Promise<ActionLogsDto> {
         return this.actionService.getLogs(uuid, query);
     }

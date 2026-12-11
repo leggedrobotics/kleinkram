@@ -15,6 +15,7 @@ export * from '@api-dto/access-control/remove-access-group-project-response.dto'
 export * from '@api-dto/access-control/remove-users-access-group.dto';
 export * from '@api-dto/action-workers.dto';
 export * from '@api-dto/actions/action-diagnostic.dto';
+export * from '@api-dto/actions/action-logs-query.dto';
 export * from '@api-dto/actions/action-logs.dto';
 export * from '@api-dto/actions/action-script.dto';
 export * from '@api-dto/actions/action-state-history.dto';
@@ -112,6 +113,7 @@ export * from '@api-dto/user/current-api-user.dto';
 export * from '@api-dto/user/personal-api-key.dto';
 export * from '@api-dto/user/resolve-users.dto';
 export * from '@api-dto/user/session.dto';
+export * from '@api-dto/user/sign-in-event.dto';
 export * from '@api-dto/user/user.dto';
 
 export * from '@api-dto/success-response.dto';

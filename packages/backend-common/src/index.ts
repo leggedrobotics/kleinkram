@@ -16,6 +16,7 @@ export * from './entities/auth/account.entity';
 export * from './entities/auth/api-key-request.entity';
 export * from './entities/auth/api-key.entity';
 export * from './entities/auth/api-key.helpers';
+export * from './entities/auth/auth-event.entity';
 export * from './entities/auth/group-membership.entity';
 export * from './entities/auth/mission-access.entity';
 export * from './entities/auth/project-access.entity';
@@ -75,6 +76,7 @@ import { AccessGroupEntity } from './entities/auth/access-group.entity';
 import { AccountEntity } from './entities/auth/account.entity';
 import { ApiKeyRequestEntity } from './entities/auth/api-key-request.entity';
 import { ApiKeyEntity } from './entities/auth/api-key.entity';
+import { AuthEventEntity } from './entities/auth/auth-event.entity';
 import { GroupMembershipEntity } from './entities/auth/group-membership.entity';
 import { MissionAccessEntity } from './entities/auth/mission-access.entity';
 import { ProjectAccessEntity } from './entities/auth/project-access.entity';
@@ -110,6 +112,7 @@ export const ALL_ENTITIES = [
     AccessGroupEntity,
     AccountEntity,
     ApiKeyEntity,
+    AuthEventEntity,
     ApiKeyRequestEntity,
     GroupMembershipEntity,
     MissionAccessEntity,

@@ -1,4 +1,5 @@
 import { ApiCreatedResponse, ApiOkResponse, OutputDto } from '@/decorators';
+import { AuthAuditService, originOf } from '@/services/auth-audit.service';
 import { SessionService } from '@/services/session.service';
 import { UserEmailService } from '@/services/user-email.service';
 import { UserService } from '@/services/user.service';
@@ -12,6 +13,7 @@ import {
     PermissionsDto,
     ResolveUsersDto,
     SessionsDto,
+    SignInEventsDto,
     SortablePaginatedQueryDto,
     SuccessResponseDto,
     UserDto,
@@ -30,11 +32,13 @@ import {
     Post,
     Put,
     Query,
+    Req,
 } from '@nestjs/common';
 import {
     ApiOperation,
     ApiCreatedResponse as SwaggerApiCreatedResponse,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     AdminOnly,
@@ -43,12 +47,16 @@ import {
     UserOnly,
 } from '../auth/roles.decorator';
 
+/** How many of their own sign-in events a user sees at most. */
+const OWN_SIGN_INS_LIMIT = 100;
+
 @Controller('users')
 export class UserController {
     constructor(
         private readonly userService: UserService,
         private readonly sessionService: SessionService,
         private readonly userEmailService: UserEmailService,
+        private readonly authAudit: AuthAuditService,
     ) {}
 
     @Post('admin/claim')
@@ -204,6 +212,7 @@ export class UserController {
     async revokeSession(
         @Param('uuid', new ParseUUIDPipe()) uuid: string,
         @AddUser() authHeader: AuthHeader,
+        @Req() request: Request,
     ): Promise<SuccessResponseDto> {
         const revoked = await this.sessionService.revoke(
             uuid,
@@ -211,6 +220,13 @@ export class UserController {
             authHeader.user.uuid,
         );
         if (!revoked) throw new NotFoundException('Session not found');
+        await this.authAudit.recordSessionRevoked(
+            authHeader.user.uuid,
+            authHeader.user.uuid,
+            uuid,
+            'user',
+            originOf(request),
+        );
         return { success: true };
     }
 
@@ -224,13 +240,41 @@ export class UserController {
     @ApiOkResponse({ description: 'Sessions ended', type: SuccessResponseDto })
     async revokeOtherSessions(
         @AddUser() authHeader: AuthHeader,
+        @Req() request: Request,
     ): Promise<SuccessResponseDto> {
-        await this.sessionService.revokeAllOfUser(
+        const count = await this.sessionService.revokeAllOfUser(
             authHeader.user.uuid,
             'user',
             authHeader.sessionUuid,
         );
+        await this.authAudit.recordSessionsRevoked(
+            authHeader.user.uuid,
+            authHeader.user.uuid,
+            'user',
+            count,
+            originOf(request),
+        );
         return { success: true };
+    }
+
+    @Get('me/sign-ins')
+    @UserOnly()
+    @ApiOperation({
+        summary: 'List the recent sign-ins of the current user',
+        description:
+            'Sign-ins, refused sign-ins, sign-outs and approved or denied CLI logins of the last 30 days, newest first.',
+    })
+    @ApiOkResponse({ description: 'Recent sign-ins', type: SignInEventsDto })
+    async signIns(
+        @Query() _query: NoQueryParametersDto,
+        @AddUser() authHeader: AuthHeader,
+    ): Promise<SignInEventsDto> {
+        return {
+            events: await this.authAudit.listOwn(
+                authHeader.user.uuid,
+                OWN_SIGN_INS_LIMIT,
+            ),
+        };
     }
 
     @Post(':uuid/sessions/revoke')
@@ -244,8 +288,17 @@ export class UserController {
     @ApiOkResponse({ description: 'Sessions ended', type: SuccessResponseDto })
     async revokeSessionsOfUser(
         @Param('uuid', new ParseUUIDPipe()) uuid: string,
+        @AddUser() authHeader: AuthHeader,
+        @Req() request: Request,
     ): Promise<SuccessResponseDto> {
-        await this.sessionService.revokeAllOfUser(uuid, 'admin');
+        const count = await this.sessionService.revokeAllOfUser(uuid, 'admin');
+        await this.authAudit.recordSessionsRevoked(
+            authHeader.user.uuid,
+            uuid,
+            'admin',
+            count,
+            originOf(request),
+        );
         return { success: true };
     }
 

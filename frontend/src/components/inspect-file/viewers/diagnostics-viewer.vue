@@ -19,8 +19,7 @@
                     <div class="text-caption text-grey-7">
                         Aggregated state up to message
                         {{ messages.length > 0 ? currentIndex + 1 : 0 }} of
-                        {{ messages.length }} loaded ({{ totalCount }} total) on
-                        topic
+                        {{ timeline.total }} on topic
                         <code>{{ topicName }}</code>
                     </div>
                 </div>
@@ -42,20 +41,22 @@
             </q-card-section>
         </q-card>
 
-        <!-- Playback Controls -->
         <q-card
             v-if="messages.length > 0"
             flat
             bordered
-            class="q-pa-sm glass-container q-mb-md"
+            class="q-px-sm q-py-xs glass-container q-mb-md"
         >
-            <PlaybackControls
-                v-model="currentIndex"
-                :max="messages.length - 1"
-                :is-playing="isPlaying"
-                @toggle="togglePlay"
-                @next="handleNext"
-                @prev="handlePrevious"
+            <TopicScrubber
+                :timeline="timeline"
+                :messages="messages"
+                :position="cursor.position.value"
+                :current="cursor.current.value"
+                :is-pending="cursor.isPending.value"
+                playable
+                :is-playing="cursor.isPlaying.value"
+                @seek="seekByUser"
+                @toggle-play="cursor.togglePlay"
             />
         </q-card>
 
@@ -378,32 +379,10 @@
             </q-tab-panel>
         </q-tab-panels>
 
-        <div
-            v-if="messages.length < totalCount"
-            class="text-center q-pa-md bg-grey-1 rounded-borders"
-        >
-            <SmoothLoading
-                :current="messages.length"
-                :total="totalCount"
-                message="Loaded {current} / {total} messages."
-            />
-            <q-btn
-                label="Load more"
-                icon="sym_o_download"
-                size="sm"
-                flat
-                color="primary"
-                @click="loadMore"
-            />
-        </div>
-
         <!-- Node Inspector, styled like the other side drawers. Teleported to
              the layout root: the drawer is absolutely positioned, and inside
              the topic table it would anchor to the expanded row instead of
-             the page. It shrinks the page like the action drawers, but only
-             on windows of 1680px and up: the file header lays out by window
-             width and overlaps itself when squeezed below ~1200px, so
-             narrower windows get the overlay instead. Mounted only while open,
+             the page. Mounted only while open,
              because a layout holds a single right drawer and a file can have
              several diagnostics topics expanded at once. -->
         <Teleport v-if="isInspectorOpen" to=".q-layout">
@@ -411,8 +390,10 @@
                 v-model="isInspectorOpen"
                 side="right"
                 bordered
-                :behavior="$q.screen.width < 1680 ? 'mobile' : 'desktop'"
-                :width="$q.screen.xs ? $q.screen.width : 480"
+                :behavior="behavior"
+                :overlay="overlay"
+                persistent
+                :width="panelWidth"
             >
                 <drawer-header
                     :title="selectedNodeName"
@@ -642,10 +623,13 @@
 
 <script setup lang="ts">
 /* eslint-disable @typescript-eslint/naming-convention */
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
+import { useSidePanelLayout } from 'src/composables/use-side-panel-layout';
+import { computed, ref, watch } from 'vue';
 import DrawerHeader from '../../common/drawer-header.vue';
-import SmoothLoading from '../../common/smooth-loading.vue';
-import PlaybackControls from './playback-controls.vue';
+import TopicScrubber from './timeline/topic-scrubber.vue';
+import type { TimedMessage, TopicTimeline } from './timeline/topic-timeline';
+import { useFrameCursor } from './timeline/use-frame-cursor';
 
 // --- Type Safety Definitions ---
 export interface KeyValue {
@@ -686,9 +670,13 @@ const properties = defineProps<{
     messages: DiagnosticMessage[];
     totalCount: number;
     topicName: string;
+    timeline: TopicTimeline;
+    isLoading?: boolean;
 }>();
 
-const emit = defineEmits(['load-required', 'load-more']);
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+
+const { panelWidth, behavior, overlay } = useSidePanelLayout(480);
 
 /**
  * A status that has not been refreshed for this long (in recording time,
@@ -703,48 +691,34 @@ const activeTab = ref('grid');
 const searchQuery = ref('');
 const selectedLevels = ref<number[]>([0, 1, 2, 3]);
 
-// Playback slider state
-const currentIndex = ref(0);
-const isPlaying = ref(false);
-let intervalId: ReturnType<typeof setInterval> | null = null;
-
-const togglePlay = (): void => {
-    isPlaying.value = !isPlaying.value;
-    if (isPlaying.value) {
-        intervalId = setInterval(() => {
-            step(1);
-        }, 200); // 5 FPS
-    } else {
-        if (intervalId) {
-            clearInterval(intervalId);
-            intervalId = null;
-        }
-    }
-};
-
-const step = (direction: number): void => {
-    let next = currentIndex.value + direction;
-    if (next >= properties.messages.length) {
-        next = 0; // Loop
-    } else if (next < 0) {
-        next = properties.messages.length - 1;
-    }
-    currentIndex.value = next;
-};
-
-const handleNext = (): void => {
-    step(1);
-};
-
-const handlePrevious = (): void => {
-    step(-1);
-};
-
-onUnmounted(() => {
-    if (intervalId) {
-        clearInterval(intervalId);
-    }
+// The state at a message is replayed from every message before it, so
+// everything up to the playhead is loaded, and a stretch ahead of it.
+const cursor = useFrameCursor({
+    messages: () => properties.messages as TimedMessage[],
+    timeline: () => properties.timeline,
+    isLoading: () => properties.isLoading,
+    load: (request) => {
+        emit('load-range', request);
+    },
+    contiguous: true,
+    ahead: 1000,
 });
+
+/** The last message replayed: the playhead, or as far as is loaded. */
+const currentIndex = computed(() =>
+    Math.min(
+        cursor.position.value,
+        Math.max(0, properties.messages.length - 1),
+    ),
+);
+
+// The state at the end of what is loaded tells most, until the user picks a
+// moment of their own.
+let userSeeked = false;
+const seekByUser = (position: number): void => {
+    userSeeked = true;
+    cursor.seek(position);
+};
 
 // Drawer Inspector State
 const isInspectorOpen = ref(false);
@@ -755,30 +729,14 @@ const selectedNodeHistory = computed(
     () => aggregation.value.history.get(selectedNodeName.value) ?? [],
 );
 
-// --- Lifecycle ---
-onMounted(() => {
-    if (properties.messages.length === 0) {
-        emit('load-required');
-    }
-});
-
-const loadMore = (): void => {
-    emit('load-more');
-};
-
-// Follow the newest message while messages stream in, unless the user is
-// playing back or has scrubbed to an earlier position.
+// Once, when the first read is done: following every read would chase the
+// end of the topic and load all of it.
 watch(
-    () => properties.messages.length,
-    (newLength, previousLength = 0) => {
-        if (newLength === 0) {
-            currentIndex.value = 0;
-            return;
-        }
-        const wasAtEnd = currentIndex.value >= previousLength - 1;
-        if (previousLength === 0 || (!isPlaying.value && wasAtEnd)) {
-            currentIndex.value = newLength - 1;
-        }
+    () => properties.isLoading,
+    (loading) => {
+        if (loading || userSeeked || properties.messages.length === 0) return;
+        userSeeked = true;
+        cursor.seek(properties.messages.length - 1);
     },
     { immediate: true },
 );
