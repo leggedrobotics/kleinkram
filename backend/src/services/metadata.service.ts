@@ -343,50 +343,62 @@ export class MetadataService implements OnModuleInit {
         actor: UserEntity,
     ): Promise<void> {
         const wanted = new Set(metadataTypeUUIDs.map((u) => u.toLowerCase()));
-        const metadataTypes = await this.metadataTypeRepository.find({
-            where: { project: { uuid: projectUUID } },
-        });
-        const own = new Set(metadataTypes.map((type) => type.uuid));
-        // eslint-disable-next-line unicorn/prefer-set-methods -- not in this target
-        const foreign = [...wanted].filter((uuid) => !own.has(uuid));
-        if (foreign.length > 0) {
-            throw new BadRequestException(
-                `Not a metadata field of this project: ${foreign.join(', ')}`,
-            );
-        }
-        // only `required` is written, so a concurrent rename or type change
-        // is not undone with the values read above
-        await this.metadataTypeRepository
-            .createQueryBuilder()
-            .update(MetadataTypeEntity)
-            .set({ required: () => '"uuid" = ANY(:wanted)' })
-            .where('"projectUuid" = :projectUUID', { projectUUID })
-            .setParameter('wanted', [...wanted])
-            .execute();
+        await this.dataSource.transaction(async (manager) => {
+            // locked in a fixed order until the events are written, so the
+            // `before` of each event is the value the update replaces
+            const metadataTypes = await manager
+                .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+                .where('metadataType.projectUuid = :projectUUID', {
+                    projectUUID,
+                })
+                .orderBy('metadataType.uuid', 'ASC')
+                .setLock('pessimistic_write')
+                .getMany();
+            const own = new Set(metadataTypes.map((type) => type.uuid));
+            // eslint-disable-next-line unicorn/prefer-set-methods -- not in this target
+            const foreign = [...wanted].filter((uuid) => !own.has(uuid));
+            if (foreign.length > 0) {
+                throw new BadRequestException(
+                    `Not a metadata field of this project: ${foreign.join(', ')}`,
+                );
+            }
 
-        const flipped = metadataTypes.filter(
-            (type) => type.required !== wanted.has(type.uuid),
-        );
-        if (flipped.length === 0) return;
-        const project = await this.projectRepository.findOneBy({
-            uuid: projectUUID,
-        });
-        if (!project) return;
-        await this.projectAudit.log(
-            ...flipped.map((type) => ({
-                type: ProjectEventType.METADATA_TYPE_UPDATED,
-                project,
-                actor,
-                details: {
-                    metadataTypeUuid: type.uuid,
-                    field: type.name,
-                    required: {
-                        before: type.required,
-                        after: !type.required,
+            const flipped = metadataTypes.filter(
+                (type) => type.required !== wanted.has(type.uuid),
+            );
+            if (flipped.length === 0) return;
+            // only `required` is written, so a rename or type change that
+            // waited for the lock is not undone with the values read above
+            await manager
+                .createQueryBuilder()
+                .update(MetadataTypeEntity)
+                .set({ required: () => '"uuid" = ANY(:wanted)' })
+                .where('"uuid" IN (:...flipped)', {
+                    flipped: flipped.map((type) => type.uuid),
+                })
+                .setParameter('wanted', [...wanted])
+                .execute();
+
+            const project = await manager.findOneByOrFail(ProjectEntity, {
+                uuid: projectUUID,
+            });
+            await this.projectAudit.record(
+                manager,
+                ...flipped.map((type) => ({
+                    type: ProjectEventType.METADATA_TYPE_UPDATED,
+                    project,
+                    actor,
+                    details: {
+                        metadataTypeUuid: type.uuid,
+                        field: type.name,
+                        required: {
+                            before: type.required,
+                            after: !type.required,
+                        },
                     },
-                },
-            })),
-        );
+                })),
+            );
+        });
     }
 
     /**
@@ -939,14 +951,15 @@ export class MetadataService implements OnModuleInit {
                 type,
             ]),
         );
-        const changes: Record<string, Change> = {};
+        // a Map, as field names are user input and may be `__proto__`
+        const changes = new Map<string, Change>();
         for (const existing of mission.metadata) {
             const name = existing.metadataType?.name;
             if (name !== undefined) {
-                changes[name] = {
+                changes.set(name, {
                     before: storedMetadataValue(existing),
                     after: null,
-                };
+                });
             }
         }
         for (const [metadataTypeUUID, value] of metadataToUpsert) {
@@ -957,16 +970,14 @@ export class MetadataService implements OnModuleInit {
                 field.datatype,
                 value,
             );
-            changes[field.name] = {
-                before:
-                    field.name in changes ? changes[field.name].before : null,
+            changes.set(field.name, {
+                before: changes.get(field.name)?.before ?? null,
                 after: parsed.ok ? storedMetadataValue(parsed.columns) : value,
-            };
+            });
         }
+        // `fromEntries` defines own properties, `__proto__` included
         const changed = Object.fromEntries(
-            Object.entries(changes).filter(
-                ([, { before, after }]) => before !== after,
-            ),
+            [...changes].filter(([, { before, after }]) => before !== after),
         );
         if (mission.project && Object.keys(changed).length > 0) {
             await this.projectAudit.log({

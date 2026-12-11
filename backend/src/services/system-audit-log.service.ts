@@ -46,11 +46,25 @@ type Condition = (table: string) => string;
 export type AuditLogScope = { projectUuid: string } | { missionUuid: string };
 
 /**
+ * SQL conditions on a project event (`pr` its project, `mi` its mission)
+ * under which the reader may see the current name of the project or mission,
+ * and a link to it. Otherwise the log shows the name from when the event was
+ * written.
+ */
+interface LiveNames {
+    project: string;
+    mission: string;
+}
+
+const ALL_LIVE: LiveNames = { project: 'TRUE', mission: 'TRUE' };
+
+/**
  * One SELECT per audit table, with the columns the log shows. Each filters on
  * its own `createdAt` index before the rows are merged.
  */
-const BRANCHES: Record<AuditArea, (where: string) => string> = {
-    [AuditArea.FILE]: (where) => `
+const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
+    {
+        [AuditArea.FILE]: (where) => `
         SELECT 'file' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", e."actionUuid", 'file' AS "targetKind",
                CASE WHEN f."deletedAt" IS NULL THEN f.uuid END AS "targetUuid",
@@ -59,7 +73,7 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
         FROM file_event e
         LEFT JOIN file_entity f ON f.uuid = e."fileUuid"
         WHERE ${where}`,
-    [AuditArea.ACCESS]: (where) => `
+        [AuditArea.ACCESS]: (where) => `
         SELECT 'access' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid", 'group' AS "targetKind",
                CASE WHEN ag."deletedAt" IS NULL THEN ag.uuid END AS "targetUuid",
@@ -68,39 +82,59 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
         FROM access_group_event e
         LEFT JOIN access_group ag ON ag.uuid = e."accessGroupUuid"
         WHERE ${where}`,
-    [AuditArea.SYSTEM]: (where) => `
+        [AuditArea.SYSTEM]: (where) => `
         SELECT 'system' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid", 'instance' AS "targetKind",
                NULL::uuid AS "targetUuid", 'Instance' AS "targetName",
                NULL::uuid AS "missionUuid", NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
         FROM system_event e
         WHERE ${where}`,
-    // An event about a mission targets the mission and names its project;
-    // one about the project targets the project. The snapshots name what is
-    // gone.
-    [AuditArea.PROJECT]: (where) => `
+        // An event about a mission targets the mission and names its project;
+        // one about the project targets the project. The snapshots name what is
+        // gone.
+        [AuditArea.PROJECT]: (where, live) => `
         SELECT 'project' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid",
                CASE WHEN e."missionName" IS NULL THEN 'project' ELSE 'mission' END AS "targetKind",
                CASE WHEN e."missionName" IS NULL
-                    THEN CASE WHEN pr."deletedAt" IS NULL THEN pr.uuid END
-                    ELSE CASE WHEN mi."deletedAt" IS NULL THEN mi.uuid END
+                    THEN CASE WHEN pr."deletedAt" IS NULL AND (${live.project}) THEN pr.uuid END
+                    ELSE CASE WHEN mi."deletedAt" IS NULL AND (${live.mission}) THEN mi.uuid END
                END AS "targetUuid",
                CASE WHEN e."missionName" IS NULL
-                    THEN COALESCE(pr.name, e."projectName")
-                    ELSE COALESCE(mi.name, e."missionName")
+                    THEN COALESCE(CASE WHEN ${live.project} THEN pr.name END, e."projectName")
+                    ELSE COALESCE(CASE WHEN ${live.mission} THEN mi.name END, e."missionName")
                END AS "targetName",
                NULL::uuid AS "missionUuid",
                CASE WHEN e."missionName" IS NOT NULL
-                    THEN CASE WHEN pr."deletedAt" IS NULL THEN pr.uuid END
+                    THEN CASE WHEN pr."deletedAt" IS NULL AND (${live.project}) THEN pr.uuid END
                END AS "ownProjectUuid",
                CASE WHEN e."missionName" IS NOT NULL
-                    THEN COALESCE(pr.name, e."projectName")
+                    THEN COALESCE(CASE WHEN ${live.project} THEN pr.name END, e."projectName")
                END AS "ownProjectName"
         FROM project_event e
         LEFT JOIN project pr ON pr.uuid = e."projectUuid"
         LEFT JOIN mission mi ON mi.uuid = e."missionUuid"
         WHERE ${where}`,
+    };
+
+/**
+ * The names a reader of a scoped log may see now. A mission that moved out
+ * of the project, and the project it moved to, may be closed to them: they
+ * keep the names from the time of the event. In a mission's log, the
+ * projects it was in before are named as they were.
+ */
+const liveNamesFor = (
+    scope: AuditLogScope,
+    bind: (value: unknown) => string,
+): LiveNames => {
+    if ('missionUuid' in scope) {
+        return { project: 'pr.uuid = mi."projectUuid"', mission: 'TRUE' };
+    }
+    const project = bind(scope.projectUuid);
+    return {
+        project: `pr.uuid = ${project}`,
+        mission: `mi."projectUuid" = ${project}`,
+    };
 };
 
 /**
@@ -282,6 +316,7 @@ export class SystemAuditLogService {
             conditions.push((t) => `${t}.type::text = ${type}`);
         }
         const scoped = scope ? scopeConditions(scope, bind) : undefined;
+        const live = scope ? liveNamesFor(scope, bind) : ALL_LIVE;
         const areas = scoped
             ? (Object.keys(scoped) as AuditArea[])
             : query.area
@@ -294,6 +329,7 @@ export class SystemAuditLogService {
                     [...conditions, ...(own ? [own] : [])]
                         .map((condition) => condition('e'))
                         .join(' AND '),
+                    live,
                 );
             })
             .join(' UNION ALL ');

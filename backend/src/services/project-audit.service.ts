@@ -5,6 +5,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { createHash } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
+import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import logger from '../logger';
 
 export interface Named {
@@ -107,27 +108,30 @@ export class ProjectAuditService {
     ): Promise<void> {
         if (events.length === 0) return;
         const apiKeyUuid = currentKeyScope()?.apiKeyUuid;
-        await manager.save(
-            ProjectEventEntity,
-            events.map((event) =>
-                manager.create(ProjectEventEntity, {
-                    type: event.type,
-                    details: event.details ?? {},
-                    project: { uuid: event.project.uuid },
-                    projectName: event.project.name,
-                    mission: event.mission
-                        ? { uuid: event.mission.uuid }
-                        : null,
-                    missionName: event.mission?.name ?? null,
-                    previousProject: event.previousProject
-                        ? { uuid: event.previousProject.uuid }
-                        : null,
-                    actor: event.actor ? { uuid: event.actor.uuid } : null,
-                    apiKey:
-                        apiKeyUuid === undefined ? null : { uuid: apiKeyUuid },
-                }),
-            ),
+        // a query builder insert, because `create` and `save` copy objects
+        // key by key and skip a key named `__proto__`, which may be a
+        // user-chosen field name
+        const rows: QueryDeepPartialEntity<ProjectEventEntity>[] = events.map(
+            (event) => ({
+                type: event.type,
+                details: (event.details ?? {}) as ProjectEventEntity['details'],
+                project: { uuid: event.project.uuid },
+                projectName: event.project.name,
+                mission: event.mission ? { uuid: event.mission.uuid } : null,
+                missionName: event.mission?.name ?? null,
+                previousProject: event.previousProject
+                    ? { uuid: event.previousProject.uuid }
+                    : null,
+                actor: event.actor ? { uuid: event.actor.uuid } : null,
+                apiKey: apiKeyUuid === undefined ? null : { uuid: apiKeyUuid },
+            }),
         );
+        await manager
+            .createQueryBuilder()
+            .insert()
+            .into(ProjectEventEntity)
+            .values(rows)
+            .execute();
     }
 
     /**

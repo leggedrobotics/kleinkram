@@ -13,6 +13,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { Repository } from 'typeorm';
+import logger from '../logger';
 import { isUniqueViolation } from './database-errors';
 import {
     countChangedLines,
@@ -96,37 +97,44 @@ export class ProjectReadmeService {
         saved: ProjectReadmeEntity | null,
         actor: UserEntity,
     ): Promise<void> {
-        const [project, before] = await Promise.all([
-            this.projectRepository.findOneBy({ uuid: projectUuid }),
-            previous === 0
-                ? null
-                : this.readmeRepository.findOne({
-                      where: {
-                          project: { uuid: projectUuid },
-                          version: previous,
-                      },
-                      withDeleted: true,
-                  }),
-        ]);
-        if (!project) return;
-        const beforeText = before?.content ?? '';
-        const afterText = saved?.content ?? '';
-        await this.projectAudit.log({
-            type: ProjectEventType.PROJECT_README_CHANGED,
-            project,
-            actor,
-            details: {
-                readme: {
-                    before: before
-                        ? summarizeText(beforeText, before.version)
-                        : null,
-                    after: saved
-                        ? summarizeText(afterText, saved.version)
-                        : null,
+        // the README is saved: a failure here only costs the audit entry
+        try {
+            const [project, before] = await Promise.all([
+                this.projectRepository.findOneBy({ uuid: projectUuid }),
+                previous === 0
+                    ? null
+                    : this.readmeRepository.findOne({
+                          where: {
+                              project: { uuid: projectUuid },
+                              version: previous,
+                          },
+                          withDeleted: true,
+                      }),
+            ]);
+            if (!project) return;
+            const beforeText = before?.content ?? '';
+            const afterText = saved?.content ?? '';
+            await this.projectAudit.record(this.readmeRepository.manager, {
+                type: ProjectEventType.PROJECT_README_CHANGED,
+                project,
+                actor,
+                details: {
+                    readme: {
+                        before: before
+                            ? summarizeText(beforeText, before.version)
+                            : null,
+                        after: saved
+                            ? summarizeText(afterText, saved.version)
+                            : null,
+                    },
+                    lines: countChangedLines(beforeText, afterText),
                 },
-                lines: countChangedLines(beforeText, afterText),
-            },
-        });
+            });
+        } catch (error) {
+            logger.error(
+                `Failed to record the README change of project ${projectUuid}: ${String(error)}`,
+            );
+        }
     }
 
     /**
