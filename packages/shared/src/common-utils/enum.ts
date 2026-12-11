@@ -369,6 +369,19 @@ export enum FileEventType {
 
     /** A version was deleted, by a user or because its retention was over. */
     VERSION_DELETED = 'VERSION_DELETED',
+
+    /**
+     * A user created a download link. Details hold `linkId`, `versionNumber`,
+     * `expiresIn` and `expiresAt`.
+     */
+    DOWNLOAD_LINK_CREATED = 'DOWNLOAD_LINK_CREATED',
+
+    /**
+     * Someone downloaded the file with a download link. The event has no
+     * actor; details hold `linkId`, `versionNumber` and `linkCreatedBy`, the
+     * uuid of the user who created the link.
+     */
+    DOWNLOAD_LINK_USED = 'DOWNLOAD_LINK_USED',
 }
 
 export enum FileSource {

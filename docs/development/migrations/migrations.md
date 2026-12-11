@@ -535,6 +535,18 @@ address and user agent of the HTTP request that caused the event.
 - The old backend keeps working against the migrated schema; it never reads or writes the columns.
 - `down` drops the six columns.
 
+### Download Links (`1798900000000`)
+
+`1798900000000-download-links.ts` creates the table `download_link` (with foreign keys to `file_entity`,
+`file_version_entity` and `user`) and adds `DOWNLOAD_LINK_CREATED` and `DOWNLOAD_LINK_USED` to `file_event_type_enum`.
+
+- The table starts empty, and adding enum values only changes the catalog, so the migration runs instantly on any
+  instance. The foreign keys briefly lock `file_entity`, `file_version_entity` and `user` against writes.
+- Links created with **Copy public link** before the update are presigned storage URLs; they keep working until they
+  expire, without entries in the audit log.
+- The old backend keeps working against the migrated schema; it never reads or writes the table.
+- `down` drops the table. The two enum values stay, because Postgres cannot drop an enum value.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.
