@@ -33,11 +33,6 @@ export class PaginatedQueryDto {
     @IsString()
     @ApiProperty({ required: false })
     search?: string;
-
-    @IsOptional()
-    @IsString()
-    @ApiProperty({ required: false })
-    level?: string;
 }
 
 export class SortablePaginatedQueryDto extends PaginatedQueryDto {

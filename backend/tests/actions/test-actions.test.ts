@@ -18,6 +18,40 @@ import {
 } from '../utils/api-calls';
 import { clearAllData, database } from '../utils/database-utilities';
 
+const submitTestAction = async (): Promise<string> => {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+    const headers = new HeaderCreator(globalThis.creator);
+    headers.addHeader('Content-Type', 'application/json');
+    const submitResponse = await fetch(`${DEFAULT_URL}/actions`, {
+        method: 'POST',
+        headers: headers.getHeaders(),
+        body: JSON.stringify({
+            missionUUID: globalThis.missionUuid,
+            templateUUID: globalThis.templateUuid,
+        }),
+    });
+    expect(submitResponse.status).toBe(201);
+    const { actionUUID } = (await submitResponse.json()) as {
+        actionUUID: string;
+    };
+    return actionUUID;
+};
+
+// Each test submits its own action: the mission and template are
+// created anew before every test.
+const fetchLogsOfNewAction = async (parameters: Record<string, string>) => {
+    const actionUuid = await submitTestAction();
+    return fetch(
+        `${DEFAULT_URL}/actions/${actionUuid}/logs?${new URLSearchParams(
+            parameters,
+        ).toString()}`,
+        {
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+            headers: new HeaderCreator(globalThis.creator).getHeaders(),
+        },
+    );
+};
+
 describe('Verify Action (Templates & Runs)', () => {
     // Helper to create a template via API (simulating frontend behavior)
     const createTemplateViaApi = async (
@@ -345,6 +379,29 @@ describe('Verify Action (Templates & Runs)', () => {
             expect(log).toHaveProperty('message');
             expect(log).toHaveProperty('type');
         }
+    });
+
+    describe('log filters', () => {
+        test('if the search contains quotes and backslashes, should return 200', async () => {
+            const response = await fetchLogsOfNewAction({
+                search: String.raw`x" | line_format "{{.foo}}\ C:\tmp`,
+            });
+            expect(response.status).toBe(200);
+        });
+
+        test('if the level is stdout or stderr, should return 200', async () => {
+            for (const level of ['stdout', 'stderr']) {
+                const response = await fetchLogsOfNewAction({ level });
+                expect(response.status).toBe(200);
+            }
+        });
+
+        test('if the level is not stdout or stderr, should return 400', async () => {
+            const response = await fetchLogsOfNewAction({
+                level: 'stdout" | line_format "x',
+            });
+            expect(response.status).toBe(400);
+        });
     });
 
     test('if a user can batch submit actions', async () => {
