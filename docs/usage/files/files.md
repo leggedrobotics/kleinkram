@@ -2,19 +2,19 @@
 
 Kleinkram supports a variety of robotics data formats. All other files should be stored in a different Cloud Storage Solution like Google Drive.
 
-| Extension                                    | Description                                                          |
-| :------------------------------------------- | :------------------------------------------------------------------- |
-| `.mcap`                                      | Standard container format for multimodal data (ROS2, Foxglove).      |
-| `.bag`                                       | Legacy ROS1 bag file. Optionally converted to MCAP on upload.        |
-| `.db3`                                       | ROS2 bag file (SQLite3).                                             |
-| `.svo2`                                      | ZED camera recording (v2)                                            |
-| `.tum`                                       | TUM trajectory, see [TUM trajectories](#tum-trajectories)            |
-| `.yaml` / `.yml`                             | YAML configuration files                                             |
-| `.md`                                        | Markdown notes, rendered in the file preview                         |
-| `.csv`                                       | Comma/semicolon/tab separated tables, shown as a table preview       |
-| `.log`                                       | Text logs and NovAtel receiver logs, see [Log files](#log-files)     |
-| `.pdf`                                       | Reports and documents, shown page by page in the file preview        |
-| `.png` / `.jpg` / `.jpeg` / `.webp` / `.svg` | Images such as plots and camera snapshots, shown in the file preview |
+| Extension                                    | Description                                                                                                                                             |
+| :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.mcap`                                      | Standard container format for multimodal data (ROS2, Foxglove).                                                                                         |
+| `.bag`                                       | Legacy ROS1 bag file. Optionally converted to MCAP on upload.                                                                                           |
+| `.db3`                                       | ROS2 bag file (SQLite3).                                                                                                                                |
+| `.svo2`                                      | ZED camera recording (v2)                                                                                                                               |
+| `.tum`                                       | TUM trajectory, see [TUM trajectories](#tum-trajectories)                                                                                               |
+| `.yaml` / `.yml`                             | YAML configuration files, shown with syntax highlighting                                                                                                |
+| `.md`                                        | Markdown notes, rendered in the file preview                                                                                                            |
+| `.csv`                                       | Comma, semicolon, tab or pipe separated tables, shown as a table preview; lines above the header (an export's date range, account) show above the table |
+| `.log`                                       | Text logs and NovAtel receiver logs, see [Log files](#log-files)                                                                                        |
+| `.pdf`                                       | Reports and documents, shown page by page in the file preview                                                                                           |
+| `.png` / `.jpg` / `.jpeg` / `.webp` / `.svg` | Images such as plots and camera snapshots, shown in the file preview                                                                                    |
 
 ::: tip Requesting New File Types
 If you need support for additional file types, please [open a new issue](https://github.com/leggedrobotics/kleinkram/issues/new) on GitHub.
@@ -147,7 +147,8 @@ as deleting the file, see [File access](../access-control/file.md).
 The **Audit log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
 by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
 expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
-Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user.
+Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user. Changes made by
+an action run name its template, also after the run was deleted; only the link to the run is gone then.
 Expanding a row shows the IP address and user agent of the request behind each event. Admins see them on every
 event, other users only on their own. Events Kleinkram writes on its own, such as processing an upload, record
 neither.
@@ -237,6 +238,14 @@ so the preview shows how far that download is. To decode a `.db3`, the preview u
 rosbag2 stores in the file (Iron and newer). Older files have none; for those, Kleinkram knows a few common types
 (`sensor_msgs/Image`, `CompressedImage`, `PointCloud2` and `grid_map_msgs/GridMap`). Messages of other types show as
 raw bytes.
+
+Previews load only the messages on screen. Under a preview of single messages, such as a point cloud, a scrubber spans
+the whole recording with a mark for each loaded message; click or drag it to jump to any message, which loads it and its
+neighbors. Hatched parts of the track are gaps in the topic. Lists of messages, such as strings or transforms, have a
+row for every message of the topic and load rows as they scroll into view. ROS logs load in order and continue when you
+scroll to the end. A `.db3` has no index of where its messages lie, so its previews load front to back up to the message
+you pick. The button in the top right corner of every preview shows it on the whole screen; press Esc or the button
+again to return.
 
 ## Details Tab
 

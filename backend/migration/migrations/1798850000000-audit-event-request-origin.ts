@@ -10,8 +10,8 @@ const TABLES = ['access_group_event', 'file_event', 'system_event'];
  * for each table takes a brief exclusive lock but rewrites no rows, so it
  * runs in milliseconds however large the audit tables are.
  */
-export class AuditEventRequestOrigin1798800000000 implements MigrationInterface {
-    name = 'AuditEventRequestOrigin1798800000000';
+export class AuditEventRequestOrigin1798850000000 implements MigrationInterface {
+    name = 'AuditEventRequestOrigin1798850000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         for (const table of TABLES) {

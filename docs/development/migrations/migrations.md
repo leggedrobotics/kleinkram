@@ -494,9 +494,36 @@ one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_templat
   deploy get no owner and the visibility `EVERYONE`; only administrators maintain them until one gives them an owner.
   Run the migration right before the deploy.
 
-### Audit Event Request Origin (`1798800000000`)
+### Auth Events (`1798730000000`)
 
-`1798800000000-audit-event-request-origin.ts` adds the nullable columns `ipAddress` (`character varying(64)`) and
+`1798730000000-auth-events.ts` adds the table `auth_event` (enum `auth_event_type_enum`) for sign-ins, refused
+sign-ins, sign-outs, ended sessions and approved or denied CLI logins, with indexes on `createdAt`,
+(`actorUuid`, `createdAt`) and (`userUuid`, `createdAt`) and foreign keys to `user` (`ON DELETE SET NULL`).
+
+- A new, empty table: no lock on existing tables, and it runs instantly on any instance. Nothing is backfilled.
+- The old backend keeps working against the migrated schema; it never writes to `auth_event`.
+- Every sign-in writes a row, so the table grows with the number of sign-ins (token refreshes write none). Kleinkram
+  does not prune it; on a large instance, delete old rows by `createdAt` if you do not need them.
+
+### File Events Outlive What They Name (`1798800000000`)
+
+`1798800000000-file-event-keep-history.ts` turns every foreign key of `file_event` (`actorUuid`, `fileUuid`,
+`missionUuid`, `actionUuid`) into `ON DELETE SET NULL`, so deleting an action run, file, mission or user keeps the
+events that name it. It adds the nullable columns `missionName` and `actionName` and fills `actionName` from the
+template of each event's action run.
+
+- Replacing the foreign keys locks `file_event` against reads and writes until the migration commits, and re-adding
+  each key scans the table. On a laptop with 3,000,000 file events, 300,000 of them from action runs, the migration
+  takes about 15 s: 12 s for the `actionName` backfill, 2 s for the four keys.
+- `missionName` stays empty on existing events. Missions are soft-deleted, so the log finds their names through the
+  mission row; backfilling it would rewrite every row of `file_event` (about 2 minutes for 3,000,000 events).
+- The old backend keeps working against the migrated schema; it never reads the new columns.
+- `down` drops both columns and restores `ON DELETE CASCADE`. Events whose references were set to null stay, without
+  them.
+
+### Audit Event Request Origin (`1798850000000`)
+
+`1798850000000-audit-event-request-origin.ts` adds the nullable columns `ipAddress` (`character varying(64)`) and
 `userAgent` (`character varying(512)`) to `file_event`, `access_group_event` and `system_event`. They hold the client
 address and user agent of the HTTP request that caused the event.
 

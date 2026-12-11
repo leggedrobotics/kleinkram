@@ -1,29 +1,20 @@
 <template>
     <div class="column q-gutter-y-md">
-        <div
-            :class="
-                $q.screen.xs
-                    ? 'column q-gutter-y-sm'
-                    : 'flex justify-between items-center'
-            "
-        >
+        <search-panel>
             <AppSearchBar
                 v-model="searchTerm"
-                placeholder="Search action triggers..."
-                :style="$q.screen.xs ? undefined : 'min-width: 300px'"
+                panel
+                placeholder="Search action triggers"
             />
-            <div
-                class="row q-gutter-x-sm"
-                :class="$q.screen.xs ? 'justify-end' : ''"
-            >
+            <template #actions>
                 <AppRefreshButton @click="loadTriggers" />
                 <AppCreateButton
                     v-if="canCreateTrigger"
                     label="New trigger"
                     @click="openCreateDrawer"
                 />
-            </div>
-        </div>
+            </template>
+        </search-panel>
 
         <div v-if="isLoading" class="flex flex-center q-pa-lg">
             <q-spinner color="primary" size="3em" />
@@ -208,6 +199,7 @@ import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppTable from 'components/common/app-table.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import { QTableColumn, useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';

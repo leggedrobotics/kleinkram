@@ -46,6 +46,7 @@
             </span>
             <template v-else-if="action">
                 <router-link
+                    v-if="action.uuid"
                     :to="{
                         name: 'AnalysisDetailsPage',
                         params: { id: action.uuid },
@@ -54,6 +55,10 @@
                 >
                     {{ action.name ?? 'Action' }}
                 </router-link>
+                <span v-else>
+                    {{ action.name ?? 'Action' }}
+                    <q-tooltip>This action run was deleted</q-tooltip>
+                </span>
                 <span v-if="action.creator" class="audit-row__muted">
                     &middot; {{ action.creator.name }}
                 </span>

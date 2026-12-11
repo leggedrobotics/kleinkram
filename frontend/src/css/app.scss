@@ -329,18 +329,12 @@ label {
  * stripe colors that scanning a long table for what is selected means
  * reading each row. The accent bar on the leading edge is the thing the eye
  * can follow down the column, and it does not depend on telling two pale
- * backgrounds apart.
+ * backgrounds apart. It is an inset shadow because Quasar draws the hover
+ * shade on the cells' ::before, and the bar must not take that from the
+ * first cell.
  */
 .q-table tbody tr.selected > td:first-child {
-    position: relative;
-}
-
-.q-table tbody tr.selected > td:first-child::before {
-    content: '';
-    position: absolute;
-    inset: 0 auto 0 0;
-    width: 3px;
-    background: $border-interactive;
+    box-shadow: inset 3px 0 0 $border-interactive;
 }
 
 /*
@@ -589,4 +583,15 @@ body.kk-col-resizing * {
     margin-left: 4px;
     color: #6f6f6f;
     font-weight: 400;
+}
+
+/* A preview on the whole screen (see use-preview-fullscreen.ts). Previews
+   size their main area by --preview-stage-height, so it fills the screen
+   below the header and controls. */
+.preview-fullscreen--active {
+    --preview-stage-height: calc(100vh - 200px);
+    overflow: auto;
+    padding: 16px 24px;
+    border-radius: 0;
+    background: #f4f4f4;
 }

@@ -4,9 +4,11 @@
             <span style="font-size: larger">Recently used projects</span>
             <q-btn
                 flat
+                dense
                 no-caps
+                color="primary"
                 label="View all"
-                icon-right="sym_o_arrow_outward"
+                icon-right="sym_o_arrow_forward"
                 aria-label="Show all projects"
                 @click="toProjects"
             />
