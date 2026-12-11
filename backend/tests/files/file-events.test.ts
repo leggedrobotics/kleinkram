@@ -1,6 +1,8 @@
 import type { FileEventDto, FileEventsDto } from '@kleinkram/api-dto';
 import {
+    FileAuditService,
     FileEntity,
+    FileEventEntity,
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
@@ -26,6 +28,8 @@ import {
     setupTestEnvironment,
 } from '../utils/test-helpers';
 
+const USER_AGENT = 'file-events-test/1.0';
+
 const send = (
     user: UserEntity,
     method: string,
@@ -38,6 +42,8 @@ const send = (
             ...getAuthHeaders(user),
             // eslint-disable-next-line @typescript-eslint/naming-convention
             'Content-Type': 'application/json',
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'User-Agent': USER_AGENT,
         },
         body: JSON.stringify(body),
     });
@@ -151,6 +157,53 @@ describe('File events', () => {
             missionName: null,
             projectName: null,
         });
+    });
+
+    test('should record the IP address and user agent of the request that caused an event', async () => {
+        const { owner, file } = await setupMovedFile();
+        const move = await getMove(owner, file.uuid);
+        expect(move?.userAgent).toBe(USER_AGENT);
+        expect(move?.ipAddress).toEqual(expect.any(String));
+    });
+
+    test('should show an admin the IP address and user agent of every event', async () => {
+        const { file } = await setupMovedFile();
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const move = await getMove(admin, file.uuid);
+        expect(move?.userAgent).toBe(USER_AGENT);
+        expect(move?.ipAddress).toEqual(expect.any(String));
+    });
+
+    test("if the reader is neither an admin nor the actor, should hide the event's IP address and user agent", async () => {
+        const { reader, file } = await setupMovedFile();
+        const move = await getMove(reader, file.uuid);
+        expect(move).toBeDefined();
+        expect(move).not.toHaveProperty('ipAddress');
+        expect(move).not.toHaveProperty('userAgent');
+    });
+
+    test('if an event is logged outside a request, as in the worker, should leave the IP address and user agent null', async () => {
+        const { owner, file } = await setupMovedFile();
+        const audit = new FileAuditService(
+            database.getRepository(FileEventEntity),
+        );
+        await audit.log(
+            FileEventType.TOPICS_EXTRACTED,
+            { fileUuid: file.uuid, actor: owner },
+            true,
+        );
+
+        const event = await database
+            .getRepository(FileEventEntity)
+            .findOneByOrFail({
+                file: { uuid: file.uuid },
+                type: FileEventType.TOPICS_EXTRACTED,
+            });
+        expect(event.ipAddress).toBeNull();
+        expect(event.userAgent).toBeNull();
     });
 
     test('should log the start of an upload of a new file before it is confirmed', async () => {

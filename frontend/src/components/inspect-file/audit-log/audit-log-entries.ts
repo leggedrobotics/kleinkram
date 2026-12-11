@@ -76,6 +76,18 @@ export const isDownload = (event: FileEventDto): boolean =>
 const dayOf = (event: FileEventDto): string =>
     formatDate(event.createdAt).split(' ')[0] ?? '';
 
+/** IP address and user agent, where the reader may see them and they were recorded */
+export const originOf = (
+    event: FileEventDto,
+): { label: string; value: string }[] => [
+    ...(event.ipAddress
+        ? [{ label: 'IP address', value: event.ipAddress }]
+        : []),
+    ...(event.userAgent
+        ? [{ label: 'User agent', value: event.userAgent }]
+        : []),
+];
+
 export const timeOf = (event: FileEventDto): string =>
     formatDate(event.createdAt).split(' ')[1] ?? '';
 

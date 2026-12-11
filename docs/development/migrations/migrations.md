@@ -478,6 +478,19 @@ foreign key to `file_entity` (`ON DELETE SET NULL`) and the partial index `IDX_m
 - `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` let the migration run where they were added by hand.
 - The old backend keeps working against the migrated schema; it never reads or writes the column.
 
+### Audit Event Request Origin (`1798700000000`)
+
+`1798700000000-audit-event-request-origin.ts` adds the nullable columns `ipAddress` (`character varying(64)`) and
+`userAgent` (`character varying(512)`) to `file_event`, `access_group_event` and `system_event`. They hold the client
+address and user agent of the HTTP request that caused the event.
+
+- Nullable columns without a default only change the catalog. Each statement takes a brief `ACCESS EXCLUSIVE` lock on
+  its table and runs instantly on any instance, however many events it holds.
+- Existing events keep `NULL`, as do events of the queue consumer and of background jobs.
+- `ADD COLUMN IF NOT EXISTS` lets the migration run where the columns were added by hand.
+- The old backend keeps working against the migrated schema; it never reads or writes the columns.
+- `down` drops the six columns.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

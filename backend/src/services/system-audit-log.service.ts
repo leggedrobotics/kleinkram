@@ -5,6 +5,7 @@ import {
     SystemAuditLogReferenceDto,
     SystemAuditLogTargetDto,
 } from '@kleinkram/api-dto';
+import { currentRequestOrigin } from '@kleinkram/backend-common/audit/request-origin-context';
 import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { AuditArea, MaintenanceJob, SystemEventType } from '@kleinkram/shared';
@@ -35,6 +36,8 @@ interface StreamRow {
     missionName: string | null;
     projectUuid: string | null;
     projectName: string | null;
+    ipAddress: string | null;
+    userAgent: string | null;
 }
 
 /** A condition on one audit table, given its alias */
@@ -47,7 +50,7 @@ type Condition = (table: string) => string;
 const BRANCHES: Record<AuditArea, (where: string) => string> = {
     [AuditArea.FILE]: (where) => `
         SELECT 'file' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", e."actionUuid",
+               e."actorUuid", e."actionUuid", e."ipAddress", e."userAgent",
                CASE WHEN f."deletedAt" IS NULL THEN f.uuid END AS "targetUuid",
                COALESCE(f.filename, e."filenameSnapshot") AS "targetName",
                e."missionUuid"
@@ -56,7 +59,7 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
         WHERE ${where}`,
     [AuditArea.ACCESS]: (where) => `
         SELECT 'access' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid",
+               e."actorUuid", NULL::uuid AS "actionUuid", e."ipAddress", e."userAgent",
                CASE WHEN ag."deletedAt" IS NULL THEN ag.uuid END AS "targetUuid",
                COALESCE(ag.name, e."groupName", e.details->>'name', 'Deleted group') AS "targetName",
                NULL::uuid AS "missionUuid"
@@ -65,7 +68,8 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
         WHERE ${where}`,
     [AuditArea.SYSTEM]: (where) => `
         SELECT 'system' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid", NULL::uuid AS "targetUuid",
+               e."actorUuid", NULL::uuid AS "actionUuid", e."ipAddress", e."userAgent",
+               NULL::uuid AS "targetUuid",
                'Instance' AS "targetName", NULL::uuid AS "missionUuid"
         FROM system_event e
         WHERE ${where}`,
@@ -120,6 +124,7 @@ export class SystemAuditLogService {
                 type: SystemEventType.SETTING_CHANGED,
                 details: { key, from, to },
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
@@ -133,6 +138,7 @@ export class SystemAuditLogService {
                 type: SystemEventType.MAINTENANCE_STARTED,
                 details: { job },
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
@@ -149,6 +155,7 @@ export class SystemAuditLogService {
                 type: SystemEventType.USER_EMAIL_CHANGED,
                 details: { userUuid: user.uuid, userName: user.name, from, to },
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
@@ -177,6 +184,7 @@ export class SystemAuditLogService {
                 type,
                 details,
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
@@ -306,6 +314,8 @@ export class SystemAuditLogService {
                     uuid,
                     name: references.get(uuid) ?? '',
                 })),
+            ipAddress: row.ipAddress,
+            userAgent: row.userAgent,
         };
     }
 

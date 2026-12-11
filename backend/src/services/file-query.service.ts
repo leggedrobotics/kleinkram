@@ -8,6 +8,7 @@ import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { fileEntityToDto, fileEntityToDtoWithTopic } from '@/serialization';
 import {
     FileEventApiKeyDto,
+    FileEventDto,
     FileEventMissionDto,
     FileEventsDto,
     FileExistsResponseDto,
@@ -889,6 +890,7 @@ export class FileQueryService {
                     fromMission: missionOf(event.details.fromMission),
                     toMission: missionOf(event.details.toMission),
                     apiKey: apiKeyOf(event),
+                    ...originVisibleTo(event, user),
                     actor: event.actor
                         ? {
                               uuid: event.actor.uuid,
@@ -1261,6 +1263,18 @@ export class FileQueryService {
         }
     }
 }
+
+/**
+ * The client address and user agent are personal data of the actor, so only
+ * admins and the actor themselves see them.
+ */
+const originVisibleTo = (
+    event: FileEventEntity,
+    viewer: UserEntity,
+): Pick<FileEventDto, 'ipAddress' | 'userAgent'> =>
+    isAdmin(viewer) || event.actor?.uuid === viewer.uuid
+        ? { ipAddress: event.ipAddress, userAgent: event.userAgent }
+        : {};
 
 const apiKeyOf = (event: FileEventEntity): FileEventApiKeyDto | undefined =>
     event.apiKey

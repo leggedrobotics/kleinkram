@@ -1,5 +1,6 @@
 import { UserDto } from '@api-dto/user/user.dto';
 import { FileEventType } from '@kleinkram/shared';
+import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
     IsArray,
@@ -113,6 +114,28 @@ export class FileEventDto {
     @ValidateNested()
     @Type(() => FileEventMissionDto)
     toMission?: FileEventMissionDto;
+
+    @ApiProperty({
+        required: false,
+        nullable: true,
+        type: String,
+        description:
+            'Client address of the request that caused the event. Null if the worker or a background job caused it; missing unless the reader is an admin or the actor of the event',
+    })
+    @IsOptional()
+    @IsString()
+    ipAddress?: string | null;
+
+    @ApiProperty({
+        required: false,
+        nullable: true,
+        type: String,
+        description:
+            'User agent of the request that caused the event, at most 512 characters. Null and missing like `ipAddress`',
+    })
+    @IsOptional()
+    @IsString()
+    userAgent?: string | null;
 }
 
 export class FileEventsDto {
