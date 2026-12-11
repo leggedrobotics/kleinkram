@@ -114,6 +114,10 @@ export default withMermaid({
                             link: '/usage/files/compression',
                         },
                         {
+                            text: 'Audit Log',
+                            link: '/usage/files/audit-log',
+                        },
+                        {
                             text: 'Access Control',
                             link: '/usage/access-control/base-concepts',
                             items: [

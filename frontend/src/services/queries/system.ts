@@ -1,5 +1,6 @@
 import type { AccessConfigDto } from '@kleinkram/api-dto/types/access-config.dto';
 import type {
+    AuditLogPageQueryDto,
     SystemAuditLogDto,
     SystemAuditLogQueryDto,
 } from '@kleinkram/api-dto/types/system-audit-log.dto';
@@ -22,5 +23,21 @@ export const getSystemAuditLog = async (
     const response = await axios.get<SystemAuditLogDto>('system/audit-log', {
         params: query,
     });
+    return response.data;
+};
+
+/** Whose audit log to read: the whole instance, one project or one mission */
+export type AuditLogScope =
+    { kind: 'project'; uuid: string } | { kind: 'mission'; uuid: string };
+
+export const getScopedAuditLog = async (
+    scope: AuditLogScope,
+    query: AuditLogPageQueryDto,
+): Promise<SystemAuditLogDto> => {
+    const path = scope.kind === 'project' ? 'projects' : 'missions';
+    const response = await axios.get<SystemAuditLogDto>(
+        `${path}/${scope.uuid}/audit-log`,
+        { params: query },
+    );
     return response.data;
 };

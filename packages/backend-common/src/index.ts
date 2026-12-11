@@ -36,6 +36,7 @@ export * from './entities/file/upload.entity';
 export * from './entities/metadata/metadata-type.entity';
 export * from './entities/metadata/metadata.entity';
 export * from './entities/mission/mission.entity';
+export * from './entities/project/project-event.entity';
 export * from './entities/project/project-readme.entity';
 export * from './entities/project/project-star.entity';
 export * from './entities/project/project.entity';
@@ -95,6 +96,7 @@ import { UploadEntity } from './entities/file/upload.entity';
 import { MetadataTypeEntity } from './entities/metadata/metadata-type.entity';
 import { MetadataEntity } from './entities/metadata/metadata.entity';
 import { MissionEntity } from './entities/mission/mission.entity';
+import { ProjectEventEntity } from './entities/project/project-event.entity';
 import { ProjectReadmeEntity } from './entities/project/project-readme.entity';
 import { ProjectStarEntity } from './entities/project/project-star.entity';
 import { ProjectEntity } from './entities/project/project.entity';
@@ -130,6 +132,7 @@ export const ALL_ENTITIES = [
     MetadataEntity,
     MissionEntity,
     ProjectEntity,
+    ProjectEventEntity,
     ProjectReadmeEntity,
     ProjectStarEntity,
     MetadataTypeEntity,

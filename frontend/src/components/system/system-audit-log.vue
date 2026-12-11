@@ -2,11 +2,13 @@
     <div class="audit-log">
         <div class="audit-log__filters row items-center">
             <app-search-bar
+                v-if="!scope"
                 v-model="search"
                 placeholder="File, group, mission, project or account"
                 class="audit-log__search"
             />
             <q-btn-toggle
+                v-if="!scope"
                 v-model="area"
                 :options="areaOptions"
                 no-caps
@@ -119,7 +121,7 @@
         </div>
         <app-table
             v-else
-            table-id="system-audit-log"
+            :table-id="scope ? `${scope.kind}-audit-log` : 'system-audit-log'"
             flat
             bordered
             :rows="rows"
@@ -291,7 +293,11 @@ import { exportFile, type QTableColumn, useQuasar } from 'quasar';
 import { credentialLabel } from 'src/services/audit-credential-labels';
 import { getErrorMessage } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
-import { getSystemAuditLog } from 'src/services/queries/system';
+import {
+    type AuditLogScope,
+    getScopedAuditLog,
+    getSystemAuditLog,
+} from 'src/services/queries/system';
 import { searchUsers } from 'src/services/queries/user';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
@@ -299,6 +305,11 @@ import type { RouteLocationRaw } from 'vue-router';
 const POLL_INTERVAL_MS = 10_000;
 const PAGE_SIZE = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const { scope } = defineProps<{
+    /** The project or mission whose log to show; the whole instance without */
+    scope?: AuditLogScope;
+}>();
 
 const $q = useQuasar();
 
@@ -325,13 +336,23 @@ const periodOptions = [
     { label: 'Last 30 days', value: 30 },
 ];
 
+/** The areas a project's or mission's log holds */
+const SCOPE_AREAS: Record<AuditLogScope['kind'], AuditArea[]> = {
+    project: [AuditArea.PROJECT, AuditArea.ACCESS],
+    mission: [AuditArea.PROJECT],
+};
+
 const typeOptions = computed(() =>
-    (area.value === 'all' ? Object.values(AuditArea) : [area.value]).flatMap(
-        (value) =>
-            EVENT_TYPES[value].map((eventType) => ({
-                label: eventType,
-                value: eventType,
-            })),
+    (scope
+        ? SCOPE_AREAS[scope.kind]
+        : area.value === 'all'
+          ? Object.values(AuditArea)
+          : [area.value]
+    ).flatMap((value) =>
+        EVENT_TYPES[value].map((eventType) => ({
+            label: eventType,
+            value: eventType,
+        })),
     ),
 );
 
@@ -361,8 +382,12 @@ type AuditLogFilters = Pick<
 >;
 
 const filters = computed<AuditLogFilters>(() => ({
-    search: search.value || undefined,
-    area: area.value === 'all' ? undefined : area.value,
+    ...(scope
+        ? {}
+        : {
+              search: search.value || undefined,
+              area: area.value === 'all' ? undefined : area.value,
+          }),
     type: type.value ?? undefined,
     actorUuid: actor.value?.uuid,
     apiKeyUuid: apiKey.value?.uuid,
@@ -393,9 +418,9 @@ const {
     fetchNextPage,
     refetch,
 } = useInfiniteQuery({
-    queryKey: computed(() => ['systemAuditLog', filters.value]),
+    queryKey: computed(() => ['systemAuditLog', scope, filters.value]),
     queryFn: ({ pageParam }) =>
-        getSystemAuditLog({
+        fetchPage({
             ...filters.value,
             take: PAGE_SIZE,
             cursor: pageParam,
@@ -404,6 +429,20 @@ const {
     getNextPageParam: (lastPage: SystemAuditLogDto) =>
         lastPage.nextCursor ?? undefined,
 });
+
+function fetchPage(query: SystemAuditLogQueryDto): Promise<SystemAuditLogDto> {
+    if (!scope) return getSystemAuditLog(query);
+    return getScopedAuditLog(scope, {
+        take: query.take,
+        cursor: query.cursor,
+        newerThan: query.newerThan,
+        from: query.from,
+        to: query.to,
+        type: query.type,
+        actorUuid: query.actorUuid,
+        apiKeyUuid: query.apiKeyUuid,
+    });
+}
 
 /** Entries the live poll found after the first page was loaded */
 const fresh = ref<SystemAuditLogEntryDto[]>([]);
@@ -454,7 +493,7 @@ async function poll(): Promise<void> {
     const newer: SystemAuditLogEntryDto[] = [];
     let cursor: string | undefined;
     do {
-        const page = await getSystemAuditLog({
+        const page = await fetchPage({
             ...query,
             take: PAGE_SIZE,
             cursor,
@@ -511,6 +550,18 @@ function targetRoute(entry: SystemAuditLogEntryDto): RouteLocationRaw | null {
     if (target.kind === 'group') {
         return { name: 'AccessGroupDetailPage', params: { uuid: target.uuid } };
     }
+    if (target.kind === 'project') {
+        return { name: 'MissionsPage', params: { projectUuid: target.uuid } };
+    }
+    if (target.kind === 'mission' && target.project?.uuid) {
+        return {
+            name: 'FilesPage',
+            params: {
+                projectUuid: target.project.uuid,
+                missionUuid: target.uuid,
+            },
+        };
+    }
     if (
         target.kind === 'file' &&
         target.mission?.uuid &&
@@ -549,7 +600,7 @@ const columns = computed<QTableColumn<SystemAuditLogEntryDto>[]>(() => [
               },
           ]),
     { name: 'event', label: 'Event', field: 'type', align: 'left' },
-    ...($q.screen.xs
+    ...($q.screen.xs || scope?.kind === 'mission'
         ? []
         : [
               {

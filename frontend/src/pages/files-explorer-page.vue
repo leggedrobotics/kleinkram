@@ -134,6 +134,12 @@
                         label="Preview"
                         style="color: #222"
                     />
+                    <q-tab
+                        v-if="canReadAuditLog"
+                        name="audit-log"
+                        label="Audit log"
+                        style="color: #222"
+                    />
                 </q-tabs>
             </template>
         </title-section>
@@ -177,6 +183,17 @@
                 <!-- keyed: moving to another mission starts a fresh preview -->
                 <MissionPreview :key="missionUuid" />
             </q-tab-panel>
+
+            <q-tab-panel
+                v-if="canReadAuditLog && missionUuid"
+                name="audit-log"
+                class="q-pa-none"
+            >
+                <SystemAuditLog
+                    :key="missionUuid"
+                    :scope="{ kind: 'mission', uuid: missionUuid }"
+                />
+            </q-tab-panel>
         </q-tab-panels>
 
         <MissionMetadataDrawer
@@ -204,6 +221,7 @@ import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
 import MissionPreview from 'components/explorer-page/mission-preview.vue';
 import MissionTitleChips from 'components/explorer-page/mission-title-chips.vue';
+import SystemAuditLog from 'components/system/system-audit-log.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
@@ -260,6 +278,8 @@ const { data: permissions } = usePermissionsQuery();
 const canEditReadme = computed(() =>
     canModifyMission(missionUuid.value, projectUuid.value, permissions.value),
 );
+/** The audit log takes WRITE rights, the same as editing the README. */
+const canReadAuditLog = canEditReadme;
 /** Without a README, the tab is where those who may can add one. */
 const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
 /**
@@ -278,7 +298,13 @@ function setEditingReadme(value: boolean): void {
  */
 const activeTab = computed({
     get: (): string => {
-        const requested = $route.params.tab as string | undefined;
+        let requested = $route.params.tab as string | undefined;
+        // a shared link to the audit log opens the default tab for those
+        // who may not read it
+        if (requested === 'audit-log' && !canReadAuditLog.value) {
+            if (permissions.value === undefined) return '';
+            requested = undefined;
+        }
         if (requested && requested !== 'info') return requested;
         if (isEditingReadme.value) return 'info';
         // Query parameters only come from the file list (filters, paging,

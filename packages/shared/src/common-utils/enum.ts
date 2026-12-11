@@ -171,7 +171,48 @@ export enum AuditArea {
     FILE = 'file',
     ACCESS = 'access',
     SYSTEM = 'system',
+    PROJECT = 'project',
     SIGN_IN = 'sign-in',
+}
+
+/**
+ * Changes to a project, its missions and their metadata, recorded in the
+ * audit log. Updates hold `{ <field>: { before, after } }` in their details,
+ * one entry per field that changed.
+ */
+export enum ProjectEventType {
+    PROJECT_CREATED = 'PROJECT_CREATED',
+    /** details: `name` */
+    PROJECT_RENAMED = 'PROJECT_RENAMED',
+    /** details: `description`, `autoConvert`, `foxglovePreviewEnabled`, `autoRecoverMcap` */
+    PROJECT_UPDATED = 'PROJECT_UPDATED',
+    /** details: `visibility`, `'public'` or `'restricted'` */
+    PROJECT_VISIBILITY_CHANGED = 'PROJECT_VISIBILITY_CHANGED',
+    /** details: `readme`, with the version, length and SHA-256 of each side and the lines added and removed */
+    PROJECT_README_CHANGED = 'PROJECT_README_CHANGED',
+    PROJECT_DELETED = 'PROJECT_DELETED',
+
+    /** details: `metadata`, the values the mission was created with by field name */
+    MISSION_CREATED = 'MISSION_CREATED',
+    /** details: `name` */
+    MISSION_RENAMED = 'MISSION_RENAMED',
+    /** details: `project`, the names of both projects; the event belongs to the target project */
+    MISSION_MOVED = 'MISSION_MOVED',
+    MISSION_DELETED = 'MISSION_DELETED',
+    /** details: `metadata`, by field name; `before` is null for a value set, `after` for one removed */
+    MISSION_METADATA_CHANGED = 'MISSION_METADATA_CHANGED',
+
+    /** details: `name`, `type`, `required`, `description` of the field */
+    METADATA_TYPE_CREATED = 'METADATA_TYPE_CREATED',
+    /** details: the changed `name`, `type`, `description` and `required` */
+    METADATA_TYPE_UPDATED = 'METADATA_TYPE_UPDATED',
+    /** details: `name`, `type` and the number of `values` deleted with it */
+    METADATA_TYPE_DELETED = 'METADATA_TYPE_DELETED',
+
+    /** details: `name`, `description` */
+    CATEGORY_CREATED = 'CATEGORY_CREATED',
+    /** details: `name` and the changed `description` */
+    CATEGORY_UPDATED = 'CATEGORY_UPDATED',
 }
 
 /** The maintenance jobs an admin can start from the System page. */

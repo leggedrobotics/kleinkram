@@ -10,6 +10,7 @@ The valid operations that can be performed on a project are:
 | edit README   | Set or delete the README of the project                             | <Write/>                                                                |
 | rename        | Rename the project                                                  | <Write/>                                                                |
 | delete        | Delete the project                                                  | <Delete/>                                                               |
+| audit log     | See who changed the project and its missions                        | <Write/>                                                                |
 
 ## Your Own Access
 

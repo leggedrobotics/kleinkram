@@ -80,6 +80,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['MissionController.getMissionById', fromParameter('uuid')],
     ['MissionController.downloadWithToken', fromParameter('uuid')],
     ['MissionController.deleteMission', fromParameter('uuid')],
+    ['MissionController.auditLog', fromParameter('uuid')],
     ['MissionController.updateMetadata', fromParameter('uuid')],
     ['MyAccessController.mission', fromParameter('uuid')],
 
@@ -87,6 +88,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['ProjectController.getProjectById', fromParameter('uuid')],
     ['ProjectController.updateProject', fromParameter('uuid')],
     ['ProjectController.deleteProject', fromParameter('uuid')],
+    ['ProjectController.auditLog', fromParameter('uuid')],
     ['ProjectController.addUserToProject', fromParameter('uuid')],
     ['MyAccessController.project', fromParameter('uuid')],
     ['ProjectController.copyMetadataTypes', fromParameter('uuid')],

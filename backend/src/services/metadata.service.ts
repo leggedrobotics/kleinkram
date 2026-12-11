@@ -13,8 +13,9 @@ import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/
 import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
+import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
-import { DataType } from '@kleinkram/shared';
+import { DataType, ProjectEventType } from '@kleinkram/shared';
 import { getMetadataValueError } from '@kleinkram/validation';
 import {
     BadRequestException,
@@ -38,7 +39,14 @@ import {
     isEmptyMetadataValue,
     MetadataValueColumns,
     parseMetadataValue,
+    storedMetadataValue,
 } from './metadata-values';
+import {
+    Change,
+    changedFields,
+    ProjectAuditService,
+    ProjectEvent,
+} from './project-audit.service';
 import { escapeLike } from './utilities';
 
 /**
@@ -55,6 +63,32 @@ const parseOrReject = (
     return parsed.columns;
 };
 
+/** The properties of a metadata field the audit log compares */
+const fieldValues = (
+    field: MetadataTypeEntity,
+): {
+    name: string;
+    type: DataType;
+    description: string | null;
+    required: boolean;
+} => ({
+    name: field.name,
+    type: field.datatype,
+    description: field.description ?? null,
+    required: field.required,
+});
+
+const fieldCreated = (
+    project: ProjectEntity,
+    field: MetadataTypeEntity,
+    actor: UserEntity,
+): ProjectEvent => ({
+    type: ProjectEventType.METADATA_TYPE_CREATED,
+    project,
+    actor,
+    details: { metadataTypeUuid: field.uuid, ...fieldValues(field) },
+});
+
 /** One invalid metadata value in a 422 response */
 interface MetadataValueError {
     /** uuid of the metadata type */
@@ -66,8 +100,6 @@ interface MetadataValueError {
 @Injectable()
 export class MetadataService implements OnModuleInit {
     constructor(
-        @InjectRepository(MetadataEntity)
-        private metadataRepository: Repository<MetadataEntity>,
         @InjectRepository(MetadataTypeEntity)
         private metadataTypeRepository: Repository<MetadataTypeEntity>,
         @InjectRepository(MissionEntity)
@@ -75,6 +107,7 @@ export class MetadataService implements OnModuleInit {
         @InjectRepository(ProjectEntity)
         private projectRepository: Repository<ProjectEntity>,
         private readonly dataSource: DataSource,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     /**
@@ -117,6 +150,7 @@ export class MetadataService implements OnModuleInit {
     async createMetadataType(
         projectUUID: string,
         body: CreateMetadataTypeDto,
+        actor: UserEntity,
     ): Promise<MetadataTypeDto> {
         const project = await this.projectRepository.findOneOrFail({
             where: { uuid: projectUUID },
@@ -134,6 +168,7 @@ export class MetadataService implements OnModuleInit {
             }),
             name,
         );
+        await this.projectAudit.log(fieldCreated(project, saved, actor));
         return metadataTypeEntityToDto(saved);
     }
 
@@ -146,6 +181,7 @@ export class MetadataService implements OnModuleInit {
         projectUUID: string,
         metadataTypeUUID: string,
         body: UpdateMetadataTypeDto,
+        actor: UserEntity,
     ): Promise<MetadataTypeDto> {
         return this.dataSource.transaction(async (manager) => {
             const metadataType = await this.lockProjectMetadataType(
@@ -153,6 +189,7 @@ export class MetadataService implements OnModuleInit {
                 projectUUID,
                 metadataTypeUUID,
             );
+            const before = fieldValues(metadataType);
             if (body.name !== undefined) {
                 const name = body.name.trim();
                 if (name.toLowerCase() !== metadataType.name.toLowerCase()) {
@@ -188,6 +225,21 @@ export class MetadataService implements OnModuleInit {
                 metadataType,
                 metadataType.name,
             );
+            const changes = changedFields(before, fieldValues(saved));
+            if (Object.keys(changes).length > 0) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.METADATA_TYPE_UPDATED,
+                    project: await manager.findOneByOrFail(ProjectEntity, {
+                        uuid: projectUUID,
+                    }),
+                    actor,
+                    details: {
+                        metadataTypeUuid: saved.uuid,
+                        field: before.name,
+                        ...changes,
+                    },
+                });
+            }
             return metadataTypeEntityToDto(saved);
         });
     }
@@ -200,6 +252,7 @@ export class MetadataService implements OnModuleInit {
         projectUUID: string,
         metadataTypeUUID: string,
         force: boolean,
+        actor: UserEntity,
     ): Promise<void> {
         await this.dataSource.transaction(async (manager) => {
             const metadataType = await this.lockProjectMetadataType(
@@ -222,6 +275,19 @@ export class MetadataService implements OnModuleInit {
             await manager.delete(MetadataTypeEntity, {
                 uuid: metadataType.uuid,
             });
+            await this.projectAudit.record(manager, {
+                type: ProjectEventType.METADATA_TYPE_DELETED,
+                project: await manager.findOneByOrFail(ProjectEntity, {
+                    uuid: projectUUID,
+                }),
+                actor,
+                details: {
+                    metadataTypeUuid: metadataType.uuid,
+                    name: metadataType.name,
+                    type: metadataType.datatype,
+                    values: valueCount,
+                },
+            });
         });
     }
 
@@ -232,6 +298,7 @@ export class MetadataService implements OnModuleInit {
     async copyMetadataTypes(
         projectUUID: string,
         sourceProjectUUID: string,
+        actor: UserEntity,
     ): Promise<MetadataTypeDto[]> {
         const project = await this.projectRepository.findOneOrFail({
             where: { uuid: projectUUID },
@@ -258,6 +325,9 @@ export class MetadataService implements OnModuleInit {
                 }),
             );
         const saved = await this.metadataTypeRepository.save(copies);
+        await this.projectAudit.log(
+            ...saved.map((type) => fieldCreated(project, type, actor)),
+        );
         return saved.map((type) => metadataTypeEntityToDto(type));
     }
 
@@ -268,28 +338,65 @@ export class MetadataService implements OnModuleInit {
     async setRequiredMetadataTypes(
         projectUUID: string,
         metadataTypeUUIDs: string[],
+        actor: UserEntity,
     ): Promise<void> {
         const wanted = new Set(metadataTypeUUIDs.map((u) => u.toLowerCase()));
-        const metadataTypes = await this.metadataTypeRepository.find({
-            where: { project: { uuid: projectUUID } },
-        });
-        const own = new Set(metadataTypes.map((type) => type.uuid));
-        // eslint-disable-next-line unicorn/prefer-set-methods -- not in this target
-        const foreign = [...wanted].filter((uuid) => !own.has(uuid));
-        if (foreign.length > 0) {
-            throw new BadRequestException(
-                `Not a metadata field of this project: ${foreign.join(', ')}`,
+        await this.dataSource.transaction(async (manager) => {
+            // locked in a fixed order until the events are written, so the
+            // `before` of each event is the value the update replaces
+            const metadataTypes = await manager
+                .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+                .where('metadataType.projectUuid = :projectUUID', {
+                    projectUUID,
+                })
+                .orderBy('metadataType.uuid', 'ASC')
+                .setLock('pessimistic_write')
+                .getMany();
+            const own = new Set(metadataTypes.map((type) => type.uuid));
+            // eslint-disable-next-line unicorn/prefer-set-methods -- not in this target
+            const foreign = [...wanted].filter((uuid) => !own.has(uuid));
+            if (foreign.length > 0) {
+                throw new BadRequestException(
+                    `Not a metadata field of this project: ${foreign.join(', ')}`,
+                );
+            }
+
+            const flipped = metadataTypes.filter(
+                (type) => type.required !== wanted.has(type.uuid),
             );
-        }
-        // only `required` is written, so a concurrent rename or type change
-        // is not undone with the values read above
-        await this.metadataTypeRepository
-            .createQueryBuilder()
-            .update(MetadataTypeEntity)
-            .set({ required: () => '"uuid" = ANY(:wanted)' })
-            .where('"projectUuid" = :projectUUID', { projectUUID })
-            .setParameter('wanted', [...wanted])
-            .execute();
+            if (flipped.length === 0) return;
+            // only `required` is written, so a rename or type change that
+            // waited for the lock is not undone with the values read above
+            await manager
+                .createQueryBuilder()
+                .update(MetadataTypeEntity)
+                .set({ required: () => '"uuid" = ANY(:wanted)' })
+                .where('"uuid" IN (:...flipped)', {
+                    flipped: flipped.map((type) => type.uuid),
+                })
+                .setParameter('wanted', [...wanted])
+                .execute();
+
+            const project = await manager.findOneByOrFail(ProjectEntity, {
+                uuid: projectUUID,
+            });
+            await this.projectAudit.record(
+                manager,
+                ...flipped.map((type) => ({
+                    type: ProjectEventType.METADATA_TYPE_UPDATED,
+                    project,
+                    actor,
+                    details: {
+                        metadataTypeUuid: type.uuid,
+                        field: type.name,
+                        required: {
+                            before: type.required,
+                            after: !type.required,
+                        },
+                    },
+                })),
+            );
+        });
     }
 
     /**
@@ -421,20 +528,29 @@ export class MetadataService implements OnModuleInit {
     async moveMissionToProject(
         missionUUID: string,
         targetProjectUUID: string,
+        actor: UserEntity,
     ): Promise<void> {
         await this.dataSource.transaction(async (manager) => {
             // no value is written to the mission while it moves, and the
             // target's fields keep their type and stay until it has moved
-            await this.lockMission(manager, missionUUID, 'pessimistic_write');
+            const sourceProjectUUID = await this.lockMission(
+                manager,
+                missionUUID,
+                'pessimistic_write',
+            );
+            const createdFields: string[] = [];
             const values = await manager.find(MetadataEntity, {
                 where: { mission: { uuid: missionUUID } },
                 relations: { metadataType: true },
             });
+            // in uuid order, like every other writer that locks several
+            // fields, so none of them waits for another in a cycle
             const targetFields = await manager
                 .createQueryBuilder(MetadataTypeEntity, 'metadataType')
                 .where('metadataType.projectUuid = :targetProjectUUID', {
                     targetProjectUUID,
                 })
+                .orderBy('metadataType.uuid', 'ASC')
                 .setLock('pessimistic_read')
                 .getMany();
             const byName = new Map(
@@ -472,6 +588,7 @@ export class MetadataService implements OnModuleInit {
                         source,
                     );
                     byName.set(target.name.toLowerCase(), target);
+                    createdFields.push(target.name);
                 }
                 await manager.update(
                     MetadataEntity,
@@ -485,6 +602,35 @@ export class MetadataService implements OnModuleInit {
                 .relation(MissionEntity, 'project')
                 .of(missionUUID)
                 .set(targetProjectUUID);
+
+            if (sourceProjectUUID === targetProjectUUID) return;
+            const [mission, sourceProject, targetProject] = await Promise.all([
+                manager.findOneByOrFail(MissionEntity, {
+                    uuid: missionUUID,
+                }),
+                manager.findOneByOrFail(ProjectEntity, {
+                    uuid: sourceProjectUUID,
+                }),
+                manager.findOneByOrFail(ProjectEntity, {
+                    uuid: targetProjectUUID,
+                }),
+            ]);
+            await this.projectAudit.record(manager, {
+                type: ProjectEventType.MISSION_MOVED,
+                project: targetProject,
+                previousProject: sourceProject,
+                mission,
+                actor,
+                details: {
+                    project: {
+                        before: sourceProject.name,
+                        after: targetProject.name,
+                    },
+                    ...(createdFields.length > 0
+                        ? { createdMetadataTypes: createdFields }
+                        : {}),
+                },
+            });
         });
     }
 
@@ -661,6 +807,7 @@ export class MetadataService implements OnModuleInit {
     async validateValues(
         metadata: Record<string, unknown>,
         projectUUID: string,
+        manager: EntityManager = this.dataSource.manager,
     ): Promise<void> {
         // PostgreSQL matches uuids case-insensitively but returns them in
         // lowercase, so look the values up by their lowercase key.
@@ -671,7 +818,7 @@ export class MetadataService implements OnModuleInit {
             ]),
         );
         if (valuesByUUID.size === 0) return;
-        const metadataTypes = await this.metadataTypeRepository.find({
+        const metadataTypes = await manager.find(MetadataTypeEntity, {
             where: {
                 uuid: In([...valuesByUUID.keys()]),
                 project: { uuid: projectUUID },
@@ -713,96 +860,201 @@ export class MetadataService implements OnModuleInit {
     async replaceMissionMetadata(
         missionUUID: string,
         metadata: Record<string, string>,
+        actor: UserEntity,
     ): Promise<UpdateMissionMetadataDto> {
-        const mission = await this.missionRepository.findOneOrFail({
-            where: { uuid: missionUUID },
-            relations: {
-                metadata: {
-                    metadataType: true,
-                },
-                project: {
-                    metadataTypes: true,
-                },
-            },
-        });
-
-        if (mission.metadata === undefined) {
-            throw new Error('Mission metadata is undefined');
-        }
-
         // Filter out empty values and identify metadata to keep/upsert
         const metadataToUpsert = Object.entries(metadata).filter(
             ([_, value]) => !isEmptyMetadataValue(value),
         );
         const metadataTypeUUIDsToKeep = new Set(
-            metadataToUpsert.map(([uuid]) => uuid),
+            metadataToUpsert.map(([uuid]) => uuid.toLowerCase()),
         );
 
-        // Delete any existing metadata whose type is not in the list to keep
-        const metadataToDelete = mission.metadata.filter(
-            (existing) =>
-                !metadataTypeUUIDsToKeep.has(existing.metadataType?.uuid ?? ''),
-        );
-
-        // A partial payload (e.g. from `klein mission update --metadata`) must
-        // never strip metadata the project requires.
-        const requiredMetadataTypeUUIDs = new Set(
-            (mission.project?.metadataTypes ?? [])
-                .filter((metadataType) => metadataType.required)
-                .map((metadataType) => metadataType.uuid),
-        );
-        const requiredMetadataToDelete = metadataToDelete.filter((existing) =>
-            requiredMetadataTypeUUIDs.has(existing.metadataType?.uuid ?? ''),
-        );
-        if (requiredMetadataToDelete.length > 0) {
-            const names = requiredMetadataToDelete
-                .map(
-                    (existing) =>
-                        existing.metadataType?.name ??
-                        existing.metadataType?.uuid ??
-                        '?',
-                )
-                .join(', ');
-            throw new BadRequestException(
-                `Cannot remove required metadata: ${names}. ` +
-                    'This endpoint replaces the full metadata set, so every ' +
-                    'metadata type required by the project must be included ' +
-                    'in the request.',
+        await this.dataSource.transaction(async (manager) => {
+            // locked for update, so a concurrent replace reads the values
+            // this one saves and its event starts from them
+            const projectUUID = await this.lockMission(
+                manager,
+                missionUUID,
+                'pessimistic_write',
             );
-        }
+            // Reject invalid values before anything is written, so a bad value
+            // does not leave the mission with a partially replaced metadata set.
+            await this.validateValues(
+                Object.fromEntries(metadataToUpsert),
+                projectUUID,
+                manager,
+            );
 
-        // Reject invalid values before anything is written, so a bad value
-        // does not leave the mission with a partially replaced metadata set.
-        await this.validateValues(
-            Object.fromEntries(metadataToUpsert),
-            mission.project?.uuid ?? '',
-        );
+            // Every field the replace touches is locked before its name and
+            // value are read, in uuid order like `setRequiredMetadataTypes`,
+            // so a rename waits and two lockers never wait for each other.
+            const current = await manager
+                .createQueryBuilder(MetadataEntity, 'metadata')
+                .select('metadata.metadataTypeUuid', 'uuid')
+                .where('metadata.missionUuid = :missionUUID', { missionUUID })
+                .getRawMany<{ uuid: string }>();
+            const touched = [
+                ...new Set([
+                    ...current.map((row) => row.uuid),
+                    ...metadataTypeUUIDsToKeep,
+                ]),
+            ];
+            if (touched.length > 0) {
+                await manager
+                    .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+                    .where('metadataType.uuid IN (:...touched)', { touched })
+                    .orderBy('metadataType.uuid', 'ASC')
+                    .setLock('pessimistic_read')
+                    .getMany();
+            }
 
-        if (metadataToDelete.length > 0) {
-            await this.metadataRepository.remove(metadataToDelete);
-        }
+            const mission = await manager.findOneOrFail(MissionEntity, {
+                where: { uuid: missionUUID },
+                relations: { metadata: { metadataType: true }, project: true },
+            });
+            if (mission.metadata === undefined) {
+                throw new Error('Mission metadata is undefined');
+            }
 
-        await Promise.all(
-            metadataToUpsert.map(async ([metadataTypeUUID, value]) => {
-                const existing = mission.metadata?.find(
-                    (_metadata) =>
-                        _metadata.metadataType?.uuid === metadataTypeUUID,
+            // Delete any existing metadata whose type is not in the list to keep
+            const metadataToDelete = mission.metadata.filter(
+                (existing) =>
+                    !metadataTypeUUIDsToKeep.has(
+                        existing.metadataType?.uuid ?? '',
+                    ),
+            );
+
+            // A partial payload (e.g. from `klein mission update --metadata`)
+            // must never strip metadata the project requires.
+            const requiredMetadataToDelete = metadataToDelete.filter(
+                (existing) => existing.metadataType?.required === true,
+            );
+            if (requiredMetadataToDelete.length > 0) {
+                const names = requiredMetadataToDelete
+                    .map(
+                        (existing) =>
+                            existing.metadataType?.name ??
+                            existing.metadataType?.uuid ??
+                            '?',
+                    )
+                    .join(', ');
+                throw new BadRequestException(
+                    `Cannot remove required metadata: ${names}. ` +
+                        'This endpoint replaces the full metadata set, so every ' +
+                        'metadata type required by the project must be included ' +
+                        'in the request.',
                 );
-                if (existing) {
-                    return this.updateMetadata(
-                        missionUUID,
-                        metadataTypeUUID,
-                        value,
-                    );
+            }
+
+            // by field uuid; the names are only read for the event
+            const changes = new Map<string, Change & { name: string }>();
+            for (const existing of mission.metadata) {
+                if (existing.metadataType) {
+                    changes.set(existing.metadataType.uuid, {
+                        name: existing.metadataType.name,
+                        before: storedMetadataValue(existing),
+                        after: null,
+                    });
                 }
-                return this.addMetadata(missionUUID, metadataTypeUUID, value);
-            }),
-        );
+            }
+
+            if (metadataToDelete.length > 0) {
+                await manager.remove(metadataToDelete);
+            }
+            for (const [metadataTypeUUID, value] of metadataToUpsert) {
+                const field = await this.lockForValues(
+                    manager,
+                    metadataTypeUUID,
+                    projectUUID,
+                );
+                const parsed = parseOrReject(field.name, field.datatype, value);
+                const existing = mission.metadata.find(
+                    (row) => row.metadataType?.uuid === field.uuid,
+                );
+                await (existing
+                    ? manager.update(
+                          MetadataEntity,
+                          { uuid: existing.uuid },
+                          parsed,
+                      )
+                    : manager.save(
+                          manager.create(MetadataEntity, {
+                              metadataType: field,
+                              mission,
+                              ...parsed,
+                          }),
+                      ));
+                changes.set(field.uuid, {
+                    name: field.name,
+                    before: changes.get(field.uuid)?.before ?? null,
+                    after: storedMetadataValue(parsed),
+                });
+            }
+
+            // `fromEntries` defines own properties, `__proto__` included
+            const changed = Object.fromEntries(
+                [...changes.values()]
+                    .filter(({ before, after }) => before !== after)
+                    .map(({ name, before, after }) => [
+                        name,
+                        { before, after },
+                    ]),
+            );
+            if (mission.project && Object.keys(changed).length > 0) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.MISSION_METADATA_CHANGED,
+                    project: mission.project,
+                    mission,
+                    actor,
+                    details: { metadata: changed },
+                });
+            }
+        });
         return { success: true };
     }
 
-    async deleteMetadata(uuid: string): Promise<DeleteMetadataDto> {
-        await this.metadataRepository.delete({ uuid });
+    async deleteMetadata(
+        uuid: string,
+        actor: UserEntity,
+    ): Promise<DeleteMetadataDto> {
+        await this.dataSource.transaction(async (manager) => {
+            const row = await manager.findOne(MetadataEntity, {
+                where: { uuid },
+                relations: { mission: true },
+            });
+            if (row?.mission) {
+                // the same lock as a replace, so the event names the value
+                // that is deleted
+                await this.lockMission(
+                    manager,
+                    row.mission.uuid,
+                    'pessimistic_write',
+                );
+            }
+            const existing = await manager.findOne(MetadataEntity, {
+                where: { uuid },
+                relations: { metadataType: true, mission: { project: true } },
+            });
+            await manager.delete(MetadataEntity, { uuid });
+            const project = existing?.mission?.project;
+            if (existing?.mission && project && existing.metadataType) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.MISSION_METADATA_CHANGED,
+                    project,
+                    mission: existing.mission,
+                    actor,
+                    details: {
+                        metadata: {
+                            [existing.metadataType.name]: {
+                                before: storedMetadataValue(existing),
+                                after: null,
+                            },
+                        },
+                    },
+                });
+            }
+        });
         return { success: true };
     }
 

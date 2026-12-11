@@ -16,6 +16,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessModule } from '../access/access.module';
 import { MetadataModule } from '../metadata/metadata.module';
+import { SystemSettingsModule } from '../system/system-settings.module';
 import { ProjectController } from './project.controller';
 
 @Module({
@@ -32,6 +33,7 @@ import { ProjectController } from './project.controller';
             UserEntity,
             GroupMembershipEntity,
         ]),
+        SystemSettingsModule,
         AccessModule,
         MetadataModule,
     ],

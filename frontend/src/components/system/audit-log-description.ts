@@ -6,6 +6,7 @@ import {
     AuthEventType,
     FileEventType,
     MaintenanceJob,
+    ProjectEventType,
     SystemEventType,
 } from '@kleinkram/shared';
 import { accessGroupRightsMap } from 'src/services/generic';
@@ -36,6 +37,7 @@ export const AREA_LABELS: Record<AuditArea, string> = {
     [AuditArea.FILE]: 'Files',
     [AuditArea.ACCESS]: 'Access',
     [AuditArea.SYSTEM]: 'System',
+    [AuditArea.PROJECT]: 'Projects',
     [AuditArea.SIGN_IN]: 'Sign-ins',
 };
 
@@ -190,6 +192,225 @@ const API_KEY_VERBS: Partial<Record<SystemEventType, string>> = {
     [SystemEventType.API_KEY_REVOKED]: 'Revoked',
 };
 
+interface Change {
+    before: unknown;
+    after: unknown;
+}
+
+const isChange = (value: unknown): value is Change =>
+    typeof value === 'object' &&
+    value !== null &&
+    'before' in value &&
+    'after' in value;
+
+const MAX_VALUE_LENGTH = 60;
+
+/** A recorded value as the log shows it, cut short if long. */
+const valueText = (value: unknown): string => {
+    if (value === null || value === undefined || value === '') return 'empty';
+    if (typeof value === 'boolean') return value ? 'on' : 'off';
+    const text =
+        typeof value === 'string' || typeof value === 'number'
+            ? String(value)
+            : JSON.stringify(value);
+    return text.length > MAX_VALUE_LENGTH
+        ? `${text.slice(0, MAX_VALUE_LENGTH - 1)}…`
+        : text;
+};
+
+const PROJECT_FIELD_LABELS: Record<string, string> = {
+    description: 'description',
+    autoConvert: 'convert to MCAP',
+    foxglovePreviewEnabled: 'Foxglove preview',
+    autoRecoverMcap: 'MCAP recovery',
+};
+
+/** `field old → new`, one part per changed field, separated by commas. */
+const changeList = (
+    changes: [string, Change][],
+    label: (field: string) => string,
+): DescriptionPart[] =>
+    changes.flatMap(([field, { before, after }], index) => [
+        ...(index > 0 ? [text(', ')] : []),
+        text(`${label(field)} `),
+        ...(before === null || before === undefined
+            ? []
+            : [text(`${valueText(before)} → `)]),
+        strong(valueText(after)),
+    ]);
+
+const changesOf = (details: Record<string, unknown>): [string, Change][] =>
+    Object.entries(details).filter((pair): pair is [string, Change] =>
+        isChange(pair[1]),
+    );
+
+const describeMetadataValues = (
+    mission: DescriptionPart,
+    changes: [string, Change][],
+): DescriptionPart[] => [
+    text('Changed the metadata of '),
+    mission,
+    text(': '),
+    ...changes.flatMap(([field, { before, after }], index) => [
+        ...(index > 0 ? [text(', ')] : []),
+        ...(after === null
+            ? [text('removed '), strong(field)]
+            : before === null
+              ? [text(`${field} → `), strong(valueText(after))]
+              : [
+                    text(`${field} ${valueText(before)} → `),
+                    strong(valueText(after)),
+                ]),
+    ]),
+];
+
+const FIELD_CHANGE_LABELS: Record<string, string> = {
+    name: 'name',
+    type: 'type',
+    description: 'description',
+    required: 'required',
+};
+
+const describeReadme = (
+    project: DescriptionPart,
+    details: Record<string, unknown>,
+): DescriptionPart[] => {
+    const readme = isChange(details.readme) ? details.readme : undefined;
+    if (!readme?.before) return [text('Added a README to '), project];
+    if (!readme.after) return [text('Deleted the README of '), project];
+    const lines = details.lines as { added?: number; removed?: number };
+    return [
+        text('Edited the README of '),
+        project,
+        text(
+            ` (+${String(lines.added ?? 0)} −${String(lines.removed ?? 0)} lines)`,
+        ),
+    ];
+};
+
+const describeProject = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
+    const { details } = entry;
+    const target = strong(entry.target.name);
+    const rename = isChange(details.name) ? details.name : undefined;
+    switch (entry.type as ProjectEventType) {
+        case ProjectEventType.PROJECT_CREATED: {
+            return [text('Created the project '), target];
+        }
+        case ProjectEventType.PROJECT_RENAMED:
+        case ProjectEventType.MISSION_RENAMED: {
+            const kind =
+                (entry.type as ProjectEventType) ===
+                ProjectEventType.PROJECT_RENAMED
+                    ? 'project'
+                    : 'mission';
+            return [
+                text(`Renamed the ${kind} `),
+                strong(string(rename?.before)),
+                text(' to '),
+                strong(string(rename?.after)),
+            ];
+        }
+        case ProjectEventType.PROJECT_UPDATED: {
+            return [
+                text('Changed '),
+                target,
+                text(': '),
+                ...changeList(
+                    changesOf(details),
+                    (field) => PROJECT_FIELD_LABELS[field] ?? field,
+                ),
+            ];
+        }
+        case ProjectEventType.PROJECT_VISIBILITY_CHANGED: {
+            const visibility = isChange(details.visibility)
+                ? details.visibility.after
+                : undefined;
+            return visibility === 'public'
+                ? [text('Made '), target, text(' public')]
+                : [text('Removed public access from '), target];
+        }
+        case ProjectEventType.PROJECT_README_CHANGED: {
+            return describeReadme(target, details);
+        }
+        case ProjectEventType.PROJECT_DELETED: {
+            return [text('Deleted the project '), target];
+        }
+        case ProjectEventType.MISSION_CREATED: {
+            return [text('Created the mission '), target];
+        }
+        case ProjectEventType.MISSION_MOVED: {
+            const project = isChange(details.project)
+                ? details.project
+                : undefined;
+            return [
+                text('Moved '),
+                target,
+                text(' from '),
+                strong(string(project?.before)),
+                text(' to '),
+                strong(string(project?.after)),
+            ];
+        }
+        case ProjectEventType.MISSION_DELETED: {
+            return [text('Deleted the mission '), target];
+        }
+        case ProjectEventType.MISSION_METADATA_CHANGED: {
+            const metadata =
+                typeof details.metadata === 'object' && details.metadata
+                    ? (details.metadata as Record<string, unknown>)
+                    : {};
+            return describeMetadataValues(target, changesOf(metadata));
+        }
+        case ProjectEventType.METADATA_TYPE_CREATED: {
+            return [
+                text('Added the metadata field '),
+                strong(string(details.name)),
+                text(` (${string(details.type).toLowerCase()})`),
+            ];
+        }
+        case ProjectEventType.METADATA_TYPE_UPDATED: {
+            return [
+                text('Changed the metadata field '),
+                strong(string(details.field)),
+                text(': '),
+                ...changeList(
+                    changesOf(details),
+                    (field) => FIELD_CHANGE_LABELS[field] ?? field,
+                ),
+            ];
+        }
+        case ProjectEventType.METADATA_TYPE_DELETED: {
+            const values = Number(details.values ?? 0);
+            return [
+                text('Deleted the metadata field '),
+                strong(string(details.name)),
+                ...(values > 0
+                    ? [
+                          text(
+                              ` and its value on ${String(values)} ${values === 1 ? 'mission' : 'missions'}`,
+                          ),
+                      ]
+                    : []),
+            ];
+        }
+        case ProjectEventType.CATEGORY_CREATED: {
+            return [
+                text('Created the category '),
+                strong(string(details.name)),
+            ];
+        }
+        case ProjectEventType.CATEGORY_UPDATED: {
+            return [
+                text('Changed the description of the category '),
+                strong(string(details.name)),
+            ];
+        }
+        default: {
+            return [text(`${entry.type} `), target];
+        }
+    }
+};
+
 const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
     const { details } = entry;
     if (
@@ -328,6 +549,9 @@ export const describeEntry = (
         case AuditArea.SYSTEM: {
             return describeSystem(entry);
         }
+        case AuditArea.PROJECT: {
+            return describeProject(entry);
+        }
         case AuditArea.SIGN_IN: {
             return describeSignIn(entry);
         }
@@ -339,5 +563,6 @@ export const EVENT_TYPES: Record<AuditArea, string[]> = {
     [AuditArea.FILE]: Object.values(FileEventType),
     [AuditArea.ACCESS]: Object.values(AccessGroupEventType),
     [AuditArea.SYSTEM]: Object.values(SystemEventType),
+    [AuditArea.PROJECT]: Object.values(ProjectEventType),
     [AuditArea.SIGN_IN]: Object.values(AuthEventType),
 };

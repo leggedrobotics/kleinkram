@@ -1,6 +1,7 @@
 import { AccessGroupEventEntity } from '@backend-common/entities/auth/access-group-event.entity';
 import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
 import { FileEventEntity } from '@backend-common/entities/file/file-event.entity';
+import { ProjectEventEntity } from '@backend-common/entities/project/project-event.entity';
 import { SystemEventEntity } from '@backend-common/entities/system/system-event.entity';
 import type { AuditCredentialDto } from '@kleinkram/api-dto';
 import { AuditCredentialKind } from '@kleinkram/shared';
@@ -11,12 +12,17 @@ import {
 } from 'typeorm';
 import { currentAuditCredential } from './request-context';
 
-type AuditEvent = FileEventEntity | AccessGroupEventEntity | SystemEventEntity;
+type AuditEvent =
+    | FileEventEntity
+    | AccessGroupEventEntity
+    | SystemEventEntity
+    | ProjectEventEntity;
 
 const AUDIT_EVENTS = new Set<unknown>([
     FileEventEntity,
     AccessGroupEventEntity,
     SystemEventEntity,
+    ProjectEventEntity,
 ]);
 
 /**

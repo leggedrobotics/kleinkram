@@ -154,7 +154,8 @@ Admins see three more tabs on the System page, each marked _Admin_:
   the API read it.
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
   missing topics again. Jobs that read or rewrite many files ask for confirmation first.
-- **Audit log**: one stream of the file events, the access group events, the admin changes of the whole instance
+- **Audit log**: one stream of the file events, the access group events, the
+  [project and mission changes](../files/audit-log.md), the admin changes of the whole instance
   (changed settings, started maintenance jobs, changed user emails, created, renamed, regenerated and revoked API keys)
   and the sign-ins, newest first (see [Sign-ins in the audit log](#sign-ins-in-the-audit-log)). Under the actor, each
   entry shows how the request signed in, e.g. "via CLI sign-in" or "via personal API key “laptop”"; click a key to see

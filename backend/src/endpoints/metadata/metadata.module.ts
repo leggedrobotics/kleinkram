@@ -7,6 +7,7 @@ import { MissionEntity } from '@kleinkram/backend-common/entities/mission/missio
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { SystemSettingsModule } from '../system/system-settings.module';
 import { MetadataTypeController } from './metadata-type.controller';
 import { MetadataController } from './metadata.controller';
 
@@ -21,6 +22,7 @@ import { MetadataController } from './metadata.controller';
             AccountEntity,
             ApiKeyEntity,
         ]),
+        SystemSettingsModule,
     ],
     providers: [MetadataService],
     controllers: [MetadataTypeController, MetadataController],

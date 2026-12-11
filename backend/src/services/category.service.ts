@@ -2,6 +2,9 @@ import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { CategoriesDto } from '@kleinkram/api-dto';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
+import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import { ProjectEventType } from '@kleinkram/shared';
 import {
     BadRequestException,
     ConflictException,
@@ -16,6 +19,8 @@ import {
     QueryFailedError,
     Repository,
 } from 'typeorm';
+import logger from '../logger';
+import { ProjectAuditService } from './project-audit.service';
 
 const categoryNameTaken = (name: string): ConflictException =>
     new ConflictException(
@@ -29,6 +34,9 @@ export class CategoryService {
         private categoryRepository: Repository<CategoryEntity>,
         @InjectRepository(FileEntity)
         private fileEntityRepository: Repository<FileEntity>,
+        @InjectRepository(ProjectEntity)
+        private projectRepository: Repository<ProjectEntity>,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     async getAll(projectUUID: string, filter?: string): Promise<CategoriesDto> {
@@ -81,11 +89,9 @@ export class CategoryService {
             creator: user.user,
         });
 
+        let saved: CategoryEntity;
         try {
-            const saved = await this.categoryRepository.save(category);
-            return await this.categoryRepository.findOneOrFail({
-                where: { uuid: saved.uuid },
-            });
+            saved = await this.categoryRepository.save(category);
         } catch (error) {
             if (
                 error instanceof QueryFailedError &&
@@ -96,6 +102,26 @@ export class CategoryService {
             }
             throw error;
         }
+        // the category is saved: a failing audit event must not fail the
+        // request
+        try {
+            const project = await this.projectRepository.findOneByOrFail({
+                uuid: projectUUID,
+            });
+            await this.projectAudit.record(this.projectRepository.manager, {
+                type: ProjectEventType.CATEGORY_CREATED,
+                project,
+                actor: user.user,
+                details: { name, description },
+            });
+        } catch (error) {
+            logger.error(
+                `Could not record the creation of category ${saved.uuid}: ${String(error)}`,
+            );
+        }
+        return await this.categoryRepository.findOneOrFail({
+            where: { uuid: saved.uuid },
+        });
     }
 
     /**
@@ -108,19 +134,50 @@ export class CategoryService {
         uuid: string,
         projectUUID: string,
         description: string,
+        actor: UserEntity,
     ) {
-        const category = await this.categoryRepository.findOne({
-            where: { uuid, project: { uuid: projectUUID } },
+        return this.categoryRepository.manager.transaction(async (manager) => {
+            // the project before the category, in the order deleteProject
+            // takes them; key share is what the audit insert's foreign key
+            // needs anyway
+            await manager
+                .createQueryBuilder(ProjectEntity, 'project')
+                .where('project.uuid = :projectUUID', { projectUUID })
+                .setLock('for_key_share')
+                .getOne();
+
+            // locked for update, so a concurrent edit records the
+            // description this one saves as its `before`
+            const category = await manager
+                .createQueryBuilder(CategoryEntity, 'category')
+                .innerJoinAndSelect('category.project', 'project')
+                .where('category.uuid = :uuid', { uuid })
+                .andWhere('project.uuid = :projectUUID', { projectUUID })
+                .setLock('pessimistic_write', undefined, ['category'])
+                .getOne();
+
+            if (!category) {
+                throw new NotFoundException(
+                    'Category not found in the given project',
+                );
+            }
+
+            const before = category.description;
+            category.description = description;
+            const saved = await manager.save(category);
+            if (category.project && before !== description) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.CATEGORY_UPDATED,
+                    project: category.project,
+                    actor,
+                    details: {
+                        name: category.name,
+                        description: { before, after: description },
+                    },
+                });
+            }
+            return saved;
         });
-
-        if (!category) {
-            throw new NotFoundException(
-                'Category not found in the given project',
-            );
-        }
-
-        category.description = description;
-        return this.categoryRepository.save(category);
     }
 
     /**

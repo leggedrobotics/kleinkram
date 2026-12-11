@@ -22,6 +22,8 @@ import {
     AccessGroupEventType,
     AccessGroupRights,
     AccessGroupType,
+    ProjectEventType,
+    PUBLIC_ACCESS_GROUP,
 } from '@kleinkram/shared';
 import {
     BadRequestException,
@@ -35,6 +37,7 @@ import { EntityManager, In, Not, QueryFailedError, Repository } from 'typeorm';
 import { AccessQueryService } from './access-query.service';
 import { notExpired } from './membership-filters';
 import { ownerGrant } from './owner-grant';
+import { ProjectAuditService } from './project-audit.service';
 import { ProjectGuardService } from './project-guard.service';
 import {
     assertGrantableAccessRights,
@@ -49,6 +52,9 @@ const accessGroupNameTaken = (name: string): ConflictException =>
 
 /** Rolls back a group deletion that has to start over, see `deleteAccessGroup`. */
 class RetryAccessGroupDeletion extends Error {}
+
+const visibility = (isPublic: boolean): string =>
+    isPublic ? 'public' : 'restricted';
 
 /** Whether a project access entry's end date has passed. */
 const hasEnded = (access: ProjectAccessEntity): boolean =>
@@ -69,6 +75,7 @@ export class AccessModificationService {
         private readonly accessGroupAuditService: AccessGroupAuditService,
         private readonly accessQueryService: AccessQueryService,
         private readonly projectGuardService: ProjectGuardService,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     async createAccessGroup(
@@ -482,6 +489,17 @@ export class AccessModificationService {
                         auth,
                     );
                     if (event !== undefined) changes.push({ event, ...entry });
+                    if (
+                        event === AccessGroupEventType.ADD_PROJECT &&
+                        isPublicAccessGroup(accessGroup.uuid)
+                    ) {
+                        await this.recordVisibilityChange(
+                            transaction,
+                            entry.projectUuid,
+                            false,
+                            auth.user,
+                        );
+                    }
                 }
                 return changes;
             },
@@ -600,7 +618,7 @@ export class AccessModificationService {
                 );
             }
 
-            await transaction.delete(ProjectAccessEntity, {
+            const removed = await transaction.delete(ProjectAccessEntity, {
                 project: { uuid: projectUUID },
                 accessGroup: { uuid: accessGroupUUID },
             });
@@ -609,6 +627,15 @@ export class AccessModificationService {
                 transaction,
                 projectUUID,
             );
+
+            if (isPublicAccessGroup(accessGroupUUID) && removed.affected) {
+                await this.recordVisibilityChange(
+                    transaction,
+                    projectUUID,
+                    true,
+                    auth.user,
+                );
+            }
         });
 
         void this.accessGroupAuditService.log(
@@ -774,6 +801,41 @@ export class AccessModificationService {
                 })),
             memberCount,
         };
+    }
+
+    private async isPublic(
+        transaction: EntityManager,
+        projectUuid: string,
+    ): Promise<boolean> {
+        return transaction.exists(ProjectAccessEntity, {
+            where: {
+                project: { uuid: projectUuid },
+                accessGroup: { uuid: PUBLIC_ACCESS_GROUP.uuid },
+            },
+        });
+    }
+
+    /** Records that the project became public, or restricted again. */
+    private async recordVisibilityChange(
+        transaction: EntityManager,
+        projectUuid: string,
+        wasPublic: boolean,
+        actor: UserEntity,
+    ): Promise<void> {
+        const project = await transaction.findOneByOrFail(ProjectEntity, {
+            uuid: projectUuid,
+        });
+        await this.projectAudit.record(transaction, {
+            type: ProjectEventType.PROJECT_VISIBILITY_CHANGED,
+            project,
+            actor,
+            details: {
+                visibility: {
+                    before: visibility(wasPublic),
+                    after: visibility(!wasPublic),
+                },
+            },
+        });
     }
 
     private async uncheckedProjectAccessTransactionalUpdate(
@@ -1061,6 +1123,11 @@ export class AccessModificationService {
                     authHeader,
                 );
 
+                const wasPublic = await this.isPublic(
+                    transactionalEntityManager,
+                    projectUuid,
+                );
+
                 await this.uncheckedProjectAccessTransactionalUpdate(
                     transactionalEntityManager,
                     projectUuid,
@@ -1071,6 +1138,18 @@ export class AccessModificationService {
                     transactionalEntityManager,
                     projectUuid,
                 );
+
+                const isPublic = newProjectAccess.some((access) =>
+                    isPublicAccessGroup(access.uuid),
+                );
+                if (wasPublic !== isPublic) {
+                    await this.recordVisibilityChange(
+                        transactionalEntityManager,
+                        projectUuid,
+                        wasPublic,
+                        authHeader.user,
+                    );
+                }
             },
         );
 
