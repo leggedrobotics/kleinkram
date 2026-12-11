@@ -22,9 +22,10 @@ export interface ReadOptions {
     /**
      * Messages for which this returns true are skipped before decoding.
      * Used when refining an already loaded sampled topic, so that frames
-     * that are in memory already are not decoded a second time.
+     * that are in memory already are not decoded a second time. `index` is
+     * the message's position in the topic, where the reader knows it.
      */
-    skip?: (logTime: bigint) => boolean;
+    skip?: (logTime: bigint, index?: number) => boolean;
     /**
      * Total number of messages of the topic in the file, if known. Lets
      * progressive reading sample uniformly across chunks even when a chunk
@@ -37,6 +38,53 @@ export interface ReadOptions {
      * frame just ahead of the playhead while an image sequence plays.
      */
     window?: { start: bigint; end: bigint };
+    /**
+     * Read only the messages at positions `start <= index < end` of the
+     * topic, in time order, fetching only the chunks that hold them. Used by
+     * previews that load the part of a topic on screen. Positions follow
+     * `TopicIndex`, so they are only exact where that is.
+     */
+    indexRange?: { start: number; end: number };
+}
+
+/**
+ * Where a topic's messages lie in the file, chunk by chunk, read from the
+ * index alone: the messages at positions `first[i] <= index < next[i]` were
+ * logged between `start[i]` and `end[i]` (inclusive, nanoseconds). Chunks
+ * are in file order, which recorders write in time order.
+ */
+export interface TopicIndex {
+    start: BigInt64Array;
+    end: BigInt64Array;
+    first: Float64Array;
+    next: Float64Array;
+    /**
+     * Whether the positions are counted from the index. Otherwise they are
+     * spread evenly over the chunks, and only the chunk times are reliable.
+     */
+    exact: boolean;
+}
+
+/** The typed arrays of a topic index, to transfer it between threads. */
+export const topicIndexBuffers = (index: TopicIndex): ArrayBuffer[] => [
+    index.start.buffer as ArrayBuffer,
+    index.end.buffer as ArrayBuffer,
+    index.first.buffer as ArrayBuffer,
+    index.next.buffer as ArrayBuffer,
+];
+
+/** A topic index from its chunks, in file order. */
+export function topicIndexOf(
+    chunks: { start: bigint; end: bigint; first: number; next: number }[],
+    exact: boolean,
+): TopicIndex {
+    return {
+        start: BigInt64Array.from(chunks, (chunk) => chunk.start),
+        end: BigInt64Array.from(chunks, (chunk) => chunk.end),
+        first: Float64Array.from(chunks, (chunk) => chunk.first),
+        next: Float64Array.from(chunks, (chunk) => chunk.next),
+        exact,
+    };
 }
 
 /**

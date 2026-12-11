@@ -552,6 +552,8 @@ klein template list                        # --all lists every version, not only
 klein template create my-action --description "Extracts metadata" --docker-image rslethz/action:extract-metadata-latest
 klein template revisions my-action
 klein template create-version my-action --cpu-memory 4
+klein template change-owner my-action --project testProject  # or --group <group>, --personal
+klein template change-visibility my-action everyone          # or owner
 klein template delete my-action            # archived instead if it already has executions
 
 # executions
@@ -581,6 +583,11 @@ klein trigger delete <TRIGGER_UUID>
 `--gpu-memory` (in GB, `-1` for no GPU), `--max-runtime` (in minutes), `--access-rights` (`0` read, `10` create,
 `20` modify, `30` delete), and optionally `--command` and `--entrypoint`. `create-version` only changes the values you
 pass.
+
+A new template belongs to you and only you see it. `template create` takes `--owner-project` (a project you have Write
+access to) or `--owner-group` (an access group you are a member of), each by ID or name, and `--visibility everyone` to
+let every user see and run it. `template list` shows the owner and visibility of each template. See
+[Template ownership](../access-control/action.md#template-ownership).
 
 A file trigger takes one or more `--file-patterns` (globs on the file name) and `--file-events` (`UPLOAD`, `RENAME`,
 `MOVE`, `DELETE`). A time trigger takes a `--cron` expression. An `ACTION_COMPLETED` trigger takes the

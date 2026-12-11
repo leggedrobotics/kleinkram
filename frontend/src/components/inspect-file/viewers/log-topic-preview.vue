@@ -1,6 +1,11 @@
 <template>
     <div class="log-topic-preview">
-        <div v-if="entries.length > 0" class="log-topic-preview__list">
+        <div
+            v-if="entries.length > 0"
+            ref="list"
+            class="log-topic-preview__list"
+            @scroll.passive="loadIfAtEnd"
+        >
             <div
                 v-for="(entry, index) in entries"
                 :key="index"
@@ -45,25 +50,24 @@
         <div
             class="row items-center justify-between q-mt-sm text-caption text-grey-7"
         >
-            <span>
-                <template v-if="isLoading">Reading…</template>
-                <template v-else>
-                    {{ formatCount(entries.length) }} of
-                    {{ formatCount(count) }}
-                    <template v-if="!done">
-                        · read {{ formatSize(scanned) }} of
-                        {{ formatSize(size) }}
-                    </template>
+            <span class="row items-center">
+                <q-spinner v-if="isLoading" size="14px" class="q-mr-sm" />
+                {{ formatCount(entries.length) }} of
+                {{ formatCount(count) }}
+                <template v-if="!done">
+                    · read {{ formatSize(scanned) }} of {{ formatSize(size)
+                    }}<template v-if="!isLoading"
+                        >, scroll down to load more</template
+                    >
                 </template>
             </span>
             <q-btn
-                v-if="!done && !failed"
+                v-if="failed"
                 flat
                 dense
                 no-caps
                 color="primary"
-                label="Load more"
-                :loading="isLoading"
+                label="Retry"
                 @click="loadMore"
             />
         </div>
@@ -73,7 +77,7 @@
 <script setup lang="ts">
 import { formatSize as formatSizeWithUnit } from 'src/services/general-formatting';
 import { LogEntry, LogTopicCursor } from 'src/services/log-preview';
-import { onMounted, ref } from 'vue';
+import { nextTick, onMounted, ref } from 'vue';
 
 const properties = defineProps<{
     url: string;
@@ -84,8 +88,10 @@ const properties = defineProps<{
     count: number;
 }>();
 
-/** Entries shown at first and added per "Load more". */
-const PAGE = 20;
+/** Entries read per step. */
+const PAGE = 50;
+/** Distance from the end of the list, in pixels, at which the next step starts. */
+const AHEAD_PX = 200;
 
 const cursor = new LogTopicCursor(
     properties.url,
@@ -98,6 +104,7 @@ const isLoading = ref(false);
 const failed = ref(false);
 const done = ref(false);
 const scanned = ref(0);
+const list = ref<HTMLElement | null>(null);
 
 async function loadMore(): Promise<void> {
     if (isLoading.value) return;
@@ -114,6 +121,22 @@ async function loadMore(): Promise<void> {
     } finally {
         isLoading.value = false;
     }
+    await nextTick();
+    loadIfAtEnd();
+}
+
+/** Reads on while the end of the list is in view, until the list scrolls. */
+function loadIfAtEnd(): void {
+    if (isLoading.value || done.value || failed.value) return;
+    const element = list.value;
+    if (
+        element &&
+        element.scrollTop + element.clientHeight <
+            element.scrollHeight - AHEAD_PX
+    ) {
+        return;
+    }
+    void loadMore();
 }
 
 onMounted(loadMore);
@@ -134,7 +157,7 @@ const formatSize = (bytes: number): string =>
 
 <style scoped>
 .log-topic-preview__list {
-    max-height: 480px;
+    max-height: var(--preview-stage-height, 480px);
     overflow: auto;
     background: #fff;
     border: 1px solid #e0e0e0;

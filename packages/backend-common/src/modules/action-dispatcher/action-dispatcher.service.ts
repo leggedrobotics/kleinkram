@@ -31,6 +31,7 @@ import { Redis } from 'ioredis';
 import { Gauge } from 'prom-client';
 import { EntityManager, LessThan, Repository } from 'typeorm';
 import { AccessControlService } from '../access-control/access-control.service';
+import { TemplateAccessService } from '../access-control/template-access.service';
 import {
     LOKI_RETRY_AFTER_SECONDS,
     LokiHealthService,
@@ -82,6 +83,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         @InjectMetric('backend_failed_jobs')
         private failedJobs: Gauge,
         private accessControlService: AccessControlService,
+        private templateAccessService: TemplateAccessService,
         private lokiHealthService: LokiHealthService,
     ) {}
 
@@ -150,6 +152,21 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
             );
             throw new ConflictException(
                 'Creator no longer has access to this mission',
+            );
+        }
+
+        const creatorAccount = {
+            uuid: creator.uuid,
+            role: creator.role ?? UserRole.USER,
+        };
+        if (
+            !(await this.templateAccessService.canUse(creatorAccount, template))
+        ) {
+            this.logger.error(
+                `[Dispatch] Template ${template.uuid} not visible to user ${creator.uuid}`,
+            );
+            throw new ConflictException(
+                'Creator can no longer see this action template',
             );
         }
 

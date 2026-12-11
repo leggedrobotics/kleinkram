@@ -4,7 +4,7 @@
             class="bg-white rounded-borders border-color q-pa-md transition-generic"
         >
             <div class="row justify-between items-center q-mb-md">
-                <div class="row items-center q-gutter-x-sm">
+                <div v-if="!hideSummary" class="row items-center q-gutter-x-sm">
                     <q-badge color="blue-3" text-color="blue-9">
                         <q-icon
                             name="sym_o_timeline"
@@ -24,6 +24,7 @@
 
                     <slot name="header-extra"></slot>
                 </div>
+                <q-space v-else />
 
                 <div class="row items-center q-gutter-x-sm">
                     <slot name="header-actions"></slot>
@@ -89,6 +90,10 @@ const props = defineProps<{
     totalCount: number;
     isLoading?: boolean;
     title?: string;
+    /** For previews of one message at a time: no span or count to show. */
+    hideSummary?: boolean;
+    /** The message "Copy JSON" copies; the latest loaded one by default. */
+    copyMessage?: BaseMessage | undefined;
 }>();
 
 const duration = computed(() => {
@@ -113,13 +118,15 @@ const replacer = (_key: string, value: any) => {
 async function copyRaw(): Promise<void> {
     if (props.messages.length === 0) return;
 
-    const last = props.messages.at(-1);
-    if (!last) return;
+    const message = props.copyMessage ?? props.messages.at(-1);
+    if (!message) return;
 
-    const dataToCopy = last.data === undefined ? last : last.data;
+    const dataToCopy = message.data === undefined ? message : message.data;
 
     await quasarCopy(JSON.stringify(dataToCopy, replacer, 2));
-    notify.success('Latest message copied');
+    notify.success(
+        props.copyMessage ? 'Message copied' : 'Latest message copied',
+    );
 }
 </script>
 

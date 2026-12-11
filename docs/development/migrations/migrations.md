@@ -478,9 +478,25 @@ foreign key to `file_entity` (`ON DELETE SET NULL`) and the partial index `IDX_m
 - `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` let the migration run where they were added by hand.
 - The old backend keeps working against the migrated schema; it never reads or writes the column.
 
-### Audit Log Credential (`1798700000000`)
+### Template Ownership (`1798700000000`)
 
-`1798700000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
+`1798700000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
+one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_template_visibility_enum`, `EVERYONE` or
+`OWNER`).
+
+- Every version of a template goes to the primary group of the user who saved its first version, and stays visible to
+  everyone, so each creator keeps maintaining their templates and every user still sees them. System templates get no
+  owner. Templates whose creator was deleted get no owner either; only administrators maintain those.
+- `action_template` has one row per template version, so the backfill `UPDATE`, the two indexes and the check
+  constraint take milliseconds even on a large instance. They lock only `action_template`, which blocks saving
+  templates and launching actions for that time.
+- The old backend keeps working against the migrated schema. Templates it creates between `migration:run` and the
+  deploy get no owner and the visibility `EVERYONE`; only administrators maintain them until one gives them an owner.
+  Run the migration right before the deploy.
+
+### Audit Log Credential (`1798800000000`)
+
+`1798800000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
 creates the enum `audit_credential_kind` and adds the nullable columns `credentialKind` and `apiKeyName` to
 `file_event`, `access_group_event` and `system_event`, and `apiKeyUuid` (foreign key to `apikey`, `ON DELETE SET NULL`,
 indexed) to `access_group_event` and `system_event`; `file_event` already has it. It also adds the system event
