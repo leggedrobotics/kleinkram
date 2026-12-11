@@ -137,6 +137,15 @@ export class CategoryService {
         actor: UserEntity,
     ) {
         return this.categoryRepository.manager.transaction(async (manager) => {
+            // the project before the category, in the order deleteProject
+            // takes them; key share is what the audit insert's foreign key
+            // needs anyway
+            await manager
+                .createQueryBuilder(ProjectEntity, 'project')
+                .where('project.uuid = :projectUUID', { projectUUID })
+                .setLock('for_key_share')
+                .getOne();
+
             // locked for update, so a concurrent edit records the
             // description this one saves as its `before`
             const category = await manager

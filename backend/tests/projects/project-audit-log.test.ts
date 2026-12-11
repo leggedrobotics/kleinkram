@@ -534,6 +534,41 @@ describe('Project Audit Log', () => {
         }
     });
 
+    test('if a category description changes while its project is being deleted, should wait for the deletion instead of deadlocking', async () => {
+        const created = await send(owner, 'POST', '/categories', {
+            name: 'deleted_category',
+            projectUUID: projectUuid,
+            description: 'first',
+        });
+        expect(created.status).toBe(201);
+        const { uuid } = (await created.json()) as { uuid: string };
+
+        // takes the locks in the order deleteProject does, then rolls back
+        const deletion = database.createQueryRunner();
+        await deletion.connect();
+        try {
+            await deletion.startTransaction();
+            await deletion.query(
+                'SELECT uuid FROM project WHERE uuid = $1 FOR UPDATE',
+                [projectUuid],
+            );
+            const edit = statusOf(owner, 'PUT', `/categories/${uuid}`, {
+                projectUUID: projectUuid,
+                description: 'second',
+            });
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            await deletion.query(
+                'UPDATE category SET "deletedAt" = now() WHERE uuid = $1',
+                [uuid],
+            );
+            await deletion.rollbackTransaction();
+
+            expect(await edit).toBeLessThan(300);
+        } finally {
+            await deletion.release();
+        }
+    });
+
     test('should record a README change by its length and hash, not its text', async () => {
         await send(owner, 'PUT', `/projects/${projectUuid}/readme`, {
             content: 'line one\nline two',
