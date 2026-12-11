@@ -1,3 +1,4 @@
+import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsDate, IsOptional, IsUrl, IsUUID } from 'class-validator';
@@ -10,6 +11,7 @@ export class CreateDownloadLinkDto {
     })
     @IsOptional()
     @IsUUID('4')
+    @NormalizeUuid()
     versionUuid?: string;
 }
 
