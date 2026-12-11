@@ -38,7 +38,10 @@
             </router-link>
         </div>
         <div v-if="!hideAction" class="audit-row__by">
-            <span v-if="isAutomatic(entry.event)" class="audit-row__muted">
+            <span v-if="isLinkUse(entry.event)" class="audit-row__muted">
+                Anyone with the link
+            </span>
+            <span v-else-if="isAutomatic(entry.event)" class="audit-row__muted">
                 System
             </span>
             <template v-else-if="action">
@@ -128,6 +131,7 @@ import {
     describe,
     detailsOf,
     isAutomatic,
+    isLinkUse,
     isUpload,
     originOf,
     timeOf,
@@ -141,7 +145,9 @@ const { entry, unreadableVersions, hideAction } = defineProps<{
     hideAction: boolean;
 }>();
 
-const description = computed(() => describe(entry.event, entry.events.length));
+const description = computed(() =>
+    describe(entry.event, entry.events.length, !entry.linkUsesUnknown),
+);
 const unreadable = computed(
     () =>
         isUpload(entry.event) &&
@@ -164,6 +170,9 @@ const rawLabel = (event: FileEventDto): string => {
     if (event.type === FileEventType.UPLOAD_COMPLETED)
         return 'Upload completed';
     if (event.type === FileEventType.VERSION_UPLOADED) return 'Version added';
+    if (event.type === FileEventType.DOWNLOAD_LINK_CREATED)
+        return `Created by ${event.actor?.name ?? 'a deleted user'}`;
+    if (event.type === FileEventType.DOWNLOAD_LINK_USED) return 'Downloaded';
     const { label, notes } = describe(event);
     return [label, ...notes].join(' · ');
 };
