@@ -507,6 +507,22 @@ mission and the area _Projects_ of the instance-wide audit log show. Every refer
   `apikey`, `project` and `mission` for milliseconds, as the new table has no rows to check.
 - The old backend keeps working against the migrated schema; it never reads or writes the table.
 
+### File Events Outlive What They Name (`1798800000000`)
+
+`1798800000000-file-event-keep-history.ts` turns every foreign key of `file_event` (`actorUuid`, `fileUuid`,
+`missionUuid`, `actionUuid`) into `ON DELETE SET NULL`, so deleting an action run, file, mission or user keeps the
+events that name it. It adds the nullable columns `missionName` and `actionName` and fills `actionName` from the
+template of each event's action run.
+
+- Replacing the foreign keys locks `file_event` against reads and writes until the migration commits, and re-adding
+  each key scans the table. On a laptop with 3,000,000 file events, 300,000 of them from action runs, the migration
+  takes about 15 s: 12 s for the `actionName` backfill, 2 s for the four keys.
+- `missionName` stays empty on existing events. Missions are soft-deleted, so the log finds their names through the
+  mission row; backfilling it would rewrite every row of `file_event` (about 2 minutes for 3,000,000 events).
+- The old backend keeps working against the migrated schema; it never reads the new columns.
+- `down` drops both columns and restores `ON DELETE CASCADE`. Events whose references were set to null stay, without
+  them.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

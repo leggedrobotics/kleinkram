@@ -466,18 +466,20 @@ Defined in: `file/file-event.entity.ts`
 
 ### Columns
 
-| Column             | Type                                         | Constraints                       | Description                                                                                                         |
-| :----------------- | :------------------------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
-| `uuid`             | `uuid`                                       | PK, Not Null                      |                                                                                                                     |
-| `createdAt`        | `timestamptz`                                | Not Null                          |                                                                                                                     |
-| `type`             | `enum`                                       | Not Null                          |                                                                                                                     |
-| `details`          | `jsonb`                                      | Not Null                          | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" } |
-| `filenameSnapshot` | `varchar`                                    | Not Null                          | Snapshot of the filename at the time of the event. Useful if the FileEntity is deleted later.                       |
-| `actor`            | [UserEntity](#userentity-user)               | FK, On Delete NO ACTION, Nullable |                                                                                                                     |
-| `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete CASCADE, Nullable   | Relation to the file. CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.                 |
-| `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete CASCADE, Nullable   | Relation to Mission. Useful for filtering logs by mission even if the file is gone.                                 |
-| `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete CASCADE, Nullable   |                                                                                                                     |
-| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable  | The personal API key the actor used.                                                                                |
+| Column             | Type                                         | Constraints                      | Description                                                                                                         |
+| :----------------- | :------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
+| `uuid`             | `uuid`                                       | PK, Not Null                     |                                                                                                                     |
+| `createdAt`        | `timestamptz`                                | Not Null                         |                                                                                                                     |
+| `type`             | `enum`                                       | Not Null                         |                                                                                                                     |
+| `details`          | `jsonb`                                      | Not Null                         | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" } |
+| `filenameSnapshot` | `varchar`                                    | Not Null                         | The filename when the event was written.                                                                            |
+| `missionName`      | `varchar`                                    | Nullable                         | The name of the mission the file was in, so the event still names it after the mission is deleted.                  |
+| `actionName`       | `varchar`                                    | Nullable                         | The template name of the action run that caused the event, so the event still names it after the run is deleted.    |
+| `actor`            | [UserEntity](#userentity-user)               | FK, On Delete SET NULL, Nullable |                                                                                                                     |
+| `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete SET NULL, Nullable |                                                                                                                     |
+| `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete SET NULL, Nullable | The mission the event happened in; the file may have moved since.                                                   |
+| `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete SET NULL, Nullable |                                                                                                                     |
+| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the actor used.                                                                                |
 
 ---
 

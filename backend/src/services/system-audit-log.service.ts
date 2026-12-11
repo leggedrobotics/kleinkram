@@ -31,10 +31,12 @@ interface StreamRow {
     actionUuid: string | null;
     actionName: string | null;
     targetKind: SystemAuditLogTargetDto['kind'];
+    actionNameSnapshot: string | null;
     targetUuid: string | null;
     targetName: string;
     missionUuid: string | null;
     missionName: string | null;
+    missionNameSnapshot: string | null;
     projectUuid: string | null;
     projectName: string | null;
 }
@@ -69,7 +71,9 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
                e."actorUuid", e."actionUuid", 'file' AS "targetKind",
                CASE WHEN f."deletedAt" IS NULL THEN f.uuid END AS "targetUuid",
                COALESCE(f.filename, e."filenameSnapshot") AS "targetName",
-               e."missionUuid", NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
+               e."missionUuid", e."actionName" AS "actionNameSnapshot",
+               e."missionName" AS "missionNameSnapshot",
+               NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
         FROM file_event e
         LEFT JOIN file_entity f ON f.uuid = e."fileUuid"
         WHERE ${where}`,
@@ -78,7 +82,9 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
                e."actorUuid", NULL::uuid AS "actionUuid", 'group' AS "targetKind",
                CASE WHEN ag."deletedAt" IS NULL THEN ag.uuid END AS "targetUuid",
                COALESCE(ag.name, e."groupName", e.details->>'name', 'Deleted group') AS "targetName",
-               NULL::uuid AS "missionUuid", NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
+               NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
+               NULL AS "missionNameSnapshot",
+               NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
         FROM access_group_event e
         LEFT JOIN access_group ag ON ag.uuid = e."accessGroupUuid"
         WHERE ${where}`,
@@ -86,7 +92,9 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
         SELECT 'system' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid", 'instance' AS "targetKind",
                NULL::uuid AS "targetUuid", 'Instance' AS "targetName",
-               NULL::uuid AS "missionUuid", NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
+               NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
+               NULL AS "missionNameSnapshot",
+               NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
         FROM system_event e
         WHERE ${where}`,
         // An event about a mission targets the mission and names its project;
@@ -104,7 +112,8 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
                     THEN COALESCE(CASE WHEN ${live.project} THEN pr.name END, e."projectName")
                     ELSE COALESCE(CASE WHEN ${live.mission} THEN mi.name END, e."missionName")
                END AS "targetName",
-               NULL::uuid AS "missionUuid",
+               NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
+               NULL AS "missionNameSnapshot",
                CASE WHEN e."missionName" IS NOT NULL
                     THEN CASE WHEN pr."deletedAt" IS NULL AND (${live.project}) THEN pr.uuid END
                END AS "ownProjectUuid",
@@ -338,7 +347,7 @@ export class SystemAuditLogService {
         if (query.search) {
             const pattern = bind(`%${query.search}%`);
             outer.push(
-                `(stream."targetName" ILIKE ${pattern} OR m.name ILIKE ${pattern} OR p.name ILIKE ${pattern}
+                `(stream."targetName" ILIKE ${pattern} OR COALESCE(m.name, stream."missionNameSnapshot") ILIKE ${pattern} OR p.name ILIKE ${pattern}
                   OR stream."ownProjectName" ILIKE ${pattern}
                   OR EXISTS (SELECT 1 FROM project dp
                              WHERE dp.uuid::text = stream.details->>'projectUuid' AND dp.name ILIKE ${pattern}))`,
@@ -385,18 +394,28 @@ export class SystemAuditLogService {
             actor: row.actorUuid
                 ? { uuid: row.actorUuid, name: row.actorName ?? 'Deleted user' }
                 : null,
-            action: row.actionUuid
-                ? { uuid: row.actionUuid, name: row.actionName ?? 'Action' }
-                : null,
+            action:
+                row.actionUuid || row.actionNameSnapshot
+                    ? {
+                          uuid: row.actionUuid,
+                          name:
+                              row.actionName ??
+                              row.actionNameSnapshot ??
+                              'Action',
+                      }
+                    : null,
             target: {
                 kind: row.targetKind,
                 uuid: row.targetUuid,
                 name: row.targetName,
-                ...(row.missionUuid
+                ...(row.missionUuid || row.missionNameSnapshot
                     ? {
                           mission: {
                               uuid: row.missionUuid,
-                              name: row.missionName ?? 'Deleted mission',
+                              name:
+                                  row.missionName ??
+                                  row.missionNameSnapshot ??
+                                  'Deleted mission',
                           },
                       }
                     : {}),
