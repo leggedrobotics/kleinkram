@@ -8,6 +8,7 @@ import {
     OpenProgress,
     ReadOptions,
     SampleCostModel,
+    TopicIndex,
 } from './utilities';
 
 export abstract class DecodingStrategy {
@@ -40,8 +41,18 @@ export abstract class DecodingStrategy {
     }
 
     /**
-     * Whether `getMessages` honors `ReadOptions.window`. A strategy that
-     * ignores it would read the whole topic for every playback window.
+     * Per topic, which messages each chunk holds (see `TopicIndex`). Topics
+     * missing from the record have no index, and their previews read them
+     * front to back.
+     */
+    topicIndexes(): Record<string, TopicIndex> {
+        return {};
+    }
+
+    /**
+     * Whether `getMessages` honors `ReadOptions.window` and
+     * `ReadOptions.indexRange`. A strategy that ignores them would read the
+     * whole topic for every playback window.
      */
     readonly supportsWindow: boolean = false;
 
