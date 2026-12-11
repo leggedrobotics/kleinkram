@@ -255,12 +255,15 @@ export class DownloadLinkService {
     ): Promise<void> {
         const origin = currentRequestOrigin();
         // the lock on the link makes the parallel requests of a download
-        // manager wait for each other, so only the first of them logs the use
+        // manager wait for each other, so only the first of them logs the use,
+        // and makes a use wait for a revocation that is under way
         await this.linkRepository.manager.transaction(async (manager) => {
-            await manager.findOne(DownloadLinkEntity, {
+            const locked = await manager.findOne(DownloadLinkEntity, {
                 where: { uuid: link.uuid },
                 lock: { mode: 'pessimistic_write' },
             });
+            if (!locked || locked.revokedAt)
+                throw new GoneException('This download link was revoked');
             const events = manager.getRepository(FileEventEntity);
 
             const repeated = await events

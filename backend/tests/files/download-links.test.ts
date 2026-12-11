@@ -375,6 +375,34 @@ describe('Download links', () => {
         expect(revoked?.details).toMatchObject({ linkId: link.uuid });
     });
 
+    test('if a link is revoked while it is being opened, should refuse it', async () => {
+        const { user, file } = await setupFile();
+        const link = await createLink(user, file.uuid);
+        const runner = database.createQueryRunner();
+        await runner.connect();
+        await runner.startTransaction();
+        try {
+            await runner.manager.findOne(DownloadLinkEntity, {
+                where: { uuid: link.uuid },
+                lock: { mode: 'pessimistic_write' },
+            });
+            const opening = openStatus(link.url);
+            // the request has passed its first check and waits for the lock
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            await runner.manager.update(DownloadLinkEntity, link.uuid, {
+                revokedAt: new Date(),
+            });
+            await runner.commitTransaction();
+
+            expect(await opening).toBe(410);
+        } finally {
+            await runner.release();
+        }
+        expect(
+            await eventsOf(user, file.uuid, FileEventType.DOWNLOAD_LINK_USED),
+        ).toHaveLength(0);
+    });
+
     test('if a link is revoked twice, should log one revocation', async () => {
         const { user, file } = await setupFile();
         const link = await createLink(user, file.uuid);
