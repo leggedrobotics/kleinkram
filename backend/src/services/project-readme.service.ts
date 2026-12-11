@@ -77,12 +77,23 @@ export class ProjectReadmeService {
 
     async remove(projectUuid: string, actor: UserEntity): Promise<void> {
         await this.assertProjectExists(projectUuid);
-        const { current } = await this.findVersions(projectUuid);
-        await this.readmeRepository.softDelete({
-            project: { uuid: projectUuid },
-        });
-        if (current > 0) {
-            await this.logChange(projectUuid, current, null, actor);
+        // one statement deletes and names the versions, so the event records
+        // the version this request removed; a delete that finds none left
+        // records nothing
+        const result = await this.readmeRepository
+            .createQueryBuilder()
+            .update()
+            .set({ deletedAt: () => 'now()' })
+            .where('"projectUuid" = :projectUuid', { projectUuid })
+            .andWhere('"deletedAt" IS NULL')
+            .returning('version')
+            .execute();
+        const removed = Math.max(
+            0,
+            ...(result.raw as { version: number }[]).map((row) => row.version),
+        );
+        if (removed > 0) {
+            await this.logChange(projectUuid, removed, null, actor);
         }
     }
 

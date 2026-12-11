@@ -114,6 +114,10 @@ export class ProjectAuditService {
         // user-chosen field name
         const rows: QueryDeepPartialEntity<ProjectEventEntity>[] = events.map(
             (event) => ({
+                // the time of the insert, after the change's locks: a
+                // transaction's start time can be older than events that
+                // the live log has already shown
+                createdAt: () => 'clock_timestamp()',
                 type: event.type,
                 details: (event.details ?? {}) as ProjectEventEntity['details'],
                 project: { uuid: event.project.uuid },

@@ -516,6 +516,39 @@ describe('Project Audit Log', () => {
         expect(JSON.stringify(edit.details)).not.toContain('line three');
     });
 
+    test('if the README is deleted twice at once, should record one deletion of the version removed', async () => {
+        for (const content of ['first', 'second']) {
+            expect(
+                await statusOf(
+                    owner,
+                    'PUT',
+                    `/projects/${projectUuid}/readme`,
+                    {
+                        content,
+                    },
+                ),
+            ).toBe(200);
+        }
+
+        const statuses = await Promise.all([
+            statusOf(owner, 'DELETE', `/projects/${projectUuid}/readme`),
+            statusOf(owner, 'DELETE', `/projects/${projectUuid}/readme`),
+        ]);
+        expect(statuses.every((status) => status < 300)).toBe(true);
+
+        const deletions = ofType(
+            await readLog(owner, `/projects/${projectUuid}`),
+            ProjectEventType.PROJECT_README_CHANGED,
+        ).filter(
+            (entry) =>
+                (entry.details.readme as { after: unknown }).after === null,
+        );
+        expect(deletions).toHaveLength(1);
+        expect(deletions[0]?.details).toMatchObject({
+            readme: { before: { version: 2, length: 6 }, after: null },
+        });
+    });
+
     test('should keep the events readable after the project is deleted', async () => {
         expect(
             await statusOf(owner, 'DELETE', `/projects/${projectUuid}`),
