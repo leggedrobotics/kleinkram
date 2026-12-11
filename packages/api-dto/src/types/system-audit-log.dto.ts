@@ -213,6 +213,26 @@ export class SystemAuditLogEntryDto {
     @ValidateNested({ each: true })
     @Type(() => SystemAuditLogReferenceDto)
     references!: SystemAuditLogReferenceDto[];
+
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description:
+            'Client address of the request that caused the event; null if the worker or a background job caused it',
+    })
+    @IsOptional()
+    @IsString()
+    ipAddress!: string | null;
+
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description:
+            'User agent of the request that caused the event, at most 512 characters; null like `ipAddress`',
+    })
+    @IsOptional()
+    @IsString()
+    userAgent!: string | null;
 }
 
 export class SystemAuditLogDto {
