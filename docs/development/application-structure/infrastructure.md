@@ -191,19 +191,22 @@ pipeline:
 ```
 
 Each record is a JSON line with `operation` (`REST.GET.OBJECT`, `REST.PUT.PART`, …), `bucket`, `key`, `status`,
-`error_code`, `requester`, `requester_arn`, `access_key_id`, `remote_ip`, `user_agent`, `request_id` and `time`. The
-key of an object in the data bucket is the uuid of the file version, so the requests for one file are:
+`error_code`, `requester`, `requester_arn`, `access_key_id`, `remote_ip`, `user_agent`, `request_id` and `time`. A
+client uploads to the uuid of the upload, and confirming the upload moves the object to the uuid of the file version.
+The requests for a version after its upload are:
 
 ```txt
 {job="seaweedfs-audit"} | json | key="<version uuid>"
 | line_format "{{.operation}} {{.status}} {{.remote_ip}} {{.user_agent}}"
 ```
 
+For the upload itself, filter by `key="<upload uuid>"`; the `upload` table links it to the version.
+
 What the records can and cannot tell:
 
 - **Who.** Downloads use URLs that the API signs with its own key, so `requester` is the backend's identity for every
   download; match the time and the key with the file's audit log to find the user. Uploads use a temporary key per
-  upload, and `requester_arn` ends in `UploadSession-<upload uuid>`.
+  upload, and `requester_arn` ends in `UploadSession-<random uuid>`, a new one for each set of upload credentials.
 - **Complete or not.** A record has neither the number of bytes sent nor the duration, and a download that the client
   aborts is logged with status `200`. A ranged read (`206`) does not say which range.
 - **Client address.** `remote_ip` is the first entry of `X-Forwarded-For` if the request has one, which the client can
