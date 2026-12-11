@@ -120,6 +120,13 @@
                 >
                     {{ props.row.filename }}
                 </router-link>
+                <q-badge
+                    v-if="props.row.uuid === readme?.uuid"
+                    outline
+                    color="grey-8"
+                    label="README"
+                    class="q-ml-sm"
+                />
             </q-td>
         </template>
         <template #body-cell-recordingStartDate="props">
@@ -228,6 +235,12 @@
                         <edit-file-dialog-opener :file="props.row">
                             <menu-item icon="sym_o_edit" label="Edit" />
                         </edit-file-dialog-opener>
+                        <readme-mark-menu-item
+                            v-if="canEditReadme"
+                            :file="props.row"
+                            :readme-uuid="readme?.uuid"
+                            :marked-uuid="missionData?.readmeFileUuid"
+                        />
                         <menu-item
                             icon="sym_o_download"
                             label="Download"
@@ -298,6 +311,13 @@
                             </q-icon>
                             <div class="col file-card__name">
                                 {{ props.row.filename }}
+                                <q-badge
+                                    v-if="props.row.uuid === readme?.uuid"
+                                    outline
+                                    color="grey-8"
+                                    label="README"
+                                    class="q-ml-xs"
+                                />
                             </div>
                             <q-btn
                                 flat
@@ -326,6 +346,14 @@
                                             label="Edit"
                                         />
                                     </edit-file-dialog-opener>
+                                    <readme-mark-menu-item
+                                        v-if="canEditReadme"
+                                        :file="props.row"
+                                        :readme-uuid="readme?.uuid"
+                                        :marked-uuid="
+                                            missionData?.readmeFileUuid
+                                        "
+                                    />
                                     <menu-item
                                         icon="sym_o_download"
                                         label="Download"
@@ -436,10 +464,17 @@ import SelectAllMatchingBanner from 'components/common/select-all-matching-banne
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import { fileColumns } from 'components/explorer-page/explorer-page-table-columns';
+import ReadmeMarkMenuItem from 'components/readme/readme-mark-menu-item.vue';
 import { useQuasar } from 'quasar';
+import { useMissionReadme } from 'src/composables/use-mission-readme';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
-import { useHandler, useMission } from 'src/hooks/query-hooks';
+import {
+    canModifyMission,
+    useHandler,
+    useMission,
+    usePermissionsQuery,
+} from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
 import { parseFilterDay } from 'src/services/date-formating';
@@ -492,6 +527,15 @@ const sortOptions = [
 const projectUuid = useProjectUUID();
 const missionUuid = useMissionUUID();
 const { data: missionData } = useMission(missionUuid);
+const { readme } = useMissionReadme(missionUuid);
+const { data: permissions } = usePermissionsQuery();
+const canEditReadme = computed(() =>
+    canModifyMission(
+        missionUuid.value,
+        missionData.value?.project.uuid,
+        permissions.value,
+    ),
+);
 
 const isMissionEmpty = computed(() => {
     return missionData.value?.filesCount === 0;

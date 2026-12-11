@@ -65,6 +65,20 @@
                                 label="Copy UUID"
                                 @click="copyMissionUuidToClipboard"
                             />
+                            <create-api-key-dialog-opener
+                                v-if="!isReadOnlyPublicView"
+                                :scope-to="{
+                                    kind: 'mission',
+                                    uuid: mission.uuid,
+                                    name: mission.name,
+                                    projectName: mission.project.name,
+                                }"
+                            >
+                                <menu-item
+                                    icon="sym_o_key"
+                                    label="Create API key"
+                                />
+                            </create-api-key-dialog-opener>
                             <q-separator />
                             <EditMissionDialogOpener :mission="mission">
                                 <menu-item icon="sym_o_edit" label="Edit" />
@@ -174,6 +188,7 @@
 </template>
 
 <script setup lang="ts">
+import CreateApiKeyDialogOpener from 'components/button-wrapper/create-api-key-dialog-opener.vue';
 import DeleteMissionDialogOpener from 'components/button-wrapper/delete-mission-dialog-opener.vue';
 import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dialog-opener.vue';
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
@@ -194,6 +209,7 @@ import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
 import { visibleMissionTab } from 'src/composables/use-mission-neighbours';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
+import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import {
     canModifyMission,
     useMission,
@@ -210,6 +226,7 @@ const $q = useQuasar();
 
 const missionUuid = useMissionUUID();
 const projectUuid = useProjectUUID();
+const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 const { isEnabled: isPreviewEnabled, isDisabled: isPreviewDisabled } =
     useFoxglovePreviewEnabled(missionUuid);
 

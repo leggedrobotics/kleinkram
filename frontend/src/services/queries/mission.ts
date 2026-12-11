@@ -128,6 +128,14 @@ export const missionsMatching = async (
     return response.data;
 };
 
+/** The newest missions the user can see. */
+export const recentMissions = async (take: number): Promise<MissionsDto> => {
+    const response = await axios.get<MissionsDto>('/missions', {
+        params: { take, sortBy: 'createdAt', sortDirection: 'DESC' },
+    });
+    return response.data;
+};
+
 /** Missions in any project whose name contains every word of `search`. */
 export const searchMissions = async (
     search: string,

@@ -93,6 +93,8 @@ class Mission:
     # has a recording time or the server does not report it
     recording_start: Optional[datetime] = None
     recording_end: Optional[datetime] = None
+    # the file shown as the mission's README; None: its README.md, if any
+    readme_file_id: Optional[UUID] = None
 
 
 @dataclass(frozen=True)

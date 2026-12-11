@@ -1,47 +1,34 @@
 <template>
-    <div class="q-pa-sm">
-        <p style="font-size: medium; margin-bottom: 0" class="q-pa-sm">
-            Kleinkram CLI:
-        </p>
-        <div class="button-border">
-            <div class="q-ml-sm row items-center no-wrap">
-                <div
-                    class="text-truncate"
-                    style="
-                        flex: 1 1 auto;
-                        white-space: nowrap;
-                        overflow: hidden;
-                        text-overflow: ellipsis;
-                        font-size: smaller;
-                    "
-                >
-                    klein download
-                    <span style="opacity: 0.8">
-                        --dest=. -m={{ mission.uuid }}
-                    </span>
-                </div>
-                <q-btn
-                    aria-label="Copy command"
-                    icon="sym_o_content_copy"
-                    flat
-                    style="padding: 3px; color: #0f62fe; rotate: 180deg"
-                    @click.stop="copyCommandAction"
-                />
-            </div>
-        </div>
+    <div class="klein-download-mission">
+        <div class="klein-download-mission__label">Download with the CLI</div>
+        <copy-command :command="command" />
     </div>
 </template>
 
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
+import CopyCommand from 'components/common/copy-command.vue';
+import { computed } from 'vue';
 
 const { mission } = defineProps<{
     mission: FlatMissionDto;
 }>();
 
-const copyCommandAction = async (): Promise<void> => {
-    const text = `klein download --dest=. -m ${mission.uuid}`;
-    await navigator.clipboard.writeText(text);
-};
+const command = computed(() => `klein download --dest=. -m ${mission.uuid}`);
 </script>
-<style scoped></style>
+
+<style scoped>
+.klein-download-mission {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 320px;
+    max-width: 100%;
+    padding: 12px 16px;
+}
+
+.klein-download-mission__label {
+    color: #525252;
+    font-size: 12px;
+}
+</style>

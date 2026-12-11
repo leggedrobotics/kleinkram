@@ -5,7 +5,8 @@ import type { RecordingAttachment } from 'src/services/decoding-strategies/recor
 export const MAX_INLINE_BYTES = 512 * 1024;
 
 const TEXT_TYPES = /^text\/|json|yaml|xml|urdf|toml|gpx/i;
-const TEXT_NAMES = /\.(ya?ml|json|txt|log|xml|urdf|xacro|toml|md|csv|gpx)$/i;
+const TEXT_NAMES =
+    /\.(ya?ml|json|txt|log|xml|urdf|xacro|toml|md|markdown|csv|gpx)$/i;
 const STRUCTURED_TYPES = /json|yaml/i;
 const STRUCTURED_NAMES = /\.(json|ya?ml)$/i;
 
@@ -15,7 +16,62 @@ export const MAX_RENDER_BYTES = 16 * 1024 * 1024;
 /** The text log viewer shows this much of a file at once. */
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
 
-export type RenderKind = 'html' | 'gpx' | 'log';
+export type RenderKind =
+    'html' | 'gpx' | 'log' | 'markdown' | 'csv' | 'pdf' | 'image' | 'video';
+
+/** Kinds the browser shows from the attachment's bytes rather than its text. */
+export type MediaKind = Extract<RenderKind, 'pdf' | 'image' | 'video'>;
+
+export const isMediaKind = (kind: RenderKind | undefined): kind is MediaKind =>
+    kind === 'pdf' || kind === 'image' || kind === 'video';
+
+/** By extension; the media type an attachment names is often generic. */
+const IMAGE_TYPES: Record<string, string> = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    bmp: 'image/bmp',
+    avif: 'image/avif',
+    svg: 'image/svg+xml',
+};
+const VIDEO_TYPES: Record<string, string> = {
+    mp4: 'video/mp4',
+    m4v: 'video/mp4',
+    webm: 'video/webm',
+    ogv: 'video/ogg',
+};
+
+const extensionOf = (name: string): string => {
+    const base = baseNameOf(name);
+    const dot = base.lastIndexOf('.');
+    return dot > 0 ? base.slice(dot + 1).toLowerCase() : '';
+};
+
+/**
+ * The type an image or video is shown as. An SVG must be image/svg+xml to
+ * render in <img>, where its scripts do not run.
+ */
+export function mediaMimeType(attachment: RecordingAttachment): string {
+    const extension = extensionOf(attachment.name);
+    const known = IMAGE_TYPES[extension] ?? VIDEO_TYPES[extension];
+    if (known) return known;
+    const mediaType = attachment.mediaType.toLowerCase();
+    return Object.values({ ...IMAGE_TYPES, ...VIDEO_TYPES }).includes(mediaType)
+        ? mediaType
+        : '';
+}
+
+const isPdf = (attachment: RecordingAttachment): boolean =>
+    /\bpdf\b/i.test(attachment.mediaType) ||
+    extensionOf(attachment.name) === 'pdf';
+
+const isImage = (attachment: RecordingAttachment): boolean =>
+    mediaMimeType(attachment).startsWith('image/');
+
+const isVideo = (attachment: RecordingAttachment): boolean =>
+    mediaMimeType(attachment).startsWith('video/');
 
 /** Attachments with a preview beyond their text. */
 export function renderKindOf(
@@ -32,12 +88,28 @@ export function renderKindOf(
         return 'gpx';
     }
     if (
+        isText(attachment) &&
+        (/markdown/i.test(attachment.mediaType) ||
+            /\.(md|markdown)$/i.test(attachment.name))
+    ) {
+        return 'markdown';
+    }
+    if (
+        isText(attachment) &&
+        (/csv/i.test(attachment.mediaType) || /\.csv$/i.test(attachment.name))
+    ) {
+        return 'csv';
+    }
+    if (
         attachment.size <= MAX_LOG_BYTES &&
         (/[/-]log$/i.test(attachment.mediaType) ||
             /\.log$/i.test(attachment.name))
     ) {
         return 'log';
     }
+    if (isPdf(attachment)) return 'pdf';
+    if (isImage(attachment)) return 'image';
+    if (isVideo(attachment)) return 'video';
     return undefined;
 }
 

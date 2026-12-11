@@ -18,41 +18,18 @@
                     <q-icon name="sym_o_warning" size="20px" />
                     <span>Copy the key now. It is shown only once.</span>
                 </div>
-                <q-input
-                    :model-value="created.key"
-                    outlined
-                    dense
-                    readonly
-                    aria-label="API key"
-                    input-class="api-key-dialog__mono"
-                >
-                    <template #append>
-                        <q-btn
-                            flat
-                            dense
-                            no-caps
-                            icon="sym_o_content_copy"
-                            :label="copied ? 'Copied' : 'Copy'"
-                            @click="copyKey"
-                        />
-                    </template>
-                </q-input>
+                <copy-command
+                    :command="created.key"
+                    label="API key"
+                    @copied="markCopied"
+                />
                 <div>
                     <div class="api-key-dialog__label">Use with the CLI</div>
-                    <div class="api-key-dialog__command">
-                        <code class="api-key-dialog__mono">{{
-                            loginCommand
-                        }}</code>
-                        <q-btn
-                            flat
-                            dense
-                            round
-                            size="sm"
-                            icon="sym_o_content_copy"
-                            aria-label="Copy command"
-                            @click="copyCommand"
-                        />
-                    </div>
+                    <copy-command
+                        :command="loginCommand"
+                        wrap
+                        @copied="markCopied"
+                    />
                 </div>
                 <div class="api-key-dialog__hint">
                     {{ summary(created.apiKey) }}
@@ -226,6 +203,13 @@
                                     {{ chip.opt.label }}
                                 </q-chip>
                             </template>
+                            <template v-if="moreThanShown" #after-options>
+                                <q-item dense>
+                                    <q-item-section class="text-grey-8">
+                                        Type to search for more
+                                    </q-item-section>
+                                </q-item>
+                            </template>
                             <template #no-option>
                                 <q-item>
                                     <q-item-section class="text-grey-8">
@@ -282,9 +266,10 @@ import {
     API_KEY_MAX_SCOPE_ENTRIES,
     PersonalApiKeyStatus,
 } from '@kleinkram/shared';
+import CopyCommand from 'components/common/copy-command.vue';
 import DialogAction from 'components/common/dialog-action.vue';
 import type { QInput, QSelect } from 'quasar';
-import { copyToClipboard, useDialogPluginComponent } from 'quasar';
+import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import {
@@ -292,13 +277,17 @@ import {
     apiKeyRightsLabel,
     apiKeySummary as summary,
 } from 'src/services/api-key-labels';
+import type { ApiKeyScopeTarget } from 'src/services/api-key-scope';
 import { formatDay } from 'src/services/date-formating';
-import { notify } from 'src/services/notify';
 import {
     createPersonalApiKey,
     regeneratePersonalApiKey,
 } from 'src/services/queries/api-key';
-import { missionsMatching, searchMissions } from 'src/services/queries/mission';
+import {
+    missionsMatching,
+    recentMissions,
+    searchMissions,
+} from 'src/services/queries/mission';
 import { filteredProjects } from 'src/services/queries/project';
 import { computed, nextTick, reactive, ref, watch } from 'vue';
 
@@ -306,11 +295,18 @@ import { computed, nextTick, reactive, ref, watch } from 'vue';
  * Creates a personal API key, or regenerates the key `regenerate`, and then
  * shows the new key once.
  */
-const { regenerate, takenNames = [] } = defineProps<{
+const {
+    regenerate,
+    takenNames = [],
+    scopeTo,
+} = defineProps<{
     // eslint-disable-next-line vue/require-default-prop
     regenerate?: PersonalApiKeyDto;
     /** Names of the user's active keys, to point out a repeated name. */
     takenNames?: string[];
+    /** The project or mission page the dialog was opened from. */
+    // eslint-disable-next-line vue/require-default-prop
+    scopeTo?: ApiKeyScopeTarget;
 }>();
 
 defineEmits([...useDialogPluginComponent.emits]);
@@ -324,6 +320,9 @@ const done = (): void => {
     onDialogOK(created.value);
 };
 const copied = ref(false);
+const markCopied = (): void => {
+    copied.value = true;
+};
 
 const title = computed(() => {
     if (created.value) return 'API key created';
@@ -407,6 +406,29 @@ const scopeOptions = [
 ];
 const scope = ref<'all' | 'selected'>('selected');
 
+const projectOption = (project: {
+    uuid: string;
+    name: string;
+}): PickerOption => ({
+    label: project.name,
+    caption: 'Project',
+    value: project.uuid,
+    kind: 'project',
+    icon: 'sym_o_box',
+});
+
+const missionOption = (mission: {
+    uuid: string;
+    name: string;
+    project: { name: string };
+}): PickerOption => ({
+    label: mission.name,
+    caption: `Mission in ${mission.project.name}`,
+    value: mission.uuid,
+    kind: 'mission',
+    icon: 'sym_o_explore',
+});
+
 interface PickerOption {
     label: string;
     caption?: string;
@@ -414,11 +436,26 @@ interface PickerOption {
     kind: 'project' | 'mission';
     icon: string;
 }
-const selected = ref<PickerOption[]>([]);
+const initialSelection = (): PickerOption[] => {
+    if (!scopeTo) return [];
+    return [
+        scopeTo.kind === 'project'
+            ? projectOption(scopeTo)
+            : missionOption({
+                  uuid: scopeTo.uuid,
+                  name: scopeTo.name,
+                  project: { name: scopeTo.projectName },
+              }),
+    ];
+};
+const selected = ref<PickerOption[]>(initialSelection());
 const pickerOptions = ref<PickerOption[]>([]);
 const searching = ref(false);
+/** The empty-input list leaves out some projects or missions. */
+const moreThanShown = ref(false);
 
 const SEARCH_TAKE = 10;
+const DEFAULT_TAKE = 20;
 const noProjects = { data: [] as { uuid: string; name: string }[] };
 
 const uniqueMissions = (
@@ -469,38 +506,56 @@ const searchScope = (
     ];
 };
 
+/**
+ * Projects first, then the newest missions, so that a user with a few projects
+ * can pick without typing; everything else is found by search.
+ */
+const defaultScope = async (): Promise<{
+    options: PickerOption[];
+    truncated: boolean;
+}> => {
+    const [projects, missions] = await Promise.all([
+        filteredProjects(DEFAULT_TAKE, 0, 'name', false),
+        recentMissions(DEFAULT_TAKE),
+    ]);
+    const options = [
+        ...projects.data.map((project) => projectOption(project)),
+        ...missions.data.map((mission) => missionOption(mission)),
+    ];
+    return {
+        options: options.slice(0, DEFAULT_TAKE),
+        truncated: projects.count + missions.count > DEFAULT_TAKE,
+    };
+};
+
 const search = (
     term: string,
     update: (callback: () => void) => void,
     abort: () => void,
 ): void => {
     const trimmed = term.trim();
-    if (trimmed === '') {
-        update(() => {
-            pickerOptions.value = [];
-        });
-        return;
-    }
     searching.value = true;
-    Promise.all(searchScope(trimmed))
-        .then(([projects, missions]) => {
+    const request =
+        trimmed === ''
+            ? defaultScope()
+            : Promise.all(searchScope(trimmed)).then(
+                  ([projects, missions]) => ({
+                      options: [
+                          ...projects.data.map((project) =>
+                              projectOption(project),
+                          ),
+                          ...missions.data.map((mission) =>
+                              missionOption(mission),
+                          ),
+                      ],
+                      truncated: false,
+                  }),
+              );
+    request
+        .then(({ options, truncated }) => {
             update(() => {
-                pickerOptions.value = [
-                    ...projects.data.map((project): PickerOption => ({
-                        label: project.name,
-                        caption: 'Project',
-                        value: project.uuid,
-                        kind: 'project',
-                        icon: 'sym_o_folder_open',
-                    })),
-                    ...missions.data.map((mission): PickerOption => ({
-                        label: mission.name,
-                        caption: `Mission in ${mission.project.name}`,
-                        value: mission.uuid,
-                        kind: 'mission',
-                        icon: 'sym_o_dataset',
-                    })),
-                ];
+                pickerOptions.value = options;
+                moreThanShown.value = truncated;
             });
         })
         .catch(() => {
@@ -528,7 +583,10 @@ const rightsHint: Partial<Record<AccessGroupRights, string>> = {
 const isDirty = computed(
     () =>
         name.value !== '' ||
-        selected.value.length > 0 ||
+        selected.value.map((option) => option.value).join(',') !==
+            initialSelection()
+                .map((option) => option.value)
+                .join(',') ||
         expiry.value !== '30' ||
         rights.value !== AccessGroupRights.READ,
 );
@@ -625,19 +683,6 @@ const loginCommand = computed(() =>
         ? `klein login ${globalThis.location.origin} --key ${created.value.key}`
         : '',
 );
-
-const copyKey = async (): Promise<void> => {
-    if (!created.value) return;
-    await copyToClipboard(created.value.key);
-    copied.value = true;
-    notify.success('API key copied');
-};
-
-const copyCommand = async (): Promise<void> => {
-    await copyToClipboard(loginCommand.value);
-    copied.value = true;
-    notify.success('Command copied');
-};
 </script>
 
 <style scoped>
@@ -665,24 +710,5 @@ const copyCommand = async (): Promise<void> => {
     display: flex;
     gap: 8px;
     padding: 8px 12px;
-}
-
-.api-key-dialog__command {
-    align-items: center;
-    background: #f4f4f4;
-    display: flex;
-    gap: 8px;
-    padding: 4px 4px 4px 8px;
-}
-
-.api-key-dialog__command code {
-    flex: 1;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-}
-
-:deep(.api-key-dialog__mono),
-.api-key-dialog__mono {
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
 }
 </style>

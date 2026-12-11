@@ -229,9 +229,12 @@ When a `.mcap` embeds files (such as calibrations, URDFs or reports), its page s
 Select rows to download several at once. The page URL keeps the tab and open attachments, and **Copy link** in a row's
 menu copies a direct link to that attachment.
 
-Expand a row to preview it: JSON, YAML, XML, Markdown, CSV and plain text show inline; GPX shows on a map; `.log` opens
-in the log viewer with level chips; and HTML renders with its scripts, isolated from Kleinkram (**Source** switches
-rendered previews to raw text). Other types can only be downloaded.
+Expand a row to preview it: JSON, YAML, XML and plain text show inline; CSV shows as a table; Markdown renders like a README and shows
+images from the same recording by their path relative to it (`![Map](../figures/map.png)`); GPX shows on a map; `.log` opens
+in the log viewer with level chips; PDFs show page by page; PNG, JPEG, WebP, GIF, BMP, AVIF and SVG images show
+in the page and MP4, WebM and Ogg videos play there; and HTML renders with its scripts, isolated from Kleinkram (**Source** switches
+rendered previews to raw text). Previews that render the whole attachment stop at 16 MB; larger attachments and other
+types can only be downloaded.
 
 Whether an HTML page may load libraries and map tiles from the internet depends on whether the instance has an
 [attachment sandbox host](../../development/self-hosting.md#attachment-sandbox). Without one, the page starts offline

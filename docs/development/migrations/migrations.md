@@ -431,9 +431,22 @@ SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the u
 - `down` refuses while any file or file version has one of the new types, then rewrites both tables to the previous
   enums.
 
-### Personal API Keys (`1798400000000`)
+### MCAP Attachment Index (`1798400000000`)
 
-`1798400000000-personal-api-keys.ts` adds [personal API keys](../../usage/access-control/api-keys.md): the key type
+`1798400000000-mcap-attachment-index.ts` creates the table `mcap_attachment` (one row per attachment of a file
+version, cascading with the version) and adds `attachmentIndexVersion` (`integer`, default 0) and
+`unindexedAttachmentCount` (`integer`, nullable) to `file_version_entity`.
+
+- The new table is empty, and both columns have constant defaults, which Postgres adds without rewriting
+  `file_version_entity`. The migration runs instantly on any instance.
+- The old backend and queue consumer keep working against the migrated schema; they never read the new table.
+- Existing MCAP files stay at version 0 until the
+  [attachment index backfill](../cron/CronJobs.md#attachment-index-backfill) reads them.
+- `down` drops the table and both columns.
+
+### Personal API Keys (`1798450000000`)
+
+`1798450000000-personal-api-keys.ts` adds [personal API keys](../../usage/access-control/api-keys.md): the key type
 `PERSONAL`, the columns `name`, `expiresAt`, `allProjects` and `lastUsed*` on `apikey`, the tables `apikey_project`,
 `apikey_mission` (what a key reaches) and `apikey_request` (the request log, kept 90 days), the nullable column
 `file_event."apiKeyUuid"` and the system events `API_KEY_CREATED`, `API_KEY_REGENERATED` and `API_KEY_REVOKED`.
@@ -454,9 +467,20 @@ SHA-256 of the key) and `displayHint` (`varchar(16)`, e.g. `…3d4e`), and the u
 - Existing sessions keep `NULL` until their next refresh.
 - The old backend keeps working against the migrated schema; it never reads or writes the column.
 
-### Template Ownership (`1798600000000`)
+### Mission README File (`1798600000000`)
 
-`1798600000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
+`1798600000000-add-mission-readme-file.ts` adds `mission.readmeFileUuid`, the file a mission shows as its README, with a
+foreign key to `file_entity` (`ON DELETE SET NULL`) and the partial index `IDX_mission_readme_file`.
+
+- The nullable column without a default only changes the catalog. Adding the foreign key checks the column, which is
+  empty, and briefly blocks writes to `mission` and `file_entity`; the partial index starts empty.
+- Every mission starts unmarked, so its `README.md` stays its README.
+- `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` let the migration run where they were added by hand.
+- The old backend keeps working against the migrated schema; it never reads or writes the column.
+
+### Template Ownership (`1798700000000`)
+
+`1798700000000-template-ownership.ts` gives `action_template` an owner (`ownerGroupUuid` or `ownerProjectUuid`, at most
 one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_template_visibility_enum`, `EVERYONE` or
 `OWNER`).
 
@@ -476,16 +500,3 @@ one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_templat
 2. Run `migration:show` against the target database and review the pending list.
 3. Review each pending migration for backward compatibility with the backend version that is still running (adding columns, enum values or constraints is usually safe; dropping or renaming columns is not). Then run `migration:run` against the target database. Use an expand-and-contract rollout, deploying compatible application code first, when a migration is not safe to apply against the running version.
 4. Deploy the new backend.
-
-### MCAP Attachment Index (`1798400000000`)
-
-`1798400000000-mcap-attachment-index.ts` creates the table `mcap_attachment` (one row per attachment of a file
-version, cascading with the version) and adds `attachmentIndexVersion` (`integer`, default 0) and
-`unindexedAttachmentCount` (`integer`, nullable) to `file_version_entity`.
-
-- The new table is empty, and both columns have constant defaults, which Postgres adds without rewriting
-  `file_version_entity`. The migration runs instantly on any instance.
-- The old backend and queue consumer keep working against the migrated schema; they never read the new table.
-- Existing MCAP files stay at version 0 until the
-  [attachment index backfill](../cron/CronJobs.md#attachment-index-backfill) reads them.
-- `down` drops the table and both columns.

@@ -660,6 +660,10 @@ def mission_info_table(mission: Mission, print_metadata: bool = True) -> Tuple[T
     table.add_row("updated", format_timestamp(mission.updated_at))
     table.add_row("size", format_bytes(mission.size))
     table.add_row("files", str(mission.number_of_files))
+    table.add_row(
+        "README file",
+        Text(str(mission.readme_file_id), style="green") if mission.readme_file_id else "README.md",
+    )
 
     if not print_metadata:
         return (table,)

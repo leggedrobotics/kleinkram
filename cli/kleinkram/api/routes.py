@@ -1048,6 +1048,30 @@ def _delete_project_readme(client: AuthenticatedClient, project_id: UUID) -> Non
     _check_readme_response(resp, project_id)
 
 
+MISSION_README_FILE = "/missions/{}/readme-file"
+
+
+def _set_mission_readme_file(client: AuthenticatedClient, mission_id: UUID, file_id: Optional[UUID]) -> None:
+    resp = client.put(
+        MISSION_README_FILE.format(mission_id),
+        json={"fileUuid": str(file_id) if file_id else None},
+    )
+    if resp.status_code == 404:
+        # an unknown route is also a 404, with a message of its own
+        if resp.text and "Cannot " in resp.text:
+            raise NotSupportedByServer("the server does not support README files, it has to be updated first")
+        raise kleinkram.errors.FileNotFound(name=f"with id {file_id} in mission {mission_id}")
+    if resp.status_code == 403:
+        raise AccessDenied(f"cannot change the README of mission: {mission_id}")
+    if resp.status_code == 400:
+        try:
+            message = resp.json().get("message")
+        except ValueError:
+            message = None
+        raise MissionValidationError(message or "only a Markdown file or a PDF can be the README")
+    resp.raise_for_status()
+
+
 TEMPLATE_DELETE_ONE = "/templates/{}"
 
 

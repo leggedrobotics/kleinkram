@@ -13,7 +13,7 @@
                     Delimiter: {{ delimiterLabel }}
                 </div>
             </div>
-            <div class="row items-center q-gutter-x-sm">
+            <div v-if="!bare" class="row items-center q-gutter-x-sm">
                 <q-btn-toggle
                     v-model="mode"
                     dense
@@ -85,8 +85,10 @@ const properties = withDefaults(
         content: string;
         /** Set when `content` is only the leading slice of a larger file. */
         truncated?: boolean;
+        /** Only the table, without the source toggle and copy button. */
+        bare?: boolean;
     }>(),
-    { truncated: false },
+    { truncated: false, bare: false },
 );
 
 /** Rendering more than this in the browser is slower than downloading the file. */
