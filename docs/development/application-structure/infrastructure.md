@@ -200,7 +200,8 @@ The requests for a version after its upload are:
 | line_format "{{.operation}} {{.status}} {{.remote_ip}} {{.user_agent}}"
 ```
 
-For the upload itself, filter by `key="<upload uuid>"`; the `upload` table links it to the version.
+For the upload itself, filter by `key="<upload uuid>"`. The `upload` table links an upload to its version for one day:
+the cleanup at 04:00 deletes the rows of uploads older than 24 hours, confirmed or not.
 
 What the records can and cannot tell:
 
