@@ -5,10 +5,16 @@ import {
     SystemAuditLogReferenceDto,
     SystemAuditLogTargetDto,
 } from '@kleinkram/api-dto';
+import { auditCredentialOf } from '@kleinkram/backend-common';
 import { currentRequestOrigin } from '@kleinkram/backend-common/audit/request-origin-context';
 import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { AuditArea, MaintenanceJob, SystemEventType } from '@kleinkram/shared';
+import {
+    AuditArea,
+    AuditCredentialKind,
+    MaintenanceJob,
+    SystemEventType,
+} from '@kleinkram/shared';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
@@ -30,6 +36,9 @@ interface StreamRow {
     actorName: string | null;
     actionUuid: string | null;
     actionName: string | null;
+    credentialKind: AuditCredentialKind | null;
+    apiKeyUuid: string | null;
+    apiKeyName: string | null;
     actionNameSnapshot: string | null;
     targetUuid: string | null;
     targetName: string;
@@ -43,7 +52,7 @@ interface StreamRow {
 }
 
 /** A condition on one audit table, given its alias */
-type Condition = (table: string) => string;
+type Condition = (table: string, area: AuditArea) => string;
 
 /**
  * One SELECT per audit table, with the columns the log shows. Each filters on
@@ -53,6 +62,7 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
     [AuditArea.FILE]: (where) => `
         SELECT 'file' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", e."actionUuid", e."ipAddress", e."userAgent",
+               e."credentialKind"::text AS "credentialKind", e."apiKeyUuid", e."apiKeyName",
                CASE WHEN f."deletedAt" IS NULL THEN f.uuid END AS "targetUuid",
                COALESCE(f.filename, e."filenameSnapshot") AS "targetName",
                e."missionUuid", e."actionName" AS "actionNameSnapshot",
@@ -63,6 +73,7 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
     [AuditArea.ACCESS]: (where) => `
         SELECT 'access' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid", e."ipAddress", e."userAgent",
+               e."credentialKind"::text AS "credentialKind", e."apiKeyUuid", e."apiKeyName",
                CASE WHEN ag."deletedAt" IS NULL THEN ag.uuid END AS "targetUuid",
                COALESCE(ag.name, e."groupName", e.details->>'name', 'Deleted group') AS "targetName",
                NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
@@ -73,8 +84,8 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
     [AuditArea.SYSTEM]: (where) => `
         SELECT 'system' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid", e."ipAddress", e."userAgent",
-               NULL::uuid AS "targetUuid",
-               'Instance' AS "targetName", NULL::uuid AS "missionUuid",
+               e."credentialKind"::text AS "credentialKind", e."apiKeyUuid", e."apiKeyName",
+               NULL::uuid AS "targetUuid", 'Instance' AS "targetName", NULL::uuid AS "missionUuid",
                NULL AS "actionNameSnapshot", NULL AS "missionNameSnapshot"
         FROM system_event e
         WHERE ${where}`,
@@ -82,6 +93,7 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
         SELECT 'sign-in' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid",
                e.details->>'ip' AS "ipAddress", e.details->>'userAgent' AS "userAgent",
+               NULL AS "credentialKind", NULL::uuid AS "apiKeyUuid", NULL AS "apiKeyName",
                tu.uuid AS "targetUuid",
                COALESCE(tu.name, e.identity, 'Unknown account') AS "targetName",
                NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
@@ -177,16 +189,18 @@ export class SystemAuditLogService {
         );
     }
 
-    /** Creating, regenerating or revoking a personal API key. */
+    /** Creating, regenerating, renaming or revoking a personal API key. */
     async recordApiKeyEvent(
         type:
             | SystemEventType.API_KEY_CREATED
             | SystemEventType.API_KEY_REGENERATED
+            | SystemEventType.API_KEY_RENAMED
             | SystemEventType.API_KEY_REVOKED,
         actor: UserEntity,
         details: {
             apiKeyUuid: string;
             name: string;
+            previousName?: string;
             displayHint: string;
             rights?: number;
             allProjects?: boolean;
@@ -240,16 +254,33 @@ export class SystemAuditLogService {
             const actor = bind(query.actorUuid);
             conditions.push((t) => `${t}."actorUuid" = ${actor}`);
         }
+        if (query.apiKeyUuid) {
+            const apiKey = bind(query.apiKeyUuid);
+            conditions.push(
+                // Only system events name a key in their details: its creation, renaming and revocation.
+                (t, area) =>
+                    area === AuditArea.SYSTEM
+                        ? `(${t}."apiKeyUuid" = ${apiKey} OR ${t}.details->>'apiKeyUuid' = ${apiKey}::text)`
+                        : `${t}."apiKeyUuid" = ${apiKey}`,
+            );
+        }
         if (query.type) {
             const type = bind(query.type);
             conditions.push((t) => `${t}.type::text = ${type}`);
         }
-        const where = conditions
-            .map((condition) => condition('e'))
-            .join(' AND ');
-        const areas = query.area ? [query.area] : Object.values(AuditArea);
+        // A sign-in is made with a provider or a CLI login, never with a personal API key.
+        const areas = (
+            query.area ? [query.area] : Object.values(AuditArea)
+        ).filter((area) => !query.apiKeyUuid || area !== AuditArea.SIGN_IN);
+        if (areas.length === 0) return { data: [], nextCursor: null };
         const stream = areas
-            .map((area) => BRANCHES[area](where))
+            .map((area) =>
+                BRANCHES[area](
+                    conditions
+                        .map((condition) => condition('e', area))
+                        .join(' AND '),
+                ),
+            )
             .join(' UNION ALL ');
 
         const outer = ['TRUE'];
@@ -313,6 +344,7 @@ export class SystemAuditLogService {
                               'Action',
                       }
                     : null,
+            credential: auditCredentialOf(row),
             target: {
                 kind: TARGET_KIND[row.area],
                 uuid: row.targetUuid,

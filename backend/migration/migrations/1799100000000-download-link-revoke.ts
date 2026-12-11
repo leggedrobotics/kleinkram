@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class DownloadLinkRevoke1799000000000 implements MigrationInterface {
-    name = 'DownloadLinkRevoke1799000000000';
+export class DownloadLinkRevoke1799100000000 implements MigrationInterface {
+    name = 'DownloadLinkRevoke1799100000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(

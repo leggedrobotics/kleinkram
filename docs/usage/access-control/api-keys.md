@@ -60,8 +60,16 @@ The ⋯ menu of a key has:
 
 ## Audit
 
+Every audit log entry records how the request behind it signed in: in the web app, with `klein login`, with a personal
+key, with an action key, or by Kleinkram itself (the worker, triggers and scheduled jobs). An entry made with a personal
+key names the key, e.g. "via personal API key “upload script on lab PC”". The entry keeps the name the key had at the
+time, also after the key is revoked or deleted. The key itself is never stored in the log, only its name and the hint
+the list shows (e.g. `kkp_…a1b2`).
+
 The audit log of a file names the key next to the user, e.g. "Ada Lovelace · key upload script on lab PC". Creating,
-regenerating and revoking a key are recorded in the audit log on the System page.
+renaming, regenerating and revoking a key are recorded, with who did it, in the audit log on the System page. An admin
+who clicks the key of an entry there sees everything that key did, together with when it was created, renamed,
+regenerated and revoked.
 
 ## Leaked Keys
 

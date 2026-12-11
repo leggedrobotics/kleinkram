@@ -39,6 +39,7 @@ export * from '@api-dto/actions/webhook-trigger-response.dto';
 export * from '@api-dto/add-access-group-projects.dto';
 export * from '@api-dto/add-user-project.dto';
 export * from '@api-dto/add-users-access-group.dto';
+export * from '@api-dto/audit-credential.dto';
 export * from '@api-dto/available-providers.dto';
 export * from '@api-dto/cancel-file-upload.dto';
 export * from '@api-dto/cancel-processing-response.dto';

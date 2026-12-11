@@ -497,4 +497,37 @@ describe('Personal API keys', () => {
         expect(stored.lastUsedAt).not.toBeNull();
         expect(stored.lastUsedClient).toBe(appVersion);
     });
+
+    test('if the last use is less than a minute old, should not write it again', async () => {
+        const created = await createKey(owner, { projectUuids: [projectA] });
+        const repository = database.getRepository(ApiKeyEntity);
+        const waitForLastUse = async (after: Date): Promise<Date | null> => {
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const stored = await repository.findOneByOrFail({
+                    uuid: created.apiKey.uuid,
+                });
+                if (stored.lastUsedAt && stored.lastUsedAt > after) {
+                    return stored.lastUsedAt;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+            return null;
+        };
+
+        const recent = new Date(Date.now() - 10_000);
+        await repository.update(
+            { uuid: created.apiKey.uuid },
+            { lastUsedAt: recent },
+        );
+        await call(`/projects/${projectA}`, keyHeaders(created.key));
+        expect(await waitForLastUse(recent)).toBeNull();
+
+        const old = new Date(Date.now() - 2 * 60_000);
+        await repository.update(
+            { uuid: created.apiKey.uuid },
+            { lastUsedAt: old },
+        );
+        await call(`/projects/${projectA}`, keyHeaders(created.key));
+        expect(await waitForLastUse(old)).not.toBeNull();
+    });
 });

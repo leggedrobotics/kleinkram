@@ -149,9 +149,9 @@ by day. Filter it for changes or downloads. Rows that stand for several events, 
 expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
 Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user. Changes made by
 an action run name its template, also after the run was deleted; only the link to the run is gone then.
-Expanding a row shows the IP address and user agent of the request behind each event. Admins see them on every
-event, other users only on their own. Events Kleinkram writes on its own, such as processing an upload, record
-neither.
+Expanding a row shows how each event was made, e.g. "via web app sign-in", "via CLI sign-in" or "via personal API key
+“laptop”", and the IP address and user agent of the request behind it. Admins see the address and user agent on every
+event, other users only on their own. Events Kleinkram writes on its own, such as processing an upload, record neither.
 
 A **Download** row means Kleinkram handed out a link that the browser, the CLI or an action used right away. Whether
 the transfer finished is not recorded. A [download link](#download-links) has a row of its own, "Created download
