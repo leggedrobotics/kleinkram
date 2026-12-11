@@ -154,12 +154,45 @@ Admins see three more tabs on the System page, each marked _Admin_:
   the API read it.
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
   missing topics again. Jobs that read or rewrite many files ask for confirmation first.
-- **Audit log**: one stream of the file events, the access group events and the admin changes of the whole instance
-  (changed settings, started maintenance jobs, changed user emails, created, regenerated and revoked API keys), newest first. Filter it by area, event type, actor, time and the name
-  of the file, group, mission or project; _Load older entries_ pages back. While _Live_ is on and the list is scrolled
+- **Audit log**: one stream of the file events, the access group events, the admin changes of the whole instance
+  (changed settings, started maintenance jobs, changed user emails, created, regenerated and revoked API keys) and the
+  sign-ins, newest first (see [Sign-ins in the audit log](#sign-ins-in-the-audit-log)). Filter it by area, event type,
+  actor, time and the name of the file, group, mission or project, or the name or email of an account; _Load older
+  entries_ pages back. While _Live_ is on and the list is scrolled
   to the top, new entries appear every 10 seconds. _Export CSV_ saves the loaded entries.
 
 The API equivalents are `GET /system/audit-log` and `GET /system/access-config`; only admins may call them.
+
+### Sign-ins in the Audit Log
+
+The _Sign-ins_ area of the audit log records:
+
+| Event                           | When                                                                                                                                               |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGN_IN_SUCCEEDED`             | Someone signed in with Google, GitHub or a CLI login code. Marks the first sign-in of an account and a device the account has not used in 90 days. |
+| `SIGN_IN_FAILED`                | Kleinkram or the provider refused a sign-in. The entry names the reason and the email (or provider account) the sign-in was for.                   |
+| `SIGNED_OUT`                    | Someone signed out.                                                                                                                                |
+| `SESSION_REVOKED`               | A user signed out one of their other sessions, or Kleinkram ended a session because its refresh token was used twice.                              |
+| `SESSIONS_REVOKED`              | A user signed out all other sessions, or an admin signed a user out everywhere.                                                                    |
+| `DEVICE_AUTHORIZATION_APPROVED` | A user approved a `klein login` code on the activation page.                                                                                       |
+| `DEVICE_AUTHORIZATION_DENIED`   | A user denied a `klein login` code.                                                                                                                |
+
+The reasons of a refused sign-in are `LOGIN_NOT_STARTED` (the sign-in was not started in this browser or took longer
+than 10 minutes), `PROVIDER_DENIED` (canceled at the provider), `PROVIDER_ERROR`, `NO_EMAIL`, `EMAIL_NOT_VERIFIED`,
+`DOMAIN_NOT_ALLOWED`, `STORED_EMAIL_NOT_VERIFIED`, `ACCOUNT_LINKED_ELSEWHERE` (the email belongs to an account that signs
+in with another provider), `EMAIL_CHANGED_DURING_SIGN_IN` and `OTHER`.
+
+The audit log only lists a refused sign-in when the provider named an account or an email. A refusal that names neither
+(a callback this browser did not start, a sign-in canceled at the provider, a provider error before the account is
+known) goes to the API log (`Refused anonymous … sign-in`, with reason and client address): anyone can cause these with
+a single request, and they would crowd out the real entries.
+
+Each entry also holds the client address and the
+browser's user agent. Tokens, authorization codes and CLI login codes are never recorded. Token refreshes are not
+recorded either; the last use of each session is shown under **Profile → Sessions**.
+
+Every user sees the sign-ins of their own account from the last 30 days under **Profile → Sessions → Recent sign-ins**
+(`GET /users/me/sign-ins`), including refused ones.
 
 ## Primary Group
 

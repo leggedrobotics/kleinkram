@@ -3,7 +3,7 @@
         <div class="audit-log__filters row items-center">
             <app-search-bar
                 v-model="search"
-                placeholder="File, group, mission or project"
+                placeholder="File, group, mission, project or account"
                 class="audit-log__search"
             />
             <q-btn-toggle

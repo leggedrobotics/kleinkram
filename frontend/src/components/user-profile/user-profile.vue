@@ -38,6 +38,8 @@
             </q-tab-panel>
             <q-tab-panel name="sessions">
                 <user-profile-sessions />
+                <h5 class="q-mt-xl q-mb-sm">Recent sign-ins</h5>
+                <user-profile-sign-ins />
             </q-tab-panel>
             <q-tab-panel name="api-keys">
                 <user-profile-personal-keys />
@@ -65,6 +67,7 @@ import UserProfileBanner from 'components/user-profile/user-profile-banner.vue';
 import UserProfileDetails from 'components/user-profile/user-profile-details.vue';
 import UserProfilePersonalKeys from 'components/user-profile/user-profile-personal-keys.vue';
 import UserProfileSessions from 'components/user-profile/user-profile-sessions.vue';
+import UserProfileSignIns from 'components/user-profile/user-profile-sign-ins.vue';
 import { useRouteTab } from 'src/composables/use-route-tab';
 import { useUser } from 'src/hooks/query-hooks';
 import 'vue-json-pretty/lib/styles.css';

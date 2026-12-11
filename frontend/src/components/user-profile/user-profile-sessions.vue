@@ -181,6 +181,14 @@ const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryFn: getMySessions,
 });
 
+// signing out writes an entry to the recent sign-ins below
+const invalidateSessionQueries = async (): Promise<void> => {
+    await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['my-sessions'] }),
+        queryClient.invalidateQueries({ queryKey: ['my-sign-ins'] }),
+    ]);
+};
+
 const retry = (): void => {
     void refetch();
 };
@@ -253,7 +261,7 @@ const signOut = async (session: SessionDto): Promise<void> => {
         notifyError(error);
     } finally {
         revoking.value = undefined;
-        await queryClient.invalidateQueries({ queryKey: ['my-sessions'] });
+        await invalidateSessionQueries();
     }
 };
 
@@ -263,8 +271,7 @@ const { mutateAsync: revokeOthers, isPending: isRevokingOthers } = useMutation({
     onSuccess: () => {
         notify.success('Signed out all other sessions');
     },
-    onSettled: () =>
-        queryClient.invalidateQueries({ queryKey: ['my-sessions'] }),
+    onSettled: () => invalidateSessionQueries(),
 });
 
 const confirmRevokeOthers = (): void => {

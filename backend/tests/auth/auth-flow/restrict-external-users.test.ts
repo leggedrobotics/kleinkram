@@ -1,4 +1,5 @@
 import { JwtStrategy } from '@/endpoints/auth/jwt.strategy';
+import { AuthAuditService } from '@/services/auth-audit.service';
 import {
     AuthService,
     createNewUser,
@@ -18,6 +19,7 @@ import {
     GroupMembershipEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import {
     AccessGroupConfig,
@@ -60,6 +62,7 @@ const sessionServiceFor = (config: AccessGroupConfig): SessionService =>
         database.getRepository(SessionEntity),
         jwtService,
         configServiceFor(config),
+        new AuthAuditService(database.getRepository(AuthEventEntity)),
     );
 
 /** validates the access token of a new session as the API does */
