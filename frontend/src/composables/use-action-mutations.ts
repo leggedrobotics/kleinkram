@@ -1,7 +1,11 @@
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
-import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';
+import type {
+    ChangeTemplateOwnerDto,
+    CreateTemplateDto,
+} from '@kleinkram/api-dto/types/actions/create-template.dto';
 import type { UpdateTemplateDto } from '@kleinkram/api-dto/types/actions/update-template.dto';
 import type { ActionSubmitResponseDto } from '@kleinkram/api-dto/types/submit-action-response.dto';
+import type { TemplateVisibility } from '@kleinkram/shared';
 import {
     useMutation,
     UseMutationReturnType,
@@ -94,6 +98,42 @@ export function useDeleteTemplate(): UseMutationReturnType<
     const queryClient = useQueryClient();
     return useMutation({
         mutationFn: (uuid: string) => ActionService.deleteTemplate(uuid),
+        onSuccess: () => {
+            return queryClient.invalidateQueries({
+                queryKey: actionKeys.templates.all,
+            });
+        },
+    });
+}
+
+export function useChangeTemplateOwner(): UseMutationReturnType<
+    ActionTemplateDto,
+    Error,
+    { uuid: string; owner: ChangeTemplateOwnerDto },
+    unknown
+> {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ uuid, owner }) =>
+            ActionService.changeTemplateOwner(uuid, owner),
+        onSuccess: () => {
+            return queryClient.invalidateQueries({
+                queryKey: actionKeys.templates.all,
+            });
+        },
+    });
+}
+
+export function useChangeTemplateVisibility(): UseMutationReturnType<
+    ActionTemplateDto,
+    Error,
+    { uuid: string; visibility: TemplateVisibility },
+    unknown
+> {
+    const queryClient = useQueryClient();
+    return useMutation({
+        mutationFn: ({ uuid, visibility }) =>
+            ActionService.changeTemplateVisibility(uuid, visibility),
         onSuccess: () => {
             return queryClient.invalidateQueries({
                 queryKey: actionKeys.templates.all,

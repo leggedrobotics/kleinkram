@@ -90,12 +90,12 @@
                         <label for="dockerImage">Docker image</label>
                         <q-input
                             v-model="editingTemplate.imageName"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             name="dockerImage"
                             outlined
                             dense
                             class="q-mb-sm"
-                            :clearable="canCreateTemplate"
+                            :clearable="canSaveTemplate"
                             placeholder="Docker image"
                         />
                     </div>
@@ -118,12 +118,12 @@
                         <q-input
                             v-if="editingTemplate"
                             v-model="editingTemplate.command"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             name="action_command"
                             outlined
                             dense
                             class="q-mb-sm"
-                            :clearable="canCreateTemplate"
+                            :clearable="canSaveTemplate"
                             placeholder="Command"
                         />
                     </div>
@@ -132,12 +132,12 @@
                         <q-input
                             v-if="editingTemplate"
                             v-model="editingTemplate.entrypoint"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             name="action_entrypoint"
                             outlined
                             dense
                             class="q-mb-sm"
-                            :clearable="canCreateTemplate"
+                            :clearable="canSaveTemplate"
                             placeholder="Entrypoint"
                         />
                     </div>
@@ -145,7 +145,7 @@
                         <label>Access rights</label>
                         <q-select
                             v-model="selectedAccessRights"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             :options="accessOptions"
                             outlined
                             dense
@@ -162,7 +162,7 @@
                         <label for="memory">Memory allocation (GB)</label>
                         <q-input
                             v-model="editingTemplate.cpuMemory"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             name="memory"
                             type="number"
                             class="q-mt-xs"
@@ -174,7 +174,7 @@
                         <label for="cpu">CPU core allocation</label>
                         <q-input
                             v-model="editingTemplate.cpuCores"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             name="cpu"
                             type="number"
                             class="q-mt-xs"
@@ -187,7 +187,7 @@
                         <q-input
                             v-if="editingTemplate"
                             v-model="editingTemplate.gpuMemory"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             name="gpu"
                             type="number"
                             emit-value
@@ -201,7 +201,7 @@
                         <q-input
                             v-if="editingTemplate"
                             v-model="editingTemplate.maxRuntime"
-                            :readonly="!canCreateTemplate"
+                            :readonly="!canSaveTemplate"
                             name="maxRuntime"
                             type="number"
                             class="q-mt-xs"
@@ -225,7 +225,7 @@
 
                 <div class="flex row justify-end q-mt-lg">
                     <q-btn
-                        v-if="canCreateTemplate"
+                        v-if="canSaveTemplate"
                         flat
                         class="bg-button-secondary text-on-color q-mx-sm"
                         :label="saveButtonLabel"
@@ -449,6 +449,16 @@ const canCreateTemplate = computed(() =>
     canCreateActionTemplate(permissions.value),
 );
 
+/**
+ * An existing template takes a new version only from its maintainers; a new
+ * one needs template create rights.
+ */
+const canSaveTemplate = computed(() =>
+    editingTemplate.value?.uuid
+        ? editingTemplate.value.canEdit === true
+        : canCreateTemplate.value,
+);
+
 // undefined while the selected missions are still loading.
 const targetMissions = computed(() => {
     if (hasMissionUUIDs.value) {
@@ -499,12 +509,12 @@ const launchBlockedReason = computed((): string | undefined => {
 
 /**
  * Submitting saves the template first when it is new or modified, which needs
- * template create rights on top of the launch rights.
+ * the right to save it (see `canSaveTemplate`) on top of the launch rights.
  */
 function canSubmit(): boolean {
     if (isPermissionPending.value || launchBlockedReason.value) return false;
     const needsTemplateSave = !editingTemplate.value?.uuid || isModified.value;
-    return !needsTemplateSave || canCreateTemplate.value;
+    return !needsTemplateSave || canSaveTemplate.value;
 }
 
 // --- Actions ---
@@ -528,8 +538,15 @@ async function saveAsTemplate(): Promise<void> {
                 `Template updated: ${result.name} v${result.version}`,
             );
         } else {
-            // Create New
-            result = await createTemplate(payload as CreateTemplateDto);
+            // a new template starts personal and visible to its owner only,
+            // whatever the template it was copied from
+            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+            const {
+                owner: _owner,
+                visibility: _visibility,
+                ...fields
+            } = payload;
+            result = await createTemplate(fields as CreateTemplateDto);
             notify.success('Template created');
         }
 

@@ -15,6 +15,7 @@ import {
     ActionTriggerEntity,
     ApiKeyEntity,
     MissionEntity,
+    TemplateAccessService,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { redis } from '@kleinkram/backend-common/consts';
@@ -55,6 +56,7 @@ export class TriggerService implements OnModuleInit {
         private templateRepository: Repository<ActionTemplateEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
         private readonly missionGuardService: MissionGuardService,
+        private readonly templateAccessService: TemplateAccessService,
     ) {}
 
     onModuleInit(): void {
@@ -143,7 +145,11 @@ export class TriggerService implements OnModuleInit {
         const template = await this.templateRepository.findOneBy({
             uuid: dto.templateUuid,
         });
-        if (!template) {
+        // a trigger launches as its creator, who must be able to run it
+        if (
+            !template ||
+            !(await this.templateAccessService.canUse(creator, template))
+        ) {
             throw new NotFoundException('Template not found');
         }
 
@@ -154,6 +160,7 @@ export class TriggerService implements OnModuleInit {
                 manager,
                 dto.type,
                 dto.config as Record<string, unknown>,
+                creator,
             );
 
             const saved = await manager.save(
@@ -174,6 +181,7 @@ export class TriggerService implements OnModuleInit {
     async update(
         uuid: string,
         dto: UpdateActionTriggerDto,
+        caller: UserEntity,
     ): Promise<ActionTriggerDto> {
         // The mission the trigger ends up in is locked before the trigger, the
         // same order as when a mission is deleted with its triggers.
@@ -201,6 +209,7 @@ export class TriggerService implements OnModuleInit {
                     manager,
                     dto.type ?? trigger.type,
                     (dto.config ?? trigger.config) as Record<string, unknown>,
+                    caller,
                 );
             }
 
@@ -208,7 +217,10 @@ export class TriggerService implements OnModuleInit {
                 const template = await manager.findOneBy(ActionTemplateEntity, {
                     uuid: dto.templateUuid,
                 });
-                if (!template) {
+                if (
+                    !template ||
+                    !(await this.templateAccessService.canUse(caller, template))
+                ) {
                     throw new NotFoundException('Template not found');
                 }
                 trigger.template = template;
@@ -391,6 +403,7 @@ export class TriggerService implements OnModuleInit {
         manager: EntityManager,
         type: TriggerType,
         config: Record<string, unknown>,
+        caller: UserEntity,
     ): Promise<TriggerConfig> {
         if (type === TriggerType.TIME) {
             const cron = config.cron;
@@ -401,7 +414,7 @@ export class TriggerService implements OnModuleInit {
         }
 
         if (type === TriggerType.ACTION_COMPLETED) {
-            return this.validateActionCompletedConfig(manager, config);
+            return this.validateActionCompletedConfig(manager, config, caller);
         }
 
         if (type === TriggerType.FILE) {
@@ -427,6 +440,7 @@ export class TriggerService implements OnModuleInit {
     private async validateActionCompletedConfig(
         manager: EntityManager,
         config: Record<string, unknown>,
+        caller: UserEntity,
     ): Promise<TriggerConfig> {
         const { upstreamTemplateUuid, states } = config;
         if (
@@ -454,10 +468,19 @@ export class TriggerService implements OnModuleInit {
                 uuid: upstreamTemplateUuid.toLowerCase(),
                 isArchived: false,
             },
-            select: { uuid: true },
+            select: {
+                uuid: true,
+                isSystem: true,
+                visibility: true,
+                ownerGroupUuid: true,
+                ownerProjectUuid: true,
+            },
             lock: { mode: 'pessimistic_read' },
         });
-        if (!upstreamTemplate) {
+        if (
+            !upstreamTemplate ||
+            !(await this.templateAccessService.canUse(caller, upstreamTemplate))
+        ) {
             throw new NotFoundException('Upstream template not found');
         }
         return {

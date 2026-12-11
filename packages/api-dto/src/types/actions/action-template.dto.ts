@@ -1,5 +1,10 @@
 import { UserDto } from '@api-dto/user/user.dto';
-import { AccessGroupRights } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    AccessGroupType,
+    TemplateOwnerKind,
+    TemplateVisibility,
+} from '@kleinkram/shared';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -12,6 +17,33 @@ import {
     IsUUID,
     ValidateNested,
 } from 'class-validator';
+
+export class TemplateOwnerDto {
+    @ApiProperty({ enum: TemplateOwnerKind })
+    @IsEnum(TemplateOwnerKind)
+    kind!: TemplateOwnerKind;
+
+    @ApiProperty({ description: 'UUID of the owning access group or project.' })
+    @IsUUID()
+    uuid!: string;
+
+    @ApiProperty({
+        description:
+            'Name of the access group or project. For a primary group, the name of its user.',
+    })
+    @IsString()
+    name!: string;
+
+    @ApiProperty({
+        enum: AccessGroupType,
+        required: false,
+        description:
+            'Type of the owning access group. A `PRIMARY` group means the template is personal.',
+    })
+    @IsOptional()
+    @IsEnum(AccessGroupType)
+    groupType?: AccessGroupType;
+}
 
 export class ActionTemplateDto {
     @ApiProperty()
@@ -84,6 +116,32 @@ export class ActionTemplateDto {
     @Type(() => UserDto)
     creator?: UserDto | undefined;
 
+    @ApiProperty({
+        type: () => TemplateOwnerDto,
+        nullable: true,
+        description:
+            'Who maintains the template: users with Write on the owning project, or members of the owning access group. Without an owner only admins maintain it.',
+    })
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => TemplateOwnerDto)
+    owner!: TemplateOwnerDto | null;
+
+    @ApiProperty({
+        enum: TemplateVisibility,
+        description:
+            '`EVERYONE`: every signed-in user sees and runs the template. `OWNER`: only users with access to the owning project or members of the owning access group.',
+    })
+    @IsEnum(TemplateVisibility)
+    visibility!: TemplateVisibility;
+
+    @ApiProperty({
+        description:
+            'Whether the requesting user may save versions, change the owner or visibility, and delete the template.',
+    })
+    @IsBoolean()
+    canEdit!: boolean;
+
     @ApiProperty()
     @IsNumber()
     executionCount!: number;
@@ -94,4 +152,15 @@ export class ActionTemplateDto {
     })
     @IsNumber()
     triggerCount!: number;
+}
+
+export class TemplateOwnerOptionsDto {
+    @ApiProperty({
+        type: () => [TemplateOwnerDto],
+        description:
+            'Owners the requesting user may give a template: the access groups they are a member of and the projects they have Write on. Your primary group comes first.',
+    })
+    @ValidateNested({ each: true })
+    @Type(() => TemplateOwnerDto)
+    owners!: TemplateOwnerDto[];
 }

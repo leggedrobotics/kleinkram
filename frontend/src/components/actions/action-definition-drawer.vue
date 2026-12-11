@@ -36,6 +36,78 @@
                 <span class="text-h5">Template details</span>
 
                 <div class="flex column q-gutter-y-md q-mt-sm">
+                    <div v-if="!isEditing">
+                        <label class="text-weight-bold">
+                            Owner <span class="text-negative">*</span>
+                        </label>
+                        <template-owner-select
+                            v-model="newOwner"
+                            preselect-personal
+                        />
+                    </div>
+                    <div v-if="!isEditing">
+                        <label class="text-weight-bold">Visibility</label>
+                        <q-option-group
+                            v-model="newVisibility"
+                            :options="visibilityOptions"
+                            dense
+                            class="q-mt-xs"
+                        />
+                    </div>
+                    <div v-if="isEditing && sharing" class="sharing">
+                        <div class="sharing__row">
+                            <q-icon
+                                :name="templateOwnerIcon(sharing)"
+                                size="20px"
+                                class="text-grey-8"
+                            />
+                            <div class="col">
+                                <div class="text-weight-bold">Owner</div>
+                                <div>{{ ownerLabel(sharing) }}</div>
+                                <div class="text-caption text-grey-7">
+                                    {{ maintainersOf(sharing.owner) }}
+                                </div>
+                            </div>
+                            <q-btn
+                                flat
+                                no-caps
+                                class="button-border text-black"
+                                label="Change owner"
+                                @click="openChangeOwner"
+                            />
+                        </div>
+                        <q-separator />
+                        <div class="sharing__row">
+                            <q-icon
+                                :name="
+                                    sharing.visibility ===
+                                    TemplateVisibility.EVERYONE
+                                        ? 'sym_o_public'
+                                        : 'sym_o_lock'
+                                "
+                                size="20px"
+                                class="text-grey-8"
+                            />
+                            <div class="col">
+                                <div class="text-weight-bold">Visibility</div>
+                                <div>
+                                    {{
+                                        visibilityLabel(
+                                            sharing.visibility,
+                                            sharing.owner,
+                                        )
+                                    }}
+                                </div>
+                            </div>
+                            <q-btn
+                                flat
+                                no-caps
+                                class="button-border text-black"
+                                label="Change visibility"
+                                @click="openChangeVisibility"
+                            />
+                        </div>
+                    </div>
                     <div>
                         <label class="text-weight-bold">
                             Action name <span class="text-negative">*</span>
@@ -213,28 +285,45 @@
 </template>
 
 <script setup lang="ts">
-import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
+import type {
+    ActionTemplateDto,
+    TemplateOwnerDto,
+} from '@kleinkram/api-dto/types/actions/action-template.dto';
 import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';
 import type { UpdateTemplateDto } from '@kleinkram/api-dto/types/actions/update-template.dto';
-import { AccessGroupRights } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    TemplateOwnerKind,
+    TemplateVisibility,
+} from '@kleinkram/shared';
 import {
     getNameValidationError,
     isImageInDockerNamespace,
     isValidDockerImageName,
 } from '@kleinkram/validation/frontend';
 import ComputeResourcesSelector from 'components/actions/compute-resources-selector.vue';
+import TemplateOwnerSelect from 'components/actions/template-owner-select.vue';
 import DrawerHeader from 'components/common/drawer-header.vue';
-import { debounce, QForm } from 'quasar';
+import { debounce, Dialog, QForm } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import {
     useCreateTemplate,
     useUpdateTemplateVersion,
 } from 'src/composables/use-action-mutations';
 import { useDockerHubNamespace } from 'src/composables/use-docker-hub-namespace';
+import ChangeTemplateOwnerDialog from 'src/dialogs/change-template-owner-dialog.vue';
+import ChangeTemplateVisibilityDialog from 'src/dialogs/change-template-visibility-dialog.vue';
 import { ActionDrawerMode } from 'src/router/enums';
 import { getErrorMessage } from 'src/services/error-handling';
 import { accessGroupRightsMap } from 'src/services/generic';
 import { notify } from 'src/services/notify';
+import {
+    maintainersOf,
+    ownerLabel,
+    ownerOnlyLabel,
+    templateOwnerIcon,
+    visibilityLabel,
+} from 'src/services/template-owner';
 import { computed, nextTick, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -290,6 +379,42 @@ const accessOptions = Object.keys(accessGroupRightsMap)
     .filter(({ value }) => value !== AccessGroupRights._ADMIN);
 
 const isEditing = computed(() => !!props.initialTemplate?.uuid);
+
+// owner and visibility of a new template
+const newOwner = ref<TemplateOwnerDto | null>(null);
+const newVisibility = ref(TemplateVisibility.OWNER);
+const visibilityOptions = computed(() => [
+    {
+        label: ownerOnlyLabel(newOwner.value, true),
+        value: TemplateVisibility.OWNER,
+    },
+    { label: 'Everyone', value: TemplateVisibility.EVERYONE },
+]);
+
+// owner and visibility of the edited template, changed by their own dialogs
+const sharing = ref<ActionTemplateDto>();
+
+function openChangeOwner(): void {
+    const template = sharing.value;
+    if (!template) return;
+    Dialog.create({
+        component: ChangeTemplateOwnerDialog,
+        componentProps: { template },
+    }).onOk((updated: ActionTemplateDto) => {
+        sharing.value = updated;
+    });
+}
+
+function openChangeVisibility(): void {
+    const template = sharing.value;
+    if (!template) return;
+    Dialog.create({
+        component: ChangeTemplateVisibilityDialog,
+        componentProps: { template },
+    }).onOk((updated: ActionTemplateDto) => {
+        sharing.value = updated;
+    });
+}
 
 // --- Composable Hooks ---
 const { mutateAsync: createTemplate } = useCreateTemplate();
@@ -348,6 +473,10 @@ watch(
             isCheckingName.value = false;
             nameCheckDirty.value = false;
 
+            newOwner.value = null;
+            newVisibility.value = TemplateVisibility.OWNER;
+            sharing.value = props.initialTemplate;
+
             if (props.initialTemplate) {
                 // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
                 localTemplate.value = {
@@ -375,6 +504,19 @@ watch(
 );
 
 // --- Saving Logic ---
+
+function ownerFields(owner: TemplateOwnerDto | null): {
+    ownerGroupUuid?: string;
+    ownerProjectUuid?: string;
+} {
+    if (owner?.kind === TemplateOwnerKind.PROJECT) {
+        return { ownerProjectUuid: owner.uuid };
+    }
+    if (owner?.kind === TemplateOwnerKind.GROUP) {
+        return { ownerGroupUuid: owner.uuid };
+    }
+    return {};
+}
 
 async function saveTemplate(): Promise<void> {
     // Client side guard
@@ -423,7 +565,11 @@ async function saveTemplate(): Promise<void> {
                     : 'New version created',
             );
         } else {
-            await createTemplate(basePayload);
+            await createTemplate({
+                ...basePayload,
+                visibility: newVisibility.value,
+                ...ownerFields(newOwner.value),
+            });
             notify.success('Action template created');
         }
 
@@ -456,3 +602,17 @@ function onUpdateMaxRuntime(value: number): void {
     localTemplate.value.maxRuntime = value;
 }
 </script>
+
+<style scoped>
+.sharing {
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+}
+
+.sharing__row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    padding: 10px 12px;
+}
+</style>
