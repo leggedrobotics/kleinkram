@@ -9,7 +9,7 @@ Kleinkram supports a variety of robotics data formats. All other files should be
 | `.db3`                                       | ROS2 bag file (SQLite3).                                                                                                                                |
 | `.svo2`                                      | ZED camera recording (v2)                                                                                                                               |
 | `.tum`                                       | TUM trajectory, see [TUM trajectories](#tum-trajectories)                                                                                               |
-| `.yaml` / `.yml`                             | YAML configuration files                                                                                                                                |
+| `.yaml` / `.yml`                             | YAML configuration files, shown with syntax highlighting                                                                                                |
 | `.md`                                        | Markdown notes, rendered in the file preview                                                                                                            |
 | `.csv`                                       | Comma, semicolon, tab or pipe separated tables, shown as a table preview; lines above the header (an export's date range, account) show above the table |
 | `.log`                                       | Text logs and NovAtel receiver logs, see [Log files](#log-files)                                                                                        |
