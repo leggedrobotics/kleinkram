@@ -25,6 +25,9 @@ On a mission page, the arrows at the end of the breadcrumb bar ("Mission 6 of 14
 the project, on the same tab. The order is the one the project's mission list last had in this browser tab (its sorting
 and search), by name otherwise. The keys `K` and `J` do the same.
 
+A file page has the same arrows ("File 3 of 40") for the files of its mission. They follow the mission's file list as it
+was last sorted and filtered in this browser tab, by name otherwise.
+
 ### READMEs
 
 Describe your data where others look for it. Both READMEs are written in Markdown:
