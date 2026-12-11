@@ -213,6 +213,14 @@ rosbag2 stores in the file (Iron and newer). Older files have none; for those, K
 (`sensor_msgs/Image`, `CompressedImage`, `PointCloud2` and `grid_map_msgs/GridMap`). Messages of other types show as
 raw bytes.
 
+Previews load only the messages on screen. Under a preview of single messages, such as a point cloud, a scrubber spans
+the whole recording with a mark for each loaded message; click or drag it to jump to any message, which loads it and its
+neighbors. Hatched parts of the track are gaps in the topic. Lists of messages, such as strings or transforms, have a
+row for every message of the topic and load rows as they scroll into view. ROS logs load in order and continue when you
+scroll to the end. A `.db3` has no index of where its messages lie, so its previews load front to back up to the message
+you pick. The button in the top right corner of every preview shows it on the whole screen; press Esc or the button
+again to return.
+
 ## Details Tab
 
 The **Details** tab of a `.mcap` lists what the file says about itself: the library that wrote it, its profile
