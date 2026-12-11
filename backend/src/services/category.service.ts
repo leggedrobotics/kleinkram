@@ -136,32 +136,39 @@ export class CategoryService {
         description: string,
         actor: UserEntity,
     ) {
-        const category = await this.categoryRepository.findOne({
-            where: { uuid, project: { uuid: projectUUID } },
-            relations: { project: true },
+        return this.categoryRepository.manager.transaction(async (manager) => {
+            // locked for update, so a concurrent edit records the
+            // description this one saves as its `before`
+            const category = await manager
+                .createQueryBuilder(CategoryEntity, 'category')
+                .innerJoinAndSelect('category.project', 'project')
+                .where('category.uuid = :uuid', { uuid })
+                .andWhere('project.uuid = :projectUUID', { projectUUID })
+                .setLock('pessimistic_write', undefined, ['category'])
+                .getOne();
+
+            if (!category) {
+                throw new NotFoundException(
+                    'Category not found in the given project',
+                );
+            }
+
+            const before = category.description;
+            category.description = description;
+            const saved = await manager.save(category);
+            if (category.project && before !== description) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.CATEGORY_UPDATED,
+                    project: category.project,
+                    actor,
+                    details: {
+                        name: category.name,
+                        description: { before, after: description },
+                    },
+                });
+            }
+            return saved;
         });
-
-        if (!category) {
-            throw new NotFoundException(
-                'Category not found in the given project',
-            );
-        }
-
-        const before = category.description;
-        category.description = description;
-        const saved = await this.categoryRepository.save(category);
-        if (category.project && before !== description) {
-            await this.projectAudit.log({
-                type: ProjectEventType.CATEGORY_UPDATED,
-                project: category.project,
-                actor,
-                details: {
-                    name: category.name,
-                    description: { before, after: description },
-                },
-            });
-        }
-        return saved;
     }
 
     /**

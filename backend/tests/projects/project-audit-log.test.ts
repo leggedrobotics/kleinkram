@@ -496,6 +496,44 @@ describe('Project Audit Log', () => {
         ).toMatchObject({ name: 'robot_name', values: 0 });
     });
 
+    test('if a category description is changed concurrently, should chain each change from the value it replaced', async () => {
+        const created = await send(owner, 'POST', '/categories', {
+            name: 'busy_category',
+            projectUUID: projectUuid,
+            description: 'first',
+        });
+        expect(created.status).toBe(201);
+        const { uuid } = (await created.json()) as { uuid: string };
+        const descriptions = ['second', 'first', 'second', 'first'];
+        const statuses = await Promise.all(
+            descriptions.map((description) =>
+                statusOf(owner, 'PUT', `/categories/${uuid}`, {
+                    projectUUID: projectUuid,
+                    description,
+                }),
+            ),
+        );
+        expect(statuses.every((status) => status < 300)).toBe(true);
+
+        // newest first
+        const changes = ofType(
+            await readLog(owner, `/projects/${projectUuid}`),
+            ProjectEventType.CATEGORY_UPDATED,
+        ).map(
+            (entry) =>
+                entry.details.description as { before: string; after: string },
+        );
+        const [saved] = await database.query<{ description: string }[]>(
+            'SELECT description FROM category WHERE uuid = $1',
+            [uuid],
+        );
+
+        expect(changes[0]?.after ?? 'first').toBe(saved.description);
+        for (const [index, change] of changes.entries()) {
+            expect(change.before).toBe(changes[index + 1]?.after ?? 'first');
+        }
+    });
+
     test('should record a README change by its length and hash, not its text', async () => {
         await send(owner, 'PUT', `/projects/${projectUuid}/readme`, {
             content: 'line one\nline two',
