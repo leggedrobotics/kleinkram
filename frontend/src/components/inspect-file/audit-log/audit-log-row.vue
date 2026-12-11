@@ -140,7 +140,9 @@ const { entry, unreadableVersions, hideAction } = defineProps<{
     hideAction: boolean;
 }>();
 
-const description = computed(() => describe(entry.event, entry.events.length));
+const description = computed(() =>
+    describe(entry.event, entry.events.length, !entry.linkUsesUnknown),
+);
 const unreadable = computed(
     () =>
         isUpload(entry.event) &&

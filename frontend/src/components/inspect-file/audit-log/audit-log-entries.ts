@@ -8,6 +8,8 @@ export type AuditLogFilter = 'all' | 'changes' | 'downloads';
 export interface AuditLogEntry {
     event: FileEventDto;
     events: FileEventDto[];
+    /** The creation of a link whose uses are not among the events */
+    linkUsesUnknown?: boolean;
 }
 
 export interface AuditLogDay {
@@ -136,12 +138,22 @@ const linkUsesOf = (
             !created.has(linkId)
         )
             continue;
-        uses.set(linkId, [...(uses.get(linkId) ?? []), event]);
+        const ofLink = uses.get(linkId);
+        if (ofLink) ofLink.push(event);
+        else uses.set(linkId, [event]);
     }
     return uses;
 };
 
-export const toEntries = (events: FileEventDto[]): AuditLogEntry[] => {
+/**
+ * Groups the events into rows. `withLinkUses` says whether the events contain
+ * the uses of the download links among them; those of an action do not, as a
+ * use belongs to no action.
+ */
+export const toEntries = (
+    events: FileEventDto[],
+    withLinkUses = true,
+): AuditLogEntry[] => {
     const entries: AuditLogEntry[] = [];
     const uploads = new Map<string, AuditLogEntry>();
     // a link is one row, with its uses under it
@@ -158,6 +170,7 @@ export const toEntries = (events: FileEventDto[]): AuditLogEntry[] => {
             entries.push({
                 event,
                 events: [...(linkUses.get(linkId) ?? []), event],
+                ...(withLinkUses ? {} : { linkUsesUnknown: true }),
             });
             continue;
         }
@@ -236,6 +249,7 @@ const sourceNote = (source: string | undefined): string[] =>
 const describeType = (
     event: FileEventDto,
     count: number,
+    linkUsesKnown: boolean,
 ): Omit<AuditLogDescription, 'notes'> & { notes?: string[] } => {
     const details = detailsOf(event);
     const times = count > 1 ? ` ${count.toString()} times` : '';
@@ -321,9 +335,13 @@ const describeType = (
                     expired
                         ? 'expired'
                         : `valid ${details.expiresIn ?? '7 days'}`,
-                    uses === 0
-                        ? 'not used'
-                        : `used ${uses === 1 ? 'once' : `${uses.toString()} times`}`,
+                    ...(linkUsesKnown
+                        ? [
+                              uses === 0
+                                  ? 'not used'
+                                  : `used ${uses === 1 ? 'once' : `${uses.toString()} times`}`,
+                          ]
+                        : []),
                 ],
             };
         }
@@ -431,8 +449,10 @@ const describeType = (
 export const describe = (
     event: FileEventDto,
     count = 1,
+    /** for the creation of a link: `count` includes all its uses */
+    linkUsesKnown = false,
 ): AuditLogDescription => {
-    const description = describeType(event, count);
+    const description = describeType(event, count, linkUsesKnown);
     const { error } = detailsOf(event);
     return {
         ...description,
