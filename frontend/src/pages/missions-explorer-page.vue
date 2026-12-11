@@ -326,7 +326,13 @@ function setEditingReadme(value: boolean): void {
  */
 const activeTab = computed({
     get: (): string => {
-        const requested = $route.params.projectTab as string | undefined;
+        let requested = $route.params.projectTab as string | undefined;
+        // a shared link to the audit log opens the default tab for those
+        // who may not read it
+        if (requested === 'audit-log' && !canReadAuditLog.value) {
+            if (permissions.value === undefined) return '';
+            requested = undefined;
+        }
         if (requested && requested !== 'info') return requested;
         if (isEditingReadme.value) return 'info';
         // Query parameters only come from the mission list (search, paging,

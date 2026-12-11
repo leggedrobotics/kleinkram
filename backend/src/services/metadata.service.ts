@@ -875,6 +875,37 @@ export class MetadataService implements OnModuleInit {
                 missionUUID,
                 'pessimistic_write',
             );
+            // Reject invalid values before anything is written, so a bad value
+            // does not leave the mission with a partially replaced metadata set.
+            await this.validateValues(
+                Object.fromEntries(metadataToUpsert),
+                projectUUID,
+                manager,
+            );
+
+            // Every field the replace touches is locked before its name and
+            // value are read, in uuid order like `setRequiredMetadataTypes`,
+            // so a rename waits and two lockers never wait for each other.
+            const current = await manager
+                .createQueryBuilder(MetadataEntity, 'metadata')
+                .select('metadata.metadataTypeUuid', 'uuid')
+                .where('metadata.missionUuid = :missionUUID', { missionUUID })
+                .getRawMany<{ uuid: string }>();
+            const touched = [
+                ...new Set([
+                    ...current.map((row) => row.uuid),
+                    ...metadataTypeUUIDsToKeep,
+                ]),
+            ];
+            if (touched.length > 0) {
+                await manager
+                    .createQueryBuilder(MetadataTypeEntity, 'metadataType')
+                    .where('metadataType.uuid IN (:...touched)', { touched })
+                    .orderBy('metadataType.uuid', 'ASC')
+                    .setLock('pessimistic_read')
+                    .getMany();
+            }
+
             const mission = await manager.findOneOrFail(MissionEntity, {
                 where: { uuid: missionUUID },
                 relations: { metadata: { metadataType: true }, project: true },
@@ -913,20 +944,12 @@ export class MetadataService implements OnModuleInit {
                 );
             }
 
-            // Reject invalid values before anything is written, so a bad value
-            // does not leave the mission with a partially replaced metadata set.
-            await this.validateValues(
-                Object.fromEntries(metadataToUpsert),
-                projectUUID,
-                manager,
-            );
-
-            // a Map, as field names are user input and may be `__proto__`
-            const changes = new Map<string, Change>();
+            // by field uuid; the names are only read for the event
+            const changes = new Map<string, Change & { name: string }>();
             for (const existing of mission.metadata) {
-                const name = existing.metadataType?.name;
-                if (name !== undefined) {
-                    changes.set(name, {
+                if (existing.metadataType) {
+                    changes.set(existing.metadataType.uuid, {
+                        name: existing.metadataType.name,
                         before: storedMetadataValue(existing),
                         after: null,
                     });
@@ -937,7 +960,6 @@ export class MetadataService implements OnModuleInit {
                 await manager.remove(metadataToDelete);
             }
             for (const [metadataTypeUUID, value] of metadataToUpsert) {
-                // parse with the type as it is while the value is saved
                 const field = await this.lockForValues(
                     manager,
                     metadataTypeUUID,
@@ -960,17 +982,21 @@ export class MetadataService implements OnModuleInit {
                               ...parsed,
                           }),
                       ));
-                changes.set(field.name, {
-                    before: changes.get(field.name)?.before ?? null,
+                changes.set(field.uuid, {
+                    name: field.name,
+                    before: changes.get(field.uuid)?.before ?? null,
                     after: storedMetadataValue(parsed),
                 });
             }
 
             // `fromEntries` defines own properties, `__proto__` included
             const changed = Object.fromEntries(
-                [...changes].filter(
-                    ([, { before, after }]) => before !== after,
-                ),
+                [...changes.values()]
+                    .filter(({ before, after }) => before !== after)
+                    .map(({ name, before, after }) => [
+                        name,
+                        { before, after },
+                    ]),
             );
             if (mission.project && Object.keys(changed).length > 0) {
                 await this.projectAudit.record(manager, {

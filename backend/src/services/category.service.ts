@@ -19,6 +19,7 @@ import {
     QueryFailedError,
     Repository,
 } from 'typeorm';
+import logger from '../logger';
 import { ProjectAuditService } from './project-audit.service';
 
 const categoryNameTaken = (name: string): ConflictException =>
@@ -101,16 +102,22 @@ export class CategoryService {
             }
             throw error;
         }
-        const project = await this.projectRepository.findOneBy({
-            uuid: projectUUID,
-        });
-        if (project) {
-            await this.projectAudit.log({
+        // the category is saved: a failing audit event must not fail the
+        // request
+        try {
+            const project = await this.projectRepository.findOneByOrFail({
+                uuid: projectUUID,
+            });
+            await this.projectAudit.record(this.projectRepository.manager, {
                 type: ProjectEventType.CATEGORY_CREATED,
                 project,
                 actor: user.user,
                 details: { name, description },
             });
+        } catch (error) {
+            logger.error(
+                `Could not record the creation of category ${saved.uuid}: ${String(error)}`,
+            );
         }
         return await this.categoryRepository.findOneOrFail({
             where: { uuid: saved.uuid },
