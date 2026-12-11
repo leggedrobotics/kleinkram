@@ -33,6 +33,7 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import {
     DataType,
     DateField,
+    FileEventType,
     FileState,
     FileType,
     HealthStatus,
@@ -1266,9 +1267,10 @@ export class FileQueryService {
 
 /**
  * The client address and user agent are personal data of the actor, so only
- * admins and the actor themselves see them. An action reads with the key of
- * the user who launched it but runs code that user may not have written, so
- * it sees neither.
+ * admins and the actor themselves see them. A download through a link has no
+ * actor; the user who shared the link sees who used it. An action reads with
+ * the key of the user who launched it but runs code that user may not have
+ * written, so it sees neither.
  */
 const originVisibleTo = (
     event: FileEventEntity,
@@ -1276,7 +1278,10 @@ const originVisibleTo = (
     actionKey: ApiKeyEntity | undefined,
 ): Pick<FileEventDto, 'ipAddress' | 'userAgent'> =>
     actionKey === undefined &&
-    (isAdmin(viewer) || event.actor?.uuid === viewer.uuid)
+    (isAdmin(viewer) ||
+        event.actor?.uuid === viewer.uuid ||
+        (event.type === FileEventType.DOWNLOAD_LINK_USED &&
+            event.details.linkCreatedBy === viewer.uuid))
         ? { ipAddress: event.ipAddress, userAgent: event.userAgent }
         : {};
 

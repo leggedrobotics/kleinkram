@@ -56,6 +56,7 @@ export * from '@api-dto/file/access.dto';
 export * from '@api-dto/file/backfill-recording-times-response.dto';
 export * from '@api-dto/file/cancel-upload-response.dto';
 export * from '@api-dto/file/delete-file-response.dto';
+export * from '@api-dto/file/download-link.dto';
 export * from '@api-dto/file/download-response.dto';
 export * from '@api-dto/file/file-event.dto';
 export * from '@api-dto/file/file-query.dto';

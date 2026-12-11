@@ -414,6 +414,34 @@ Defined in: `category/category.entity.ts`
 
 ---
 
+<h2 id="downloadlinkentity-download_link">DownloadLinkEntity (download_link)</h2>
+
+Defined in: `file/download-link.entity.ts`
+
+A link that anyone who has it can download one version of a file with, until
+it expires. The link points at the API rather than at the storage, so every
+use passes through Kleinkram and is written to the audit log of the file.
+
+### Indices
+
+| Index Definition                    |
+| :---------------------------------- |
+| `@Index(['fileUuid', 'createdAt'])` |
+
+### Columns
+
+| Column          | Type                                                        | Constraints                      | Description                                                     |
+| :-------------- | :---------------------------------------------------------- | :------------------------------- | :-------------------------------------------------------------- |
+| `file`          | [FileEntity](#fileentity-fileentity)                        | FK, On Delete CASCADE, Nullable  |                                                                 |
+| `fileUuid`      | `uuid`                                                      | Not Null                         |                                                                 |
+| `version`       | [FileVersionEntity](#fileversionentity-file_version_entity) | FK, On Delete CASCADE, Nullable  | The version the link serves, whichever version is active later. |
+| `versionUuid`   | `uuid`                                                      | Not Null                         |                                                                 |
+| `createdBy`     | [UserEntity](#userentity-user) \| null                      | FK, On Delete SET NULL, Nullable |                                                                 |
+| `createdByUuid` | `uuid`                                                      | Nullable                         |                                                                 |
+| `expiresAt`     | `timestamptz`                                               | Not Null                         |                                                                 |
+
+---
+
 <h2 id="fileentity-fileentity">FileEntity (FileEntity)</h2>
 
 Defined in: `file/file.entity.ts`
