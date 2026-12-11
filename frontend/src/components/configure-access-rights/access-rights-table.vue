@@ -354,6 +354,12 @@ const isLocked = (group: AccessRightRow): boolean =>
     min-width: 0;
 }
 
+/* the select renders as a <label>, which picks up the dialog's label spacing;
+   without it the row is as high as one with the locked rights */
+.row-grid__setting .q-field {
+    margin-bottom: 0;
+}
+
 .row-grid__action {
     display: flex;
     justify-content: center;
