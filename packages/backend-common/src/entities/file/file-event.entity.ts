@@ -98,6 +98,18 @@ export class FileEventEntity {
     apiKeyName?: string | null;
 
     /**
+     * The client address of the HTTP request that caused the event, as
+     * reported by a trusted proxy. Null for events of the worker and of
+     * background jobs.
+     */
+    @Column({ type: 'varchar', length: 64, nullable: true })
+    ipAddress!: string | null;
+
+    /** The `User-Agent` of that request, cut to 512 characters. */
+    @Column({ type: 'varchar', length: 512, nullable: true })
+    userAgent!: string | null;
+
+    /**
      * Takes the names from the relations the writer loaded. An action run
      * passed without its template gets its name when the run is deleted.
      */

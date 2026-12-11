@@ -1,5 +1,6 @@
 import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import { FileEventType, VERSION_RETENTION_DAYS } from '@kleinkram/shared';
+import { credentialLabel } from 'src/services/audit-credential-labels';
 import { formatDate } from 'src/services/date-formating';
 
 export type AuditLogFilter = 'all' | 'changes' | 'downloads';
@@ -75,6 +76,21 @@ export const isDownload = (event: FileEventDto): boolean =>
 
 const dayOf = (event: FileEventDto): string =>
     formatDate(event.createdAt).split(' ')[0] ?? '';
+
+/** IP address and user agent, where the reader may see them and they were recorded */
+export const originOf = (
+    event: FileEventDto,
+): { label: string; value: string }[] => [
+    ...(event.credential
+        ? [{ label: 'Made', value: credentialLabel(event.credential) }]
+        : []),
+    ...(event.ipAddress
+        ? [{ label: 'IP address', value: event.ipAddress }]
+        : []),
+    ...(event.userAgent
+        ? [{ label: 'User agent', value: event.userAgent }]
+        : []),
+];
 
 export const timeOf = (event: FileEventDto): string =>
     formatDate(event.createdAt).split(' ')[1] ?? '';

@@ -1,3 +1,4 @@
+import { currentRequestOrigin } from '@backend-common/audit/request-origin-context';
 import { FileEventEntity } from '@backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
@@ -49,6 +50,7 @@ export class FileAuditService {
         isSuccess: boolean,
     ): Promise<void> {
         if (files.length === 0) return;
+        const origin = currentRequestOrigin();
         try {
             await this.eventRepo.save(
                 files.map((file) =>
@@ -57,6 +59,7 @@ export class FileAuditService {
                         file,
                         filenameSnapshot: file.filename,
                         details: { ...context.details, success: isSuccess },
+                        ...origin,
                         ...(file.mission ? { mission: file.mission } : {}),
                         ...(context.actor ? { actor: context.actor } : {}),
                         ...(context.action ? { action: context.action } : {}),
@@ -134,6 +137,7 @@ export class FileAuditService {
                 success: isSuccess,
                 error,
             },
+            ...currentRequestOrigin(),
             ...(mission ? { mission } : {}),
             ...(context.actor ? { actor: context.actor } : {}),
             ...(context.action ? { action: context.action } : {}),

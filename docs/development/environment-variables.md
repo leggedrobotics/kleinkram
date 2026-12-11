@@ -19,7 +19,7 @@ Compression runs in the API server itself, so every deployment gets it without p
 events (`text/event-stream`) are never compressed, and a client can opt out for a single request by sending the
 `x-no-compression` header.
 
-The API uses the client address for the list of sessions and for the rate limits of webhooks. Behind a reverse
+The API uses the client address for the list of sessions, the audit log and the rate limits of webhooks. Behind a reverse
 proxy, set `TRUST_PROXY` so it takes the address from `X-Forwarded-For`, skipping the trusted proxies from the right.
 Trust only proxies that append the address they received to `X-Forwarded-For` (Traefik, nginx with
 `$proxy_add_x_forwarded_for` and Caddy do), and keep the API port unreachable except through them: a client that

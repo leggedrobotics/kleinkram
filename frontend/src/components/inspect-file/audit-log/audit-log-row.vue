@@ -82,30 +82,51 @@
             size="sm"
             :icon="expanded ? 'sym_o_expand_less' : 'sym_o_expand_more'"
             :aria-expanded="expanded"
-            :aria-label="expanded ? 'Hide details' : 'Show details'"
+            :aria-label="
+                expanded
+                    ? `Hide ${grouped ? 'events' : 'details'}`
+                    : `Show ${grouped ? 'events' : 'details'}`
+            "
             class="audit-row__toggle"
             @click="toggle"
         />
         <span v-else class="audit-row__toggle" />
 
-        <ul v-if="expanded" class="audit-row__events">
+        <ul v-if="expanded && grouped" class="audit-row__events">
             <li v-for="event in entry.events" :key="event.uuid">
                 <span class="audit-row__events-time">
                     {{ formatDate(event.createdAt, true).slice(0, -4) }}
                 </span>
-                {{ rawLabel(event) }}
-                <span v-if="event.credential" class="audit-row__muted">
-                    &middot; {{ credentialLabel(event.credential) }}
+                <span>
+                    {{ rawLabel(event) }}
+                    <span
+                        v-if="originOf(event).length > 0"
+                        class="audit-row__muted audit-row__origin-inline"
+                    >
+                        {{
+                            originOf(event)
+                                .map(({ value }) => value)
+                                .join(' · ')
+                        }}
+                    </span>
                 </span>
             </li>
         </ul>
+        <dl v-else-if="expanded" class="audit-row__origin">
+            <template
+                v-for="{ label, value } in originOf(entry.event)"
+                :key="label"
+            >
+                <dt>{{ label }}</dt>
+                <dd>{{ value }}</dd>
+            </template>
+        </dl>
     </div>
 </template>
 
 <script setup lang="ts">
 import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import { FileEventType } from '@kleinkram/shared';
-import { credentialLabel } from 'src/services/audit-credential-labels';
 import { formatDate } from 'src/services/date-formating';
 import { computed, ref } from 'vue';
 import {
@@ -114,6 +135,7 @@ import {
     detailsOf,
     isAutomatic,
     isUpload,
+    originOf,
     timeOf,
 } from './audit-log-entries';
 
@@ -135,10 +157,9 @@ const action = computed(
     () => entry.events.find((event) => event.action)?.action,
 );
 
+const grouped = computed(() => entry.events.length > 1);
 const expandable = computed(
-    () =>
-        entry.events.length > 1 ||
-        entry.events.some((event) => event.credential),
+    () => grouped.value || originOf(entry.event).length > 0,
 );
 const expanded = ref(false);
 const toggle = (): void => {
@@ -220,6 +241,29 @@ const rawLabel = (event: FileEventDto): string => {
     padding: 0;
     list-style: none;
     font-size: 12px;
+}
+
+.audit-row__origin {
+    grid-column: 3 / -1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 2px 8px;
+    margin: 6px 0 0;
+    font-size: 12px;
+}
+
+.audit-row__origin dt {
+    color: #6f6f6f;
+}
+
+.audit-row__origin dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.audit-row__origin-inline {
+    display: block;
+    overflow-wrap: anywhere;
 }
 
 .audit-row__events li {

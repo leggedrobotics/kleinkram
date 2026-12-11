@@ -38,6 +38,7 @@ import { WorkerModule } from './endpoints/worker/worker.module';
 import { APIKeyResolverMiddleware } from './routing/middlewares/api-key-resolver-middleware.service';
 import { AuditLoggerMiddleware } from './routing/middlewares/audit-logger-middleware.service';
 import { NulCharacterMiddleware } from './routing/middlewares/nul-character-middleware.service';
+import { RequestOriginMiddleware } from './routing/middlewares/request-origin-middleware.service';
 import { VersionCheckerMiddlewareService } from './routing/middlewares/version-checker-middleware.service';
 
 @Module({
@@ -119,6 +120,7 @@ export class AppModule implements NestModule {
         consumer
             .apply(
                 RequestContextMiddleware,
+                RequestOriginMiddleware,
                 APIKeyResolverMiddleware,
                 AuditLoggerMiddleware,
                 NulCharacterMiddleware,

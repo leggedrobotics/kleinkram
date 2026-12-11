@@ -52,6 +52,8 @@ Every request passes through these middlewares (`src/routing/middlewares/`):
 
 - `response-compression.ts` - Compresses responses, see `API_COMPRESSION_ENABLED` in the
   [Environment Variables](../environment-variables.md).
+- `request-origin-middleware.service.ts` - Holds the client address and user agent of the request for the audit log, so
+  the audit services record them on every event the request causes.
 - `request-context-middleware.service.ts` - Gives the request a context of its own (`request-context.ts` in
   `packages/backend-common`, an `AsyncLocalStorage`). The API key middleware and the JWT strategy store in it what the
   request authenticated with; `AuditCredentialSubscriber`, a TypeORM subscriber, writes that onto every row inserted

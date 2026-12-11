@@ -159,8 +159,9 @@ Admins see three more tabs on the System page, each marked _Admin_:
   and the sign-ins, newest first (see [Sign-ins in the audit log](#sign-ins-in-the-audit-log)). Under the actor, each
   entry shows how the request signed in, e.g. "via CLI sign-in" or "via personal API key “laptop”"; click a key to see
   only its entries. Filter it by area, event type, actor, time and the name of the file, group, mission or project, or
-  the name or email of an account; _Load older entries_ pages back. While _Live_ is on and the list is scrolled
-  to the top, new entries appear every 10 seconds. _Export CSV_ saves the loaded entries.
+  the name or email of an account; _Load older entries_ pages back. While _Live_ is on and the list is scrolled to the
+  top, new entries appear every 10 seconds. Clicking an entry's event type shows its details, with the IP address and
+  user agent of the request behind it. _Export CSV_ saves the loaded entries, with all three.
 
 The API equivalents are `GET /system/audit-log` and `GET /system/access-config`; only admins may call them.
 

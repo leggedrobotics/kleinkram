@@ -54,6 +54,8 @@ Defined in: `auth/access-group-event.entity.ts`
 | `apiKey`         | [ApiKeyEntity](#apikeyentity-apikey) \| null         | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                                          |
 | `apiKeyUuid`     | `uuid`                                               | Nullable                         |                                                                                                                                                                               |
 | `apiKeyName`     | `varchar(100)`                                       | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                                                |
+| `ipAddress`      | `varchar(64)`                                        | Nullable                         | The client address of the HTTP request that caused the event, as reported by a trusted proxy. Null for events of the worker and of background jobs.                           |
+| `userAgent`      | `varchar(512)`                                       | Nullable                         | The `User-Agent` of that request, cut to 512 characters.                                                                                                                      |
 
 ---
 
@@ -503,23 +505,25 @@ Defined in: `file/file-event.entity.ts`
 
 ### Columns
 
-| Column             | Type                                         | Constraints                      | Description                                                                                                         |
-| :----------------- | :------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
-| `uuid`             | `uuid`                                       | PK, Not Null                     |                                                                                                                     |
-| `createdAt`        | `timestamptz`                                | Not Null                         |                                                                                                                     |
-| `type`             | `enum`                                       | Not Null                         |                                                                                                                     |
-| `details`          | `jsonb`                                      | Not Null                         | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" } |
-| `filenameSnapshot` | `varchar`                                    | Not Null                         | The filename when the event was written.                                                                            |
-| `missionName`      | `varchar`                                    | Nullable                         | The name of the mission the file was in, so the event still names it after the mission is deleted.                  |
-| `actionName`       | `varchar`                                    | Nullable                         | The template name of the action run that caused the event, so the event still names it after the run is deleted.    |
-| `actor`            | [UserEntity](#userentity-user)               | FK, On Delete SET NULL, Nullable |                                                                                                                     |
-| `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete SET NULL, Nullable |                                                                                                                     |
-| `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete SET NULL, Nullable | The mission the event happened in; the file may have moved since.                                                   |
-| `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete SET NULL, Nullable |                                                                                                                     |
-| `credentialKind`   | `enum`                                       | Nullable                         | What the request that caused the event authenticated with.                                                          |
-| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                |
-| `apiKeyUuid`       | `uuid`                                       | Nullable                         |                                                                                                                     |
-| `apiKeyName`       | `varchar(100)`                               | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                      |
+| Column             | Type                                         | Constraints                      | Description                                                                                                                                         |
+| :----------------- | :------------------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`             | `uuid`                                       | PK, Not Null                     |                                                                                                                                                     |
+| `createdAt`        | `timestamptz`                                | Not Null                         |                                                                                                                                                     |
+| `type`             | `enum`                                       | Not Null                         |                                                                                                                                                     |
+| `details`          | `jsonb`                                      | Not Null                         | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" }                                 |
+| `filenameSnapshot` | `varchar`                                    | Not Null                         | The filename when the event was written.                                                                                                            |
+| `missionName`      | `varchar`                                    | Nullable                         | The name of the mission the file was in, so the event still names it after the mission is deleted.                                                  |
+| `actionName`       | `varchar`                                    | Nullable                         | The template name of the action run that caused the event, so the event still names it after the run is deleted.                                    |
+| `actor`            | [UserEntity](#userentity-user)               | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete SET NULL, Nullable | The mission the event happened in; the file may have moved since.                                                                                   |
+| `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `credentialKind`   | `enum`                                       | Nullable                         | What the request that caused the event authenticated with.                                                                                          |
+| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                |
+| `apiKeyUuid`       | `uuid`                                       | Nullable                         |                                                                                                                                                     |
+| `apiKeyName`       | `varchar(100)`                               | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                      |
+| `ipAddress`        | `varchar(64)`                                | Nullable                         | The client address of the HTTP request that caused the event, as reported by a trusted proxy. Null for events of the worker and of background jobs. |
+| `userAgent`        | `varchar(512)`                               | Nullable                         | The `User-Agent` of that request, cut to 512 characters.                                                                                            |
 
 ---
 
@@ -918,17 +922,19 @@ Instance-wide changes by admins: settings, maintenance jobs and user email chang
 
 ### Columns
 
-| Column           | Type                                         | Constraints                      | Description                                                                                                                            |
-| :--------------- | :------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| `uuid`           | `uuid`                                       | PK, Not Null                     |                                                                                                                                        |
-| `createdAt`      | `timestamptz`                                | Not Null                         |                                                                                                                                        |
-| `type`           | `enum`                                       | Not Null                         |                                                                                                                                        |
-| `details`        | `jsonb`                                      | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }` |
-| `actor`          | [UserEntity](#userentity-user) \| null       | FK, On Delete SET NULL, Nullable |                                                                                                                                        |
-| `credentialKind` | `enum`                                       | Nullable                         | What the request that caused the event authenticated with.                                                                             |
-| `apiKey`         | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                   |
-| `apiKeyUuid`     | `uuid`                                       | Nullable                         |                                                                                                                                        |
-| `apiKeyName`     | `varchar(100)`                               | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                         |
+| Column           | Type                                         | Constraints                      | Description                                                                                                                                         |
+| :--------------- | :------------------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`           | `uuid`                                       | PK, Not Null                     |                                                                                                                                                     |
+| `createdAt`      | `timestamptz`                                | Not Null                         |                                                                                                                                                     |
+| `type`           | `enum`                                       | Not Null                         |                                                                                                                                                     |
+| `details`        | `jsonb`                                      | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }`              |
+| `actor`          | [UserEntity](#userentity-user) \| null       | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `credentialKind` | `enum`                                       | Nullable                         | What the request that caused the event authenticated with.                                                                                          |
+| `apiKey`         | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                |
+| `apiKeyUuid`     | `uuid`                                       | Nullable                         |                                                                                                                                                     |
+| `apiKeyName`     | `varchar(100)`                               | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                      |
+| `ipAddress`      | `varchar(64)`                                | Nullable                         | The client address of the HTTP request that caused the event, as reported by a trusted proxy. Null for events of the worker and of background jobs. |
+| `userAgent`      | `varchar(512)`                               | Nullable                         | The `User-Agent` of that request, cut to 512 characters.                                                                                            |
 
 ---
 
