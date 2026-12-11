@@ -29,5 +29,8 @@ export const actionKeys = {
 
         availability: (name: MaybeRef<string>) =>
             [...actionKeys.templates.all, 'availability', unref(name)] as const,
+
+        ownerOptions: () =>
+            [...actionKeys.templates.all, 'owner-options'] as const,
     },
 };

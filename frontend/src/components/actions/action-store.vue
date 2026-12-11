@@ -67,9 +67,40 @@
                                 class="q-ml-sm"
                             />
                         </div>
-                        <div class="text-caption text-grey-8">
+                        <div
+                            class="template-row__meta text-caption text-grey-8"
+                        >
                             v{{ props.row.version }} ·
-                            {{ props.row.creator?.name ?? 'System' }}
+                            <q-icon
+                                :name="templateOwnerIcon(props.row)"
+                                size="14px"
+                            />
+                            {{ ownerLabel(props.row) }}
+                            <q-icon
+                                v-if="
+                                    props.row.visibility ===
+                                        TemplateVisibility.OWNER &&
+                                    !props.row.isSystem
+                                "
+                                name="sym_o_lock"
+                                size="14px"
+                                :aria-label="
+                                    visibilityLabel(
+                                        props.row.visibility,
+                                        props.row.owner,
+                                    )
+                                "
+                            >
+                                <q-tooltip>
+                                    Visible to:
+                                    {{
+                                        visibilityLabel(
+                                            props.row.visibility,
+                                            props.row.owner,
+                                        )
+                                    }}
+                                </q-tooltip>
+                            </q-icon>
                         </div>
                     </q-td>
                     <q-td key="resources" :props="props">
@@ -112,18 +143,33 @@
                                             () => handleRevisions(props.row)
                                         "
                                     />
-                                    <template v-if="canCreateTemplate">
+                                    <template v-if="props.row.canEdit">
                                         <q-separator />
                                         <menu-item
                                             icon="sym_o_edit"
                                             label="Edit"
                                             @click="() => handleEdit(props.row)"
                                         />
+                                        <menu-item
+                                            icon="sym_o_swap_horiz"
+                                            label="Change owner"
+                                            @click="
+                                                () => changeOwner(props.row)
+                                            "
+                                        />
+                                        <menu-item
+                                            icon="sym_o_visibility"
+                                            label="Change visibility"
+                                            @click="
+                                                () =>
+                                                    changeVisibility(props.row)
+                                            "
+                                        />
                                     </template>
                                     <template
                                         v-if="
                                             !props.row.archived &&
-                                            canCreateTemplate
+                                            props.row.canEdit
                                         "
                                     >
                                         <q-separator />
@@ -182,7 +228,15 @@ import { Dialog } from 'quasar';
 import { notify } from 'src/services/notify';
 import { useDeleteTemplate } from 'src/composables/use-action-mutations';
 import { useTemplateList } from 'src/composables/use-actions-queries';
+import ChangeTemplateOwnerDialog from 'src/dialogs/change-template-owner-dialog.vue';
+import ChangeTemplateVisibilityDialog from 'src/dialogs/change-template-visibility-dialog.vue';
 import DeleteActionTemplateDialog from 'src/dialogs/delete-action-template-dialog.vue';
+import {
+    ownerLabel,
+    templateOwnerIcon,
+    visibilityLabel,
+} from 'src/services/template-owner';
+import { TemplateVisibility } from '@kleinkram/shared';
 import {
     canCreateActionTemplate,
     usePermissionsQuery,
@@ -336,6 +390,20 @@ const handleRevisions = (template: ActionTemplateDto): void => {
     emits('revisions', template);
 };
 
+const changeOwner = (template: ActionTemplateDto): void => {
+    Dialog.create({
+        component: ChangeTemplateOwnerDialog,
+        componentProps: { template },
+    });
+};
+
+const changeVisibility = (template: ActionTemplateDto): void => {
+    Dialog.create({
+        component: ChangeTemplateVisibilityDialog,
+        componentProps: { template },
+    });
+};
+
 // --- Smart Empty State Logic ---
 const emptyState = computed(() => {
     if (searchTerm.value) {
@@ -369,7 +437,6 @@ const emptyState = computed(() => {
     };
 });
 
-// --- Delete Handler ---
 // --- Delete Handler ---
 const confirmDelete = (template: ActionTemplateDto): void => {
     Dialog.create({
