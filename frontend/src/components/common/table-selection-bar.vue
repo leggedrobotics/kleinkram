@@ -30,7 +30,7 @@
             </div>
         </template>
 
-        <button-group-overlay v-else>
+        <button-group-overlay v-else class="table-selection-bar__row">
             <template #start>
                 <div class="table-selection-bar__count">{{ label }}</div>
             </template>
@@ -118,6 +118,15 @@ function onClear(): void {
 .table-selection-bar__actions :deep(.q-btn .q-btn__content) {
     justify-content: flex-start;
     flex-wrap: nowrap;
+}
+
+/*
+ * Toolbars above tables hold 40px controls; a row of the same height keeps the
+ * table in place when the bar replaces the toolbar.
+ */
+.table-selection-bar__row {
+    min-height: 40px;
+    align-items: center;
 }
 
 .table-selection-bar__count {

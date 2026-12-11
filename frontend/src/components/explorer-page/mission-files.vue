@@ -90,6 +90,7 @@
         <table-selection-bar
             v-else
             noun="file"
+            class="files-selection"
             :count="selectedFiles.length"
             @clear="deselect"
         >
@@ -563,6 +564,19 @@ const openUploadDialogWithFiles = (files: File[]) => {
     display: flex;
     flex: 0 0 auto;
     gap: 8px;
+}
+
+/*
+ * The bar takes the place of the bordered search panel and its bottom margin,
+ * so it matches their height to keep the table in place.
+ */
+@media (min-width: 600px) {
+    .files-selection {
+        padding-top: 14px;
+        padding-bottom: 14px;
+        border-block: 1px solid #0f62fe;
+        margin-bottom: 24px;
+    }
 }
 
 .files-selection__cli {
