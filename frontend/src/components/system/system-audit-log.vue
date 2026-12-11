@@ -200,7 +200,15 @@
                         class="text-caption text-grey-7 q-mt-xs"
                     >
                         {{ props.row.actor?.name ?? 'Kleinkram' }}
-                        <span v-if="props.row.credential">
+                        <a
+                            v-if="props.row.credential?.apiKey?.uuid"
+                            href="#"
+                            class="audit-log__credential-link"
+                            @click.prevent="() => filterByKey(props.row)"
+                        >
+                            {{ credentialLabel(props.row.credential) }}
+                        </a>
+                        <span v-else-if="props.row.credential">
                             {{ credentialLabel(props.row.credential) }}
                         </span>
                         <span v-if="props.row.target.mission">
