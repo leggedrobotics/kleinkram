@@ -1,7 +1,11 @@
 import { OutputDto } from '@/decorators';
 import logger from '@/logger';
 import { clientIp } from '@/routing/client-ip';
-import { EMAIL_CHANGED_DURING_LOGIN_MESSAGE } from '@/services/auth.service';
+import { AuthAuditService, originOf } from '@/services/auth-audit.service';
+import {
+    EMAIL_CHANGED_DURING_LOGIN_MESSAGE,
+    isNewAccount,
+} from '@/services/auth.service';
 import { loginRouteOf } from '@/services/oauth-login-state.service';
 import {
     AccessTokenPayload,
@@ -15,7 +19,12 @@ import { AvailableProvidersDto } from '@kleinkram/api-dto';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
-import { CookieNames, Providers, SessionKind } from '@kleinkram/shared';
+import {
+    CookieNames,
+    Providers,
+    SessionKind,
+    SignInFailureReason,
+} from '@kleinkram/shared';
 import {
     Controller,
     Get,
@@ -29,12 +38,17 @@ import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
 import { UserOnly } from './roles.decorator';
+import { SignInCallbackGuard } from './sign-in-callback.guard';
+
+/** Name of the session and the device of a CLI that signed in through the browser. */
+const CLI_BROWSER_LOGIN = 'klein (browser login)';
 
 @Controller('auth')
 export class AuthController {
     constructor(
         private readonly sessionService: SessionService,
         private readonly jwtService: JwtService,
+        private readonly authAudit: AuthAuditService,
     ) {}
 
     @Get('available-providers')
@@ -69,7 +83,7 @@ export class AuthController {
     }
 
     @Get('github/callback')
-    @UseGuards(AuthGuard('github'))
+    @UseGuards(SignInCallbackGuard(Providers.GITHUB))
     @OutputDto(null)
     async githubAuthCallback(
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -77,21 +91,21 @@ export class AuthController {
         @Res() response: Response,
     ): Promise<void> {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-        await this.handleAuthRedirect(request, response);
+        await this.handleAuthRedirect(Providers.GITHUB, request, response);
     }
 
     @Get('google/callback')
-    @UseGuards(AuthGuard('google'))
+    @UseGuards(SignInCallbackGuard(Providers.GOOGLE))
     @OutputDto(null)
     async googleAuthRedirect(
         @Req() request: Request,
         @Res() response: Response,
     ): Promise<void> {
-        await this.handleAuthRedirect(request, response);
+        await this.handleAuthRedirect(Providers.GOOGLE, request, response);
     }
 
     @Get('fake-oauth/callback')
-    @UseGuards(AuthGuard(Providers.FakeOAuth))
+    @UseGuards(SignInCallbackGuard(Providers.FakeOAuth))
     @OutputDto(null)
     async fakeOAuthAuthRedirect(
         @Req() request: Request,
@@ -99,10 +113,11 @@ export class AuthController {
     ): Promise<void> {
         if (!env.VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT)
             throw new MethodNotAllowedException();
-        await this.handleAuthRedirect(request, response);
+        await this.handleAuthRedirect(Providers.FakeOAuth, request, response);
     }
 
     private async handleAuthRedirect(
+        provider: Providers,
         @Req() request: Request,
         @Res() response: Response,
     ): Promise<void> {
@@ -112,28 +127,52 @@ export class AuthController {
         // login); the `state` the provider sends back is only a random key
         const route = loginRouteOf(request);
         const isCli = route.kind !== 'web';
+        const browser = describeBrowser(request.headers['user-agent']);
         const { tokens: token, session } = await this.sessionService.create(
             user,
             isCli
                 ? {
                       kind: SessionKind.CLI,
-                      name: 'klein (browser login)',
+                      name: CLI_BROWSER_LOGIN,
                       ip: clientIp(request),
                   }
                 : {
                       kind: SessionKind.WEB,
-                      ...describeBrowser(request.headers['user-agent']),
+                      ...browser,
                       ip: clientIp(request),
                   },
         );
+        const origin = originOf(request);
         if (
             !(await this.sessionService.confirmLoginEmail(session, user.email))
         ) {
             logger.info(
                 `Refused login of user ${user.uuid}: email changed during the login`,
             );
-            throw new AuthFlowException(EMAIL_CHANGED_DURING_LOGIN_MESSAGE);
+            const refused = new AuthFlowException(
+                EMAIL_CHANGED_DURING_LOGIN_MESSAGE,
+                {
+                    reason: SignInFailureReason.EMAIL_CHANGED_DURING_SIGN_IN,
+                    email: user.email,
+                    userUuid: user.uuid,
+                },
+            );
+            await this.authAudit.recordSignInFailure(provider, refused, origin);
+            throw refused;
         }
+        await this.authAudit.recordSignIn(
+            user,
+            {
+                method: provider,
+                client: isCli ? SessionKind.CLI : SessionKind.WEB,
+                device: isCli
+                    ? CLI_BROWSER_LOGIN
+                    : `${browser.name ?? 'Unknown browser'} on ${browser.platform ?? 'an unknown platform'}`,
+                sessionUuid: session.uuid,
+                newAccount: isNewAccount(user),
+            },
+            origin,
+        );
 
         if (route.kind === 'cli-legacy-port') {
             response.redirect(
@@ -268,30 +307,41 @@ export class AuthController {
 
         const accessToken: unknown = request.cookies[CookieNames.AUTH_TOKEN];
 
-        let revoked = false;
+        let ended: { uuid: string; userUuid: string } | null = null;
         if (
             typeof refreshToken === 'string' &&
             isSessionRefreshToken(refreshToken)
         ) {
-            revoked =
+            ended =
                 await this.sessionService.revokeByRefreshToken(refreshToken);
         }
-        if (!revoked && typeof accessToken === 'string') {
+        if (ended === null && typeof accessToken === 'string') {
+            let payload: AccessTokenPayload | undefined;
             try {
-                const payload = this.jwtService.verify<AccessTokenPayload>(
+                payload = this.jwtService.verify<AccessTokenPayload>(
                     accessToken,
                     { ignoreExpiration: true },
                 );
-                if (payload.sid !== undefined) {
-                    await this.sessionService.revoke(
-                        payload.sid,
-                        'logout',
-                        payload.uuid,
-                    );
-                }
             } catch {
                 // not a token of ours, nothing to end
             }
+            if (
+                payload?.sid !== undefined &&
+                (await this.sessionService.revoke(
+                    payload.sid,
+                    'logout',
+                    payload.uuid,
+                ))
+            ) {
+                ended = { uuid: payload.sid, userUuid: payload.uuid };
+            }
+        }
+        if (ended !== null) {
+            await this.authAudit.recordSignOut(
+                ended.userUuid,
+                ended.uuid,
+                originOf(request),
+            );
         }
 
         clearAuthCookies(response);

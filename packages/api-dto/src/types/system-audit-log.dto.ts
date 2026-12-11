@@ -97,7 +97,7 @@ export class SystemAuditLogQueryDto {
     @ApiProperty({
         required: false,
         description:
-            'Case-insensitive match on the file, group, mission or project the entry is about',
+            'Case-insensitive match on the file, group, mission or project the entry is about, or the name or email of the account a sign-in event is for',
     })
     @IsOptional()
     @IsString()
@@ -121,16 +121,18 @@ export class SystemAuditLogReferenceDto {
 
 export class SystemAuditLogTargetDto {
     @ApiProperty({
-        enum: ['file', 'group', 'instance'],
-        description: 'What the entry is about',
+        enum: ['file', 'group', 'instance', 'user'],
+        description:
+            'What the entry is about; `user` is the account a sign-in event is for',
     })
     @IsString()
-    kind!: 'file' | 'group' | 'instance';
+    kind!: 'file' | 'group' | 'instance' | 'user';
 
     @ApiProperty({
         nullable: true,
         type: String,
-        description: 'Null for the instance and for deleted items',
+        description:
+            'Null for the instance, for deleted items and for sign-ins refused to someone without an account',
     })
     @IsOptional()
     @IsUUID()
@@ -164,7 +166,7 @@ export class SystemAuditLogEntryDto {
 
     @ApiProperty({
         description:
-            'Event type within the area: a `FileEventType`, `AccessGroupEventType` or `SystemEventType`',
+            'Event type within the area: a `FileEventType`, `AccessGroupEventType`, `SystemEventType` or `AuthEventType`',
     })
     @IsString()
     type!: string;

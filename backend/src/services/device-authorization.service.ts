@@ -1,3 +1,4 @@
+import { AuthAuditService, RequestOrigin } from '@/services/auth-audit.service';
 import { SessionService } from '@/services/session.service';
 import {
     CreateDeviceAuthorizationDto,
@@ -9,7 +10,7 @@ import {
 import { redis as redisConfig } from '@kleinkram/backend-common/consts';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
-import { CookieNames, SessionKind } from '@kleinkram/shared';
+import { AuthEventType, CookieNames, SessionKind } from '@kleinkram/shared';
 import {
     BadRequestException,
     ConflictException,
@@ -186,6 +187,7 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
 
     constructor(
         private readonly sessionService: SessionService,
+        private readonly authAudit: AuthAuditService,
         @InjectRepository(UserEntity)
         private readonly userRepository: Repository<UserEntity>,
     ) {
@@ -264,27 +266,47 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
         return toInfo(stored);
     }
 
+    /** @param origin - the browser of the user who approves */
     async approve(
         userCode: string,
         userUuid: string,
+        origin: RequestOrigin,
     ): Promise<DeviceAuthorizationInfoDto> {
-        return this.decide(userCode, 'approved', userUuid);
+        const info = await this.decide(userCode, 'approved', userUuid);
+        await this.authAudit.recordDeviceAuthorization(
+            AuthEventType.DEVICE_AUTHORIZATION_APPROVED,
+            userUuid,
+            info,
+            origin,
+        );
+        return info;
     }
 
-    async deny(userCode: string): Promise<DeviceAuthorizationInfoDto> {
-        return this.decide(userCode, 'denied');
+    /** @param origin - the browser of the user who denies */
+    async deny(
+        userCode: string,
+        userUuid: string,
+        origin: RequestOrigin,
+    ): Promise<DeviceAuthorizationInfoDto> {
+        const info = await this.decide(userCode, 'denied');
+        await this.authAudit.recordDeviceAuthorization(
+            AuthEventType.DEVICE_AUTHORIZATION_DENIED,
+            userUuid,
+            info,
+            origin,
+        );
+        return info;
     }
 
     /**
      * Called by the CLI. Returns the tokens exactly once after approval;
      * the login is deleted at that point.
-     */
-    /**
-     * @param ip - the address of the polling CLI, stored on the session it gets
+     *
+     * @param origin - the polling CLI; its address is stored on the session it gets
      */
     async poll(
         deviceCode: string,
-        ip: string | null = null,
+        origin: RequestOrigin,
     ): Promise<DeviceTokenDto> {
         const result = (await this.redis.eval(
             POLL_SCRIPT,
@@ -317,13 +339,24 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
 
             // the CLI gets its own session, named after the machine, which
             // the user can see and end in the profile
-            const { tokens } = await this.sessionService.create(user, {
+            const { tokens, session } = await this.sessionService.create(user, {
                 kind: SessionKind.CLI,
                 name: nonEmpty(hostname),
                 platform: nonEmpty(platform),
                 clientVersion: nonEmpty(cliVersion),
-                ip,
+                ip: origin.ip,
             });
+            await this.authAudit.recordSignIn(
+                user,
+                {
+                    method: 'device-authorization',
+                    client: SessionKind.CLI,
+                    device: nonEmpty(hostname) ?? 'klein',
+                    sessionUuid: session.uuid,
+                    clientVersion: nonEmpty(cliVersion),
+                },
+                origin,
+            );
             return {
                 status: 'approved',
                 authToken: tokens[CookieNames.AUTH_TOKEN],

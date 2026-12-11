@@ -494,6 +494,17 @@ one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_templat
   deploy get no owner and the visibility `EVERYONE`; only administrators maintain them until one gives them an owner.
   Run the migration right before the deploy.
 
+### Auth Events (`1798730000000`)
+
+`1798730000000-auth-events.ts` adds the table `auth_event` (enum `auth_event_type_enum`) for sign-ins, refused
+sign-ins, sign-outs, ended sessions and approved or denied CLI logins, with indexes on `createdAt`,
+(`actorUuid`, `createdAt`) and (`userUuid`, `createdAt`) and foreign keys to `user` (`ON DELETE SET NULL`).
+
+- A new, empty table: no lock on existing tables, and it runs instantly on any instance. Nothing is backfilled.
+- The old backend keeps working against the migrated schema; it never writes to `auth_event`.
+- Every sign-in writes a row, so the table grows with the number of sign-ins (token refreshes write none). Kleinkram
+  does not prune it; on a large instance, delete old rows by `createdAt` if you do not need them.
+
 ### File Events Outlive What They Name (`1798800000000`)
 
 `1798800000000-file-event-keep-history.ts` turns every foreign key of `file_event` (`actorUuid`, `fileUuid`,

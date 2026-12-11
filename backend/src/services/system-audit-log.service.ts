@@ -86,12 +86,24 @@ const BRANCHES: Record<AuditArea, (where: string) => string> = {
                NULL AS "actionNameSnapshot", NULL AS "missionNameSnapshot"
         FROM system_event e
         WHERE ${where}`,
+    [AuditArea.SIGN_IN]: (where) => `
+        SELECT 'sign-in' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
+               e."actorUuid", NULL::uuid AS "actionUuid",
+               NULL AS "credentialKind", NULL::uuid AS "apiKeyUuid", NULL AS "apiKeyName",
+               tu.uuid AS "targetUuid",
+               COALESCE(tu.name, e.identity, 'Unknown account') AS "targetName",
+               NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
+               NULL AS "missionNameSnapshot"
+        FROM auth_event e
+        LEFT JOIN "user" tu ON tu.uuid = e."userUuid"
+        WHERE ${where}`,
 };
 
 const TARGET_KIND: Record<AuditArea, SystemAuditLogTargetDto['kind']> = {
     [AuditArea.FILE]: 'file',
     [AuditArea.ACCESS]: 'group',
     [AuditArea.SYSTEM]: 'instance',
+    [AuditArea.SIGN_IN]: 'user',
 };
 
 /**
@@ -248,7 +260,10 @@ export class SystemAuditLogService {
         const where = conditions
             .map((condition) => condition('e'))
             .join(' AND ');
-        const areas = query.area ? [query.area] : Object.values(AuditArea);
+        // A sign-in is made with a provider or a CLI login, never with a personal API key.
+        const areas = (
+            query.area ? [query.area] : Object.values(AuditArea)
+        ).filter((area) => !query.apiKeyUuid || area !== AuditArea.SIGN_IN);
         const stream = areas
             .map((area) => BRANCHES[area](where))
             .join(' UNION ALL ');
@@ -259,7 +274,10 @@ export class SystemAuditLogService {
             outer.push(
                 `(stream."targetName" ILIKE ${pattern} OR COALESCE(m.name, stream."missionNameSnapshot") ILIKE ${pattern} OR p.name ILIKE ${pattern}
                   OR EXISTS (SELECT 1 FROM project dp
-                             WHERE dp.uuid::text = stream.details->>'projectUuid' AND dp.name ILIKE ${pattern}))`,
+                             WHERE dp.uuid::text = stream.details->>'projectUuid' AND dp.name ILIKE ${pattern})
+                  OR (stream.area = 'sign-in'
+                      AND EXISTS (SELECT 1 FROM auth_event ae
+                                  WHERE ae.uuid = stream.uuid AND ae.identity ILIKE ${pattern})))`,
             );
         }
 

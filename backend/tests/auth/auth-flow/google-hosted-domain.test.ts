@@ -1,3 +1,4 @@
+import { AuthAuditService } from '@/services/auth-audit.service';
 import {
     AuthService,
     createNewUser,
@@ -14,6 +15,7 @@ import {
     GroupMembershipEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import env from '@kleinkram/backend-common/environment';
 import {
@@ -72,6 +74,7 @@ const sessionServiceFor = (config: AccessGroupConfig): SessionService =>
         database.getRepository(SessionEntity),
         new JwtService({ secret: env.JWT_SECRET }),
         configServiceFor(config),
+        new AuthAuditService(database.getRepository(AuthEventEntity)),
     );
 
 /** a Google profile as passport-google-oauth20 builds it from userinfo */

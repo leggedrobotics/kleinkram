@@ -3,11 +3,16 @@ import {
     AccessGroupEventType,
     AccessGroupRights,
     AuditArea,
+    AuthEventType,
     FileEventType,
     MaintenanceJob,
     SystemEventType,
 } from '@kleinkram/shared';
 import { accessGroupRightsMap } from 'src/services/generic';
+import {
+    signInFailureLabel,
+    signInMethodLabel,
+} from 'src/services/sign-in-labels';
 
 /** A sentence in parts, so names can be set in bold. */
 export interface DescriptionPart {
@@ -31,6 +36,7 @@ export const AREA_LABELS: Record<AuditArea, string> = {
     [AuditArea.FILE]: 'Files',
     [AuditArea.ACCESS]: 'Access',
     [AuditArea.SYSTEM]: 'System',
+    [AuditArea.SIGN_IN]: 'Sign-ins',
 };
 
 const text = (value: string): DescriptionPart => ({ text: value });
@@ -237,6 +243,78 @@ const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
     return [text(`Changed ${setting} to `), strong(JSON.stringify(details.to))];
 };
 
+const sessionCount = (count: unknown): string =>
+    count === 1 ? '1 session' : `${string(count) || 'all'} sessions`;
+
+const describeSignIn = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
+    const { details } = entry;
+    const account = strong(entry.target.name);
+    switch (entry.type as AuthEventType) {
+        case AuthEventType.SIGN_IN_SUCCEEDED: {
+            return [
+                text('Signed in with '),
+                strong(signInMethodLabel(details.method)),
+                text(' on '),
+                strong(string(details.device)),
+                ...(details.newAccount === true
+                    ? [text(' for the first time')]
+                    : []),
+                ...(details.newDevice === true ? [text(', a new device')] : []),
+            ];
+        }
+        case AuthEventType.SIGN_IN_FAILED: {
+            return [
+                text('Refused the sign-in of '),
+                account,
+                text(' with '),
+                strong(signInMethodLabel(details.method)),
+                text(': '),
+                strong(signInFailureLabel(details.reason)),
+            ];
+        }
+        case AuthEventType.SIGNED_OUT: {
+            return [text('Signed out')];
+        }
+        case AuthEventType.SESSION_REVOKED: {
+            return details.reason === 'reuse'
+                ? [
+                      text('Ended a session of '),
+                      account,
+                      text(': its refresh token was used twice'),
+                  ]
+                : [text('Signed out one of their other sessions')];
+        }
+        case AuthEventType.SESSIONS_REVOKED: {
+            return details.reason === 'admin'
+                ? [
+                      text('Signed '),
+                      account,
+                      text(` out of ${sessionCount(details.count)}`),
+                  ]
+                : [
+                      text(
+                          `Signed out of ${sessionCount(details.count)} on other devices`,
+                      ),
+                  ];
+        }
+        case AuthEventType.DEVICE_AUTHORIZATION_APPROVED: {
+            return [
+                text('Approved the CLI login of '),
+                strong(string(details.hostname) || 'a computer'),
+            ];
+        }
+        case AuthEventType.DEVICE_AUTHORIZATION_DENIED: {
+            return [
+                text('Denied the CLI login of '),
+                strong(string(details.hostname) || 'a computer'),
+            ];
+        }
+        default: {
+            return [text(`${entry.type} `), account];
+        }
+    }
+};
+
 export const describeEntry = (
     entry: SystemAuditLogEntryDto,
 ): DescriptionPart[] => {
@@ -250,6 +328,9 @@ export const describeEntry = (
         case AuditArea.SYSTEM: {
             return describeSystem(entry);
         }
+        case AuditArea.SIGN_IN: {
+            return describeSignIn(entry);
+        }
     }
 };
 
@@ -258,4 +339,5 @@ export const EVENT_TYPES: Record<AuditArea, string[]> = {
     [AuditArea.FILE]: Object.values(FileEventType),
     [AuditArea.ACCESS]: Object.values(AccessGroupEventType),
     [AuditArea.SYSTEM]: Object.values(SystemEventType),
+    [AuditArea.SIGN_IN]: Object.values(AuthEventType),
 };
