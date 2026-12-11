@@ -18,8 +18,8 @@ import {
 
 export const MAX_SYSTEM_AUDIT_LOG_TAKE = 100;
 
-/** Filters and paging of the instance-wide audit log, newest first. */
-export class SystemAuditLogQueryDto {
+/** Filters and paging of an audit log, newest first: the audit log of a project or mission takes these. */
+export class AuditLogPageQueryDto {
     @ApiProperty({
         required: false,
         default: 50,
@@ -63,11 +63,6 @@ export class SystemAuditLogQueryDto {
     @Type(() => Date)
     to?: Date;
 
-    @ApiProperty({ required: false, enum: AuditArea })
-    @IsOptional()
-    @IsEnum(AuditArea)
-    area?: AuditArea;
-
     @ApiProperty({
         required: false,
         description: 'Event type, e.g. `DELETED` or `ADD_USER`',
@@ -82,6 +77,14 @@ export class SystemAuditLogQueryDto {
     @IsUUID()
     @NormalizeUuid()
     actorUuid?: string;
+}
+
+/** Filters and paging of the instance-wide audit log. */
+export class SystemAuditLogQueryDto extends AuditLogPageQueryDto {
+    @ApiProperty({ required: false, enum: AuditArea })
+    @IsOptional()
+    @IsEnum(AuditArea)
+    area?: AuditArea;
 
     @ApiProperty({
         required: false,
@@ -110,11 +113,11 @@ export class SystemAuditLogReferenceDto {
 
 export class SystemAuditLogTargetDto {
     @ApiProperty({
-        enum: ['file', 'group', 'instance'],
+        enum: ['file', 'group', 'instance', 'project', 'mission'],
         description: 'What the entry is about',
     })
     @IsString()
-    kind!: 'file' | 'group' | 'instance';
+    kind!: 'file' | 'group' | 'instance' | 'project' | 'mission';
 
     @ApiProperty({
         nullable: true,
@@ -153,7 +156,7 @@ export class SystemAuditLogEntryDto {
 
     @ApiProperty({
         description:
-            'Event type within the area: a `FileEventType`, `AccessGroupEventType` or `SystemEventType`',
+            'Event type within the area: a `FileEventType`, `AccessGroupEventType`, `SystemEventType` or `ProjectEventType`',
     })
     @IsString()
     type!: string;
@@ -198,7 +201,7 @@ export class SystemAuditLogEntryDto {
 
     @ApiProperty({
         description:
-            'Event-specific values as recorded, e.g. old and new filename or the rights granted',
+            'Event-specific values as recorded, e.g. old and new filename or the rights granted. Project events hold `{ <field>: { before, after } }` for each field that changed.',
     })
     @IsObject()
     details!: Record<string, unknown>;

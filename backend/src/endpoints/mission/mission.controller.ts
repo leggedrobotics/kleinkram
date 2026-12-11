@@ -2,8 +2,10 @@ import { ApiCreatedResponse, ApiOkResponse } from '@/decorators';
 import { missionEntityToFlatDto } from '@/serialization';
 import { MetadataService } from '@/services/metadata.service';
 import { MissionService } from '@/services/mission.service';
+import { SystemAuditLogService } from '@/services/system-audit-log.service';
 import { QueryUUID } from '@/validation/query-decorators';
 import {
+    AuditLogPageQueryDto,
     CreateMission,
     FlatMissionDto,
     MinimumMissionsDto,
@@ -11,6 +13,7 @@ import {
     MissionQueryDto,
     MissionsDto,
     SuccessResponseDto,
+    SystemAuditLogDto,
     UpdateMissionMetadataDto,
     UpdateMissionMetadataRequestDto,
     UpdateMissionNameDto,
@@ -46,6 +49,7 @@ export class MissionController {
     constructor(
         private readonly missionService: MissionService,
         private readonly metadataService: MetadataService,
+        private readonly auditLogService: SystemAuditLogService,
     ) {}
 
     @Post()
@@ -70,10 +74,12 @@ export class MissionController {
     async updateMissionName(
         @ParameterUuid('uuid') missionUUID: string,
         @Body() body: UpdateMissionNameDto,
+        @AddUser() user: AuthHeader,
     ): Promise<FlatMissionDto> {
         const updatedMission = await this.missionService.updateName(
             missionUUID,
             body.name,
+            user.user,
         );
         return missionEntityToFlatDto(updatedMission);
     }
@@ -135,8 +141,13 @@ export class MissionController {
     async moveMission(
         @ParameterUuid('uuid') missionUUID: string,
         @QueryUUID('projectUUID', 'Project UUID') projectUUID: string,
+        @AddUser() user: AuthHeader,
     ): Promise<SuccessResponseDto> {
-        await this.missionService.moveMission(missionUUID, projectUUID);
+        await this.missionService.moveMission(
+            missionUUID,
+            projectUUID,
+            user.user,
+        );
         return { success: true };
     }
 
@@ -148,9 +159,28 @@ export class MissionController {
     })
     async deleteMission(
         @ParameterUuid('uuid') uuid: string,
+        @AddUser() user: AuthHeader,
     ): Promise<SuccessResponseDto> {
-        await this.missionService.deleteMission(uuid);
+        await this.missionService.deleteMission(uuid, user.user);
         return { success: true };
+    }
+
+    @Get(':uuid/audit-log')
+    @CanWriteMissionByBody(fromParameter('uuid'))
+    @ApiOperation({
+        summary: "Read a mission's audit log",
+        description:
+            'Changes to the mission and its metadata, newest first. Needs WRITE rights on the mission. Page with `cursor`.',
+    })
+    @ApiOkResponse({
+        description: 'One page of entries',
+        type: SystemAuditLogDto,
+    })
+    async auditLog(
+        @ParameterUuid('uuid') uuid: string,
+        @Query() query: AuditLogPageQueryDto,
+    ): Promise<SystemAuditLogDto> {
+        return this.auditLogService.listScoped({ missionUuid: uuid }, query);
     }
 
     @Post(':uuid/metadata')
@@ -174,8 +204,13 @@ export class MissionController {
     async updateMetadata(
         @ParameterUuid('uuid') uuid: string,
         @Body() body: UpdateMissionMetadataRequestDto,
+        @AddUser() user: AuthHeader,
     ): Promise<UpdateMissionMetadataDto> {
         const metadata = body.metadata ?? body.tags ?? {};
-        return this.metadataService.replaceMissionMetadata(uuid, metadata);
+        return this.metadataService.replaceMissionMetadata(
+            uuid,
+            metadata,
+            user.user,
+        );
     }
 }

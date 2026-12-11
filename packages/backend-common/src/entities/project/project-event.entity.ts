@@ -1,0 +1,66 @@
+import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
+import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
+import { ProjectEntity } from '@backend-common/entities/project/project.entity';
+import { UserEntity } from '@backend-common/entities/user/user.entity';
+import { ProjectEventType } from '@kleinkram/shared';
+import { Column, CreateDateColumn, Entity, Index, ManyToOne } from 'typeorm';
+
+/**
+ * A change to a project, one of its missions or their metadata. Every
+ * reference is `SET NULL` and comes with a name snapshot, so the history
+ * stays readable after the project or mission is gone.
+ */
+@Entity({ name: 'project_event' })
+@Index(['project', 'createdAt'])
+@Index(['mission', 'createdAt'])
+export class ProjectEventEntity {
+    @Column({ primary: true, generated: 'uuid' })
+    uuid!: string;
+
+    @CreateDateColumn({
+        type: 'timestamptz',
+        default: () => 'CURRENT_TIMESTAMP',
+    })
+    @Index()
+    createdAt!: Date;
+
+    @Column({ type: 'enum', enum: ProjectEventType })
+    type!: ProjectEventType;
+
+    /**
+     * What changed, e.g. `{ name: { before: 'run 1', after: 'run 2' } }`;
+     * only the fields that changed. Long text such as a README is recorded
+     * by its length and hash, not as text.
+     */
+    @Column({ type: 'jsonb', default: {} })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    details!: Record<string, any>;
+
+    @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
+    @Index()
+    actor?: UserEntity | null;
+
+    /** The personal API key the actor used. */
+    @ManyToOne(() => ApiKeyEntity, { nullable: true, onDelete: 'SET NULL' })
+    @Index()
+    apiKey?: ApiKeyEntity | null;
+
+    /** For a moved mission, the project it was moved to. */
+    @ManyToOne(() => ProjectEntity, { nullable: true, onDelete: 'SET NULL' })
+    project?: ProjectEntity | null;
+
+    @Column()
+    projectName!: string;
+
+    /** Null for events about the project itself. */
+    @ManyToOne(() => MissionEntity, { nullable: true, onDelete: 'SET NULL' })
+    mission?: MissionEntity | null;
+
+    @Column({ type: 'varchar', nullable: true })
+    missionName!: string | null;
+
+    /** For a moved mission, the project it was moved from. */
+    @ManyToOne(() => ProjectEntity, { nullable: true, onDelete: 'SET NULL' })
+    @Index()
+    previousProject?: ProjectEntity | null;
+}

@@ -1,4 +1,5 @@
 import {
+    AuditLogPageQueryDto,
     SystemAuditLogDto,
     SystemAuditLogEntryDto,
     SystemAuditLogQueryDto,
@@ -29,6 +30,7 @@ interface StreamRow {
     actorName: string | null;
     actionUuid: string | null;
     actionName: string | null;
+    targetKind: SystemAuditLogTargetDto['kind'];
     targetUuid: string | null;
     targetName: string;
     missionUuid: string | null;
@@ -40,6 +42,9 @@ interface StreamRow {
 /** A condition on one audit table, given its alias */
 type Condition = (table: string) => string;
 
+/** The project or mission whose audit log is read */
+export type AuditLogScope = { projectUuid: string } | { missionUuid: string };
+
 /**
  * One SELECT per audit table, with the columns the log shows. Each filters on
  * its own `createdAt` index before the rows are merged.
@@ -47,34 +52,80 @@ type Condition = (table: string) => string;
 const BRANCHES: Record<AuditArea, (where: string) => string> = {
     [AuditArea.FILE]: (where) => `
         SELECT 'file' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", e."actionUuid",
+               e."actorUuid", e."actionUuid", 'file' AS "targetKind",
                CASE WHEN f."deletedAt" IS NULL THEN f.uuid END AS "targetUuid",
                COALESCE(f.filename, e."filenameSnapshot") AS "targetName",
-               e."missionUuid"
+               e."missionUuid", NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
         FROM file_event e
         LEFT JOIN file_entity f ON f.uuid = e."fileUuid"
         WHERE ${where}`,
     [AuditArea.ACCESS]: (where) => `
         SELECT 'access' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid",
+               e."actorUuid", NULL::uuid AS "actionUuid", 'group' AS "targetKind",
                CASE WHEN ag."deletedAt" IS NULL THEN ag.uuid END AS "targetUuid",
                COALESCE(ag.name, e."groupName", e.details->>'name', 'Deleted group') AS "targetName",
-               NULL::uuid AS "missionUuid"
+               NULL::uuid AS "missionUuid", NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
         FROM access_group_event e
         LEFT JOIN access_group ag ON ag.uuid = e."accessGroupUuid"
         WHERE ${where}`,
     [AuditArea.SYSTEM]: (where) => `
         SELECT 'system' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid", NULL::uuid AS "targetUuid",
-               'Instance' AS "targetName", NULL::uuid AS "missionUuid"
+               e."actorUuid", NULL::uuid AS "actionUuid", 'instance' AS "targetKind",
+               NULL::uuid AS "targetUuid", 'Instance' AS "targetName",
+               NULL::uuid AS "missionUuid", NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
         FROM system_event e
+        WHERE ${where}`,
+    // An event about a mission targets the mission and names its project;
+    // one about the project targets the project. The snapshots name what is
+    // gone.
+    [AuditArea.PROJECT]: (where) => `
+        SELECT 'project' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
+               e."actorUuid", NULL::uuid AS "actionUuid",
+               CASE WHEN e."missionName" IS NULL THEN 'project' ELSE 'mission' END AS "targetKind",
+               CASE WHEN e."missionName" IS NULL
+                    THEN CASE WHEN pr."deletedAt" IS NULL THEN pr.uuid END
+                    ELSE CASE WHEN mi."deletedAt" IS NULL THEN mi.uuid END
+               END AS "targetUuid",
+               CASE WHEN e."missionName" IS NULL
+                    THEN COALESCE(pr.name, e."projectName")
+                    ELSE COALESCE(mi.name, e."missionName")
+               END AS "targetName",
+               NULL::uuid AS "missionUuid",
+               CASE WHEN e."missionName" IS NOT NULL
+                    THEN CASE WHEN pr."deletedAt" IS NULL THEN pr.uuid END
+               END AS "ownProjectUuid",
+               CASE WHEN e."missionName" IS NOT NULL
+                    THEN COALESCE(pr.name, e."projectName")
+               END AS "ownProjectName"
+        FROM project_event e
+        LEFT JOIN project pr ON pr.uuid = e."projectUuid"
+        LEFT JOIN mission mi ON mi.uuid = e."missionUuid"
         WHERE ${where}`,
 };
 
-const TARGET_KIND: Record<AuditArea, SystemAuditLogTargetDto['kind']> = {
-    [AuditArea.FILE]: 'file',
-    [AuditArea.ACCESS]: 'group',
-    [AuditArea.SYSTEM]: 'instance',
+/**
+ * The events of one project or mission: the project's own history and that
+ * of its missions, plus the access groups' changes to its access.
+ */
+const scopeConditions = (
+    scope: AuditLogScope,
+    bind: (value: unknown) => string,
+): Partial<Record<AuditArea, Condition>> => {
+    if ('missionUuid' in scope) {
+        const mission = bind(scope.missionUuid);
+        return {
+            [AuditArea.PROJECT]: (t) => `${t}."missionUuid" = ${mission}`,
+        };
+    }
+    // bound twice: a parameter takes one type in a query
+    const project = bind(scope.projectUuid);
+    const projectText = bind(scope.projectUuid);
+    return {
+        [AuditArea.PROJECT]: (t) =>
+            `(${t}."projectUuid" = ${project} OR ${t}."previousProjectUuid" = ${project})`,
+        [AuditArea.ACCESS]: (t) =>
+            `lower(${t}.details->>'projectUuid') = lower(${projectText})`,
+    };
 };
 
 /**
@@ -181,7 +232,18 @@ export class SystemAuditLogService {
         );
     }
 
-    async list(query: SystemAuditLogQueryDto): Promise<SystemAuditLogDto> {
+    /** The audit log of one project or mission, see {@link scopeConditions}. */
+    async listScoped(
+        scope: AuditLogScope,
+        query: AuditLogPageQueryDto,
+    ): Promise<SystemAuditLogDto> {
+        return this.list(query, scope);
+    }
+
+    async list(
+        query: SystemAuditLogQueryDto,
+        scope?: AuditLogScope,
+    ): Promise<SystemAuditLogDto> {
         const take = query.take ?? DEFAULT_TAKE;
         const parameters: unknown[] = [];
         const bind = (value: unknown): string => {
@@ -219,12 +281,21 @@ export class SystemAuditLogService {
             const type = bind(query.type);
             conditions.push((t) => `${t}.type::text = ${type}`);
         }
-        const where = conditions
-            .map((condition) => condition('e'))
-            .join(' AND ');
-        const areas = query.area ? [query.area] : Object.values(AuditArea);
+        const scoped = scope ? scopeConditions(scope, bind) : undefined;
+        const areas = scoped
+            ? (Object.keys(scoped) as AuditArea[])
+            : query.area
+              ? [query.area]
+              : Object.values(AuditArea);
         const stream = areas
-            .map((area) => BRANCHES[area](where))
+            .map((area) => {
+                const own = scoped?.[area];
+                return BRANCHES[area](
+                    [...conditions, ...(own ? [own] : [])]
+                        .map((condition) => condition('e'))
+                        .join(' AND '),
+                );
+            })
             .join(' UNION ALL ');
 
         const outer = ['TRUE'];
@@ -232,6 +303,7 @@ export class SystemAuditLogService {
             const pattern = bind(`%${query.search}%`);
             outer.push(
                 `(stream."targetName" ILIKE ${pattern} OR m.name ILIKE ${pattern} OR p.name ILIKE ${pattern}
+                  OR stream."ownProjectName" ILIKE ${pattern}
                   OR EXISTS (SELECT 1 FROM project dp
                              WHERE dp.uuid::text = stream.details->>'projectUuid' AND dp.name ILIKE ${pattern}))`,
             );
@@ -239,7 +311,9 @@ export class SystemAuditLogService {
 
         const rows: StreamRow[] = await this.dataSource.query(
             `SELECT stream.*, to_char(stream."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorTime", u.name AS "actorName", t.name AS "actionName",
-                    m.name AS "missionName", p.uuid AS "projectUuid", p.name AS "projectName"
+                    m.name AS "missionName",
+                    COALESCE(p.uuid, stream."ownProjectUuid") AS "projectUuid",
+                    COALESCE(p.name, stream."ownProjectName") AS "projectName"
              FROM (${stream}) AS stream
              LEFT JOIN "user" u ON u.uuid = stream."actorUuid"
              LEFT JOIN action a ON a.uuid = stream."actionUuid"
@@ -279,7 +353,7 @@ export class SystemAuditLogService {
                 ? { uuid: row.actionUuid, name: row.actionName ?? 'Action' }
                 : null,
             target: {
-                kind: TARGET_KIND[row.area],
+                kind: row.targetKind,
                 uuid: row.targetUuid,
                 name: row.targetName,
                 ...(row.missionUuid
@@ -290,14 +364,14 @@ export class SystemAuditLogService {
                           },
                       }
                     : {}),
-                ...(row.projectUuid
-                    ? {
+                ...(row.projectName === null
+                    ? {}
+                    : {
                           project: {
                               uuid: row.projectUuid,
-                              name: row.projectName ?? '',
+                              name: row.projectName,
                           },
-                      }
-                    : {}),
+                      }),
             },
             details,
             references: referencedUuids(details)

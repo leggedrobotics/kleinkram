@@ -2,6 +2,9 @@ import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { CategoriesDto } from '@kleinkram/api-dto';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
+import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import { ProjectEventType } from '@kleinkram/shared';
 import {
     BadRequestException,
     ConflictException,
@@ -16,6 +19,7 @@ import {
     QueryFailedError,
     Repository,
 } from 'typeorm';
+import { ProjectAuditService } from './project-audit.service';
 
 const categoryNameTaken = (name: string): ConflictException =>
     new ConflictException(
@@ -29,6 +33,9 @@ export class CategoryService {
         private categoryRepository: Repository<CategoryEntity>,
         @InjectRepository(FileEntity)
         private fileEntityRepository: Repository<FileEntity>,
+        @InjectRepository(ProjectEntity)
+        private projectRepository: Repository<ProjectEntity>,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     async getAll(projectUUID: string, filter?: string): Promise<CategoriesDto> {
@@ -81,11 +88,9 @@ export class CategoryService {
             creator: user.user,
         });
 
+        let saved: CategoryEntity;
         try {
-            const saved = await this.categoryRepository.save(category);
-            return await this.categoryRepository.findOneOrFail({
-                where: { uuid: saved.uuid },
-            });
+            saved = await this.categoryRepository.save(category);
         } catch (error) {
             if (
                 error instanceof QueryFailedError &&
@@ -96,6 +101,20 @@ export class CategoryService {
             }
             throw error;
         }
+        const project = await this.projectRepository.findOneBy({
+            uuid: projectUUID,
+        });
+        if (project) {
+            await this.projectAudit.log({
+                type: ProjectEventType.CATEGORY_CREATED,
+                project,
+                actor: user.user,
+                details: { name, description },
+            });
+        }
+        return await this.categoryRepository.findOneOrFail({
+            where: { uuid: saved.uuid },
+        });
     }
 
     /**
@@ -108,9 +127,11 @@ export class CategoryService {
         uuid: string,
         projectUUID: string,
         description: string,
+        actor: UserEntity,
     ) {
         const category = await this.categoryRepository.findOne({
             where: { uuid, project: { uuid: projectUUID } },
+            relations: { project: true },
         });
 
         if (!category) {
@@ -119,8 +140,21 @@ export class CategoryService {
             );
         }
 
+        const before = category.description;
         category.description = description;
-        return this.categoryRepository.save(category);
+        const saved = await this.categoryRepository.save(category);
+        if (category.project && before !== description) {
+            await this.projectAudit.log({
+                type: ProjectEventType.CATEGORY_UPDATED,
+                project: category.project,
+                actor,
+                details: {
+                    name: category.name,
+                    description: { before, after: description },
+                },
+            });
+        }
+        return saved;
     }
 
     /**

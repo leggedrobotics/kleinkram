@@ -1,7 +1,9 @@
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { CategoryService } from '@/services/category.service';
+import { ProjectAuditService } from '@/services/project-audit.service';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { ConflictException } from '@nestjs/common';
 import { QueryFailedError, Repository } from 'typeorm';
 
@@ -27,6 +29,8 @@ describe('Category Service', () => {
         const service = new CategoryService(
             categoryRepository,
             {} as Repository<FileEntity>,
+            {} as Repository<ProjectEntity>,
+            {} as ProjectAuditService,
         );
 
         const creation = service.create('Raw Data', 'project', auth);
@@ -48,6 +52,8 @@ describe('Category Service', () => {
         const service = new CategoryService(
             categoryRepository,
             {} as Repository<FileEntity>,
+            {} as Repository<ProjectEntity>,
+            {} as ProjectAuditService,
         );
 
         await expect(

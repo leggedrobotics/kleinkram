@@ -75,11 +75,13 @@ export class CategoryController {
         @ParameterUuid('uuid', 'Category UUID') uuid: string,
         @BodyUUID('projectUUID', 'Project UUID') projectUUID: string,
         @BodyString('description', 'Category Description') description: string,
+        @AddUser() user: AuthHeader,
     ): Promise<CategoryDto> {
         const category = await this.categoryService.updateDescription(
             uuid,
             projectUUID,
             description,
+            user.user,
         );
         return categoryEntityToDto(category);
     }

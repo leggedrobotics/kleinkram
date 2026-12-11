@@ -14,6 +14,7 @@ import { MissionEntity } from '@kleinkram/backend-common/entities/mission/missio
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { SystemSettingsModule } from '../system/system-settings.module';
 import { UserModule } from '../user/user.module';
 import { AccessController } from './access.controller';
 import { MyAccessGroupsController } from './my-access-groups.controller';
@@ -31,6 +32,7 @@ import { MyAccessController } from './my-access.controller';
             MissionEntity,
             MissionAccessEntity,
         ]),
+        SystemSettingsModule,
         UserModule,
     ],
     providers: [

@@ -154,7 +154,8 @@ Admins see three more tabs on the System page, each marked _Admin_:
   the API read it.
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
   missing topics again. Jobs that read or rewrite many files ask for confirmation first.
-- **Audit log**: one stream of the file events, the access group events and the admin changes of the whole instance
+- **Audit log**: one stream of the file events, the access group events, the
+  [project and mission changes](../files/audit-log.md) and the admin changes of the whole instance
   (changed settings, started maintenance jobs, changed user emails, created, regenerated and revoked API keys), newest first. Filter it by area, event type, actor, time and the name
   of the file, group, mission or project; _Load older entries_ pages back. While _Live_ is on and the list is scrolled
   to the top, new entries appear every 10 seconds. _Export CSV_ saves the loaded entries.

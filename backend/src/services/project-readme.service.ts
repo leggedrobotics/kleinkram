@@ -4,6 +4,7 @@ import {
     ProjectReadmeEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { ProjectEventType } from '@kleinkram/shared';
 import {
     ConflictException,
     Injectable,
@@ -13,6 +14,11 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { plainToInstance } from 'class-transformer';
 import { Repository } from 'typeorm';
 import { isUniqueViolation } from './database-errors';
+import {
+    countChangedLines,
+    ProjectAuditService,
+    summarizeText,
+} from './project-audit.service';
 
 const README_CHANGED_MESSAGE =
     'The README was changed by someone else in the meantime';
@@ -27,6 +33,7 @@ export class ProjectReadmeService {
         private readonly readmeRepository: Repository<ProjectReadmeEntity>,
         @InjectRepository(ProjectEntity)
         private readonly projectRepository: Repository<ProjectEntity>,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     async get(projectUuid: string): Promise<ProjectReadmeDto> {
@@ -48,16 +55,16 @@ export class ProjectReadmeService {
             if (baseVersion !== undefined && baseVersion !== current) break;
 
             try {
-                return this.toDto(
-                    await this.readmeRepository.save(
-                        this.readmeRepository.create({
-                            project: { uuid: projectUuid },
-                            version: latest + 1,
-                            content,
-                            author,
-                        }),
-                    ),
+                const saved = await this.readmeRepository.save(
+                    this.readmeRepository.create({
+                        project: { uuid: projectUuid },
+                        version: latest + 1,
+                        content,
+                        author,
+                    }),
                 );
+                await this.logChange(projectUuid, current, saved, author);
+                return this.toDto(saved);
             } catch (error: unknown) {
                 // someone else saved this version first
                 if (!isUniqueViolation(error)) throw error;
@@ -67,10 +74,58 @@ export class ProjectReadmeService {
         throw new ConflictException(README_CHANGED_MESSAGE);
     }
 
-    async remove(projectUuid: string): Promise<void> {
+    async remove(projectUuid: string, actor: UserEntity): Promise<void> {
         await this.assertProjectExists(projectUuid);
+        const { current } = await this.findVersions(projectUuid);
         await this.readmeRepository.softDelete({
             project: { uuid: projectUuid },
+        });
+        if (current > 0) {
+            await this.logChange(projectUuid, current, null, actor);
+        }
+    }
+
+    /**
+     * Records a new README version, or the removal of the README (`saved`
+     * null), against version `previous` (0: none). The texts are recorded by
+     * length, hash and changed lines; the versions keep the text.
+     */
+    private async logChange(
+        projectUuid: string,
+        previous: number,
+        saved: ProjectReadmeEntity | null,
+        actor: UserEntity,
+    ): Promise<void> {
+        const [project, before] = await Promise.all([
+            this.projectRepository.findOneBy({ uuid: projectUuid }),
+            previous === 0
+                ? null
+                : this.readmeRepository.findOne({
+                      where: {
+                          project: { uuid: projectUuid },
+                          version: previous,
+                      },
+                      withDeleted: true,
+                  }),
+        ]);
+        if (!project) return;
+        const beforeText = before?.content ?? '';
+        const afterText = saved?.content ?? '';
+        await this.projectAudit.log({
+            type: ProjectEventType.PROJECT_README_CHANGED,
+            project,
+            actor,
+            details: {
+                readme: {
+                    before: before
+                        ? summarizeText(beforeText, before.version)
+                        : null,
+                    after: saved
+                        ? summarizeText(afterText, saved.version)
+                        : null,
+                },
+                lines: countChangedLines(beforeText, afterText),
+            },
         });
     }
 

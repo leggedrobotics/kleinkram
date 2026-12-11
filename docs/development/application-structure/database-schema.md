@@ -745,6 +745,43 @@ Defined in: `project/project.entity.ts`
 
 ---
 
+<h2 id="projectevententity-project_event">ProjectEventEntity (project_event)</h2>
+
+Defined in: `project/project-event.entity.ts`
+
+A change to a project, one of its missions or their metadata. Every
+reference is `SET NULL` and comes with a name snapshot, so the history
+stays readable after the project or mission is gone.
+
+### Indices
+
+| Index Definition                     |
+| :----------------------------------- |
+| `@Index(['project', 'createdAt'])`   |
+| `@Index(['mission', 'createdAt'])`   |
+| Column `createdAt`: `@Index()`       |
+| Column `actor`: `@Index()`           |
+| Column `apiKey`: `@Index()`          |
+| Column `previousProject`: `@Index()` |
+
+### Columns
+
+| Column            | Type                                            | Constraints                      | Description                                                                                                                                                                   |
+| :---------------- | :---------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`            | `uuid`                                          | PK, Not Null                     |                                                                                                                                                                               |
+| `createdAt`       | `timestamptz`                                   | Not Null                         |                                                                                                                                                                               |
+| `type`            | `enum`                                          | Not Null                         |                                                                                                                                                                               |
+| `details`         | `jsonb`                                         | Not Null                         | What changed, e.g. `{ name: { before: 'run 1', after: 'run 2' } }`; only the fields that changed. Long text such as a README is recorded by its length and hash, not as text. |
+| `actor`           | [UserEntity](#userentity-user) \| null          | FK, On Delete SET NULL, Nullable |                                                                                                                                                                               |
+| `apiKey`          | [ApiKeyEntity](#apikeyentity-apikey) \| null    | FK, On Delete SET NULL, Nullable | The personal API key the actor used.                                                                                                                                          |
+| `project`         | [ProjectEntity](#projectentity-project) \| null | FK, On Delete SET NULL, Nullable | For a moved mission, the project it was moved to.                                                                                                                             |
+| `projectName`     | `varchar`                                       | Not Null                         |                                                                                                                                                                               |
+| `mission`         | [MissionEntity](#missionentity-mission) \| null | FK, On Delete SET NULL, Nullable | Null for events about the project itself.                                                                                                                                     |
+| `missionName`     | `varchar`                                       | Nullable                         |                                                                                                                                                                               |
+| `previousProject` | [ProjectEntity](#projectentity-project) \| null | FK, On Delete SET NULL, Nullable | For a moved mission, the project it was moved from.                                                                                                                           |
+
+---
+
 <h2 id="projectreadmeentity-project_readme">ProjectReadmeEntity (project_readme)</h2>
 
 Defined in: `project/project-readme.entity.ts`
