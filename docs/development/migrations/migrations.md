@@ -494,9 +494,25 @@ one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_templat
   deploy get no owner and the visibility `EVERYONE`; only administrators maintain them until one gives them an owner.
   Run the migration right before the deploy.
 
-### Audit Log Credential (`1798800000000`)
+### File Events Outlive What They Name (`1798800000000`)
 
-`1798800000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
+`1798800000000-file-event-keep-history.ts` turns every foreign key of `file_event` (`actorUuid`, `fileUuid`,
+`missionUuid`, `actionUuid`) into `ON DELETE SET NULL`, so deleting an action run, file, mission or user keeps the
+events that name it. It adds the nullable columns `missionName` and `actionName` and fills `actionName` from the
+template of each event's action run.
+
+- Replacing the foreign keys locks `file_event` against reads and writes until the migration commits, and re-adding
+  each key scans the table. On a laptop with 3,000,000 file events, 300,000 of them from action runs, the migration
+  takes about 15 s: 12 s for the `actionName` backfill, 2 s for the four keys.
+- `missionName` stays empty on existing events. Missions are soft-deleted, so the log finds their names through the
+  mission row; backfilling it would rewrite every row of `file_event` (about 2 minutes for 3,000,000 events).
+- The old backend keeps working against the migrated schema; it never reads the new columns.
+- `down` drops both columns and restores `ON DELETE CASCADE`. Events whose references were set to null stay, without
+  them.
+
+### Audit Log Credential (`1798900000000`)
+
+`1798900000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
 creates the enum `audit_credential_kind` and adds the nullable columns `credentialKind` and `apiKeyName` to
 `file_event`, `access_group_event` and `system_event`, and `apiKeyUuid` (foreign key to `apikey`, `ON DELETE SET NULL`,
 indexed) to `access_group_event` and `system_event`; `file_event` already has it. It also adds the system event

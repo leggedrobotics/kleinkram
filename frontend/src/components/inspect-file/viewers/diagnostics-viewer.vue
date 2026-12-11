@@ -382,10 +382,7 @@
         <!-- Node Inspector, styled like the other side drawers. Teleported to
              the layout root: the drawer is absolutely positioned, and inside
              the topic table it would anchor to the expanded row instead of
-             the page. It shrinks the page like the action drawers, but only
-             on windows of 1680px and up: the file header lays out by window
-             width and overlaps itself when squeezed below ~1200px, so
-             narrower windows get the overlay instead. Mounted only while open,
+             the page. Mounted only while open,
              because a layout holds a single right drawer and a file can have
              several diagnostics topics expanded at once. -->
         <Teleport v-if="isInspectorOpen" to=".q-layout">
@@ -393,8 +390,10 @@
                 v-model="isInspectorOpen"
                 side="right"
                 bordered
-                :behavior="$q.screen.width < 1680 ? 'mobile' : 'desktop'"
-                :width="$q.screen.xs ? $q.screen.width : 480"
+                :behavior="behavior"
+                :overlay="overlay"
+                persistent
+                :width="panelWidth"
             >
                 <drawer-header
                     :title="selectedNodeName"
@@ -625,6 +624,7 @@
 <script setup lang="ts">
 /* eslint-disable @typescript-eslint/naming-convention */
 import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
+import { useSidePanelLayout } from 'src/composables/use-side-panel-layout';
 import { computed, ref, watch } from 'vue';
 import DrawerHeader from '../../common/drawer-header.vue';
 import TopicScrubber from './timeline/topic-scrubber.vue';
@@ -675,6 +675,8 @@ const properties = defineProps<{
 }>();
 
 const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+
+const { panelWidth, behavior, overlay } = useSidePanelLayout(480);
 
 /**
  * A status that has not been refreshed for this long (in recording time,

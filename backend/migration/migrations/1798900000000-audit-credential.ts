@@ -8,8 +8,8 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
  * `access_group_event` and `system_event`, which are small; `file_event`
  * already has both for `apiKeyUuid`.
  */
-export class AuditCredential1798800000000 implements MigrationInterface {
-    name = 'AuditCredential1798800000000';
+export class AuditCredential1798900000000 implements MigrationInterface {
+    name = 'AuditCredential1798900000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(

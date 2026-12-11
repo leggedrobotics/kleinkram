@@ -16,8 +16,10 @@ import {
 } from 'class-validator';
 
 export class FileEventActionDto {
+    /** Null once the action run was deleted; `name` still names it. */
+    @IsOptional()
     @IsUUID()
-    uuid!: string;
+    uuid!: string | null;
 
     @IsOptional()
     @IsString()

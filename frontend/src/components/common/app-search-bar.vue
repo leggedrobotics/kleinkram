@@ -1,6 +1,6 @@
 <template>
     <q-input
-        ref="inputRef"
+        ref="inputReference"
         v-model="model"
         type="search"
         :debounce="debounce"
@@ -8,17 +8,23 @@
         dense
         outlined
         hide-bottom-space
+        :bg-color="panel ? 'white' : undefined"
         class="app-search-bar"
+        :class="{ 'app-search-bar--panel': panel }"
     >
+        <template v-if="panel" #prepend>
+            <q-icon name="sym_o_search" class="q-ml-xs" />
+        </template>
         <template #append>
             <slot name="append-start" />
             <q-icon
                 v-if="model"
-                name="sym_o_cancel"
+                :name="panel ? 'sym_o_close' : 'sym_o_cancel'"
                 class="cursor-pointer"
+                aria-label="Clear search"
                 @click="clear"
             />
-            <q-icon v-else name="sym_o_search" />
+            <q-icon v-else-if="!panel" name="sym_o_search" />
             <slot name="append-end" />
         </template>
     </q-input>
@@ -34,10 +40,13 @@ withDefaults(
     defineProps<{
         placeholder?: string;
         debounce?: string | number;
+        /** Full-width look of the search field in a `search-panel`. */
+        panel?: boolean;
     }>(),
     {
         placeholder: 'Search...',
         debounce: 300,
+        panel: false,
     },
 );
 
@@ -57,8 +66,8 @@ defineExpose({
 </script>
 
 <style scoped>
-.app-search-bar :deep(.q-field__control),
-.app-search-bar :deep(.q-field__marginal) {
+.app-search-bar:not(.app-search-bar--panel) :deep(.q-field__control),
+.app-search-bar:not(.app-search-bar--panel) :deep(.q-field__marginal) {
     height: 36px;
     min-height: 36px;
 }

@@ -88,8 +88,17 @@ const uploadKey = (event: FileEventDto): string =>
         detailsOf(event).versionNumber ?? 1,
     ].join('|');
 
+/**
+ * A deleted action run has no uuid left that tells it apart from other
+ * deleted runs, so each of its events stays a row of its own.
+ */
+const runKey = (event: FileEventDto): string | undefined => {
+    if (!event.action) return undefined;
+    return event.action.uuid ?? `deleted:${event.uuid}`;
+};
+
 const repeatKey = (event: FileEventDto): string =>
-    [event.type, dayOf(event), event.action?.uuid, uploadKey(event)].join('|');
+    [event.type, dayOf(event), runKey(event), uploadKey(event)].join('|');
 
 /**
  * An upload is logged up to three times: when it starts, when it completes and
