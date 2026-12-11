@@ -540,7 +540,7 @@ export class McapStrategy extends DecodingStrategy {
         limit: number,
         onMessage?: (message: LogMessage) => void,
         signal?: AbortSignal,
-        skip?: (logTime: bigint) => boolean,
+        skip?: (logTime: bigint, index?: number) => boolean,
         totalMessages?: number,
         window?: { start: bigint; end: bigint },
         indexRange?: { start: number; end: number },
@@ -658,6 +658,14 @@ export class McapStrategy extends DecodingStrategy {
             // The indexed reader already applied the stride from the index,
             // so re-applying it here would sample the samples.
             const preSampled = indexed !== undefined;
+            // The ordinary reader yields no position and is bounded by time,
+            // so its count is the position only where no neighboring chunk
+            // shares that time.
+            const countIsPosition =
+                !preSampled &&
+                exactOffsets !== undefined &&
+                !(window && window.start > chunk.messageStartTime) &&
+                !this.overlapsNeighbor(chunks, chunkIndex);
 
             for await (const message of source) {
                 if (signal?.aborted) break;
@@ -668,7 +676,15 @@ export class McapStrategy extends DecodingStrategy {
                 const key = messageIdentity(message);
                 if (emitted.has(key)) continue;
                 emitted.add(key);
-                if (skip?.(message.logTime)) continue;
+                const positionInChunk =
+                    'position' in message ? message.position : undefined;
+                let index: number | undefined;
+                if (exactOffsets && positionInChunk !== undefined) {
+                    index = chunkOffset + positionInChunk;
+                } else if (countIsPosition) {
+                    index = position;
+                }
+                if (skip?.(message.logTime, index)) continue;
 
                 let data = message.data;
                 const channel = reader.channelsById.get(message.channelId);
@@ -680,19 +696,7 @@ export class McapStrategy extends DecodingStrategy {
                             message.data,
                         )) ?? message.data;
                 }
-                // The ordinary reader yields no position, and is bounded by
-                // time, so a neighbor overlapping the chunk would throw off a
-                // count of what it yields.
-                const positionInChunk =
-                    'position' in message ? message.position : undefined;
-                const messageObject = {
-                    logTime: message.logTime,
-                    index:
-                        exactOffsets && positionInChunk !== undefined
-                            ? chunkOffset + positionInChunk
-                            : undefined,
-                    data,
-                };
+                const messageObject = { logTime: message.logTime, index, data };
                 msgs.push(messageObject);
                 await budget.yieldIfNeeded();
             }
@@ -886,6 +890,20 @@ export class McapStrategy extends DecodingStrategy {
      * the next record (or to the end of the chunk's index section) gives the
      * count without reading anything.
      */
+    private overlapsNeighbor(
+        chunks: McapChunkIndex[],
+        chunkIndex: number,
+    ): boolean {
+        const chunk = chunks[chunkIndex];
+        if (!chunk) return true;
+        return chunks.some(
+            (other, index) =>
+                index !== chunkIndex &&
+                other.messageStartTime <= chunk.messageEndTime &&
+                other.messageEndTime >= chunk.messageStartTime,
+        );
+    }
+
     private chunkOffsets(
         chunks: McapChunkIndex[],
         channelIds: Set<number>,

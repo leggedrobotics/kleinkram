@@ -158,10 +158,12 @@ export function useFrameCursor(options: FrameCursorOptions): FrameCursor {
         if (start >= end) return;
 
         // Asked for already since the playhead moved: a read that brought
-        // nothing would otherwise be repeated each time it ends.
+        // nothing would otherwise be repeated each time it ends. A request
+        // made during a read is not remembered, because a reader without an
+        // index drops it and it has to be asked again when that read ends.
         const key = `${String(start)}:${String(end)}`;
         if (key === lastRequest) return;
-        lastRequest = key;
+        lastRequest = options.isLoading() ? '' : key;
 
         const request: RangeRequest = { indexRange: { start, end } };
         const around = timeOfPosition(timeline, target);

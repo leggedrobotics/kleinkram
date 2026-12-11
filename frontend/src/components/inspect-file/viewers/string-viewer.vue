@@ -1,5 +1,5 @@
 <template>
-    <div class="string-viewer bg-white rounded-borders">
+    <div ref="root" class="string-viewer bg-white rounded-borders">
         <TopicScrubber
             v-if="showList && randomAccess"
             class="string-viewer__scrubber"
@@ -49,7 +49,7 @@
                 >
                     <template #default="{ message, position }">
                         <div
-                            :id="`string-message-${position}`"
+                            :data-position="position"
                             role="option"
                             :aria-selected="position === selectedPosition"
                             class="string-viewer__row"
@@ -371,6 +371,7 @@ const messageAt = (position: number): TimedMessage | undefined =>
 const selectedPosition = ref(0);
 const wrap = ref(true);
 const list = ref<{ scrollTo: (position: number) => void } | null>(null);
+const root = ref<HTMLElement | null>(null);
 
 watch(
     () => properties.topicName,
@@ -381,19 +382,16 @@ watch(
 
 /** The last message shown, kept while the one picked loads. */
 const shown = ref<TimedMessage | undefined>();
+const selectedMessage = computed(() => messageAt(selectedPosition.value));
 watch(
-    [selectedPosition, () => properties.messages.length],
-    () => {
-        const found = messageAt(selectedPosition.value);
+    selectedMessage,
+    (found) => {
         if (found) shown.value = found;
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         else shown.value ??= properties.messages[0];
     },
     { immediate: true },
 );
-const selectedPending = computed(
-    () => messageAt(selectedPosition.value) === undefined,
-);
+const selectedPending = computed(() => selectedMessage.value === undefined);
 
 // Only the message on screen is parsed: a topic can have thousands
 const selected = computed(() =>
@@ -448,7 +446,9 @@ function step(delta: number): void {
     if (target < 0 || target >= properties.timeline.total) return;
     select(target);
     void nextTick(() => {
-        const row = document.querySelector(`#string-message-${String(target)}`);
+        const row = root.value?.querySelector(
+            `[data-position="${CSS.escape(String(target))}"]`,
+        );
         if (row) row.scrollIntoView({ block: 'nearest' });
         else list.value?.scrollTo(target);
     });

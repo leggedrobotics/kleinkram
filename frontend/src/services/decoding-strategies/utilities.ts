@@ -22,9 +22,10 @@ export interface ReadOptions {
     /**
      * Messages for which this returns true are skipped before decoding.
      * Used when refining an already loaded sampled topic, so that frames
-     * that are in memory already are not decoded a second time.
+     * that are in memory already are not decoded a second time. `index` is
+     * the message's position in the topic, where the reader knows it.
      */
-    skip?: (logTime: bigint) => boolean;
+    skip?: (logTime: bigint, index?: number) => boolean;
     /**
      * Total number of messages of the topic in the file, if known. Lets
      * progressive reading sample uniformly across chunks even when a chunk

@@ -117,9 +117,13 @@ export function servePreview(endpoint: Endpoint): void {
             transfer = [];
         };
 
-        const { skipTimes, ...wire } = request.options;
+        const { skipTimes, skipIndexes, ...wire } = request.options;
         const options: ReadOptions = { ...wire };
-        if (skipTimes) {
+        if (skipIndexes) {
+            const skip = new Set(skipIndexes);
+            options.skip = (_logTime, index): boolean =>
+                index !== undefined && skip.has(index);
+        } else if (skipTimes) {
             const skip = new Set(skipTimes);
             options.skip = (logTime): boolean => skip.has(logTime);
         }

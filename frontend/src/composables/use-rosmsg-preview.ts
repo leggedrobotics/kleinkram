@@ -67,6 +67,21 @@ interface TimedMessage {
     index?: number | undefined;
 }
 
+/** Time order; messages with equal times by position where it is known. */
+function compareMessages(a: TimedMessage, b: TimedMessage): number {
+    if (a.logTime !== b.logTime) return a.logTime < b.logTime ? -1 : 1;
+    return a.index !== undefined && b.index !== undefined
+        ? a.index - b.index
+        : 0;
+}
+
+/** Positions tell distinct messages with equal times apart. */
+function sameMessage(a: TimedMessage, b: TimedMessage): boolean {
+    return a.index !== undefined && b.index !== undefined
+        ? a.index === b.index
+        : a.logTime === b.logTime;
+}
+
 /** Messages of `loaded` closest in time to `around`, at most `max` of them. */
 function retainAround(
     loaded: TimedMessage[],
@@ -134,10 +149,7 @@ function mergeBatch(
     dedupeByTime: boolean,
 ): TimedMessage[] {
     if (batch.length === 0) return loaded;
-    batch.sort((a, b) => {
-        if (a.logTime === b.logTime) return 0;
-        return a.logTime < b.logTime ? -1 : 1;
-    });
+    batch.sort(compareMessages);
 
     // Sequential loading delivers messages in time order, so the batch
     // usually belongs at the end; progressive (coarse-to-fine) loading
@@ -156,7 +168,8 @@ function mergeBatch(
     // present already is one that was loaded before; distinct records with
     // equal timestamps are kept during ordinary loads.
     const appendFromBatch = (message: TimedMessage): void => {
-        if (dedupeByTime && merged.at(-1)?.logTime === message.logTime) return;
+        const previous = merged.at(-1);
+        if (dedupeByTime && previous && sameMessage(previous, message)) return;
         merged.push(message);
     };
 
@@ -168,7 +181,7 @@ function mergeBatch(
         if (
             existing !== undefined &&
             incoming !== undefined &&
-            incoming.logTime < existing.logTime
+            compareMessages(incoming, existing) < 0
         ) {
             appendFromBatch(incoming);
             write++;
@@ -656,17 +669,27 @@ export function useRosmsgPreview(): {
         const controller = new AbortController();
         rangeControllers.set(topicName, controller);
         topicLoadingState[topicName] = true;
+        topicErrors[topicName] = null;
 
         const retain = request.retain;
         if (retain) {
             const kept = retainAround(loaded, retain.around, retain.max);
             if (kept.length !== loaded.length) topicPreviews[topicName] = kept;
         }
-        // Messages loaded already are not decoded a second time
-        options.skipTimes = BigInt64Array.from(
-            (topicPreviews[topicName] ?? []) as TimedMessage[],
-            (message) => message.logTime,
-        );
+        // Messages loaded already are not decoded a second time. Exact
+        // positions tell apart messages that share a log time.
+        const present = (topicPreviews[topicName] ?? []) as TimedMessage[];
+        if (options.indexRange) {
+            options.skipIndexes = Uint32Array.from(
+                present.filter((message) => message.index !== undefined),
+                (message) => message.index ?? 0,
+            );
+        } else {
+            options.skipTimes = BigInt64Array.from(
+                present,
+                (message) => message.logTime,
+            );
+        }
 
         const batcher = createMessageBatcher(
             (batch) => {

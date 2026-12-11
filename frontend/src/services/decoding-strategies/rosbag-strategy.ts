@@ -228,7 +228,7 @@ export class RosbagStrategy extends DecodingStrategy {
         limit: number,
         onMessage?: (message: LogMessage) => void,
         signal?: AbortSignal,
-        skip?: (logTime: bigint) => boolean,
+        skip?: (logTime: bigint, index?: number) => boolean,
         window?: { start: bigint; end: bigint },
         indexRange?: { start: number; end: number },
     ): Promise<LogMessage[]> {
@@ -307,7 +307,7 @@ export class RosbagStrategy extends DecodingStrategy {
                 ) {
                     continue;
                 }
-                if (skip?.(logTime)) continue;
+                if (skip?.(logTime, position)) continue;
                 const reader = readers.get(record.conn);
                 const messageObject: LogMessage = {
                     logTime,

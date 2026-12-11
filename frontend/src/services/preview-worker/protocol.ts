@@ -44,6 +44,8 @@ export interface OpenedFile {
 export interface WireReadOptions extends Omit<ReadOptions, 'skip'> {
     /** Log times of messages to skip; replaces the `skip` callback. */
     skipTimes?: BigInt64Array;
+    /** Positions of messages to skip, for reads by `indexRange`. */
+    skipIndexes?: Uint32Array;
 }
 
 export interface ReadRequest {
