@@ -24,6 +24,8 @@
                         :entry="entry"
                         :unreadable-versions="unreadableVersions"
                         :hide-action="hideAction"
+                        :file-uuid="fileUuid"
+                        :can-revoke-links="canRevokeLinks"
                     />
                 </div>
             </section>
@@ -50,12 +52,19 @@ const {
     events,
     versions = [],
     hideAction,
+    fileUuid,
+    canRevokeLinks,
 } = defineProps<{
     events: FileEventsDto;
     /** The versions of the file, if the events are those of one file */
     versions?: FileVersionDto[];
     /** Every event is from the same action */
     hideAction?: boolean;
+    /** The file the events belong to, if they all belong to one */
+    // eslint-disable-next-line vue/require-default-prop
+    fileUuid?: string | undefined;
+    /** The user may revoke download links created by others */
+    canRevokeLinks?: boolean;
 }>();
 
 const filter = ref<AuditLogFilter>('all');

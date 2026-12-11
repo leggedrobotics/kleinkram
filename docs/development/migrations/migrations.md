@@ -520,6 +520,15 @@ address and user agent of the HTTP request that caused the event.
 - The old backend keeps working against the migrated schema; it never reads or writes the table.
 - `down` drops the table. The two enum values stay, because Postgres cannot drop an enum value.
 
+### Download Link Revocation (`1799000000000`)
+
+`1799000000000-download-link-revoke.ts` adds the nullable columns `revokedAt` and `revokedByUuid` (with a foreign key
+to `user`) to `download_link` and adds `DOWNLOAD_LINK_REVOKED` to `file_event_type_enum`.
+
+- Nullable columns without a default and a new enum value only change the catalog, so the migration runs instantly.
+  The foreign key briefly locks `user` against writes.
+- `down` drops the two columns. The enum value stays.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

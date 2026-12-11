@@ -1,9 +1,11 @@
+import { FileGuardService } from '@/services/file-guard.service';
 import { downloadFilename } from '@/services/file-storage.service';
 import { signingKey } from '@/services/signing-keys';
 import { DownloadLinkDto } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { currentRequestOrigin } from '@kleinkram/backend-common/audit/request-origin-context';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
+import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { DownloadLinkEntity } from '@kleinkram/backend-common/entities/file/download-link.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
@@ -19,8 +21,9 @@ import {
     contentDisposition,
 } from '@kleinkram/backend-common/modules/storage/response-headers';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
-import { FileEventType } from '@kleinkram/shared';
+import { AccessGroupRights, FileEventType } from '@kleinkram/shared';
 import {
+    ForbiddenException,
     GoneException,
     Inject,
     Injectable,
@@ -66,6 +69,7 @@ export class DownloadLinkService {
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
         private readonly auditService: FileAuditService,
+        private readonly fileGuardService: FileGuardService,
     ) {}
 
     async create(
@@ -141,6 +145,8 @@ export class DownloadLinkService {
      */
     async use(token: string): Promise<string> {
         const link = await this.linkOf(token);
+        if (link.revokedAt)
+            throw new GoneException('This download link was revoked');
         if (link.expiresAt.getTime() <= Date.now())
             throw new GoneException('This download link has expired');
 
@@ -168,6 +174,66 @@ export class DownloadLinkService {
                     downloadFilename(file, version),
                 ),
             },
+        );
+    }
+
+    /**
+     * Revokes a link before it expires. The user who created it may revoke it,
+     * and so may anyone who could change the file.
+     */
+    async revoke(
+        fileUuid: string,
+        linkUuid: string,
+        user: UserEntity,
+        apiKey?: ApiKeyEntity,
+    ): Promise<void> {
+        const file = await this.fileRepository.findOneOrFail({
+            where: {
+                uuid: await resolveFileUuid(
+                    this.fileRepository.manager,
+                    fileUuid,
+                ),
+            },
+            relations: { mission: true },
+        });
+        const link = await this.linkRepository.findOne({
+            where: { uuid: linkUuid, fileUuid: file.uuid },
+        });
+        if (!link) throw new NotFoundException('Unknown download link');
+
+        const isCreator = !apiKey && link.createdByUuid === user.uuid;
+        const canWrite = apiKey
+            ? await this.fileGuardService.canKeyAccessFile(
+                  apiKey,
+                  file.uuid,
+                  AccessGroupRights.WRITE,
+              )
+            : await this.fileGuardService.canAccessFile(
+                  user,
+                  file.uuid,
+                  AccessGroupRights.WRITE,
+              );
+        if (!isCreator && !canWrite)
+            throw new ForbiddenException(
+                'Only the user who created the link or a user with write access to the file can revoke it',
+            );
+        if (link.revokedAt) return;
+
+        link.revokedAt = new Date();
+        link.revokedByUuid = user.uuid;
+        await this.linkRepository.save(link);
+
+        await this.auditService.log(
+            FileEventType.DOWNLOAD_LINK_REVOKED,
+            {
+                fileUuid: file.uuid,
+                filename: file.filename,
+                missionUuid: file.mission?.uuid ?? '',
+                actor: user,
+                ...(apiKey?.action ? { action: apiKey.action } : {}),
+                details: { linkId: link.uuid },
+            },
+            true,
         );
     }
 

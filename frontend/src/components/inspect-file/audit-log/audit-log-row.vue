@@ -104,7 +104,10 @@
                 </span>
             </li>
         </ul>
-        <dl v-else-if="expanded" class="audit-row__origin">
+        <dl
+            v-else-if="expanded && originOf(entry.event).length > 0"
+            class="audit-row__origin"
+        >
             <template
                 v-for="{ label, value } in originOf(entry.event)"
                 :key="label"
@@ -113,18 +116,36 @@
                 <dd>{{ value }}</dd>
             </template>
         </dl>
+        <div v-if="expanded && revocable" class="audit-row__actions">
+            <q-btn
+                flat
+                dense
+                no-caps
+                color="negative"
+                icon="sym_o_link_off"
+                label="Revoke link"
+                @click="openRevokeDialog"
+            />
+        </div>
     </div>
 </template>
 
 <script setup lang="ts">
 import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import { FileEventType } from '@kleinkram/shared';
+import { useQueryClient } from '@tanstack/vue-query';
+import { useQuasar } from 'quasar';
+import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
+import { useUser } from 'src/hooks/query-hooks';
 import { formatDate } from 'src/services/date-formating';
+import { revokeDownloadLink } from 'src/services/mutations/file';
 import { computed, ref } from 'vue';
 import {
     AuditLogEntry,
     describe,
+    describeEntry,
     detailsOf,
+    isActiveLink,
     isAutomatic,
     isLinkUse,
     isUpload,
@@ -132,17 +153,54 @@ import {
     timeOf,
 } from './audit-log-entries';
 
-const { entry, unreadableVersions, hideAction } = defineProps<{
-    entry: AuditLogEntry;
-    /** Versions whose content could not be read */
-    unreadableVersions: Set<number>;
-    /** Every event is from the same action */
-    hideAction: boolean;
-}>();
+const { entry, unreadableVersions, hideAction, fileUuid, canRevokeLinks } =
+    defineProps<{
+        entry: AuditLogEntry;
+        /** Versions whose content could not be read */
+        unreadableVersions: Set<number>;
+        /** Every event is from the same action */
+        hideAction: boolean;
+        /** The file the events belong to, if they all belong to one */
+        // eslint-disable-next-line vue/require-default-prop
+        fileUuid?: string | undefined;
+        /** The user may revoke the links of others, too */
+        canRevokeLinks?: boolean;
+    }>();
 
-const description = computed(() =>
-    describe(entry.event, entry.events.length, !entry.linkUsesUnknown),
+const description = computed(() => describeEntry(entry));
+
+const { data: me } = useUser();
+const revocable = computed(
+    () =>
+        fileUuid !== undefined &&
+        isActiveLink(entry) &&
+        (canRevokeLinks ||
+            (entry.event.actor !== undefined &&
+                entry.event.actor.uuid === me.value?.uuid)),
 );
+
+const $q = useQuasar();
+const queryClient = useQueryClient();
+const openRevokeDialog = (): void => {
+    const linkId = detailsOf(entry.event).linkId;
+    if (fileUuid === undefined || linkId === undefined) return;
+    $q.dialog({
+        component: ConfirmDialog,
+        componentProps: {
+            title: 'Revoke download link',
+            message:
+                'Anyone who opens the link from now on gets an error. Downloads that already started are not stopped.',
+            okLabel: 'Revoke',
+            danger: true,
+            action: () => revokeDownloadLink(fileUuid, linkId),
+        },
+    }).onOk(
+        () =>
+            void queryClient.invalidateQueries({
+                queryKey: ['file-events', fileUuid],
+            }),
+    );
+};
 const unreadable = computed(
     () =>
         isUpload(entry.event) &&
@@ -154,7 +212,7 @@ const action = computed(
 
 const grouped = computed(() => entry.events.length > 1);
 const expandable = computed(
-    () => grouped.value || originOf(entry.event).length > 0,
+    () => grouped.value || originOf(entry.event).length > 0 || revocable.value,
 );
 const expanded = ref(false);
 const toggle = (): void => {
@@ -168,6 +226,8 @@ const rawLabel = (event: FileEventDto): string => {
     if (event.type === FileEventType.DOWNLOAD_LINK_CREATED)
         return `Created by ${event.actor?.name ?? 'a deleted user'}`;
     if (event.type === FileEventType.DOWNLOAD_LINK_USED) return 'Downloaded';
+    if (event.type === FileEventType.DOWNLOAD_LINK_REVOKED)
+        return `Revoked by ${event.actor?.name ?? 'a deleted user'}`;
     const { label, notes } = describe(event);
     return [label, ...notes].join(' · ');
 };
@@ -257,6 +317,11 @@ const rawLabel = (event: FileEventDto): string => {
 .audit-row__origin dd {
     margin: 0;
     overflow-wrap: anywhere;
+}
+
+.audit-row__actions {
+    grid-column: 3 / -1;
+    margin: 6px 0 0 -8px;
 }
 
 .audit-row__origin-inline {

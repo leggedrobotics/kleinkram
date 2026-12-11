@@ -339,6 +339,11 @@ export enum FileEventType {
      * uuid of the user who created the link.
      */
     DOWNLOAD_LINK_USED = 'DOWNLOAD_LINK_USED',
+    /**
+     * A download link was revoked before it expired. `details.linkId` names
+     * the link.
+     */
+    DOWNLOAD_LINK_REVOKED = 'DOWNLOAD_LINK_REVOKED',
 }
 
 export enum FileSource {
