@@ -1,4 +1,6 @@
+import { appVersion } from '@/app-version';
 import type {
+    CreatedPersonalApiKeyDto,
     DownloadLinkDto,
     FileEventDto,
     FileEventsDto,
@@ -386,6 +388,51 @@ describe('Download links', () => {
                 FileEventType.DOWNLOAD_LINK_REVOKED,
             ),
         ).toHaveLength(1);
+    });
+
+    test('if a link is revoked by several requests at once, should log one revocation', async () => {
+        const { user, file } = await setupFile();
+        const link = await createLink(user, file.uuid);
+
+        const statuses = await Promise.all(
+            Array.from({ length: 5 }, () => revoke(user, file.uuid, link.uuid)),
+        );
+        expect(statuses).toEqual([200, 200, 200, 200, 200]);
+        expect(
+            await eventsOf(
+                user,
+                file.uuid,
+                FileEventType.DOWNLOAD_LINK_REVOKED,
+            ),
+        ).toHaveLength(1);
+    });
+
+    test('if the creator revokes a link with a personal API key, should revoke it', async () => {
+        const { user, file } = await setupFile();
+        const link = await createLink(user, file.uuid);
+        const created = await send(user, 'POST', '/api-keys', {
+            name: 'revoke key',
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+            rights: AccessGroupRights.READ,
+            allProjects: true,
+        });
+        expect(created.status).toBe(201);
+        const { key } = (await created.json()) as CreatedPersonalApiKeyDto;
+
+        const response = await fetch(
+            `${DEFAULT_URL}/files/${file.uuid}/download-links/${link.uuid}`,
+            {
+                method: 'DELETE',
+                headers: {
+                    // eslint-disable-next-line @typescript-eslint/naming-convention
+                    'x-api-key': key,
+                    // eslint-disable-next-line @typescript-eslint/naming-convention
+                    'kleinkram-client-version': appVersion,
+                },
+            },
+        );
+        expect(response.status).toBe(200);
+        expect(await openStatus(link.url)).toBe(410);
     });
 
     test('if a reader revokes the link of another user, should refuse', async () => {

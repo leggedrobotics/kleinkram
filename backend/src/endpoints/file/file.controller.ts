@@ -259,7 +259,7 @@ export class FileController {
             uuid,
             linkUuid,
             auth.user,
-            auth.apiKey,
+            actionKeyOf(auth),
         );
         return { success: true };
     }

@@ -179,13 +179,14 @@ export class DownloadLinkService {
 
     /**
      * Revokes a link before it expires. The user who created it may revoke it,
-     * and so may anyone who could change the file.
+     * and so may anyone who could change the file. An action key acts by its
+     * own rights, never as the creator; a personal key acts as its owner.
      */
     async revoke(
         fileUuid: string,
         linkUuid: string,
         user: UserEntity,
-        apiKey?: ApiKeyEntity,
+        actionKey?: ApiKeyEntity,
     ): Promise<void> {
         const file = await this.fileRepository.findOneOrFail({
             where: {
@@ -201,10 +202,10 @@ export class DownloadLinkService {
         });
         if (!link) throw new NotFoundException('Unknown download link');
 
-        const isCreator = !apiKey && link.createdByUuid === user.uuid;
-        const canWrite = apiKey
+        const isCreator = !actionKey && link.createdByUuid === user.uuid;
+        const canWrite = actionKey
             ? await this.fileGuardService.canKeyAccessFile(
-                  apiKey,
+                  actionKey,
                   file.uuid,
                   AccessGroupRights.WRITE,
               )
@@ -217,24 +218,34 @@ export class DownloadLinkService {
             throw new ForbiddenException(
                 'Only the user who created the link or a user with write access to the file can revoke it',
             );
-        if (link.revokedAt) return;
 
-        link.revokedAt = new Date();
-        link.revokedByUuid = user.uuid;
-        await this.linkRepository.save(link);
+        // only the request that revokes the link logs it, and not without
+        // the event, which is how the audit log learns of the revocation
+        await this.linkRepository.manager.transaction(async (manager) => {
+            const { affected } = await manager
+                .createQueryBuilder()
+                .update(DownloadLinkEntity)
+                .set({ revokedAt: () => 'now()', revokedByUuid: user.uuid })
+                .where('uuid = :uuid AND "revokedAt" IS NULL', {
+                    uuid: link.uuid,
+                })
+                .execute();
+            if (!affected) return;
 
-        await this.auditService.log(
-            FileEventType.DOWNLOAD_LINK_REVOKED,
-            {
-                fileUuid: file.uuid,
-                filename: file.filename,
-                missionUuid: file.mission?.uuid ?? '',
-                actor: user,
-                ...(apiKey?.action ? { action: apiKey.action } : {}),
-                details: { linkId: link.uuid },
-            },
-            true,
-        );
+            await this.auditService.logInTransaction(
+                manager,
+                FileEventType.DOWNLOAD_LINK_REVOKED,
+                {
+                    fileUuid: file.uuid,
+                    filename: file.filename,
+                    missionUuid: file.mission?.uuid ?? '',
+                    actor: user,
+                    ...(actionKey?.action ? { action: actionKey.action } : {}),
+                    details: { linkId: link.uuid },
+                },
+                true,
+            );
+        });
     }
 
     private async recordUse(
