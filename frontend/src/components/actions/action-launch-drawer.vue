@@ -282,7 +282,7 @@ const isBatch = computed(() => (props.missionUuids?.length ?? 0) > 0);
 const { data: batchMissionsData } = useManyMissions(
     computed(() => ['missions', batchMissionUuids.value]),
     batchMissionUuids,
-    isBatch,
+    computed(() => _open.value && batchMissionUuids.value.length > 0),
 );
 
 const batchMissions = computed(() =>
