@@ -18,6 +18,7 @@ import {
 import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
 import {
     AccessGroupRights,
+    AuditArea,
     AuditCredentialKind,
     FileEventType,
     FileState,
@@ -146,9 +147,12 @@ const moveEvent = async (
 const keyAuditLog = async (
     admin: UserEntity,
     apiKeyUuid: string,
+    area?: AuditArea,
 ): Promise<AuditLogEntry[]> => {
+    const parameters = new URLSearchParams({ apiKeyUuid });
+    if (area) parameters.set('area', area);
     const response = await call(
-        `/system/audit-log?apiKeyUuid=${apiKeyUuid}`,
+        `/system/audit-log?${parameters.toString()}`,
         getAuthHeaders(admin),
     );
     expect(response.status).toBe(200);
@@ -303,5 +307,14 @@ describe('Audit log credential', () => {
             FileEventType.MOVED,
             SystemEventType.API_KEY_CREATED,
         ]);
+    });
+
+    test('if filtered by a key and the sign-in area, should return no entries', async () => {
+        const { owner } = await setupFile();
+        const created = await createKey(owner, 'robot');
+
+        expect(
+            await keyAuditLog(owner, created.apiKey.uuid, AuditArea.SIGN_IN),
+        ).toEqual([]);
     });
 });

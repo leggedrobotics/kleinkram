@@ -264,6 +264,7 @@ export class SystemAuditLogService {
         const areas = (
             query.area ? [query.area] : Object.values(AuditArea)
         ).filter((area) => !query.apiKeyUuid || area !== AuditArea.SIGN_IN);
+        if (areas.length === 0) return { data: [], nextCursor: null };
         const stream = areas
             .map((area) => BRANCHES[area](where))
             .join(' UNION ALL ');
