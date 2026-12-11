@@ -8,7 +8,7 @@ import {
 } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 
 /** The fields of a template that decide who may see, run and maintain it. */
 export interface TemplateOwnership {
@@ -111,7 +111,15 @@ export const maintainedTemplatesSql = (
 export class TemplateAccessService {
     constructor(@InjectDataSource() private dataSource: DataSource) {}
 
-    async canUse(user: Caller, template: TemplateOwnership): Promise<boolean> {
+    /**
+     * Every check takes an optional `manager`, so a caller inside a
+     * transaction runs it on the transaction's connection.
+     */
+    async canUse(
+        user: Caller,
+        template: TemplateOwnership,
+        manager: EntityManager = this.dataSource.manager,
+    ): Promise<boolean> {
         if (isAdmin(user)) return true;
         if (template.isSystem) return true;
         if (template.visibility === TemplateVisibility.EVERYONE) return true;
@@ -122,19 +130,25 @@ export class TemplateAccessService {
                 projectUuid: template.ownerProjectUuid,
             },
             AccessGroupRights.READ,
+            manager,
         );
     }
 
     async canMaintain(
         user: Caller,
         template: TemplateOwnership,
+        manager: EntityManager = this.dataSource.manager,
     ): Promise<boolean> {
         if (template.isSystem) return false;
         if (isAdmin(user)) return true;
-        return this.isMaintainerOf(user, {
-            groupUuid: template.ownerGroupUuid,
-            projectUuid: template.ownerProjectUuid,
-        });
+        return this.isMaintainerOf(
+            user,
+            {
+                groupUuid: template.ownerGroupUuid,
+                projectUuid: template.ownerProjectUuid,
+            },
+            manager,
+        );
     }
 
     /**
@@ -144,14 +158,18 @@ export class TemplateAccessService {
     async isMaintainerOf(
         user: Caller,
         owner: TemplateOwnerReference,
+        manager: EntityManager = this.dataSource.manager,
     ): Promise<boolean> {
         if (isAdmin(user)) return true;
-        return this.holds(user, owner, AccessGroupRights.WRITE);
+        return this.holds(user, owner, AccessGroupRights.WRITE, manager);
     }
 
     /** The primary group of `userUuid`: the owner of a personal template. */
-    async primaryGroupOf(userUuid: string): Promise<AccessGroupEntity | null> {
-        return this.dataSource
+    async primaryGroupOf(
+        userUuid: string,
+        manager: EntityManager = this.dataSource.manager,
+    ): Promise<AccessGroupEntity | null> {
+        return manager
             .getRepository(AccessGroupEntity)
             .createQueryBuilder('group')
             .innerJoin('group.memberships', 'membership')
@@ -168,16 +186,17 @@ export class TemplateAccessService {
         user: Caller,
         owner: TemplateOwnerReference,
         projectRights: AccessGroupRights,
+        manager: EntityManager,
     ): Promise<boolean> {
         if (owner.groupUuid) {
-            const rows: unknown[] = await this.dataSource.query(
+            const rows: unknown[] = await manager.query(
                 `SELECT 1 WHERE ${isMemberSql('$1', '$2')}`,
                 [owner.groupUuid, user.uuid],
             );
             return rows.length > 0;
         }
         if (owner.projectUuid) {
-            const rows: unknown[] = await this.dataSource.query(
+            const rows: unknown[] = await manager.query(
                 `SELECT 1 WHERE ${hasProjectRightsSql('$1', '$2', projectRights)}`,
                 [owner.projectUuid, user.uuid],
             );

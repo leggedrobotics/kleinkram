@@ -219,7 +219,11 @@ export class TriggerService implements OnModuleInit {
                 });
                 if (
                     !template ||
-                    !(await this.templateAccessService.canUse(caller, template))
+                    !(await this.templateAccessService.canUse(
+                        caller,
+                        template,
+                        manager,
+                    ))
                 ) {
                     throw new NotFoundException('Template not found');
                 }
@@ -479,7 +483,11 @@ export class TriggerService implements OnModuleInit {
         });
         if (
             !upstreamTemplate ||
-            !(await this.templateAccessService.canUse(caller, upstreamTemplate))
+            !(await this.templateAccessService.canUse(
+                caller,
+                upstreamTemplate,
+                manager,
+            ))
         ) {
             throw new NotFoundException('Upstream template not found');
         }

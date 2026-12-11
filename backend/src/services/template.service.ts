@@ -259,14 +259,26 @@ export class TemplateService {
             throw new NotFoundException('Template not found');
         }
 
-        await this.assertNotSystemTemplate(template.name);
+        await this.assertNotSystemTemplate(template.name, manager);
 
-        if (await this.templateAccessService.canMaintain(auth.user, template)) {
+        if (
+            await this.templateAccessService.canMaintain(
+                auth.user,
+                template,
+                manager,
+            )
+        ) {
             return template;
         }
 
         // the template's existence is no secret to whoever may not see it
-        if (!(await this.templateAccessService.canUse(auth.user, template))) {
+        if (
+            !(await this.templateAccessService.canUse(
+                auth.user,
+                template,
+                manager,
+            ))
+        ) {
             throw new NotFoundException('Template not found');
         }
 
@@ -282,6 +294,7 @@ export class TemplateService {
     private async resolveNewOwner(
         owner: TemplateOwnerReference,
         auth: AuthHeader,
+        manager: EntityManager = this.actionTemplateRepository.manager,
     ): Promise<TemplateOwnerReference> {
         if (owner.groupUuid && owner.projectUuid) {
             throw new BadRequestException(
@@ -290,10 +303,10 @@ export class TemplateService {
         }
 
         if (owner.groupUuid) {
-            const group = await this.actionTemplateRepository.manager.findOne(
-                AccessGroupEntity,
-                { where: { uuid: owner.groupUuid }, select: { type: true } },
-            );
+            const group = await manager.findOne(AccessGroupEntity, {
+                where: { uuid: owner.groupUuid },
+                select: { type: true },
+            });
             if (!group) {
                 throw new NotFoundException('Access group not found');
             }
@@ -307,16 +320,18 @@ export class TemplateService {
                 );
             }
         } else if (owner.projectUuid) {
-            const exists = await this.actionTemplateRepository.manager.exists(
-                ProjectEntity,
-                { where: { uuid: owner.projectUuid } },
-            );
+            const exists = await manager.exists(ProjectEntity, {
+                where: { uuid: owner.projectUuid },
+            });
             if (!exists) {
                 throw new NotFoundException('Project not found');
             }
         } else {
             const primaryGroup =
-                await this.templateAccessService.primaryGroupOf(auth.user.uuid);
+                await this.templateAccessService.primaryGroupOf(
+                    auth.user.uuid,
+                    manager,
+                );
             if (!primaryGroup) {
                 throw new BadRequestException(
                     'You have no primary access group; choose an access group or a project as owner.',
@@ -326,7 +341,11 @@ export class TemplateService {
         }
 
         if (
-            !(await this.templateAccessService.isMaintainerOf(auth.user, owner))
+            !(await this.templateAccessService.isMaintainerOf(
+                auth.user,
+                owner,
+                manager,
+            ))
         ) {
             throw new ForbiddenException(
                 owner.groupUuid
@@ -361,6 +380,7 @@ export class TemplateService {
                         projectUuid: data.ownerProjectUuid,
                     },
                     auth,
+                    manager,
                 );
                 await manager.update(
                     ActionTemplateEntity,
@@ -634,8 +654,11 @@ export class TemplateService {
      * deployment, so one person editing or deleting it would break the feature
      * for everyone. It is seeded by migration and changed the same way.
      */
-    private async assertNotSystemTemplate(name: string): Promise<void> {
-        const system = await this.actionTemplateRepository.findOne({
+    private async assertNotSystemTemplate(
+        name: string,
+        manager: EntityManager = this.actionTemplateRepository.manager,
+    ): Promise<void> {
+        const system = await manager.findOne(ActionTemplateEntity, {
             where: { name, isSystem: true },
             select: { uuid: true },
         });
