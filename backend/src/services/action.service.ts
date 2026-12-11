@@ -5,11 +5,11 @@ import { actionEntityToDto } from '@/serialization/action';
 import {
     ActionDto,
     ActionLogsDto,
+    ActionLogsQueryDto,
     ActionQuery,
     ActionScriptDto,
     ActionsDto,
     ActionSubmitResponseDto,
-    PaginatedQueryDto,
     SortOrder,
     SubmitActionDto,
     SubmitActionMulti,
@@ -22,6 +22,7 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import environment from '@kleinkram/backend-common/environment';
+import { quoteLogQlString } from '@kleinkram/backend-common/loki/logql';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
     contentDisposition,
@@ -409,7 +410,7 @@ export class ActionService {
 
     async getLogs(
         actionUuid: string,
-        query: PaginatedQueryDto,
+        query: ActionLogsQueryDto,
     ): Promise<ActionLogsDto> {
         const action = await this.actionRepository.findOneOrFail({
             where: { uuid: actionUuid },
@@ -426,14 +427,13 @@ export class ActionService {
             (action.executionEndedAt?.getTime() ?? Date.now()) * 1_000_000 +
             60_000_000_000;
 
-        let logQl = `{job="queue-consumer"} | json action_run_uuid="labels.action_run_uuid" | action_run_uuid="${actionUuid}"`;
+        let logQl = `{job="queue-consumer"} | json action_run_uuid="labels.action_run_uuid" | action_run_uuid=${quoteLogQlString(actionUuid)}`;
         if (query.search) {
-            logQl += ` |= "${query.search}"`;
+            logQl += ` |= ${quoteLogQlString(query.search)}`;
         }
         if (query.level) {
-            // Filter by level (stdout/stderr)
-            // Assuming log ingestion structures it as JSON with "type" field
-            logQl += ` | json | type="${query.level}"`;
+            // The queue consumer ships each line as JSON with its stream in "type"
+            logQl += ` | json | type=${quoteLogQlString(query.level)}`;
         }
 
         try {
@@ -590,7 +590,15 @@ export class ActionService {
             where: { uuid: actionUUID },
             select: { uuid: true, scriptObject: true },
         });
-        await this.actionRepository.delete(actionUUID);
+        await this.actionRepository.manager.transaction(async (manager) => {
+            await manager.query(
+                `UPDATE file_event e SET "actionName" = t.name
+                 FROM action a JOIN action_template t ON t.uuid = a."templateUuid"
+                 WHERE a.uuid = $1 AND e."actionUuid" = a.uuid AND e."actionName" IS NULL`,
+                [actionUUID],
+            );
+            await manager.delete(ActionEntity, actionUUID);
+        });
 
         // Every script object belongs to exactly one action, so once the
         // action is gone nothing can reach the source any more.

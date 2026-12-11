@@ -1,6 +1,6 @@
 import { ApiOkResponse } from '@/decorators';
-import { clientIp } from '@/routing/client-ip';
 import { MIN_CLIENT_VERSION } from '@/routing/middlewares/version-checker-middleware.service';
+import { originOf } from '@/services/auth-audit.service';
 import {
     DEVICE_LOGINS_PER_MINUTE,
     DeviceAuthorizationService,
@@ -100,7 +100,7 @@ export class CliController {
     ): Promise<DeviceTokenDto> {
         return this.deviceAuthorizationService.poll(
             body.deviceCode,
-            clientIp(request),
+            originOf(request),
         );
     }
 
@@ -128,10 +128,12 @@ export class CliController {
     async approveDeviceAuthorization(
         @Param('userCode') userCode: string,
         @AddUser() auth: AuthHeader,
+        @Req() request: Request,
     ): Promise<DeviceAuthorizationInfoDto> {
         return this.deviceAuthorizationService.approve(
             userCode,
             auth.user.uuid,
+            originOf(request),
         );
     }
 
@@ -145,7 +147,13 @@ export class CliController {
     })
     async denyDeviceAuthorization(
         @Param('userCode') userCode: string,
+        @AddUser() auth: AuthHeader,
+        @Req() request: Request,
     ): Promise<DeviceAuthorizationInfoDto> {
-        return this.deviceAuthorizationService.deny(userCode);
+        return this.deviceAuthorizationService.deny(
+            userCode,
+            auth.user.uuid,
+            originOf(request),
+        );
     }
 }

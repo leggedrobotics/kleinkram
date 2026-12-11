@@ -100,14 +100,7 @@
         <!-- YAML/Text Preview -->
         <div v-if="isYaml" class="q-mb-lg">
             <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
-            <div
-                v-if="yamlContent"
-                class="bg-grey-1 q-pa-md rounded-borders border-solid code-block"
-            >
-                <pre class="q-ma-none text-code" style="overflow-x: auto">{{
-                    yamlContent
-                }}</pre>
-            </div>
+            <YamlViewer v-if="yamlContent" :content="yamlContent" />
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
             </div>
@@ -115,36 +108,51 @@
 
         <!-- TUM Preview -->
         <div v-else-if="isTum" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Trajectory</h2>
-            <TumViewer
-                v-if="tumPreview"
-                :trajectory="tumPreview.trajectory"
-                :truncated="tumPreview.truncated"
-                :loaded-bytes="tumPreview.loadedBytes"
-                :size="file.size"
-            />
-            <div v-else-if="tumPreview === null" class="text-negative">
-                <q-icon name="sym_o_warning" /> The trajectory could not be
-                loaded.
-            </div>
-            <div v-else class="row items-center q-gutter-sm text-grey-7">
-                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
-            </div>
+            <PreviewFullscreen v-if="tumPreview">
+                <template #title>
+                    <h2 class="text-h5 text-md-h4 q-my-none">Trajectory</h2>
+                </template>
+                <TumViewer
+                    :trajectory="tumPreview.trajectory"
+                    :truncated="tumPreview.truncated"
+                    :loaded-bytes="tumPreview.loadedBytes"
+                    :size="file.size"
+                />
+            </PreviewFullscreen>
+            <template v-else>
+                <h2 class="text-h5 text-md-h4 q-mb-md">Trajectory</h2>
+                <div v-if="tumPreview === null" class="text-negative">
+                    <q-icon name="sym_o_warning" /> The trajectory could not be
+                    loaded.
+                </div>
+                <div v-else class="row items-center q-gutter-sm text-grey-7">
+                    <q-spinner-dots size="1.5em" />
+                    <span>Loading content...</span>
+                </div>
+            </template>
         </div>
 
         <!-- Markdown Preview -->
         <div v-else-if="isMarkdown" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
-            <div v-if="textContent">
+            <PreviewFullscreen v-if="textContent">
+                <template #title>
+                    <h2 class="text-h5 text-md-h4 q-my-none">
+                        Content preview
+                    </h2>
+                </template>
                 <MarkdownViewer
                     :content="textContent"
                     :truncated="textTruncated"
                     :images="{ files: missionImages }"
                 />
-            </div>
-            <div v-else class="row items-center q-gutter-sm text-grey-7">
-                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
-            </div>
+            </PreviewFullscreen>
+            <template v-else>
+                <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
+                <div class="row items-center q-gutter-sm text-grey-7">
+                    <q-spinner-dots size="1.5em" />
+                    <span>Loading content...</span>
+                </div>
+            </template>
         </div>
 
         <div v-else-if="isPdf" class="q-mb-lg">
@@ -161,13 +169,19 @@
 
         <!-- CSV Preview -->
         <div v-else-if="isCsv" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Table preview</h2>
-            <div v-if="textContent">
+            <PreviewFullscreen v-if="textContent">
+                <template #title>
+                    <h2 class="text-h5 text-md-h4 q-my-none">Table preview</h2>
+                </template>
                 <CsvViewer :content="textContent" :truncated="textTruncated" />
-            </div>
-            <div v-else class="row items-center q-gutter-sm text-grey-7">
-                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
-            </div>
+            </PreviewFullscreen>
+            <template v-else>
+                <h2 class="text-h5 text-md-h4 q-mb-md">Table preview</h2>
+                <div class="row items-center q-gutter-sm text-grey-7">
+                    <q-spinner-dots size="1.5em" />
+                    <span>Loading content...</span>
+                </div>
+            </template>
         </div>
 
         <!-- Logs: the content decides the viewer, see detectLogFormat. The
@@ -204,13 +218,20 @@
                         :per-minute="logTable === 'text'"
                     >
                         <template #preview="{ row }">
-                            <LogTopicPreview
-                                :url="logUrl"
-                                :size="file.size"
-                                :format="logTable"
-                                :topic="row.name"
-                                :count="row.nrMessages"
-                            />
+                            <PreviewFullscreen>
+                                <template #title>
+                                    <span class="text-subtitle2 text-grey-8">
+                                        {{ row.name }}
+                                    </span>
+                                </template>
+                                <LogTopicPreview
+                                    :url="logUrl"
+                                    :size="file.size"
+                                    :format="logTable"
+                                    :topic="row.name"
+                                    :count="row.nrMessages"
+                                />
+                            </PreviewFullscreen>
                         </template>
                     </FileTopicTable>
                 </template>
@@ -230,10 +251,14 @@
                     </span>
                 </div>
                 <template v-if="logTable === 'text'">
-                    <h3 class="text-h6 text-md-h5 q-mt-lg q-mb-md">
-                        All lines
-                    </h3>
-                    <TextLogViewer :url="logUrl" :size="file.size" />
+                    <PreviewFullscreen class="q-mt-lg">
+                        <template #title>
+                            <h3 class="text-h6 text-md-h5 q-my-none">
+                                All lines
+                            </h3>
+                        </template>
+                        <TextLogViewer :url="logUrl" :size="file.size" />
+                    </PreviewFullscreen>
                 </template>
             </template>
             <div
@@ -288,7 +313,9 @@
                 :topic-errors="preview.topicErrors"
                 :sample-cost="preview.sampleCost"
                 :open-progress="preview.openProgress.value"
+                :topic-indexes="preview.topicIndexes.value"
                 @load-preview="preview.fetchTopicMessages"
+                @load-range="preview.fetchTopicRange"
                 @pause-preview="preview.cancelTopic"
                 @load-window="preview.fetchTopicWindow"
                 @resume-preview="handleResumePreview"
@@ -381,10 +408,12 @@
         v-if="file && logFormat === 'novatel' && activeTab === 'track'"
         class="q-my-lg"
     >
-        <NovatelTrack
-            :summary="novatel.summary.value"
-            :failed="novatel.failed.value"
-        />
+        <PreviewFullscreen>
+            <NovatelTrack
+                :summary="novatel.summary.value"
+                :failed="novatel.failed.value"
+            />
+        </PreviewFullscreen>
     </div>
 
     <div v-if="file && activeTab === 'versions'" class="q-my-lg">
@@ -466,6 +495,7 @@ import FileMetadataRecords from './file-metadata-records.vue';
 import FileRecordingDetails from './file-recording-details.vue';
 import FileTopicTable from './file-topic-table.vue';
 import FileVersions from './file-versions.vue';
+import PreviewFullscreen from './viewers/common/preview-fullscreen.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
 import ImageViewer from './viewers/image-viewer.vue';
 import LogFacts from './viewers/log-facts.vue';
@@ -477,6 +507,7 @@ import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumPosesTable from './viewers/tum-poses-table.vue';
 import TumViewer from './viewers/tum-viewer.vue';
+import YamlViewer from './viewers/yaml-viewer.vue';
 
 const fileUuid = useFileUUID();
 const {

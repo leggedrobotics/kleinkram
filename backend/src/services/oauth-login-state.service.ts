@@ -1,5 +1,6 @@
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import { redis as redisConfig } from '@kleinkram/backend-common/consts';
+import { SignInFailureReason } from '@kleinkram/shared';
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import type { Request } from 'express';
 import { Redis } from 'ioredis';
@@ -28,6 +29,11 @@ const KEY_PREFIX = 'oauth-login';
 
 export const LOGIN_NOT_STARTED_MESSAGE =
     'This login was not started in this browser or took too long. Please log in again.';
+
+const loginNotStarted = (): AuthFlowException =>
+    new AuthFlowException(LOGIN_NOT_STARTED_MESSAGE, {
+        reason: SignInFailureReason.LOGIN_NOT_STARTED,
+    });
 
 const sha256 = (value: string): Buffer =>
     createHash('sha256').update(value).digest();
@@ -224,7 +230,7 @@ export class OAuthLoginStateService implements OnModuleDestroy {
         providedState: unknown,
     ): Promise<StoredLogin> {
         if (typeof providedState !== 'string' || providedState === '') {
-            throw new AuthFlowException(LOGIN_NOT_STARTED_MESSAGE);
+            throw loginNotStarted();
         }
 
         // take the entry out, so each login can finish only once
@@ -232,7 +238,7 @@ export class OAuthLoginStateService implements OnModuleDestroy {
         const result = await this.redis.multi().get(key).del(key).exec();
         const raw = result?.[0]?.[1];
         if (typeof raw !== 'string') {
-            throw new AuthFlowException(LOGIN_NOT_STARTED_MESSAGE);
+            throw loginNotStarted();
         }
         const stored = JSON.parse(raw) as StoredLogin;
 
@@ -241,7 +247,7 @@ export class OAuthLoginStateService implements OnModuleDestroy {
             typeof cookie !== 'string' ||
             !timingSafeEqual(sha256(cookie), Buffer.from(stored.binding, 'hex'))
         ) {
-            throw new AuthFlowException(LOGIN_NOT_STARTED_MESSAGE);
+            throw loginNotStarted();
         }
 
         verifiedRoutes.set(request, stored.route);
