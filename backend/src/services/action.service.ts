@@ -590,7 +590,15 @@ export class ActionService {
             where: { uuid: actionUUID },
             select: { uuid: true, scriptObject: true },
         });
-        await this.actionRepository.delete(actionUUID);
+        await this.actionRepository.manager.transaction(async (manager) => {
+            await manager.query(
+                `UPDATE file_event e SET "actionName" = t.name
+                 FROM action a JOIN action_template t ON t.uuid = a."templateUuid"
+                 WHERE a.uuid = $1 AND e."actionUuid" = a.uuid AND e."actionName" IS NULL`,
+                [actionUUID],
+            );
+            await manager.delete(ActionEntity, actionUUID);
+        });
 
         // Every script object belongs to exactly one action, so once the
         // action is gone nothing can reach the source any more.

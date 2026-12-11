@@ -220,6 +220,8 @@ export class PreviewClient {
         const transfer: Transferable[] = [];
         const skipTimes = params.options.skipTimes;
         if (skipTimes) transfer.push(skipTimes.buffer as ArrayBuffer);
+        const skipIndexes = params.options.skipIndexes;
+        if (skipIndexes) transfer.push(skipIndexes.buffer as ArrayBuffer);
         await this.send('read', params, { signal, onBatch, transfer });
     }
 

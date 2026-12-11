@@ -50,16 +50,21 @@
                     <q-badge
                         :color="getActionColor(phase.state)"
                         :label="phase.state"
+                        :class="{
+                            'state-history__badge--running': phase.running,
+                        }"
+                        :style="
+                            phase.running
+                                ? {
+                                      '--halo': colors.getPaletteColor(
+                                          getActionColor(phase.state),
+                                      ),
+                                  }
+                                : undefined
+                        "
                     />
                 </span>
-                <span class="state-history__cause">
-                    <span
-                        v-if="phase.running"
-                        class="state-history__live"
-                        :class="`bg-${getActionColor(phase.state)}`"
-                    />
-                    {{ phase.cause }}
-                </span>
+                <span class="state-history__cause">{{ phase.cause }}</span>
                 <span class="state-history__duration">
                     {{
                         phase.seconds === null
@@ -79,6 +84,7 @@
 <script setup lang="ts">
 import type { ActionStateTransitionDto } from '@kleinkram/api-dto/types/actions/action-state-history.dto';
 import { ActionState, isTerminalActionState } from '@kleinkram/shared';
+import { colors } from 'quasar';
 import { formatDuration } from 'src/services/date-formating';
 import { getActionColor } from 'src/services/generic';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
@@ -245,13 +251,27 @@ const formatDate = (date: string | Date) => new Date(date).toLocaleString();
     overflow-wrap: anywhere;
 }
 
-.state-history__live {
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-right: 6px;
-    border-radius: 50%;
-    vertical-align: middle;
+/* The state the action is in right now sends out a ring in its own color;
+   the badge stays solid so its label keeps full contrast. */
+.state-history__badge--running {
+    animation: state-history-halo 1.6s ease-out infinite;
+}
+
+@keyframes state-history-halo {
+    from {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--halo) 60%, transparent);
+    }
+
+    to {
+        box-shadow: 0 0 0 7px color-mix(in srgb, var(--halo) 0%, transparent);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .state-history__badge--running {
+        animation: none;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--halo) 35%, transparent);
+    }
 }
 
 .state-history__duration,

@@ -1,198 +1,178 @@
 <template>
     <div class="camera-info-viewer">
-        <q-list separator class="bg-white rounded-borders border-color">
-            <q-item
-                v-for="(msg, idx) in messages"
-                :key="idx"
-                class="q-py-md column"
+        <div class="bg-white rounded-borders border-color overflow-hidden">
+            <LazyMessageList
+                :timeline="timeline"
+                :messages="messages"
+                :is-loading="isLoading"
+                :item-size="330"
+                unit="Message"
+                @load-range="loadRange"
             >
-                <div
-                    class="row items-center q-mb-sm full-width justify-between"
-                >
-                    <div class="row items-center">
-                        <q-badge color="grey-3" text-color="black">
-                            <q-icon
-                                name="sym_o_schedule"
-                                size="xs"
-                                class="q-mr-xs"
-                            />
-                            {{ formatTime(msg.logTime) }}
-                        </q-badge>
-                        <div class="text-subtitle2 q-ml-sm text-primary">
-                            {{ msg.data.header?.frame_id || 'No frame ID' }}
-                        </div>
-                    </div>
-                    <q-btn
-                        icon="sym_o_content_copy"
-                        flat
-                        round
-                        dense
-                        size="sm"
-                        color="grey-7"
-                        @click="() => copyRaw(msg.data)"
-                    >
-                        <q-tooltip>Copy raw JSON</q-tooltip>
-                    </q-btn>
-                </div>
-
-                <div class="row q-col-gutter-md q-mb-md">
-                    <div class="col-auto">
-                        <div class="text-caption text-grey-7">Resolution</div>
-                        <div class="text-body2 font-mono">
-                            {{ msg.data.width }} x {{ msg.data.height }}
-                        </div>
-                    </div>
-                    <div class="col-auto">
-                        <div class="text-caption text-grey-7">
-                            Distortion model
-                        </div>
-                        <div class="text-body2 font-mono">
-                            {{ msg.data.distortion_model }}
-                        </div>
-                    </div>
-                    <div class="col-auto">
-                        <div class="text-caption text-grey-7">
-                            Binning (X, Y)
-                        </div>
-                        <div class="text-body2 font-mono">
-                            {{ msg.data.binning_x }}, {{ msg.data.binning_y }}
-                        </div>
-                    </div>
-                </div>
-
-                <div class="row q-col-gutter-md">
-                    <div class="col-12">
-                        <div class="text-caption text-weight-bold q-mb-xs">
-                            Distortion coefficients (D)
-                        </div>
+                <template #default="{ message: msg }">
+                    <q-item class="q-py-md column lazy-row">
                         <div
-                            class="bg-grey-1 q-pa-sm rounded-borders font-mono text-caption break-word"
+                            class="row items-center q-mb-sm full-width justify-between"
                         >
-                            [ {{ formatD(msg.data.D) }} ]
-                        </div>
-                    </div>
-
-                    <div class="col-12 col-md-4">
-                        <div class="text-caption text-weight-bold q-mb-xs">
-                            Intrinsic matrix (K)
-                        </div>
-                        <div
-                            class="matrix-grid-3x3 bg-grey-1 q-pa-sm rounded-borders"
-                        >
-                            <div
-                                v-for="(val, i) in getArray(msg.data.K)"
-                                :key="i"
-                                class="matrix-cell font-mono text-caption"
+                            <div class="row items-center">
+                                <q-badge color="grey-3" text-color="black">
+                                    <q-icon
+                                        name="sym_o_schedule"
+                                        size="xs"
+                                        class="q-mr-xs"
+                                    />
+                                    {{ clockWithMillis(msg.logTime) }}
+                                </q-badge>
+                                <div
+                                    class="text-subtitle2 q-ml-sm text-primary"
+                                >
+                                    {{
+                                        msg.data.header?.frame_id ||
+                                        'No frame ID'
+                                    }}
+                                </div>
+                            </div>
+                            <q-btn
+                                icon="sym_o_content_copy"
+                                flat
+                                round
+                                dense
+                                size="sm"
+                                color="grey-7"
+                                @click="() => copyRaw(msg.data)"
                             >
-                                {{ fmt(val) }}
+                                <q-tooltip>Copy raw JSON</q-tooltip>
+                            </q-btn>
+                        </div>
+
+                        <div class="row q-col-gutter-md q-mb-md">
+                            <div class="col-auto">
+                                <div class="text-caption text-grey-7">
+                                    Resolution
+                                </div>
+                                <div class="text-body2 font-mono">
+                                    {{ msg.data.width }} x {{ msg.data.height }}
+                                </div>
+                            </div>
+                            <div class="col-auto">
+                                <div class="text-caption text-grey-7">
+                                    Distortion model
+                                </div>
+                                <div class="text-body2 font-mono">
+                                    {{ msg.data.distortion_model }}
+                                </div>
+                            </div>
+                            <div class="col-auto">
+                                <div class="text-caption text-grey-7">
+                                    Binning (X, Y)
+                                </div>
+                                <div class="text-body2 font-mono">
+                                    {{ msg.data.binning_x }},
+                                    {{ msg.data.binning_y }}
+                                </div>
                             </div>
                         </div>
-                    </div>
 
-                    <div class="col-12 col-md-4">
-                        <div class="text-caption text-weight-bold q-mb-xs">
-                            Rectification matrix (R)
-                        </div>
-                        <div
-                            class="matrix-grid-3x3 bg-grey-1 q-pa-sm rounded-borders"
-                        >
-                            <div
-                                v-for="(val, i) in getArray(msg.data.R)"
-                                :key="i"
-                                class="matrix-cell font-mono text-caption"
-                            >
-                                {{ fmt(val) }}
+                        <div class="row q-col-gutter-md">
+                            <div class="col-12">
+                                <div
+                                    class="text-caption text-weight-bold q-mb-xs"
+                                >
+                                    Distortion coefficients (D)
+                                </div>
+                                <div
+                                    class="bg-grey-1 q-pa-sm rounded-borders font-mono text-caption break-word"
+                                >
+                                    [ {{ formatD(msg.data.D) }} ]
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <div
+                                    class="text-caption text-weight-bold q-mb-xs"
+                                >
+                                    Intrinsic matrix (K)
+                                </div>
+                                <div
+                                    class="matrix-grid-3x3 bg-grey-1 q-pa-sm rounded-borders"
+                                >
+                                    <div
+                                        v-for="(val, i) in getArray(msg.data.K)"
+                                        :key="i"
+                                        class="matrix-cell font-mono text-caption"
+                                    >
+                                        {{ fmt(val) }}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <div
+                                    class="text-caption text-weight-bold q-mb-xs"
+                                >
+                                    Rectification matrix (R)
+                                </div>
+                                <div
+                                    class="matrix-grid-3x3 bg-grey-1 q-pa-sm rounded-borders"
+                                >
+                                    <div
+                                        v-for="(val, i) in getArray(msg.data.R)"
+                                        :key="i"
+                                        class="matrix-cell font-mono text-caption"
+                                    >
+                                        {{ fmt(val) }}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-12 col-md-4">
+                                <div
+                                    class="text-caption text-weight-bold q-mb-xs"
+                                >
+                                    Projection matrix (P)
+                                </div>
+                                <div
+                                    class="matrix-grid-3x4 bg-grey-1 q-pa-sm rounded-borders"
+                                >
+                                    <div
+                                        v-for="(val, i) in getArray(msg.data.P)"
+                                        :key="i"
+                                        class="matrix-cell font-mono text-caption"
+                                    >
+                                        {{ fmt(val) }}
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                    </div>
-
-                    <div class="col-12 col-md-4">
-                        <div class="text-caption text-weight-bold q-mb-xs">
-                            Projection matrix (P)
-                        </div>
-                        <div
-                            class="matrix-grid-3x4 bg-grey-1 q-pa-sm rounded-borders"
-                        >
-                            <div
-                                v-for="(val, i) in getArray(msg.data.P)"
-                                :key="i"
-                                class="matrix-cell font-mono text-caption"
-                            >
-                                {{ fmt(val) }}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </q-item>
-
-            <q-item
-                v-if="messages.length < totalCount"
-                class="q-py-md bg-grey-1 text-center"
-            >
-                <q-item-section>
-                    <div class="row justify-center items-center q-gutter-sm">
-                        <div class="text-caption text-grey-7">
-                            <q-icon
-                                name="sym_o_info"
-                                size="xs"
-                                class="q-mr-xs"
-                            />
-                            Showing first {{ messages.length }} messages.
-                            <span class="text-weight-bold">
-                                {{ totalCount - messages.length }} additional
-                            </span>
-                            available.
-                        </div>
-                        <q-btn
-                            label="Load more"
-                            icon="sym_o_download"
-                            size="sm"
-                            flat
-                            color="primary"
-                            dense
-                            @click="loadMore"
-                        />
-                    </div>
-                </q-item-section>
-            </q-item>
-        </q-list>
+                    </q-item>
+                </template>
+            </LazyMessageList>
+        </div>
     </div>
 </template>
 
 <script setup lang="ts">
 import { copyToClipboard as quasarCopy } from 'quasar';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { notify } from 'src/services/notify';
-import { onMounted } from 'vue';
+import LazyMessageList from './timeline/lazy-message-list.vue';
+import { clockWithMillis, type TopicTimeline } from './timeline/topic-timeline';
 
-const properties = defineProps<{
+defineProps<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     messages: any[];
     totalCount: number;
+    timeline: TopicTimeline;
+    isLoading: boolean;
     topicName: string;
 }>();
 
-const emit = defineEmits(['load-required', 'load-more']);
-
-onMounted(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (!properties.messages || properties.messages.length === 0) {
-        emit('load-required');
-    }
-});
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+const loadRange = (request: RangeRequest): void => {
+    emit('load-range', request);
+};
 
 // --- Formatters ---
-
-const formatTime = (nano: bigint): string => {
-    const ms = Number(nano / 1_000_000n);
-    const date = new Date(ms);
-
-    if (Number.isNaN(date.getTime())) {
-        return 'Invalid time';
-    }
-
-    const timePart = date.toISOString().split('T')[1];
-    return timePart?.replace('Z', '') ?? 'Invalid time';
-};
 
 // eslint-disable-next-line @typescript-eslint/naming-convention
 const fmt = (number_: number): string => {
@@ -233,13 +213,12 @@ async function copyRaw(data: any): Promise<void> {
     await quasarCopy(JSON.stringify(data, null, 2));
     notify.success('Payload copied');
 }
-
-const loadMore = (): void => {
-    emit('load-more');
-};
 </script>
 
 <style scoped>
+.lazy-row {
+    border-bottom: 1px solid #e0e0e0;
+}
 .border-color {
     border: 1px solid #e0e0e0;
 }
