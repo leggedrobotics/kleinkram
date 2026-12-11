@@ -48,13 +48,22 @@
                     {{ formatDay(group.expirationDate) }}
                 </span>
             </div>
+            <div
+                v-else-if="isLocked(group)"
+                class="row-grid__locked"
+                tabindex="0"
+                :aria-label="`${getAccessRightDescription(group.rights)}, locked: ${lastOwnerMessage}`"
+            >
+                <q-icon name="sym_o_lock" size="16px" />
+                {{ getAccessRightDescription(group.rights) }}
+                <q-tooltip>{{ lastOwnerMessage }}</q-tooltip>
+            </div>
             <div v-else class="row-grid__setting">
                 <q-select
                     no-error-icon
                     :model-value="group.rights"
-                    :options="rightOptions(group)"
+                    :options="rightOptions"
                     :aria-label="`Rights of ${group.name}`"
-                    option-disable="disable"
                     emit-value
                     map-options
                     outlined
@@ -86,16 +95,6 @@
                             Rights
                         </q-item-label>
                     </template>
-                    <template #option="scope">
-                        <q-item v-bind="scope.itemProps">
-                            <q-item-section>
-                                {{ scope.opt.label }}
-                            </q-item-section>
-                            <q-tooltip v-if="scope.opt.disable">
-                                {{ lastOwnerMessage }}
-                            </q-tooltip>
-                        </q-item>
-                    </template>
                     <template v-if="allowExpiration" #after-options>
                         <q-separator />
                         <q-item-label header class="row-grid__menu-header">
@@ -106,7 +105,6 @@
                             clickable
                             :active="!group.expirationDate"
                             active-class="row-grid__menu-active"
-                            :disable="isEndDisabled(group)"
                             @click="
                                 () => emit('update-expiration', group, null)
                             "
@@ -118,7 +116,6 @@
                             clickable
                             :active="!!group.expirationDate"
                             active-class="row-grid__menu-active"
-                            :disable="isEndDisabled(group)"
                             @click="() => pickEnd(group)"
                         >
                             <q-item-section>
@@ -134,9 +131,6 @@
                                     size="18px"
                                 />
                             </q-item-section>
-                            <q-tooltip v-if="isEndDisabled(group)">
-                                {{ lastOwnerMessage }}
-                            </q-tooltip>
                         </q-item>
                     </template>
                 </q-select>
@@ -144,22 +138,16 @@
 
             <div v-if="!readonly" class="row-grid__action">
                 <q-btn
+                    v-if="!isLocked(group)"
                     flat
                     round
                     dense
                     icon="sym_o_delete"
                     class="row-grid__remove"
                     :aria-label="`Remove ${group.name}`"
-                    :disable="isDeleteDisabled(group)"
                     @click="() => emit('remove', group)"
                 >
-                    <q-tooltip>
-                        {{
-                            isDeleteDisabled(group)
-                                ? lastOwnerMessage
-                                : 'Remove'
-                        }}
-                    </q-tooltip>
+                    <q-tooltip>Remove</q-tooltip>
                 </q-btn>
             </div>
         </div>
@@ -296,35 +284,14 @@ const deleteGroupCount = computed(
     () => properties.accessRights.filter((g) => isLastingOwner(g)).length,
 );
 
-//Prevent downgrading the last group with DELETE rights
-const isDisabledRightOption = (
-    group: AccessRightRow,
-    rightOption: AccessGroupRights,
-): boolean => {
-    // If they are trying to select a right lower than DELETE...
-    if (isLastingOwner(group) && rightOption < AccessGroupRights.DELETE) {
-        // ...disable it if this is the ONLY group with DELETE rights
-        return deleteGroupCount.value <= 1;
-    }
-    return false;
-};
+const rightOptions = accessGroupRightsList.map((option) => ({
+    label: getAccessRightDescription(option),
+    value: option,
+}));
 
-const rightOptions = (
-    group: AccessRightRow,
-): { label: string; value: AccessGroupRights; disable: boolean }[] =>
-    accessGroupRightsList.map((option) => ({
-        label: getAccessRightDescription(option),
-        value: option,
-        disable: isDisabledRightOption(group, option),
-    }));
-
-//Prevent removing the last group with DELETE rights
-const isDeleteDisabled = (group: AccessRightRow): boolean =>
+// the only lasting owner: its rights show locked, without a remove button
+const isLocked = (group: AccessRightRow): boolean =>
     isLastingOwner(group) && deleteGroupCount.value <= 1;
-
-// Prevent giving the last lasting owner an end date
-const isEndDisabled = (group: AccessRightRow): boolean =>
-    isDeleteDisabled(group);
 </script>
 
 <style scoped>
@@ -390,6 +357,22 @@ const isEndDisabled = (group: AccessRightRow): boolean =>
 .row-grid__action {
     display: flex;
     justify-content: center;
+}
+
+/* the rights as text, at the place of the select's text */
+.row-grid__locked {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px;
+    min-height: 40px;
+    white-space: nowrap;
+    color: #161616;
+}
+
+/* $icon-secondary */
+.row-grid__locked .q-icon {
+    color: #525252;
 }
 
 /* $icon-secondary */
