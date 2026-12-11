@@ -269,6 +269,7 @@ text, which may be reworded:
 | `EXIT_SIGTERM`              | `FAILED`        | `USER`    | Exit code `143`.                                                  |
 | `TIME_LIMIT_EXCEEDED`       | `FAILED`        | `USER`    | The action ran past the maximum runtime of its template.          |
 | `MISSION_ACCESS_LOST`       | `FAILED`        | `USER`    | Whoever submitted the action lost write access before it started. |
+| `TEMPLATE_ACCESS_LOST`      | `FAILED`        | `USER`    | Whoever submitted the action can no longer see its template.      |
 | `RUNNER_REPLACED`           | `FAILED`        | `SYSTEM`  | Its runner became inactive and was replaced.                      |
 | `ORPHANED_CONTAINER_KILLED` | `FAILED`        | `SYSTEM`  | A container was left running for an action no longer active.      |
 | `CONTAINER_LOST`            | `FAILED`        | `SYSTEM`  | The container disappeared while the action was running.           |

@@ -346,6 +346,24 @@ export enum LogType {
     STDERR = 'stderr',
 }
 
+/** Who can see and run an action template. */
+export enum TemplateVisibility {
+    /** Every signed-in user. */
+    EVERYONE = 'EVERYONE',
+
+    /**
+     * Users with any access to the owning project, or the members of the
+     * owning access group.
+     */
+    OWNER = 'OWNER',
+}
+
+/** What owns an action template. */
+export enum TemplateOwnerKind {
+    GROUP = 'GROUP',
+    PROJECT = 'PROJECT',
+}
+
 export enum TriggerType {
     WEBHOOK = 'WEBHOOK',
     TIME = 'TIME',

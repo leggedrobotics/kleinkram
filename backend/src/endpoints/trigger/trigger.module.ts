@@ -1,5 +1,6 @@
 import { TriggerService } from '@/services/trigger.service';
 import {
+    AccessControlModule,
     ActionTemplateEntity,
     ActionTriggerEntity,
     MissionEntity,
@@ -23,6 +24,7 @@ import { TriggerController } from './trigger.controller';
             UserEntity,
         ]),
         ActionDispatcherModule,
+        AccessControlModule,
         ThrottlerModule.forRoot({
             throttlers: [{ name: 'default', limit: 10, ttl: 60_000 }],
             storage: new ThrottlerStorageRedisService(redis),
