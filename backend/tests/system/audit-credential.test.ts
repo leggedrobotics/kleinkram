@@ -253,6 +253,41 @@ describe('Audit log credential', () => {
         expect(JSON.stringify(stored)).not.toContain(created.key.slice(4, 20));
     });
 
+    test('if a key is renamed twice at once, should record the name each rename replaced', async () => {
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const { user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const created = await createKey(owner, 'ci');
+        const responses = await Promise.all(
+            ['runner', 'laptop'].map(async (name) =>
+                call(
+                    `/api-keys/${created.apiKey.uuid}`,
+                    getAuthHeaders(owner),
+                    'PATCH',
+                    { name },
+                ),
+            ),
+        );
+        expect(responses.map((response) => response.status)).toEqual([
+            200, 200,
+        ]);
+
+        const entries = await keyAuditLog(admin, created.apiKey.uuid);
+        const renames = entries.filter(
+            (entry) =>
+                entry.type === (SystemEventType.API_KEY_RENAMED as string),
+        );
+        expect(renames).toHaveLength(2);
+        const [second, first] = renames;
+        expect(first.details.previousName).toBe('ci');
+        expect(second.details.previousName).toBe(first.details.name);
+    });
+
     test('if filtered by a key, should list its lifecycle and the events made with it', async () => {
         const { owner, file, targetUuid } = await setupFile();
         const created = await createKey(owner, 'robot');
