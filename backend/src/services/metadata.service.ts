@@ -543,11 +543,14 @@ export class MetadataService implements OnModuleInit {
                 where: { mission: { uuid: missionUUID } },
                 relations: { metadataType: true },
             });
+            // in uuid order, like every other writer that locks several
+            // fields, so none of them waits for another in a cycle
             const targetFields = await manager
                 .createQueryBuilder(MetadataTypeEntity, 'metadataType')
                 .where('metadataType.projectUuid = :targetProjectUUID', {
                     targetProjectUUID,
                 })
+                .orderBy('metadataType.uuid', 'ASC')
                 .setLock('pessimistic_read')
                 .getMany();
             const byName = new Map(
