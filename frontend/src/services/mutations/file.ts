@@ -119,6 +119,13 @@ export const deleteFileVersion = async (
     return response.data;
 };
 
+export const revokeDownloadLink = async (
+    fileUuid: string,
+    linkUuid: string,
+): Promise<void> => {
+    await axios.delete(`/files/${fileUuid}/download-links/${linkUuid}`);
+};
+
 export const generateTemporaryCredentials = async (
     payload: TemporaryAccessRequestDto,
 ): Promise<TemporaryFileAccessesDto> => {

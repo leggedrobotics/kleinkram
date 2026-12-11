@@ -164,10 +164,14 @@ signing in, for 7 days. Use it to hand a file to someone without a Kleinkram acc
 you are not signed in (`curl -LO <link>`, `wget --content-disposition <link>`).
 
 - The link always serves the version that was current when you created it, also after a new version is uploaded.
-- It stops working when it expires, or when the file or that version is deleted.
+- It stops working when it expires, when it is revoked, or when the file or that version is deleted.
 - Every download through the link is written to the [audit log](#audit-log) of the file, with the IP address and user
   agent of whoever used it. Uses from the same address and client within 5 minutes count once. You see the address and
   user agent on the links you created; admins see them on every link.
+
+To revoke a link before it expires, expand its row in the audit log and choose **Revoke link**. Anyone who opens it
+afterwards gets an error; downloads that already started are not stopped. You can revoke the links you created, and
+users with write access to the file can revoke anyone's.
 
 Creating a link needs the same rights as downloading the file, see [File access](../access-control/file.md).
 

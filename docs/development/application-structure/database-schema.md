@@ -476,6 +476,9 @@ use passes through Kleinkram and is written to the audit log of the file.
 | `createdBy`     | [UserEntity](#userentity-user) \| null                      | FK, On Delete SET NULL, Nullable |                                                                 |
 | `createdByUuid` | `uuid`                                                      | Nullable                         |                                                                 |
 | `expiresAt`     | `timestamptz`                                               | Not Null                         |                                                                 |
+| `revokedAt`     | `timestamptz`                                               | Nullable                         |                                                                 |
+| `revokedBy`     | [UserEntity](#userentity-user) \| null                      | FK, On Delete SET NULL, Nullable |                                                                 |
+| `revokedByUuid` | `uuid`                                                      | Nullable                         |                                                                 |
 
 ---
 

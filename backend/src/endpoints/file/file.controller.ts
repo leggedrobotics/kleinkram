@@ -62,6 +62,7 @@ import {
     StorageInsightsDto,
     StorageOverviewDto,
     StorageUploadersDto,
+    SuccessResponseDto,
     TemporaryAccessRequestDto,
     TemporaryFileAccessesDto,
     TransferFilesDto,
@@ -240,6 +241,27 @@ export class FileController {
             body.versionUuid,
             auth.apiKey?.action,
         );
+    }
+
+    @Delete(':uuid/download-links/:linkUuid')
+    @CanReadFile()
+    @ApiOkResponse({
+        description:
+            'Revokes a download link: it stops working at once. Allowed for the user who created the link and for users with write access to the file.',
+        type: SuccessResponseDto,
+    })
+    async revokeDownloadLink(
+        @ParameterUuid('uuid') uuid: string,
+        @ParameterUuid('linkUuid') linkUuid: string,
+        @AddUser() auth: AuthHeader,
+    ): Promise<SuccessResponseDto> {
+        await this.downloadLinkService.revoke(
+            uuid,
+            linkUuid,
+            auth.user,
+            actionKeyOf(auth),
+        );
+        return { success: true };
     }
 
     @Get(':uuid/attachments')
