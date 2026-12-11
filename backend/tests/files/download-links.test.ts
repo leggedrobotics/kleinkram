@@ -199,6 +199,19 @@ describe('Download links', () => {
         );
     });
 
+    test('if the same client opens a link several times at once, should log one use', async () => {
+        const { user, file } = await setupFile();
+        const link = await createLink(user, file.uuid);
+        await Promise.all(Array.from({ length: 5 }, () => open(link.url)));
+
+        const uses = await eventsOf(
+            user,
+            file.uuid,
+            FileEventType.DOWNLOAD_LINK_USED,
+        );
+        expect(uses).toHaveLength(1);
+    });
+
     test('if a link has expired, should refuse it and log no use', async () => {
         const { user, file } = await setupFile();
         const link = await createLink(user, file.uuid);

@@ -177,45 +177,52 @@ export class DownloadLinkService {
         version: FileVersionEntity,
     ): Promise<void> {
         const origin = currentRequestOrigin();
-        const events =
-            this.fileRepository.manager.getRepository(FileEventEntity);
+        // the lock on the link makes the parallel requests of a download
+        // manager wait for each other, so only the first of them logs the use
+        await this.linkRepository.manager.transaction(async (manager) => {
+            await manager.findOne(DownloadLinkEntity, {
+                where: { uuid: link.uuid },
+                lock: { mode: 'pessimistic_write' },
+            });
+            const events = manager.getRepository(FileEventEntity);
 
-        const repeated = await events
-            .createQueryBuilder('event')
-            .where('event.file = :fileUuid', { fileUuid: file.uuid })
-            .andWhere('event.type = :type', {
-                type: FileEventType.DOWNLOAD_LINK_USED,
-            })
-            .andWhere('event.createdAt > :since', {
-                since: new Date(Date.now() - REPEAT_WINDOW_MS),
-            })
-            .andWhere("event.details ->> 'linkId' = :linkId", {
-                linkId: link.uuid,
-            })
-            .andWhere('event.ipAddress IS NOT DISTINCT FROM :ipAddress', {
-                ipAddress: origin.ipAddress,
-            })
-            .andWhere('event.userAgent IS NOT DISTINCT FROM :userAgent', {
-                userAgent: origin.userAgent,
-            })
-            .getExists();
-        if (repeated) return;
-
-        await events.save(
-            events.create({
-                type: FileEventType.DOWNLOAD_LINK_USED,
-                file,
-                filenameSnapshot: file.filename,
-                ...(file.mission ? { mission: file.mission } : {}),
-                ...origin,
-                details: {
+            const repeated = await events
+                .createQueryBuilder('event')
+                .where('event.file = :fileUuid', { fileUuid: file.uuid })
+                .andWhere('event.type = :type', {
+                    type: FileEventType.DOWNLOAD_LINK_USED,
+                })
+                .andWhere('event.createdAt > :since', {
+                    since: new Date(Date.now() - REPEAT_WINDOW_MS),
+                })
+                .andWhere("event.details ->> 'linkId' = :linkId", {
                     linkId: link.uuid,
-                    versionNumber: version.versionNumber,
-                    linkCreatedBy: link.createdByUuid,
-                    success: true,
-                },
-            }),
-        );
+                })
+                .andWhere('event.ipAddress IS NOT DISTINCT FROM :ipAddress', {
+                    ipAddress: origin.ipAddress,
+                })
+                .andWhere('event.userAgent IS NOT DISTINCT FROM :userAgent', {
+                    userAgent: origin.userAgent,
+                })
+                .getExists();
+            if (repeated) return;
+
+            await events.save(
+                events.create({
+                    type: FileEventType.DOWNLOAD_LINK_USED,
+                    file,
+                    filenameSnapshot: file.filename,
+                    ...(file.mission ? { mission: file.mission } : {}),
+                    ...origin,
+                    details: {
+                        linkId: link.uuid,
+                        versionNumber: version.versionNumber,
+                        linkCreatedBy: link.createdByUuid,
+                        success: true,
+                    },
+                }),
+            );
+        });
     }
 
     private async linkOf(token: string): Promise<DownloadLinkEntity> {
