@@ -5,6 +5,7 @@
         :width="$q.screen.lt.md ? $q.screen.width : 1000"
         style="bottom: 0 !important"
         bordered
+        overlay
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
         <DrawerHeader

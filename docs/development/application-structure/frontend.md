@@ -111,6 +111,14 @@ The open tab of a page is part of its URL, so reloading, sharing the link or goi
 Side drawers start with `<drawer-header>` (`components/common/drawer-header.vue`): the title, an optional subtitle or
 `caption` slot, an `actions` slot for buttons, and the close button.
 
+- A drawer with a form or a task (create a template, run an action, edit a trigger) lies over the page (`overlay`), so
+  the page behind it keeps its layout.
+- A drawer that shows more about the page (metadata, diagnostics) takes its layout from `useSidePanelLayout(width)`
+  (`composables/use-side-panel-layout.ts`): beside the page while the page keeps at least 1200px, over it on narrower
+  windows.
+- On small windows a drawer fills the screen: below 1024px (`lt.md`) for task drawers, below 600px (`xs`) for side
+  panels.
+
 ### Copyable values
 
 A value people paste elsewhere, such as a UUID, is a `<copy-value :value="uuid" />`
