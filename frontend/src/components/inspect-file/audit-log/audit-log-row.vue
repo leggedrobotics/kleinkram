@@ -62,15 +62,11 @@
             </template>
             <template v-else>
                 <span>{{ entry.event.actor?.name }}</span>
-                <span v-if="entry.event.apiKey" class="audit-row__muted">
-                    &middot; key {{ entry.event.apiKey.name }}
-                    <q-tooltip>{{ entry.event.apiKey.displayHint }}</q-tooltip>
-                </span>
-                <span
-                    v-else-if="entry.event.credential?.apiKey"
-                    class="audit-row__muted"
-                >
-                    &middot; key {{ entry.event.credential.apiKey.name }}
+                <span v-if="keyName" class="audit-row__muted">
+                    &middot; key {{ keyName }}
+                    <q-tooltip v-if="entry.event.apiKey">
+                        {{ entry.event.apiKey.displayHint }}
+                    </q-tooltip>
                 </span>
             </template>
         </div>
@@ -158,6 +154,11 @@ const action = computed(
 );
 
 const grouped = computed(() => entry.events.length > 1);
+// The name saved with the event; events from before it was saved only have the key's current name.
+const keyName = computed(
+    () =>
+        entry.event.credential?.apiKey?.name ?? entry.event.apiKey?.name ?? '',
+);
 const expandable = computed(
     () => grouped.value || originOf(entry.event).length > 0,
 );

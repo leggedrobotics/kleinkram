@@ -52,7 +52,7 @@ interface StreamRow {
 }
 
 /** A condition on one audit table, given its alias */
-type Condition = (table: string) => string;
+type Condition = (table: string, area: AuditArea) => string;
 
 /**
  * One SELECT per audit table, with the columns the log shows. Each filters on
@@ -257,24 +257,30 @@ export class SystemAuditLogService {
         if (query.apiKeyUuid) {
             const apiKey = bind(query.apiKeyUuid);
             conditions.push(
-                (t) =>
-                    `(${t}."apiKeyUuid" = ${apiKey} OR ${t}.details->>'apiKeyUuid' = ${apiKey}::text)`,
+                // Only system events name a key in their details: its creation, renaming and revocation.
+                (t, area) =>
+                    area === AuditArea.SYSTEM
+                        ? `(${t}."apiKeyUuid" = ${apiKey} OR ${t}.details->>'apiKeyUuid' = ${apiKey}::text)`
+                        : `${t}."apiKeyUuid" = ${apiKey}`,
             );
         }
         if (query.type) {
             const type = bind(query.type);
             conditions.push((t) => `${t}.type::text = ${type}`);
         }
-        const where = conditions
-            .map((condition) => condition('e'))
-            .join(' AND ');
         // A sign-in is made with a provider or a CLI login, never with a personal API key.
         const areas = (
             query.area ? [query.area] : Object.values(AuditArea)
         ).filter((area) => !query.apiKeyUuid || area !== AuditArea.SIGN_IN);
         if (areas.length === 0) return { data: [], nextCursor: null };
         const stream = areas
-            .map((area) => BRANCHES[area](where))
+            .map((area) =>
+                BRANCHES[area](
+                    conditions
+                        .map((condition) => condition('e', area))
+                        .join(' AND '),
+                ),
+            )
             .join(' UNION ALL ');
 
         const outer = ['TRUE'];
