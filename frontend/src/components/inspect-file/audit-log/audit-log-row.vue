@@ -38,7 +38,10 @@
             </router-link>
         </div>
         <div v-if="!hideAction" class="audit-row__by">
-            <span v-if="isAutomatic(entry.event)" class="audit-row__muted">
+            <span v-if="isLinkUse(entry.event)" class="audit-row__muted">
+                Anyone with the link
+            </span>
+            <span v-else-if="isAutomatic(entry.event)" class="audit-row__muted">
                 System
             </span>
             <template v-else-if="action">
@@ -62,9 +65,11 @@
             </template>
             <template v-else>
                 <span>{{ entry.event.actor?.name }}</span>
-                <span v-if="entry.event.apiKey" class="audit-row__muted">
-                    &middot; key {{ entry.event.apiKey.name }}
-                    <q-tooltip>{{ entry.event.apiKey.displayHint }}</q-tooltip>
+                <span v-if="keyName" class="audit-row__muted">
+                    &middot; key {{ keyName }}
+                    <q-tooltip v-if="entry.event.apiKey">
+                        {{ entry.event.apiKey.displayHint }}
+                    </q-tooltip>
                 </span>
             </template>
         </div>
@@ -128,6 +133,7 @@ import {
     describe,
     detailsOf,
     isAutomatic,
+    isLinkUse,
     isUpload,
     originOf,
     timeOf,
@@ -141,7 +147,9 @@ const { entry, unreadableVersions, hideAction } = defineProps<{
     hideAction: boolean;
 }>();
 
-const description = computed(() => describe(entry.event, entry.events.length));
+const description = computed(() =>
+    describe(entry.event, entry.events.length, !entry.linkUsesUnknown),
+);
 const unreadable = computed(
     () =>
         isUpload(entry.event) &&
@@ -152,6 +160,11 @@ const action = computed(
 );
 
 const grouped = computed(() => entry.events.length > 1);
+// The name saved with the event; events from before it was saved only have the key's current name.
+const keyName = computed(
+    () =>
+        entry.event.credential?.apiKey?.name ?? entry.event.apiKey?.name ?? '',
+);
 const expandable = computed(
     () => grouped.value || originOf(entry.event).length > 0,
 );
@@ -164,6 +177,9 @@ const rawLabel = (event: FileEventDto): string => {
     if (event.type === FileEventType.UPLOAD_COMPLETED)
         return 'Upload completed';
     if (event.type === FileEventType.VERSION_UPLOADED) return 'Version added';
+    if (event.type === FileEventType.DOWNLOAD_LINK_CREATED)
+        return `Created by ${event.actor?.name ?? 'a deleted user'}`;
+    if (event.type === FileEventType.DOWNLOAD_LINK_USED) return 'Downloaded';
     const { label, notes } = describe(event);
     return [label, ...notes].join(' · ');
 };

@@ -2,7 +2,7 @@ import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@backend-common/entities/project/project.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { ProjectEventType } from '@kleinkram/shared';
+import { AuditCredentialKind, ProjectEventType } from '@kleinkram/shared';
 import { Column, CreateDateColumn, Entity, Index, ManyToOne } from 'typeorm';
 
 /**
@@ -52,10 +52,26 @@ export class ProjectEventEntity {
     @Index()
     actor?: UserEntity | null;
 
-    /** The personal API key the actor used. */
+    /** What the request that caused the event authenticated with. */
+    @Column({
+        type: 'enum',
+        enum: AuditCredentialKind,
+        enumName: 'audit_credential_kind',
+        nullable: true,
+    })
+    credentialKind?: AuditCredentialKind | null;
+
+    /** The personal API key the request authenticated with. */
     @ManyToOne(() => ApiKeyEntity, { nullable: true, onDelete: 'SET NULL' })
     @Index()
     apiKey?: ApiKeyEntity | null;
+
+    @Column({ type: 'uuid', nullable: true })
+    apiKeyUuid?: string | null;
+
+    /** The name of {@link apiKey} when the event was written; kept when the key is deleted. */
+    @Column({ type: 'varchar', length: 100, nullable: true })
+    apiKeyName?: string | null;
 
     /** For a moved mission, the project it was moved to. */
     @ManyToOne(() => ProjectEntity, { nullable: true, onDelete: 'SET NULL' })

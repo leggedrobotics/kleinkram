@@ -155,13 +155,14 @@ Admins see three more tabs on the System page, each marked _Admin_:
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
   missing topics again. Jobs that read or rewrite many files ask for confirmation first.
 - **Audit log**: one stream of the file events, the access group events, the
-  [project and mission changes](../files/audit-log.md), the admin changes of the whole instance (changed settings,
-  started maintenance jobs, changed user emails, created, regenerated and revoked API keys) and the sign-ins, newest
-  first (see [Sign-ins in the audit log](#sign-ins-in-the-audit-log)). Filter it by area, event type, actor, time and
-  the name of the file, group, mission or project, or the name or email of an account; _Load older entries_ pages
-  back. While _Live_ is on and the list is scrolled to the top, new entries appear every 10 seconds. Clicking an
-  entry's event type shows its details, with the IP address and user agent of the request behind it. _Export CSV_
-  saves the loaded entries, with both.
+  [project and mission changes](../files/audit-log.md), the admin changes of the whole instance
+  (changed settings, started maintenance jobs, changed user emails, created, renamed, regenerated and revoked API keys)
+  and the sign-ins, newest first (see [Sign-ins in the audit log](#sign-ins-in-the-audit-log)). Under the actor, each
+  entry shows how the request signed in, e.g. "via CLI sign-in" or "via personal API key “laptop”"; click a key to see
+  only its entries. Filter it by area, event type, actor, time and the name of the file, group, mission or project, or
+  the name or email of an account; _Load older entries_ pages back. While _Live_ is on and the list is scrolled to the
+  top, new entries appear every 10 seconds. Clicking an entry's event type shows its details, with the IP address and
+  user agent of the request behind it. _Export CSV_ saves the loaded entries, with all three.
 
 The API equivalents are `GET /system/audit-log` and `GET /system/access-config`; only admins may call them.
 

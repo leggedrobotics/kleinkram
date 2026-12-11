@@ -77,6 +77,7 @@ const days = computed(() =>
                 events.data,
                 hasBothKinds.value ? filter.value : 'all',
             ),
+            !hideAction,
         ),
     ),
 );

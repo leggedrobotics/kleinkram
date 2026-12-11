@@ -1,4 +1,5 @@
 import type { FileExistsResponseDto } from '@kleinkram/api-dto/types/file/access.dto';
+import type { DownloadLinkDto } from '@kleinkram/api-dto/types/file/download-link.dto';
 import type { DownloadResponseDto } from '@kleinkram/api-dto/types/file/download-response.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
@@ -254,6 +255,18 @@ export const existsFile = async (
     const response = await axios.get<FileExistsResponseDto>('/files/exists', {
         params: { uuid },
     });
+    return response.data;
+};
+
+/** A link that anyone who has it can download the file with for 7 days. */
+export const createDownloadLink = async (
+    fileUuid: string,
+    versionUuid?: string,
+): Promise<DownloadLinkDto> => {
+    const response = await axios.post<DownloadLinkDto>(
+        `/files/${fileUuid}/download-links`,
+        versionUuid ? { versionUuid } : {},
+    );
     return response.data;
 };
 

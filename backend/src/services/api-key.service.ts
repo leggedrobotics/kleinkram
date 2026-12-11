@@ -192,7 +192,31 @@ export class ApiKeyService {
         const key = await this.findOwnKey(user, uuid);
         if (key.deletedAt) throw new NotFoundException('API key not found');
         key.name = name.trim();
-        await this.apiKeyRepository.update({ uuid }, { name: key.name });
+        await this.dataSource.transaction(async (manager) => {
+            // Locked, so concurrent renames queue up and each event names
+            // the name it replaced.
+            const locked = await manager.findOne(ApiKeyEntity, {
+                where: { uuid },
+                select: { uuid: true, name: true },
+                loadEagerRelations: false,
+                lock: { mode: 'pessimistic_write' },
+            });
+            if (!locked) throw new NotFoundException('API key not found');
+            const previousName = locked.name ?? '';
+            if (key.name === previousName) return;
+            await manager.update(ApiKeyEntity, { uuid }, { name: key.name });
+            await this.systemAuditLogService.recordApiKeyEvent(
+                SystemEventType.API_KEY_RENAMED,
+                user,
+                {
+                    apiKeyUuid: key.uuid,
+                    name: key.name ?? '',
+                    previousName,
+                    displayHint: key.displayHint,
+                },
+                manager,
+            );
+        });
         return toDto(key);
     }
 

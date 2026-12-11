@@ -1,3 +1,4 @@
+import { appVersion } from '@/app-version';
 import {
     AccessGroupEntity,
     MissionEntity,
@@ -8,6 +9,7 @@ import {
 import {
     AccessGroupRights,
     AuditArea,
+    AuditCredentialKind,
     DataType,
     ProjectEventType,
     PUBLIC_ACCESS_GROUP,
@@ -35,6 +37,7 @@ interface Entry {
     details: Record<string, unknown>;
     ipAddress: string | null;
     userAgent: string | null;
+    credential: unknown;
 }
 
 const send = (
@@ -68,6 +71,8 @@ const readLog = async (user: UserEntity, path: string): Promise<Entry[]> => {
     expect(response.status).toBe(200);
     return ((await response.json()) as { data: Entry[] }).data;
 };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const ofType = (entries: Entry[], type: ProjectEventType): Entry[] =>
     entries.filter((entry) => (entry.type as ProjectEventType) === type);
@@ -591,6 +596,51 @@ describe('Project Audit Log', () => {
             project: null,
             projectName: 'audit_project',
         });
+    });
+
+    test('if a change is made with a personal API key, should record the key and filter the log by it', async () => {
+        const created = await send(owner, 'POST', '/api-keys', {
+            name: 'laptop',
+            expiresAt: new Date(Date.now() + DAY_MS).toISOString(),
+            rights: AccessGroupRights.WRITE,
+            allProjects: true,
+        });
+        expect(created.status).toBe(201);
+        const { key, apiKey } = (await created.json()) as {
+            key: string;
+            apiKey: { uuid: string };
+        };
+        const renamed = await fetch(`${DEFAULT_URL}/projects/${projectUuid}`, {
+            method: 'PUT',
+            headers: {
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'kleinkram-client-version': appVersion,
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'x-api-key': key,
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ name: 'audit_project_by_key' }),
+        });
+        expect(renamed.status).toBe(200);
+
+        const response = await send(
+            owner,
+            'GET',
+            `/projects/${projectUuid}/audit-log?apiKeyUuid=${apiKey.uuid}`,
+        );
+        expect(response.status).toBe(200);
+        const { data } = (await response.json()) as { data: Entry[] };
+
+        expect(data).toEqual([
+            expect.objectContaining({
+                type: ProjectEventType.PROJECT_RENAMED,
+                credential: {
+                    kind: AuditCredentialKind.PERSONAL_API_KEY,
+                    apiKey: { uuid: apiKey.uuid, name: 'laptop' },
+                },
+            }),
+        ]);
     });
 
     test('should show the request origin of an entry only to its actor', async () => {

@@ -1,5 +1,4 @@
 import { currentRequestOrigin } from '@kleinkram/backend-common/audit/request-origin-context';
-import { currentKeyScope } from '@kleinkram/backend-common/auth/key-scope-context';
 import { ProjectEventEntity } from '@kleinkram/backend-common/entities/project/project-event.entity';
 import { ProjectEventType } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
@@ -108,7 +107,6 @@ export class ProjectAuditService {
         ...events: ProjectEvent[]
     ): Promise<void> {
         if (events.length === 0) return;
-        const apiKeyUuid = currentKeyScope()?.apiKeyUuid;
         // a query builder insert, because `create` and `save` copy objects
         // key by key and skip a key named `__proto__`, which may be a
         // user-chosen field name
@@ -128,7 +126,6 @@ export class ProjectAuditService {
                     ? { uuid: event.previousProject.uuid }
                     : null,
                 actor: event.actor ? { uuid: event.actor.uuid } : null,
-                apiKey: apiKeyUuid === undefined ? null : { uuid: apiKeyUuid },
                 ...currentRequestOrigin(),
             }),
         );

@@ -4,7 +4,7 @@
         :file="file"
         :insights="insights"
         @download="handleDownload"
-        @copy-link="copyPublicLink"
+        @copy-link="copyDownloadLink"
         @copy-hash="copyHash"
         @copy-uuid="copyUuid"
         @copy-foxglove="copyFoxgloveLink"
@@ -477,7 +477,11 @@ import { _downloadFile } from 'src/services/generic';
 import { imageMimeType } from 'src/services/image-blob';
 import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
 import { notify } from 'src/services/notify';
-import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
+import {
+    createDownloadLink,
+    downloadFile,
+    getFoxgloveLink,
+} from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
 import type { TumPreview } from 'src/services/tum-preview';
 import { fetchTumPreview } from 'src/services/tum-preview';
@@ -906,11 +910,17 @@ async function copyFoxgloveLink(): Promise<void> {
         );
     }
 }
-async function copyPublicLink(): Promise<void> {
+async function copyDownloadLink(): Promise<void> {
     if (!fileUuid.value) return;
-    const link = await downloadFile(fileUuid.value, false);
-    await copyToClipboard(link);
-    notify.success('Copied: Link valid for 7 days');
+    try {
+        const link = await createDownloadLink(fileUuid.value);
+        await copyToClipboard(link.url);
+        notify.success('Copied: link valid for 7 days');
+    } catch (linkError: unknown) {
+        notify.error(
+            getErrorMessage(linkError, 'Failed to create download link'),
+        );
+    }
 }
 
 function handleResumePreview(t: string, limit: number) {

@@ -1,3 +1,4 @@
+import { AuditCredentialDto } from '@api-dto/audit-credential.dto';
 import { AccessGroupEventType } from '@kleinkram/shared';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose, Type } from 'class-transformer';
@@ -39,4 +40,16 @@ export class AccessGroupAuditLogDto {
     @ValidateNested()
     @Type(() => UserDto)
     actor?: UserDto;
+
+    @Expose()
+    @ApiProperty({
+        nullable: true,
+        type: AuditCredentialDto,
+        description:
+            'What the request behind the event authenticated with; null if not known',
+    })
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => AuditCredentialDto)
+    credential!: AuditCredentialDto | null;
 }

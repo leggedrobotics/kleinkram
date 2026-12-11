@@ -547,14 +547,31 @@ address and user agent of the HTTP request that caused the event.
 - The old backend keeps working against the migrated schema; it never reads or writes the table.
 - `down` drops the table. The two enum values stay, because Postgres cannot drop an enum value.
 
-### Project Events (`1799000000000`)
+### Audit Log Credential (`1799000000000`)
 
-`1799000000000-project-events.ts` adds the table `project_event` (enum `project_event_type_enum`): the history of
+`1799000000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
+creates the enum `audit_credential_kind` and adds the nullable columns `credentialKind` and `apiKeyName` to
+`file_event`, `access_group_event` and `system_event`, and `apiKeyUuid` (foreign key to `apikey`, `ON DELETE SET NULL`,
+indexed) to `access_group_event` and `system_event`; `file_event` already has it. It also adds the system event
+`API_KEY_RENAMED`.
+
+- The nullable columns without a default only change the catalog, also on a large `file_event`: each takes a brief
+  `ACCESS EXCLUSIVE` lock and runs instantly.
+- The indexes and foreign keys are built on `access_group_event` and `system_event` only, which stay small (admin and
+  group changes). Building them scans each table once and blocks writes to it for that time.
+- Events written before the migration keep `NULL`: the log shows no credential for them.
+- The old backend keeps working against the migrated schema; it never reads or writes the columns.
+- `down` deletes the `API_KEY_RENAMED` events before it recreates the enum without that value.
+
+### Project Events (`1799100000000`)
+
+`1799100000000-project-events.ts` adds the table `project_event` (enum `project_event_type_enum`): the history of
 projects, missions, their metadata, metadata fields, categories and project READMEs that the audit log of a project or
 mission and the area _Projects_ of the instance-wide audit log show. Every reference (`projectUuid`, `missionUuid`,
 `previousProjectUuid`, `actorUuid`, `apiKeyUuid`) has a foreign key with `ON DELETE SET NULL`, and the columns
 `projectName` and `missionName` keep the names, so the history stays readable after a project or mission is gone.
-`ipAddress` and `userAgent` hold the request origin, as on the other audit tables.
+`ipAddress`, `userAgent`, `credentialKind` and `apiKeyName` hold the request origin and credential, as on the other
+audit tables.
 
 - The table starts empty; nothing is backfilled. The history of projects and missions starts with the deploy.
 - Creating the table and its indexes is instant. Adding the foreign keys takes a `SHARE ROW EXCLUSIVE` lock on `user`,
