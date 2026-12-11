@@ -26,6 +26,8 @@ export interface AuditLogDescription {
 
 const DOWNLOADS = new Set<FileEventType>([
     FileEventType.DOWNLOADED,
+    FileEventType.DOWNLOAD_LINK_CREATED,
+    FileEventType.DOWNLOAD_LINK_USED,
     FileEventType.FOXGLOVE_URL_GENERATED,
 ]);
 
@@ -45,7 +47,9 @@ const REPEATABLE = new Set<FileEventType>([
 interface Details {
     copiedFrom?: string;
     error?: string;
+    expiresAt?: string;
     expiresIn?: string;
+    linkId?: string;
     fromMission?: string;
     generatedFilename?: string;
     newFilename?: string;
@@ -67,8 +71,13 @@ export const isUpload = (event: FileEventDto): boolean =>
     event.type === FileEventType.UPLOAD_COMPLETED ||
     event.type === FileEventType.VERSION_UPLOADED;
 
+/** Downloaded by whoever had a download link, so by nobody Kleinkram knows. */
+export const isLinkUse = (event: FileEventDto): boolean =>
+    event.type === FileEventType.DOWNLOAD_LINK_USED;
+
 export const isAutomatic = (event: FileEventDto): boolean =>
-    AUTOMATIC.has(event.type) || (!event.actor && !event.action);
+    AUTOMATIC.has(event.type) ||
+    (!event.actor && !event.action && !isLinkUse(event));
 
 export const isDownload = (event: FileEventDto): boolean =>
     DOWNLOADS.has(event.type);
@@ -110,11 +119,49 @@ const repeatKey = (event: FileEventDto): string =>
  *
  * @param events newest first
  */
+/** The uses of each download link whose creation is among the events. */
+const linkUsesOf = (
+    events: FileEventDto[],
+): Map<string | undefined, FileEventDto[]> => {
+    const created = new Set(
+        events
+            .filter(({ type }) => type === FileEventType.DOWNLOAD_LINK_CREATED)
+            .map((event) => detailsOf(event).linkId),
+    );
+    const uses = new Map<string | undefined, FileEventDto[]>();
+    for (const event of events) {
+        const { linkId } = detailsOf(event);
+        if (
+            event.type !== FileEventType.DOWNLOAD_LINK_USED ||
+            !created.has(linkId)
+        )
+            continue;
+        uses.set(linkId, [...(uses.get(linkId) ?? []), event]);
+    }
+    return uses;
+};
+
 export const toEntries = (events: FileEventDto[]): AuditLogEntry[] => {
     const entries: AuditLogEntry[] = [];
     const uploads = new Map<string, AuditLogEntry>();
+    // a link is one row, with its uses under it
+    const linkUses = linkUsesOf(events);
 
     for (const event of events) {
+        const { linkId } = detailsOf(event);
+        if (
+            event.type === FileEventType.DOWNLOAD_LINK_USED &&
+            linkUses.has(linkId)
+        )
+            continue;
+        if (event.type === FileEventType.DOWNLOAD_LINK_CREATED) {
+            entries.push({
+                event,
+                events: [...(linkUses.get(linkId) ?? []), event],
+            });
+            continue;
+        }
+
         const uploaded = isUpload(event);
         if (uploaded || event.type === FileEventType.UPLOAD_STARTED) {
             const upload = uploads.get(uploadKey(event));
@@ -259,6 +306,32 @@ const describeType = (
                     details.expiresIn === undefined
                         ? []
                         : [`link valid ${details.expiresIn}`],
+            };
+        }
+        case FileEventType.DOWNLOAD_LINK_CREATED: {
+            const uses = count - 1;
+            const expired =
+                details.expiresAt !== undefined &&
+                new Date(details.expiresAt).getTime() <= Date.now();
+            return {
+                label: 'Created download link',
+                icon: 'sym_o_link',
+                color: 'grey-7',
+                notes: [
+                    expired
+                        ? 'expired'
+                        : `valid ${details.expiresIn ?? '7 days'}`,
+                    uses === 0
+                        ? 'not used'
+                        : `used ${uses === 1 ? 'once' : `${uses.toString()} times`}`,
+                ],
+            };
+        }
+        case FileEventType.DOWNLOAD_LINK_USED: {
+            return {
+                label: `Downloaded with a link${times}`,
+                icon: 'sym_o_download',
+                color: 'grey-7',
             };
         }
         case FileEventType.FOXGLOVE_URL_GENERATED: {
