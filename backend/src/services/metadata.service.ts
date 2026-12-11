@@ -804,6 +804,7 @@ export class MetadataService implements OnModuleInit {
     async validateValues(
         metadata: Record<string, unknown>,
         projectUUID: string,
+        manager: EntityManager = this.dataSource.manager,
     ): Promise<void> {
         // PostgreSQL matches uuids case-insensitively but returns them in
         // lowercase, so look the values up by their lowercase key.
@@ -814,7 +815,7 @@ export class MetadataService implements OnModuleInit {
             ]),
         );
         if (valuesByUUID.size === 0) return;
-        const metadataTypes = await this.metadataTypeRepository.find({
+        const metadataTypes = await manager.find(MetadataTypeEntity, {
             where: {
                 uuid: In([...valuesByUUID.keys()]),
                 project: { uuid: projectUUID },
@@ -917,6 +918,7 @@ export class MetadataService implements OnModuleInit {
             await this.validateValues(
                 Object.fromEntries(metadataToUpsert),
                 projectUUID,
+                manager,
             );
 
             // a Map, as field names are user input and may be `__proto__`
