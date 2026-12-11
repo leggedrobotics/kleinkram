@@ -535,9 +535,21 @@ address and user agent of the HTTP request that caused the event.
 - The old backend keeps working against the migrated schema; it never reads or writes the columns.
 - `down` drops the six columns.
 
-### Audit Log Credential (`1798900000000`)
+### Download Links (`1798900000000`)
 
-`1798900000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
+`1798900000000-download-links.ts` creates the table `download_link` (with foreign keys to `file_entity`,
+`file_version_entity` and `user`) and adds `DOWNLOAD_LINK_CREATED` and `DOWNLOAD_LINK_USED` to `file_event_type_enum`.
+
+- The table starts empty, and adding enum values only changes the catalog, so the migration runs instantly on any
+  instance. The foreign keys briefly lock `file_entity`, `file_version_entity` and `user` against writes.
+- Links created with **Copy public link** before the update are presigned storage URLs; they keep working until they
+  expire, without entries in the audit log.
+- The old backend keeps working against the migrated schema; it never reads or writes the table.
+- `down` drops the table. The two enum values stay, because Postgres cannot drop an enum value.
+
+### Audit Log Credential (`1799000000000`)
+
+`1799000000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
 creates the enum `audit_credential_kind` and adds the nullable columns `credentialKind` and `apiKeyName` to
 `file_event`, `access_group_event` and `system_event`, and `apiKeyUuid` (foreign key to `apikey`, `ON DELETE SET NULL`,
 indexed) to `access_group_event` and `system_event`; `file_event` already has it. It also adds the system event

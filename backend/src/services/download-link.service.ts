@@ -1,0 +1,255 @@
+import { downloadFilename } from '@/services/file-storage.service';
+import { signingKey } from '@/services/signing-keys';
+import { DownloadLinkDto } from '@kleinkram/api-dto';
+import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
+import { currentRequestOrigin } from '@kleinkram/backend-common/audit/request-origin-context';
+import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
+import { DownloadLinkEntity } from '@kleinkram/backend-common/entities/file/download-link.entity';
+import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
+import {
+    isConfirmed,
+    resolveFileUuid,
+} from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import environment from '@kleinkram/backend-common/environment';
+import {
+    OPAQUE_CONTENT_TYPE,
+    contentDisposition,
+} from '@kleinkram/backend-common/modules/storage/response-headers';
+import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { FileEventType } from '@kleinkram/shared';
+import {
+    GoneException,
+    Inject,
+    Injectable,
+    NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import * as crypto from 'node:crypto';
+import { Repository } from 'typeorm';
+
+const LINK_LIFETIME_DAYS = 7;
+
+/**
+ * How long the storage URL a use redirects to stays valid. A download has to
+ * start within it; the storage checks the signature once, at the start.
+ */
+const REDIRECT_LIFETIME_SECONDS = 60 * 60;
+
+/**
+ * Uses of a link from the same address and client within this time count as
+ * one: a browser that retries or a download manager that opens several
+ * connections should not fill the audit log. Microsoft Purview treats
+ * repeated access to a file the same way.
+ */
+const REPEAT_WINDOW_MS = 5 * 60 * 1000;
+
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
+
+/**
+ * Download links: URLs that anyone who has them can download one version of a
+ * file with. They point at the API, which writes every use to the audit log
+ * and redirects to the storage, so a shared link leaves a trace each time it
+ * is used.
+ */
+@Injectable()
+export class DownloadLinkService {
+    private readonly key = signingKey('download-link');
+
+    constructor(
+        @InjectRepository(DownloadLinkEntity)
+        private readonly linkRepository: Repository<DownloadLinkEntity>,
+        @InjectRepository(FileEntity)
+        private readonly fileRepository: Repository<FileEntity>,
+        @Inject('DataStorageBucket')
+        private readonly dataStorage: IStorageBucket,
+        private readonly auditService: FileAuditService,
+    ) {}
+
+    async create(
+        fileUuid: string,
+        creator: UserEntity,
+        versionUuid?: string,
+        action?: ActionEntity,
+    ): Promise<DownloadLinkDto> {
+        const file = await this.fileRepository.findOneOrFail({
+            where: {
+                uuid: await resolveFileUuid(
+                    this.fileRepository.manager,
+                    fileUuid,
+                ),
+            },
+            relations: { mission: true },
+        });
+        const version = await this.fileRepository.manager.findOne(
+            FileVersionEntity,
+            {
+                where: {
+                    uuid: versionUuid ?? file.storageUuid,
+                    fileUuid: file.uuid,
+                },
+            },
+        );
+        // what is still being uploaded was not checked by anyone
+        if (!version || !isConfirmed(version) || version.purgedAt)
+            throw new NotFoundException(
+                `File ${file.uuid} has no version ${versionUuid ?? ''}`.trim(),
+            );
+
+        const link = await this.linkRepository.save(
+            this.linkRepository.create({
+                fileUuid: file.uuid,
+                versionUuid: version.uuid,
+                createdByUuid: creator.uuid,
+                expiresAt: new Date(
+                    Date.now() + LINK_LIFETIME_DAYS * 24 * 60 * 60 * 1000,
+                ),
+            }),
+        );
+
+        await this.auditService.log(
+            FileEventType.DOWNLOAD_LINK_CREATED,
+            {
+                fileUuid: file.uuid,
+                filename: file.filename,
+                missionUuid: file.mission?.uuid ?? '',
+                actor: creator,
+                ...(action ? { action } : {}),
+                details: {
+                    linkId: link.uuid,
+                    versionNumber: version.versionNumber,
+                    expiresIn: `${LINK_LIFETIME_DAYS.toString()} days`,
+                    expiresAt: link.expiresAt.toISOString(),
+                },
+            },
+            true,
+        );
+
+        return {
+            uuid: link.uuid,
+            url: this.urlOf(link, file),
+            expiresAt: link.expiresAt,
+        };
+    }
+
+    /**
+     * Writes the use of a link to the audit log and returns the storage URL to
+     * redirect to. A use that cannot be written is refused, so no download
+     * through a link goes unrecorded.
+     */
+    async use(token: string): Promise<string> {
+        const link = await this.linkOf(token);
+        if (link.expiresAt.getTime() <= Date.now())
+            throw new GoneException('This download link has expired');
+
+        // a deleted file or version is gone for its links too, even while the
+        // object waits in the storage to be purged
+        const file = await this.fileRepository.findOne({
+            where: { uuid: link.fileUuid },
+            relations: { mission: true },
+        });
+        const version = await this.fileRepository.manager.findOne(
+            FileVersionEntity,
+            { where: { uuid: link.versionUuid } },
+        );
+        if (!file || !version || version.purgedAt)
+            throw new GoneException('The file of this download link is gone');
+
+        await this.recordUse(link, file, version);
+
+        return this.dataStorage.getPresignedDownloadUrl(
+            version.uuid,
+            REDIRECT_LIFETIME_SECONDS,
+            {
+                contentType: OPAQUE_CONTENT_TYPE,
+                contentDisposition: contentDisposition(
+                    downloadFilename(file, version),
+                ),
+            },
+        );
+    }
+
+    private async recordUse(
+        link: DownloadLinkEntity,
+        file: FileEntity,
+        version: FileVersionEntity,
+    ): Promise<void> {
+        const origin = currentRequestOrigin();
+        // the lock on the link makes the parallel requests of a download
+        // manager wait for each other, so only the first of them logs the use
+        await this.linkRepository.manager.transaction(async (manager) => {
+            await manager.findOne(DownloadLinkEntity, {
+                where: { uuid: link.uuid },
+                lock: { mode: 'pessimistic_write' },
+            });
+            const events = manager.getRepository(FileEventEntity);
+
+            const repeated = await events
+                .createQueryBuilder('event')
+                .where('event.file = :fileUuid', { fileUuid: file.uuid })
+                .andWhere('event.type = :type', {
+                    type: FileEventType.DOWNLOAD_LINK_USED,
+                })
+                .andWhere('event.createdAt > :since', {
+                    since: new Date(Date.now() - REPEAT_WINDOW_MS),
+                })
+                .andWhere("event.details ->> 'linkId' = :linkId", {
+                    linkId: link.uuid,
+                })
+                .andWhere('event.ipAddress IS NOT DISTINCT FROM :ipAddress', {
+                    ipAddress: origin.ipAddress,
+                })
+                .andWhere('event.userAgent IS NOT DISTINCT FROM :userAgent', {
+                    userAgent: origin.userAgent,
+                })
+                .getExists();
+            if (repeated) return;
+
+            await events.save(
+                events.create({
+                    type: FileEventType.DOWNLOAD_LINK_USED,
+                    file,
+                    filenameSnapshot: file.filename,
+                    ...(file.mission ? { mission: file.mission } : {}),
+                    ...origin,
+                    details: {
+                        linkId: link.uuid,
+                        versionNumber: version.versionNumber,
+                        linkCreatedBy: link.createdByUuid,
+                        success: true,
+                    },
+                }),
+            );
+        });
+    }
+
+    private async linkOf(token: string): Promise<DownloadLinkEntity> {
+        const [uuid = '', signature = ''] = token.split('.');
+        const expected = Buffer.from(this.sign(uuid));
+        const given = Buffer.from(signature);
+        const link =
+            UUID.test(uuid) &&
+            expected.length === given.length &&
+            crypto.timingSafeEqual(expected, given)
+                ? await this.linkRepository.findOne({ where: { uuid } })
+                : null;
+        if (!link) throw new NotFoundException('Unknown download link');
+        return link;
+    }
+
+    private urlOf(link: DownloadLinkEntity, file: FileEntity): string {
+        // only there so that browsers and `curl -O` save under the right
+        // name; the name of the download comes from the file
+        const name = encodeURIComponent(file.filename);
+        return `${environment.BACKEND_URL}/download/${link.uuid}.${this.sign(link.uuid)}/${name}`;
+    }
+
+    private sign(uuid: string): string {
+        return crypto
+            .createHmac('sha256', this.key)
+            .update(uuid)
+            .digest('base64url');
+    }
+}

@@ -133,6 +133,7 @@ export class AppModule implements NestModule {
                 '/auth/{*path}', // excludes auth endpoints
                 '/integrations/{*path}', // excludes integration endpoints
                 '/hooks/{*path}', // excludes hook endpoints
+                '/download/{*path}', // download links are opened by any client
                 '/api/health', // excludes health check
                 '/metrics', // Prometheus scrapes without a client version
                 '/cli/config', // lets any CLI version discover the instance

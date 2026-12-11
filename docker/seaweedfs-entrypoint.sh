@@ -79,6 +79,9 @@ if [ "$(cat "$volume_size_limit_file" 2>/dev/null)" != "$volume_size_limit" ]; t
 fi
 echo "Volume size limit: ${volume_size_limit} MiB"
 set -- "$@" -master.volumeSizeLimitMB="$volume_size_limit"
+if [ -n "$SEAWEEDFS_AUDIT_LOG_CONFIG" ]; then
+  set -- "$@" -s3.auditLogConfig="$SEAWEEDFS_AUDIT_LOG_CONFIG"
+fi
 export WEED_MASTER_VOLUME_GROWTH_COPY_1="${SEAWEEDFS_VOLUME_GROWTH_COUNT:-2}"
 /usr/bin/weed server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -ip.bind=0.0.0.0 -s3.ip.bind=0.0.0.0 -metricsPort=9324 -volume.max=0 "$@" &
 

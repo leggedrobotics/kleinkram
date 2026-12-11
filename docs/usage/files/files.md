@@ -153,6 +153,24 @@ Expanding a row shows how each event was made, e.g. "via web app sign-in", "via 
 “laptop”", and the IP address and user agent of the request behind it. Admins see the address and user agent on every
 event, other users only on their own. Events Kleinkram writes on its own, such as processing an upload, record neither.
 
+A **Download** row means Kleinkram handed out a link that the browser, the CLI or an action used right away. Whether
+the transfer finished is not recorded. A [download link](#download-links) has a row of its own, "Created download
+link", with how often it was used; expand it to see each use.
+
+## Download Links
+
+**Copy download link** in the menu of a file copies a link that anyone who has it can download the file with, without
+signing in, for 7 days. Use it to hand a file to someone without a Kleinkram account, or to download on a machine where
+you are not signed in (`curl -LO <link>`, `wget --content-disposition <link>`).
+
+- The link always serves the version that was current when you created it, also after a new version is uploaded.
+- It stops working when it expires, or when the file or that version is deleted.
+- Every download through the link is written to the [audit log](#audit-log) of the file, with the IP address and user
+  agent of whoever used it. Uses from the same address and client within 5 minutes count once. You see the address and
+  user agent on the links you created; admins see them on every link.
+
+Creating a link needs the same rights as downloading the file, see [File access](../access-control/file.md).
+
 ## File States
 
 In the Kleinkram UI the file states are displayed as icons. Hovering over the icon shows the state and, for errors,
