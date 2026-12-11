@@ -410,6 +410,7 @@
                 bordered
                 :behavior="behavior"
                 :overlay="overlay"
+                persistent
                 :width="panelWidth"
             >
                 <drawer-header

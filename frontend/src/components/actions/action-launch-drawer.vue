@@ -1,4 +1,6 @@
 <template>
+    <!-- Persistent, so the drawer stays open when picking a project writes
+         it to the URL. -->
     <q-drawer
         v-model="_open"
         side="right"
@@ -6,6 +8,7 @@
         style="bottom: 0 !important"
         bordered
         overlay
+        persistent
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
         <DrawerHeader

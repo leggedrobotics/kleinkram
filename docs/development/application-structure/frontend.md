@@ -116,6 +116,8 @@ Side drawers start with `<drawer-header>` (`components/common/drawer-header.vue`
 - A drawer that shows more about the page (metadata, diagnostics) takes its layout from `useSidePanelLayout(width)`
   (`composables/use-side-panel-layout.ts`): beside the page while the page keeps at least 1200px, over it on narrower
   windows.
+- A drawer that lies over the page is `persistent`: Quasar closes an overlay drawer on every route change, and
+  pages write filters, scopes and the current item to the URL.
 - On small windows a drawer fills the screen: below 1024px (`lt.md`) for task drawers, below 600px (`xs`) for side
   panels.
 

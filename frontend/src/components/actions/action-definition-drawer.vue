@@ -6,6 +6,7 @@
         style="bottom: 0 !important"
         bordered
         overlay
+        persistent
         :behavior="$q.screen.lt.md ? 'mobile' : 'desktop'"
     >
         <DrawerHeader
