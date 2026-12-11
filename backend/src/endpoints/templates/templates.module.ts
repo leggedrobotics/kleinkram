@@ -1,4 +1,5 @@
 import { TemplateService } from '@/services/template.service';
+import { AccessControlModule } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
@@ -9,6 +10,7 @@ import { TemplatesController } from './templates.controller';
 
 @Module({
     imports: [
+        AccessControlModule,
         TypeOrmModule.forFeature([
             ActionTemplateEntity,
             ActionEntity,

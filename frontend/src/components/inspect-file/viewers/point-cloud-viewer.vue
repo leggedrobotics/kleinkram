@@ -87,6 +87,7 @@
                 @dblclick="resetView"
             >
                 <canvas ref="canvasReference" class="pc-canvas" />
+                <PendingOverlay :show="cursor.isPending.value" unit="Scan" />
 
                 <div
                     v-if="renderError"
@@ -141,62 +142,23 @@
                 </div>
             </div>
 
-            <div class="row items-center no-wrap q-mt-sm q-gutter-x-sm">
-                <q-btn
-                    aria-label="Previous scan"
-                    round
-                    flat
-                    dense
-                    size="sm"
-                    icon="sym_o_skip_previous"
-                    :disable="currentIndex <= 0"
-                    @click="previousScan"
-                />
-                <q-btn
-                    aria-label="Next scan"
-                    round
-                    flat
-                    dense
-                    size="sm"
-                    icon="sym_o_skip_next"
-                    :disable="currentIndex >= messages.length - 1"
-                    @click="nextScan"
-                />
-                <div class="col q-px-sm">
-                    <q-slider
-                        v-if="messages.length > 1"
-                        v-model="currentIndex"
-                        :min="0"
-                        :max="messages.length - 1"
-                        dense
-                        color="primary"
-                    />
-                </div>
-                <div class="text-caption text-grey-7 text-no-wrap">
-                    Scan {{ currentIndex + 1 }} / {{ messages.length
-                    }}<template v-if="scanTime"> · {{ scanTime }}</template>
-                </div>
-            </div>
-
-            <div
-                v-if="messages.length < totalCount"
-                class="text-center q-mt-sm"
-            >
-                <q-btn
-                    label="Load more scans"
-                    icon="sym_o_download"
-                    size="sm"
-                    flat
-                    color="primary"
-                    @click="loadMore"
-                />
-            </div>
+            <TopicScrubber
+                class="q-mt-sm"
+                :timeline="timeline"
+                :messages="messages"
+                :position="cursor.position.value"
+                :current="currentMessage"
+                :is-pending="cursor.isPending.value"
+                unit="Scan"
+                @seek="cursor.seek"
+            />
         </div>
     </div>
 </template>
 
 <script setup lang="ts">
 import { copyToClipboard as quasarCopy } from 'quasar';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { notify } from 'src/services/notify';
 import {
     computed,
@@ -206,7 +168,6 @@ import {
     shallowRef,
     watch,
 } from 'vue';
-import { formatDate } from '../../../services/date-formating';
 import {
     CANVAS_COLORS,
     colorValues,
@@ -219,19 +180,37 @@ import {
     type ParsedCloud,
     type ViewState,
 } from './point-cloud-render';
+import PendingOverlay from './timeline/pending-overlay.vue';
+import TopicScrubber from './timeline/topic-scrubber.vue';
+import type { TimedMessage, TopicTimeline } from './timeline/topic-timeline';
+import { useFrameCursor } from './timeline/use-frame-cursor';
 
 const properties = defineProps<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     messages: any[];
     totalCount: number;
     topicName: string;
+    timeline: TopicTimeline;
+    isLoading?: boolean;
 }>();
 
-const emit = defineEmits(['load-required', 'load-more']);
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+
+/** Clouds kept in memory around the playhead; each can be megabytes. */
+const RETAINED_SCANS = 40;
+
+const cursor = useFrameCursor({
+    messages: () => properties.messages as TimedMessage[],
+    timeline: () => properties.timeline,
+    isLoading: () => properties.isLoading,
+    load: (request) => {
+        emit('load-range', request);
+    },
+    retain: RETAINED_SCANS,
+});
 
 const canvasReference = ref<HTMLCanvasElement | null>(null);
 const wrapperReference = ref<HTMLDivElement | null>(null);
-const currentIndex = ref(0);
 
 // --- Preferences, remembered per browser ---
 
@@ -273,18 +252,12 @@ const canvasColors = computed(() => CANVAS_COLORS[theme.value]);
 
 // --- Current scan ---
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-return
-const currentMessage = computed(() => properties.messages[currentIndex.value]);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const currentMessage = computed<any>(() => cursor.current.value);
 const frameId = computed<string>(
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
     () => currentMessage.value?.data?.header?.frame_id ?? '',
 );
-const scanTime = computed(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-    const logTime = currentMessage.value?.logTime;
-    if (typeof logTime !== 'bigint') return '';
-    return formatDate(new Date(Number(logTime / 1_000_000n)), true);
-});
 
 const renderError = ref<string | null>(null);
 const cloud = shallowRef<ParsedCloud | null>(null);
@@ -422,19 +395,6 @@ function zoomOut(): void {
     zoomBy(0.8);
 }
 
-function previousScan(): void {
-    if (currentIndex.value > 0) currentIndex.value--;
-}
-
-function nextScan(): void {
-    if (currentIndex.value < properties.messages.length - 1)
-        currentIndex.value++;
-}
-
-function loadMore(): void {
-    emit('load-more');
-}
-
 // --- Rendering ---
 
 let frameRequest = 0;
@@ -494,7 +454,6 @@ watch([cloud, coloring, theme, view, lockedFrame], scheduleRender, {
 let resizeObserver: ResizeObserver | undefined;
 
 onMounted(() => {
-    if (properties.messages.length === 0) emit('load-required');
     resizeObserver = new ResizeObserver(scheduleRender);
     if (wrapperReference.value) resizeObserver.observe(wrapperReference.value);
     scheduleRender();
@@ -504,13 +463,6 @@ onBeforeUnmount(() => {
     resizeObserver?.disconnect();
     if (frameRequest) cancelAnimationFrame(frameRequest);
 });
-
-watch(
-    () => properties.messages.length,
-    (length) => {
-        if (currentIndex.value >= length) currentIndex.value = 0;
-    },
-);
 
 async function copyRaw(): Promise<void> {
     if (!currentMessage.value) return;
@@ -531,7 +483,7 @@ async function copyRaw(): Promise<void> {
 }
 
 .canvas-wrapper {
-    height: 480px;
+    height: var(--preview-stage-height, 480px);
 }
 
 .pc-canvas {

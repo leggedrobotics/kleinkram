@@ -1,6 +1,7 @@
 import { ActionGuardService } from '@/endpoints/auth/action-guard.service';
 import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
+import { TemplateAccessService, UserEntity } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
@@ -10,6 +11,7 @@ import {
     KeyTypes,
     rightsRequiredToRunAction,
     SCRIPT_RUNNER_TEMPLATE_NAME,
+    UserRole,
 } from '@kleinkram/shared';
 import { normalizeUuid } from '@kleinkram/validation';
 import {
@@ -319,17 +321,34 @@ export class ReadActionGuard extends BaseGuard {
 }
 
 /**
+ * Whether the caller may use `template`. An API key acts for its user but is
+ * never an admin, so it only reaches templates its user could use otherwise.
+ */
+const canUseTemplate = (
+    templateAccessService: TemplateAccessService,
+    user: UserEntity,
+    apiKey: unknown,
+    template: ActionTemplateEntity,
+): Promise<boolean> =>
+    templateAccessService.canUse(
+        apiKey ? { uuid: user.uuid, role: UserRole.USER } : user,
+        template,
+    );
+
+/**
  * Guards `POST /actions`.
  *
  * Running an action is a write operation on the mission, so the caller needs at
  * least Write there, or the template's own level if that is higher. See
- * {@link rightsRequiredToRunAction}. The queue consumer checks the creator for
- * Write again when the action starts, so access lost in between still stops it.
+ * {@link rightsRequiredToRunAction}. The caller must also be allowed to use
+ * the template (its visibility). The queue consumer checks both again when the
+ * action starts, so access lost in between still stops it.
  */
 @Injectable()
 export class CreateActionGuard extends BaseGuard {
     constructor(
         private missionGuardService: MissionGuardService,
+        private templateAccessService: TemplateAccessService,
         @InjectRepository(ActionTemplateEntity)
         private actionTemplateRepository: Repository<ActionTemplateEntity>,
     ) {
@@ -351,6 +370,17 @@ export class CreateActionGuard extends BaseGuard {
             await this.actionTemplateRepository.findOneOrFail({
                 where: { uuid: actionTemplateUUID },
             });
+
+        if (
+            !(await canUseTemplate(
+                this.templateAccessService,
+                user,
+                apiKey,
+                actionTemplate,
+            ))
+        ) {
+            return false;
+        }
 
         if (apiKey) {
             return this.missionGuardService.canKeyAccessMission(
@@ -573,6 +603,7 @@ export class CancelActionGuard extends BaseActionModificationGuard {
 export class CreateActionsGuard extends BaseGuard {
     constructor(
         private missionGuardService: MissionGuardService,
+        private templateAccessService: TemplateAccessService,
         @InjectRepository(ActionTemplateEntity)
         private actionTemplateRepository: Repository<ActionTemplateEntity>,
     ) {
@@ -594,6 +625,17 @@ export class CreateActionsGuard extends BaseGuard {
             await this.actionTemplateRepository.findOneOrFail({
                 where: { uuid: actionTemplateUUID },
             });
+
+        if (
+            !(await canUseTemplate(
+                this.templateAccessService,
+                user,
+                apiKey,
+                actionTemplate,
+            ))
+        ) {
+            return false;
+        }
 
         if (apiKey) {
             // canKeyAccessMission is synchronous, use .every() directly

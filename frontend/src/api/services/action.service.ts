@@ -3,13 +3,19 @@ import type { ActionLogsDto } from '@kleinkram/api-dto/types/actions/action-logs
 import type { ActionScriptDto } from '@kleinkram/api-dto/types/actions/action-script.dto';
 import type { ActionStateHistoryDto } from '@kleinkram/api-dto/types/actions/action-state-history.dto';
 import type { ActionTemplateAvailabilityDto } from '@kleinkram/api-dto/types/actions/action-template-availability.dto';
-import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
+import type {
+    ActionTemplateDto,
+    TemplateOwnerOptionsDto,
+} from '@kleinkram/api-dto/types/actions/action-template.dto';
 import type { ActionTemplatesDto } from '@kleinkram/api-dto/types/actions/action-templates.dto';
 import type { ActionTriggerDto } from '@kleinkram/api-dto/types/actions/action-trigger.dto';
 import type { ActionDto } from '@kleinkram/api-dto/types/actions/action.dto';
 import type { ActionsDto } from '@kleinkram/api-dto/types/actions/actions.dto';
 import type { CreateActionTriggerDto } from '@kleinkram/api-dto/types/actions/create-action-trigger.dto';
-import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';
+import type {
+    ChangeTemplateOwnerDto,
+    CreateTemplateDto,
+} from '@kleinkram/api-dto/types/actions/create-template.dto';
 import type { UpdateActionTriggerDto } from '@kleinkram/api-dto/types/actions/update-action-trigger.dto';
 import type { UpdateTemplateDto } from '@kleinkram/api-dto/types/actions/update-template.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
@@ -21,6 +27,7 @@ import type {
     ActionQuery,
     SubmitActionMulti,
 } from '@kleinkram/api-dto/types/submit-action.dto';
+import type { TemplateVisibility } from '@kleinkram/shared';
 import axios from 'src/api/axios';
 
 export const ActionService = {
@@ -141,6 +148,35 @@ export const ActionService = {
 
     async deleteTemplate(uuid: string): Promise<void> {
         await axios.delete(`/templates/${uuid}`);
+    },
+
+    async getTemplateOwnerOptions(): Promise<TemplateOwnerOptionsDto> {
+        const { data } = await axios.get<TemplateOwnerOptionsDto>(
+            '/templates/owner-options',
+        );
+        return data;
+    },
+
+    async changeTemplateOwner(
+        uuid: string,
+        owner: ChangeTemplateOwnerDto,
+    ): Promise<ActionTemplateDto> {
+        const { data } = await axios.put<ActionTemplateDto>(
+            `/templates/${uuid}/owner`,
+            owner,
+        );
+        return data;
+    },
+
+    async changeTemplateVisibility(
+        uuid: string,
+        visibility: TemplateVisibility,
+    ): Promise<ActionTemplateDto> {
+        const { data } = await axios.put<ActionTemplateDto>(
+            `/templates/${uuid}/visibility`,
+            { visibility },
+        );
+        return data;
     },
 
     async getLogs(

@@ -590,3 +590,14 @@ body.kk-col-resizing * {
     color: #6f6f6f;
     font-weight: 400;
 }
+
+/* A preview on the whole screen (see use-preview-fullscreen.ts). Previews
+   size their main area by --preview-stage-height, so it fills the screen
+   below the header and controls. */
+.preview-fullscreen--active {
+    --preview-stage-height: calc(100vh - 200px);
+    overflow: auto;
+    padding: 16px 24px;
+    border-radius: 0;
+    background: #f4f4f4;
+}

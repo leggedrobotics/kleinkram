@@ -24,7 +24,11 @@
                     />
                 </div>
 
-                <div class="grid-map-viewer__map">
+                <div class="grid-map-viewer__map relative-position">
+                    <PendingOverlay
+                        :show="cursor.isPending.value && image !== null"
+                        unit="Map"
+                    />
                     <canvas
                         v-if="image"
                         ref="canvasReference"
@@ -74,17 +78,6 @@
                         no data
                     </span>
                 </div>
-
-                <PlaybackControls
-                    v-if="messages.length > 1"
-                    v-model="currentIndex"
-                    class="q-mt-sm"
-                    :max="messages.length - 1"
-                    :is-playing="isPlaying"
-                    @toggle="togglePlay"
-                    @next="nextStep"
-                    @prev="previousStep"
-                />
             </div>
 
             <div class="col-12 col-md-5">
@@ -101,6 +94,21 @@
                 </dl>
             </div>
         </div>
+
+        <TopicScrubber
+            v-if="timeline.total > 1"
+            class="q-mt-md"
+            :timeline="timeline"
+            :messages="messages"
+            :position="cursor.position.value"
+            :current="cursor.current.value"
+            :is-pending="cursor.isPending.value"
+            unit="Map"
+            playable
+            :is-playing="cursor.isPlaying.value"
+            @seek="cursor.seek"
+            @toggle-play="cursor.togglePlay"
+        />
 
         <q-expansion-item
             v-if="hasMessage"
@@ -134,8 +142,9 @@
 
 <script setup lang="ts">
 import { copyToClipboard as quasarCopy } from 'quasar';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { notify } from 'src/services/notify';
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { GridMapLayer } from './grid-map';
 import {
     formatValue,
@@ -144,7 +153,10 @@ import {
     TURBO_GRADIENT,
 } from './grid-map';
 import type { LoadingProgress } from './loading-progress';
-import PlaybackControls from './playback-controls.vue';
+import PendingOverlay from './timeline/pending-overlay.vue';
+import TopicScrubber from './timeline/topic-scrubber.vue';
+import type { TimedMessage, TopicTimeline } from './timeline/topic-timeline';
+import { useFrameCursor } from './timeline/use-frame-cursor';
 
 interface GridMapMessage {
     header?: { frame_id?: string };
@@ -161,36 +173,42 @@ interface GridMapMessage {
     inner_start_index?: number;
 }
 
-const properties = defineProps<{
-    messages: { data?: GridMapMessage }[];
-    totalCount: number;
-    topicName: string;
-    /** Set while the first message loads. */
-    loading?: LoadingProgress;
-}>();
-
-// --- Playback ---
-const currentIndex = ref(0);
-const isPlaying = ref(false);
-let intervalId: ReturnType<typeof setInterval> | undefined;
-
-// Follow the newest message unless the user moved away from it
-watch(
-    () => properties.messages.length,
-    (newLength, previous = 0) => {
-        if (
-            newLength > 0 &&
-            (previous === 0 ||
-                (!isPlaying.value && currentIndex.value === previous - 1))
-        ) {
-            currentIndex.value = newLength - 1;
-        }
+const properties = withDefaults(
+    defineProps<{
+        messages: (TimedMessage & { data?: GridMapMessage })[];
+        totalCount: number;
+        topicName: string;
+        /** Set while the first message loads. */
+        loading?: LoadingProgress;
+        timeline?: TopicTimeline;
+        isLoading?: boolean;
+    }>(),
+    {
+        loading: undefined,
+        // Shown with no messages while the first one loads
+        timeline: () => ({ total: 0, covered: [], gaps: [] }),
+        isLoading: false,
     },
-    { immediate: true },
 );
 
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+
+/** Maps kept in memory around the playhead. */
+const RETAINED_MAPS = 60;
+
+const cursor = useFrameCursor({
+    messages: () => properties.messages,
+    timeline: () => properties.timeline,
+    isLoading: () => properties.isLoading,
+    load: (request) => {
+        emit('load-range', request);
+    },
+    retain: RETAINED_MAPS,
+    ahead: 5,
+});
+
 const message = computed<GridMapMessage | undefined>(
-    () => properties.messages[currentIndex.value]?.data,
+    () => (cursor.current.value as { data?: GridMapMessage } | undefined)?.data,
 );
 const hasMessage = computed(() => message.value !== undefined);
 const layers = computed(() => message.value?.layers ?? []);
@@ -329,35 +347,6 @@ async function copyFields(): Promise<void> {
     await quasarCopy(fieldsJson.value);
     notify.success('Copied');
 }
-
-// --- Playback controls ---
-function step(direction: number): void {
-    const count = properties.messages.length;
-    if (count === 0) return;
-    currentIndex.value = (currentIndex.value + direction + count) % count;
-}
-
-function togglePlay(): void {
-    isPlaying.value = !isPlaying.value;
-    clearInterval(intervalId);
-    if (isPlaying.value) {
-        intervalId = setInterval(() => {
-            step(1);
-        }, 100);
-    }
-}
-
-function nextStep(): void {
-    step(1);
-}
-
-function previousStep(): void {
-    step(-1);
-}
-
-onUnmounted(() => {
-    clearInterval(intervalId);
-});
 </script>
 
 <style scoped>
@@ -370,7 +359,7 @@ onUnmounted(() => {
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 320px;
+    height: var(--preview-stage-height, 320px);
     padding: 8px;
     border-radius: 4px;
     /* Unknown cells are transparent and show this checkerboard */
