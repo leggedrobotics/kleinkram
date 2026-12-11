@@ -353,6 +353,38 @@ Rows older than `API_KEY_REQUEST_RETENTION_DAYS` are deleted every night.
 
 ---
 
+<h2 id="authevententity-auth_event">AuthEventEntity (auth_event)</h2>
+
+Defined in: `auth/auth-event.entity.ts`
+
+Sign-ins, sign-outs and CLI device logins. A table of its own keeps these
+frequent rows apart from the admin changes in `system_event`, so they can
+be pruned on their own. The system audit log reads both.
+
+### Indices
+
+| Index Definition                                                     |
+| :------------------------------------------------------------------- |
+| `@Index('idx_auth_event_actor_created', ['actorUuid', 'createdAt'])` |
+| `@Index('idx_auth_event_user_created', ['userUuid', 'createdAt'])`   |
+| Column `createdAt`: `@Index()`                                       |
+
+### Columns
+
+| Column      | Type                                   | Constraints                      | Description                                                                                                                                                                              |
+| :---------- | :------------------------------------- | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`      | `uuid`                                 | PK, Not Null                     |                                                                                                                                                                                          |
+| `createdAt` | `timestamptz`                          | Not Null                         |                                                                                                                                                                                          |
+| `type`      | `enum`                                 | Not Null                         |                                                                                                                                                                                          |
+| `actor`     | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable | Who acted: the user who signed in or out, or the admin who signed a user out. Null for refused sign-ins and for Kleinkram itself.                                                        |
+| `actorUuid` | `uuid`                                 | Nullable                         |                                                                                                                                                                                          |
+| `user`      | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable | The account the event is about, if Kleinkram knows it.                                                                                                                                   |
+| `userUuid`  | `uuid`                                 | Nullable                         |                                                                                                                                                                                          |
+| `identity`  | `varchar(320)`                         | Nullable                         | The email (or `provider:subject` without one) the sign-in was for, as it was then. Kept when the user is deleted, and the only trace of a refused sign-in of someone without an account. |
+| `details`   | `jsonb`                                | Not Null                         | e.g. `{ provider: 'google', client: 'web', newAccount: false }` or `{ provider: 'github', reason: 'DOMAIN_NOT_ALLOWED' }`. Never tokens, codes or secrets.                               |
+
+---
+
 <h2 id="baseentity-baseentity">BaseEntity (BaseEntity)</h2>
 
 Defined in: `base-entity.entity.ts`

@@ -478,6 +478,17 @@ foreign key to `file_entity` (`ON DELETE SET NULL`) and the partial index `IDX_m
 - `ADD COLUMN IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` let the migration run where they were added by hand.
 - The old backend keeps working against the migrated schema; it never reads or writes the column.
 
+### Auth Events (`1798730000000`)
+
+`1798730000000-auth-events.ts` adds the table `auth_event` (enum `auth_event_type_enum`) for sign-ins, refused
+sign-ins, sign-outs, ended sessions and approved or denied CLI logins, with indexes on `createdAt`,
+(`actorUuid`, `createdAt`) and (`userUuid`, `createdAt`) and foreign keys to `user` (`ON DELETE SET NULL`).
+
+- A new, empty table: no lock on existing tables, and it runs instantly on any instance. Nothing is backfilled.
+- The old backend keeps working against the migrated schema; it never writes to `auth_event`.
+- Every sign-in writes a row, so the table grows with the number of sign-ins (token refreshes write none). Kleinkram
+  does not prune it; on a large instance, delete old rows by `createdAt` if you do not need them.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.
