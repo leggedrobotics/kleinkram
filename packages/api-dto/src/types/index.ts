@@ -15,6 +15,7 @@ export * from '@api-dto/access-control/remove-access-group-project-response.dto'
 export * from '@api-dto/access-control/remove-users-access-group.dto';
 export * from '@api-dto/action-workers.dto';
 export * from '@api-dto/actions/action-diagnostic.dto';
+export * from '@api-dto/actions/action-logs-query.dto';
 export * from '@api-dto/actions/action-logs.dto';
 export * from '@api-dto/actions/action-script.dto';
 export * from '@api-dto/actions/action-state-history.dto';
