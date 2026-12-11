@@ -4,7 +4,7 @@
             <app-search-bar
                 v-if="!scope"
                 v-model="search"
-                placeholder="File, group, mission or project"
+                placeholder="File, group, mission, project or account"
                 class="audit-log__search"
             />
             <q-btn-toggle

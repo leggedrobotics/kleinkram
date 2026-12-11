@@ -494,18 +494,16 @@ one of them, both `ON DELETE SET NULL`) and a `visibility` (enum `action_templat
   deploy get no owner and the visibility `EVERYONE`; only administrators maintain them until one gives them an owner.
   Run the migration right before the deploy.
 
-### Project Events (`1798730000000`)
+### Auth Events (`1798730000000`)
 
-`1798730000000-project-events.ts` adds the table `project_event` (enum `project_event_type_enum`): the history of
-projects, missions, their metadata, metadata fields, categories and project READMEs that the audit log of a project or
-mission and the area _Projects_ of the instance-wide audit log show. Every reference (`projectUuid`, `missionUuid`,
-`previousProjectUuid`, `actorUuid`, `apiKeyUuid`) has a foreign key with `ON DELETE SET NULL`, and the columns
-`projectName` and `missionName` keep the names, so the history stays readable after a project or mission is gone.
+`1798730000000-auth-events.ts` adds the table `auth_event` (enum `auth_event_type_enum`) for sign-ins, refused
+sign-ins, sign-outs, ended sessions and approved or denied CLI logins, with indexes on `createdAt`,
+(`actorUuid`, `createdAt`) and (`userUuid`, `createdAt`) and foreign keys to `user` (`ON DELETE SET NULL`).
 
-- The table starts empty; nothing is backfilled. The history of projects and missions starts with the deploy.
-- Creating the table and its indexes is instant. Adding the foreign keys takes a `SHARE ROW EXCLUSIVE` lock on `user`,
-  `apikey`, `project` and `mission` for milliseconds, as the new table has no rows to check.
-- The old backend keeps working against the migrated schema; it never reads or writes the table.
+- A new, empty table: no lock on existing tables, and it runs instantly on any instance. Nothing is backfilled.
+- The old backend keeps working against the migrated schema; it never writes to `auth_event`.
+- Every sign-in writes a row, so the table grows with the number of sign-ins (token refreshes write none). Kleinkram
+  does not prune it; on a large instance, delete old rows by `createdAt` if you do not need them.
 
 ### File Events Outlive What They Name (`1798800000000`)
 
@@ -522,6 +520,19 @@ template of each event's action run.
 - The old backend keeps working against the migrated schema; it never reads the new columns.
 - `down` drops both columns and restores `ON DELETE CASCADE`. Events whose references were set to null stay, without
   them.
+
+### Project Events (`1798900000000`)
+
+`1798900000000-project-events.ts` adds the table `project_event` (enum `project_event_type_enum`): the history of
+projects, missions, their metadata, metadata fields, categories and project READMEs that the audit log of a project or
+mission and the area _Projects_ of the instance-wide audit log show. Every reference (`projectUuid`, `missionUuid`,
+`previousProjectUuid`, `actorUuid`, `apiKeyUuid`) has a foreign key with `ON DELETE SET NULL`, and the columns
+`projectName` and `missionName` keep the names, so the history stays readable after a project or mission is gone.
+
+- The table starts empty; nothing is backfilled. The history of projects and missions starts with the deploy.
+- Creating the table and its indexes is instant. Adding the foreign keys takes a `SHARE ROW EXCLUSIVE` lock on `user`,
+  `apikey`, `project` and `mission` for milliseconds, as the new table has no rows to check.
+- The old backend keeps working against the migrated schema; it never reads or writes the table.
 
 ## Release Checklist
 

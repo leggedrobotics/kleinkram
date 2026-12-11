@@ -105,12 +105,55 @@ export enum SystemEventType {
     API_KEY_REVOKED = 'API_KEY_REVOKED',
 }
 
+/** Sign-ins, sign-outs and CLI device logins, recorded in `auth_event`. */
+export enum AuthEventType {
+    /** A user signed in; details hold the provider or method, the client and whether the account or the device is new. */
+    SIGN_IN_SUCCEEDED = 'SIGN_IN_SUCCEEDED',
+    /** A sign-in was refused; details hold the reason, the event the attempted identity. */
+    SIGN_IN_FAILED = 'SIGN_IN_FAILED',
+    /** A user signed out of one session. */
+    SIGNED_OUT = 'SIGNED_OUT',
+    /** One session ended before its time: by its user, or by Kleinkram after a reused refresh token. */
+    SESSION_REVOKED = 'SESSION_REVOKED',
+    /** All sessions of a user ended at once: by the user (all others) or by an admin. */
+    SESSIONS_REVOKED = 'SESSIONS_REVOKED',
+    /** A user approved a CLI login on the activation page. */
+    DEVICE_AUTHORIZATION_APPROVED = 'DEVICE_AUTHORIZATION_APPROVED',
+    /** A user denied a CLI login on the activation page. */
+    DEVICE_AUTHORIZATION_DENIED = 'DEVICE_AUTHORIZATION_DENIED',
+}
+
+/** Why a sign-in was refused, stored in the details of `SIGN_IN_FAILED`. */
+export enum SignInFailureReason {
+    /** The callback did not belong to a login this browser started, or it took too long. */
+    LOGIN_NOT_STARTED = 'LOGIN_NOT_STARTED',
+    /** The user canceled at the provider or the provider refused. */
+    PROVIDER_DENIED = 'PROVIDER_DENIED',
+    /** The provider could not be reached or rejected the authorization code. */
+    PROVIDER_ERROR = 'PROVIDER_ERROR',
+    /** The provider shared no email address. */
+    NO_EMAIL = 'NO_EMAIL',
+    /** The provider verified none of the account's email addresses. */
+    EMAIL_NOT_VERIFIED = 'EMAIL_NOT_VERIFIED',
+    /** The instance only admits internal users and the email is not on an allowed domain. */
+    DOMAIN_NOT_ALLOWED = 'DOMAIN_NOT_ALLOWED',
+    /** The provider no longer verifies the email stored for the existing user. */
+    STORED_EMAIL_NOT_VERIFIED = 'STORED_EMAIL_NOT_VERIFIED',
+    /** A user with this email signs in with another provider. */
+    ACCOUNT_LINKED_ELSEWHERE = 'ACCOUNT_LINKED_ELSEWHERE',
+    /** An admin changed the user's email while the sign-in ran. */
+    EMAIL_CHANGED_DURING_SIGN_IN = 'EMAIL_CHANGED_DURING_SIGN_IN',
+    /** Anything else. */
+    OTHER = 'OTHER',
+}
+
 /** The part of Kleinkram an audit log entry belongs to. */
 export enum AuditArea {
     FILE = 'file',
     ACCESS = 'access',
     SYSTEM = 'system',
     PROJECT = 'project',
+    SIGN_IN = 'sign-in',
 }
 
 /**

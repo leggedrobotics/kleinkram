@@ -126,6 +126,17 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
         LEFT JOIN project pr ON pr.uuid = e."projectUuid"
         LEFT JOIN mission mi ON mi.uuid = e."missionUuid"
         WHERE ${where}`,
+        [AuditArea.SIGN_IN]: (where) => `
+        SELECT 'sign-in' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
+               e."actorUuid", NULL::uuid AS "actionUuid", 'user' AS "targetKind",
+               tu.uuid AS "targetUuid",
+               COALESCE(tu.name, e.identity, 'Unknown account') AS "targetName",
+               NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
+               NULL AS "missionNameSnapshot",
+               NULL::uuid AS "ownProjectUuid", NULL AS "ownProjectName"
+        FROM auth_event e
+        LEFT JOIN "user" tu ON tu.uuid = e."userUuid"
+        WHERE ${where}`,
     };
 
 /**
@@ -352,7 +363,10 @@ export class SystemAuditLogService {
                 `(stream."targetName" ILIKE ${pattern} OR COALESCE(m.name, stream."missionNameSnapshot") ILIKE ${pattern} OR p.name ILIKE ${pattern}
                   OR stream."ownProjectName" ILIKE ${pattern}
                   OR EXISTS (SELECT 1 FROM project dp
-                             WHERE dp.uuid::text = stream.details->>'projectUuid' AND dp.name ILIKE ${pattern}))`,
+                             WHERE dp.uuid::text = stream.details->>'projectUuid' AND dp.name ILIKE ${pattern})
+                  OR (stream.area = 'sign-in'
+                      AND EXISTS (SELECT 1 FROM auth_event ae
+                                  WHERE ae.uuid = stream.uuid AND ae.identity ILIKE ${pattern})))`,
             );
         }
 
