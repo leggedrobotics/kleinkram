@@ -3,7 +3,7 @@ import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { FileEventType } from '@kleinkram/shared';
+import { AuditCredentialKind, FileEventType } from '@kleinkram/shared';
 import { Column, CreateDateColumn, Entity, Index, ManyToOne } from 'typeorm';
 
 @Entity({ name: 'file_event' })
@@ -60,8 +60,24 @@ export class FileEventEntity {
     @ManyToOne(() => ActionEntity, { nullable: true, onDelete: 'CASCADE' })
     action?: ActionEntity;
 
-    /** The personal API key the actor used. */
+    /** What the request that caused the event authenticated with. */
+    @Column({
+        type: 'enum',
+        enum: AuditCredentialKind,
+        enumName: 'audit_credential_kind',
+        nullable: true,
+    })
+    credentialKind?: AuditCredentialKind | null;
+
+    /** The personal API key the request authenticated with. */
     @ManyToOne(() => ApiKeyEntity, { nullable: true, onDelete: 'SET NULL' })
     @Index()
     apiKey?: ApiKeyEntity | null;
+
+    @Column({ type: 'uuid', nullable: true })
+    apiKeyUuid?: string | null;
+
+    /** The name of {@link apiKey} when the event was written; kept when the key is deleted. */
+    @Column({ type: 'varchar', length: 100, nullable: true })
+    apiKeyName?: string | null;
 }

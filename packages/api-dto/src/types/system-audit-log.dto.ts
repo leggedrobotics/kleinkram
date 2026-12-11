@@ -1,3 +1,4 @@
+import { AuditCredentialDto } from '@api-dto/audit-credential.dto';
 import { AuditArea } from '@kleinkram/shared';
 import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
@@ -82,6 +83,16 @@ export class SystemAuditLogQueryDto {
     @IsUUID()
     @NormalizeUuid()
     actorUuid?: string;
+
+    @ApiProperty({
+        required: false,
+        description:
+            'Only events made with this personal API key, and the creation, renaming, regeneration and revocation of the key',
+    })
+    @IsOptional()
+    @IsUUID()
+    @NormalizeUuid()
+    apiKeyUuid?: string;
 
     @ApiProperty({
         required: false,
@@ -190,6 +201,17 @@ export class SystemAuditLogEntryDto {
     @ValidateNested()
     @Type(() => SystemAuditLogReferenceDto)
     action!: SystemAuditLogReferenceDto | null;
+
+    @ApiProperty({
+        nullable: true,
+        type: AuditCredentialDto,
+        description:
+            'What the request behind the event authenticated with; null if not known',
+    })
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => AuditCredentialDto)
+    credential!: AuditCredentialDto | null;
 
     @ApiProperty({ type: SystemAuditLogTargetDto })
     @ValidateNested()

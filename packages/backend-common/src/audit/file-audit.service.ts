@@ -1,4 +1,3 @@
-import { currentKeyScope } from '@backend-common/auth/key-scope-context';
 import { FileEventEntity } from '@backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
@@ -50,7 +49,6 @@ export class FileAuditService {
         isSuccess: boolean,
     ): Promise<void> {
         if (files.length === 0) return;
-        const apiKeyUuid = currentKeyScope()?.apiKeyUuid;
         try {
             await this.eventRepo.save(
                 files.map((file) =>
@@ -62,9 +60,6 @@ export class FileAuditService {
                         ...(file.mission ? { mission: file.mission } : {}),
                         ...(context.actor ? { actor: context.actor } : {}),
                         ...(context.action ? { action: context.action } : {}),
-                        ...(apiKeyUuid === undefined
-                            ? {}
-                            : { apiKey: { uuid: apiKeyUuid } }),
                     }),
                 ),
             );
@@ -127,7 +122,6 @@ export class FileAuditService {
             return;
         }
 
-        const apiKeyUuid = currentKeyScope()?.apiKeyUuid;
         // Construct the Event
         const event = manager.create(FileEventEntity, {
             type: action, // Ensure this matches your FileEventType enum
@@ -143,9 +137,6 @@ export class FileAuditService {
             ...(mission ? { mission } : {}),
             ...(context.actor ? { actor: context.actor } : {}),
             ...(context.action ? { action: context.action } : {}),
-            ...(apiKeyUuid === undefined
-                ? {}
-                : { apiKey: { uuid: apiKeyUuid } }),
         });
 
         await manager.save(FileEventEntity, event);

@@ -51,6 +51,16 @@
                     </q-item>
                 </template>
             </q-select>
+            <q-chip
+                v-if="apiKey"
+                removable
+                dense
+                icon="sym_o_key"
+                class="audit-log__key"
+                @remove="clearApiKey"
+            >
+                Personal API key “{{ apiKey.name }}”
+            </q-chip>
             <q-select
                 v-model="period"
                 :options="periodOptions"
@@ -142,6 +152,23 @@
                     >
                         via {{ props.row.action.name }}
                     </div>
+                    <div
+                        v-else-if="props.row.credential"
+                        class="text-caption text-grey-7 ellipsis"
+                    >
+                        <a
+                            v-if="props.row.credential.apiKey?.uuid"
+                            href="#"
+                            class="audit-log__credential-link"
+                            @click.prevent="() => filterByKey(props.row)"
+                        >
+                            {{ credentialLabel(props.row.credential) }}
+                            <q-tooltip>Show only events of this key</q-tooltip>
+                        </a>
+                        <template v-else>
+                            {{ credentialLabel(props.row.credential) }}
+                        </template>
+                    </div>
                 </q-td>
             </template>
             <template #body-cell-event="props">
@@ -173,6 +200,9 @@
                         class="text-caption text-grey-7 q-mt-xs"
                     >
                         {{ props.row.actor?.name ?? 'Kleinkram' }}
+                        <span v-if="props.row.credential">
+                            {{ credentialLabel(props.row.credential) }}
+                        </span>
                         <span v-if="props.row.target.mission">
                             · {{ props.row.target.mission.name }}
                         </span>
@@ -235,6 +265,7 @@ import {
     EVENT_TYPES,
 } from 'components/system/audit-log-description';
 import { exportFile, type QTableColumn, useQuasar } from 'quasar';
+import { credentialLabel } from 'src/services/audit-credential-labels';
 import { getErrorMessage } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
 import { getSystemAuditLog } from 'src/services/queries/system';
@@ -253,6 +284,7 @@ const area = ref<AuditArea | 'all'>('all');
 const type = ref<string | null>(null);
 const actor = ref<UserSearchResultDto | null>(null);
 const period = ref<number>(0);
+const apiKey = ref<{ uuid: string; name: string } | null>(null);
 const live = ref(true);
 
 const areaOptions = [
@@ -302,7 +334,7 @@ function filterActors(value: string, update: (callback: () => void) => void) {
 
 type AuditLogFilters = Pick<
     SystemAuditLogQueryDto,
-    'search' | 'area' | 'type' | 'actorUuid' | 'from'
+    'search' | 'area' | 'type' | 'actorUuid' | 'apiKeyUuid' | 'from'
 >;
 
 const filters = computed<AuditLogFilters>(() => ({
@@ -310,6 +342,7 @@ const filters = computed<AuditLogFilters>(() => ({
     area: area.value === 'all' ? undefined : area.value,
     type: type.value ?? undefined,
     actorUuid: actor.value?.uuid,
+    apiKeyUuid: apiKey.value?.uuid,
     from:
         period.value > 0
             ? new Date(Date.now() - period.value * DAY_MS)
@@ -322,6 +355,7 @@ const hasFilters = computed(
         area.value !== 'all' ||
         type.value !== null ||
         actor.value !== null ||
+        apiKey.value !== null ||
         period.value > 0,
 );
 
@@ -435,6 +469,15 @@ onBeforeUnmount(() => {
     window.removeEventListener('scroll', onScroll);
 });
 
+function clearApiKey(): void {
+    apiKey.value = null;
+}
+
+function filterByKey(entry: SystemAuditLogEntryDto): void {
+    const key = entry.credential?.apiKey;
+    if (key?.uuid) apiKey.value = { uuid: key.uuid, name: key.name };
+}
+
 async function loadMore(): Promise<void> {
     await fetchNextPage();
 }
@@ -507,6 +550,9 @@ function exportCsv(): void {
         'time',
         'actor',
         'action',
+        'credential',
+        'api_key',
+        'api_key_uuid',
         'area',
         'type',
         'event',
@@ -520,6 +566,9 @@ function exportCsv(): void {
             new Date(entry.createdAt).toISOString(),
             entry.actor?.name ?? '',
             entry.action?.name ?? '',
+            entry.credential?.kind ?? '',
+            entry.credential?.apiKey?.name ?? '',
+            entry.credential?.apiKey?.uuid ?? '',
             entry.area,
             entry.type,
             describeEntry(entry)
@@ -544,6 +593,10 @@ function exportCsv(): void {
 </script>
 
 <style scoped>
+.audit-log__credential-link {
+    color: inherit;
+}
+
 .audit-log__filters {
     gap: 8px;
     margin-bottom: 12px;

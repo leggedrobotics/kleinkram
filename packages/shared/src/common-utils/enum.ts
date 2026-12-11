@@ -101,8 +101,27 @@ export enum SystemEventType {
     API_KEY_CREATED = 'API_KEY_CREATED',
     /** A user replaced the secret of a personal API key; details as for `API_KEY_CREATED`. */
     API_KEY_REGENERATED = 'API_KEY_REGENERATED',
+    /** A user renamed a personal API key; details hold its hint and both names. */
+    API_KEY_RENAMED = 'API_KEY_RENAMED',
     /** A user revoked a personal API key; details hold its name and hint. */
     API_KEY_REVOKED = 'API_KEY_REVOKED',
+}
+
+/**
+ * The credential behind an audit log event: what the request that caused it
+ * authenticated with, or Kleinkram itself.
+ */
+export enum AuditCredentialKind {
+    /** A sign-in to the web app. */
+    WEB_SESSION = 'WEB_SESSION',
+    /** A sign-in of the CLI with `klein login`. */
+    CLI_SESSION = 'CLI_SESSION',
+    /** A personal API key; the event also names the key. */
+    PERSONAL_API_KEY = 'PERSONAL_API_KEY',
+    /** The key of an action run; the event also names the action. */
+    ACTION_KEY = 'ACTION_KEY',
+    /** Kleinkram itself: the worker, triggers and scheduled jobs. */
+    SYSTEM = 'SYSTEM',
 }
 
 /** The part of Kleinkram an audit log entry belongs to. */

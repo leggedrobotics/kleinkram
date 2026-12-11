@@ -17,6 +17,7 @@ import {
     FileWithTopicDto,
     SortOrder,
 } from '@kleinkram/api-dto';
+import { auditCredentialOf } from '@kleinkram/backend-common';
 import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import {
@@ -889,6 +890,7 @@ export class FileQueryService {
                     fromMission: missionOf(event.details.fromMission),
                     toMission: missionOf(event.details.toMission),
                     apiKey: apiKeyOf(event),
+                    credential: auditCredentialOf(event),
                     actor: event.actor
                         ? {
                               uuid: event.actor.uuid,
@@ -945,6 +947,7 @@ export class FileQueryService {
                 createdAt: event.createdAt,
                 details: event.details,
                 apiKey: apiKeyOf(event),
+                credential: auditCredentialOf(event),
                 actor: event.actor
                     ? {
                           uuid: event.actor.uuid,
@@ -994,6 +997,7 @@ export class FileQueryService {
                 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 events.map((event) => ({
                     uuid: event.uuid,
+                    credential: auditCredentialOf(event),
                     type: event.type,
                     createdAt: event.createdAt,
                     details: event.details,

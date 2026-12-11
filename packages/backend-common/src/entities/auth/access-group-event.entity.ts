@@ -1,6 +1,7 @@
 import { AccessGroupEntity } from '@backend-common/entities/auth/access-group.entity';
+import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { AccessGroupEventType } from '@kleinkram/shared';
+import { AccessGroupEventType, AuditCredentialKind } from '@kleinkram/shared';
 import { Column, CreateDateColumn, Entity, Index, ManyToOne } from 'typeorm';
 
 @Entity({ name: 'access_group_event' })
@@ -51,4 +52,25 @@ export class AccessGroupEventEntity {
      */
     @Column({ type: 'varchar', nullable: true })
     groupName!: string | null;
+
+    /** What the request that caused the event authenticated with. */
+    @Column({
+        type: 'enum',
+        enum: AuditCredentialKind,
+        enumName: 'audit_credential_kind',
+        nullable: true,
+    })
+    credentialKind?: AuditCredentialKind | null;
+
+    /** The personal API key the request authenticated with. */
+    @ManyToOne(() => ApiKeyEntity, { nullable: true, onDelete: 'SET NULL' })
+    @Index()
+    apiKey?: ApiKeyEntity | null;
+
+    @Column({ type: 'uuid', nullable: true })
+    apiKeyUuid?: string | null;
+
+    /** The name of {@link apiKey} when the event was written; kept when the key is deleted. */
+    @Column({ type: 'varchar', length: 100, nullable: true })
+    apiKeyName?: string | null;
 }

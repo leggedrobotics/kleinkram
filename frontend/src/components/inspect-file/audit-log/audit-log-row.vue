@@ -61,6 +61,12 @@
                     &middot; key {{ entry.event.apiKey.name }}
                     <q-tooltip>{{ entry.event.apiKey.displayHint }}</q-tooltip>
                 </span>
+                <span
+                    v-else-if="entry.event.credential?.apiKey"
+                    class="audit-row__muted"
+                >
+                    &middot; key {{ entry.event.credential.apiKey.name }}
+                </span>
             </template>
         </div>
         <q-btn
@@ -71,7 +77,7 @@
             size="sm"
             :icon="expanded ? 'sym_o_expand_less' : 'sym_o_expand_more'"
             :aria-expanded="expanded"
-            :aria-label="expanded ? 'Hide events' : 'Show events'"
+            :aria-label="expanded ? 'Hide details' : 'Show details'"
             class="audit-row__toggle"
             @click="toggle"
         />
@@ -83,6 +89,9 @@
                     {{ formatDate(event.createdAt, true).slice(0, -4) }}
                 </span>
                 {{ rawLabel(event) }}
+                <span v-if="event.credential" class="audit-row__muted">
+                    &middot; {{ credentialLabel(event.credential) }}
+                </span>
             </li>
         </ul>
     </div>
@@ -91,6 +100,7 @@
 <script setup lang="ts">
 import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import { FileEventType } from '@kleinkram/shared';
+import { credentialLabel } from 'src/services/audit-credential-labels';
 import { formatDate } from 'src/services/date-formating';
 import { computed, ref } from 'vue';
 import {
@@ -120,7 +130,11 @@ const action = computed(
     () => entry.events.find((event) => event.action)?.action,
 );
 
-const expandable = computed(() => entry.events.length > 1);
+const expandable = computed(
+    () =>
+        entry.events.length > 1 ||
+        entry.events.some((event) => event.credential),
+);
 const expanded = ref(false);
 const toggle = (): void => {
     expanded.value = !expanded.value;

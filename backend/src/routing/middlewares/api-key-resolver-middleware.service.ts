@@ -3,8 +3,8 @@ import { keyScopeOf, runWithKeyScope } from '@/endpoints/auth/key-scope';
 import { clientIp } from '@/routing/client-ip';
 import { ApiKeyService } from '@/services/api-key.service';
 import { UserService } from '@/services/user.service';
-import { ApiKeyEntity } from '@kleinkram/backend-common';
-import { CookieNames, KeyTypes } from '@kleinkram/shared';
+import { ApiKeyEntity, setRequestCredential } from '@kleinkram/backend-common';
+import { AuditCredentialKind, CookieNames, KeyTypes } from '@kleinkram/shared';
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { NextFunction, Request, Response } from 'express';
 import logger from '../../logger';
@@ -49,11 +49,18 @@ export class APIKeyResolverMiddleware implements NestMiddleware {
         }
 
         const apiKey = (request.user as AuthenticatedUser | undefined)?.apiKey;
+        if (apiKey?.key_type === KeyTypes.ACTION) {
+            setRequestCredential({ kind: AuditCredentialKind.ACTION_KEY });
+        }
         if (apiKey?.key_type !== KeyTypes.PERSONAL) {
             next();
             return;
         }
 
+        setRequestCredential({
+            kind: AuditCredentialKind.PERSONAL_API_KEY,
+            apiKey: { uuid: apiKey.uuid, name: apiKey.name ?? null },
+        });
         this.recordUse(apiKey, request, response);
         runWithKeyScope(keyScopeOf(apiKey), next);
     }

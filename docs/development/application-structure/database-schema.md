@@ -37,18 +37,23 @@ Defined in: `auth/access-group-event.entity.ts`
 | :------------------------------- |
 | Column `createdAt`: `@Index()`   |
 | Column `accessGroup`: `@Index()` |
+| Column `apiKey`: `@Index()`      |
 
 ### Columns
 
-| Column        | Type                                                 | Constraints                      | Description                                                                                                                                                                   |
-| :------------ | :--------------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `uuid`        | `uuid`                                               | PK, Not Null                     |                                                                                                                                                                               |
-| `createdAt`   | `timestamptz`                                        | Not Null                         |                                                                                                                                                                               |
-| `type`        | `enum`                                               | Not Null                         |                                                                                                                                                                               |
-| `details`     | `jsonb`                                              | Not Null                         | JSON payload for specific details. e.g. { projectUuid: "...", rights: 10 } Only store UUIDs here, names are resolved when the log is read.                                    |
-| `actor`       | [UserEntity](#userentity-user)                       | FK, On Delete SET NULL, Nullable |                                                                                                                                                                               |
-| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | No FK, Not Null                  | Without a foreign key, so the log outlives the group. The relation loads as `null` once the group is deleted.                                                                 |
-| `groupName`   | `varchar`                                            | Nullable                         | The group's name when the event was written. Nullable so that a backend without this column can still write events while the migration that adds it runs ahead of the deploy. |
+| Column           | Type                                                 | Constraints                      | Description                                                                                                                                                                   |
+| :--------------- | :--------------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`           | `uuid`                                               | PK, Not Null                     |                                                                                                                                                                               |
+| `createdAt`      | `timestamptz`                                        | Not Null                         |                                                                                                                                                                               |
+| `type`           | `enum`                                               | Not Null                         |                                                                                                                                                                               |
+| `details`        | `jsonb`                                              | Not Null                         | JSON payload for specific details. e.g. { projectUuid: "...", rights: 10 } Only store UUIDs here, names are resolved when the log is read.                                    |
+| `actor`          | [UserEntity](#userentity-user)                       | FK, On Delete SET NULL, Nullable |                                                                                                                                                                               |
+| `accessGroup`    | [AccessGroupEntity](#accessgroupentity-access_group) | No FK, Not Null                  | Without a foreign key, so the log outlives the group. The relation loads as `null` once the group is deleted.                                                                 |
+| `groupName`      | `varchar`                                            | Nullable                         | The group's name when the event was written. Nullable so that a backend without this column can still write events while the migration that adds it runs ahead of the deploy. |
+| `credentialKind` | `enum`                                               | Nullable                         | What the request that caused the event authenticated with.                                                                                                                    |
+| `apiKey`         | [ApiKeyEntity](#apikeyentity-apikey) \| null         | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                                          |
+| `apiKeyUuid`     | `uuid`                                               | Nullable                         |                                                                                                                                                                               |
+| `apiKeyName`     | `varchar(100)`                                       | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                                                |
 
 ---
 
@@ -464,7 +469,10 @@ Defined in: `file/file-event.entity.ts`
 | `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete CASCADE, Nullable   | Relation to the file. CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.                 |
 | `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete CASCADE, Nullable   | Relation to Mission. Useful for filtering logs by mission even if the file is gone.                                 |
 | `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete CASCADE, Nullable   |                                                                                                                     |
-| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable  | The personal API key the actor used.                                                                                |
+| `credentialKind`   | `enum`                                       | Nullable                          | What the request that caused the event authenticated with.                                                          |
+| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable  | The personal API key the request authenticated with.                                                                |
+| `apiKeyUuid`       | `uuid`                                       | Nullable                          |                                                                                                                     |
+| `apiKeyName`       | `varchar(100)`                               | Nullable                          | The name of `apiKey` when the event was written; kept when the key is deleted.                                      |
 
 ---
 
@@ -859,16 +867,21 @@ Instance-wide changes by admins: settings, maintenance jobs and user email chang
 | Index Definition               |
 | :----------------------------- |
 | Column `createdAt`: `@Index()` |
+| Column `apiKey`: `@Index()`    |
 
 ### Columns
 
-| Column      | Type                                   | Constraints                      | Description                                                                                                                            |
-| :---------- | :------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| `uuid`      | `uuid`                                 | PK, Not Null                     |                                                                                                                                        |
-| `createdAt` | `timestamptz`                          | Not Null                         |                                                                                                                                        |
-| `type`      | `enum`                                 | Not Null                         |                                                                                                                                        |
-| `details`   | `jsonb`                                | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }` |
-| `actor`     | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable |                                                                                                                                        |
+| Column           | Type                                         | Constraints                      | Description                                                                                                                            |
+| :--------------- | :------------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`           | `uuid`                                       | PK, Not Null                     |                                                                                                                                        |
+| `createdAt`      | `timestamptz`                                | Not Null                         |                                                                                                                                        |
+| `type`           | `enum`                                       | Not Null                         |                                                                                                                                        |
+| `details`        | `jsonb`                                      | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }` |
+| `actor`          | [UserEntity](#userentity-user) \| null       | FK, On Delete SET NULL, Nullable |                                                                                                                                        |
+| `credentialKind` | `enum`                                       | Nullable                         | What the request that caused the event authenticated with.                                                                             |
+| `apiKey`         | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                   |
+| `apiKeyUuid`     | `uuid`                                       | Nullable                         |                                                                                                                                        |
+| `apiKeyName`     | `varchar(100)`                               | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                         |
 
 ---
 

@@ -2,6 +2,7 @@ import {
     AccessControlModule,
     AccessGroupEntity,
     ApiKeyEntity,
+    AuditCredentialSubscriber,
     StorageModule,
 } from '@kleinkram/backend-common';
 import { redis } from '@kleinkram/backend-common/consts';
@@ -117,6 +118,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
                     GroupMembershipEntity,
                 ],
                 synchronize: env.DEV,
+                subscribers: [AuditCredentialSubscriber],
                 logging: ['warn', 'error'],
             }),
             inject: [ConfigService],

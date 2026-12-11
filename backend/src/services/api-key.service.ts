@@ -191,8 +191,23 @@ export class ApiKeyService {
     ): Promise<PersonalApiKeyDto> {
         const key = await this.findOwnKey(user, uuid);
         if (key.deletedAt) throw new NotFoundException('API key not found');
+        const previousName = key.name ?? '';
         key.name = name.trim();
-        await this.apiKeyRepository.update({ uuid }, { name: key.name });
+        if (key.name === previousName) return toDto(key);
+        await this.dataSource.transaction(async (manager) => {
+            await manager.update(ApiKeyEntity, { uuid }, { name: key.name });
+            await this.systemAuditLogService.recordApiKeyEvent(
+                SystemEventType.API_KEY_RENAMED,
+                user,
+                {
+                    apiKeyUuid: key.uuid,
+                    name: key.name ?? '',
+                    previousName,
+                    displayHint: key.displayHint,
+                },
+                manager,
+            );
+        });
         return toDto(key);
     }
 
