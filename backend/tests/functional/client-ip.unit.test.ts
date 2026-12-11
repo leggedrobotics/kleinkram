@@ -66,4 +66,13 @@ describe('Client address behind a reverse proxy', () => {
         expect(clientIp({ ip: '2001:db8::1' })).toBe('2001:db8::1');
         expect(clientIp({ ip: undefined })).toBeNull();
     });
+
+    test('if a trusted proxy forwards an entry that is not an address, should report none', async () => {
+        expect(await ipBehind('1', '=cmd()|1')).toBeNull();
+        expect(clientIp({ ip: 'not-an-ip' })).toBeNull();
+    });
+
+    test('should keep the zone of an IPv6 address', () => {
+        expect(clientIp({ ip: 'fe80::1%eth0' })).toBe('fe80::1%eth0');
+    });
 });

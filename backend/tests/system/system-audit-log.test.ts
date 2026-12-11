@@ -1,5 +1,6 @@
 import { FileEventEntity, UserEntity } from '@kleinkram/backend-common';
 import { AuditArea, FileEventType } from '@kleinkram/shared';
+import { isIP } from 'node:net';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import { createAccessGroupUsingPost, getAuthHeaders } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
@@ -15,6 +16,8 @@ interface Entry {
     target: { kind: string; uuid: string | null; name: string };
     details: Record<string, unknown>;
     references: { uuid: string | null; name: string }[];
+    ipAddress: string | null;
+    userAgent: string | null;
 }
 
 interface Page {
@@ -43,11 +46,16 @@ const readAuditLog = async (
 const setFoxglovePreview = async (
     user: UserEntity,
     enabled: boolean,
+    userAgent?: string,
 ): Promise<Response> =>
     fetch(`${DEFAULT_URL}/system/settings`, {
         method: 'PUT',
         headers: {
             ...getAuthHeaders(user),
+            ...(userAgent === undefined
+                ? {}
+                : // eslint-disable-next-line @typescript-eslint/naming-convention
+                  { 'User-Agent': userAgent }),
             // eslint-disable-next-line @typescript-eslint/naming-convention
             'Content-Type': 'application/json',
         },
@@ -109,6 +117,44 @@ describe('System Audit Log', () => {
             target: { kind: 'instance', uuid: null },
             details: { key: 'foxglovePreviewEnabled', from: true, to: false },
         });
+    });
+
+    test('should record the IP address and user agent of the request', async () => {
+        const user = await admin();
+
+        await setFoxglovePreview(user, false, 'audit-log-test/1.0');
+
+        const { data } = await readAuditLog(user, { area: AuditArea.SYSTEM });
+        expect(data[0]?.userAgent).toBe('audit-log-test/1.0');
+        expect(isIP(data[0]?.ipAddress ?? '')).not.toBe(0);
+    });
+
+    test('if the request has an empty user agent, should record null', async () => {
+        const user = await admin();
+
+        await setFoxglovePreview(user, false, ' '.repeat(3));
+
+        const { data } = await readAuditLog(user, { area: AuditArea.SYSTEM });
+        expect(data[0]?.userAgent).toBeNull();
+    });
+
+    test('should record the IP address and user agent of an access group event', async () => {
+        const user = await admin();
+
+        await createAccessGroupUsingPost({ name: 'origin-group' }, user, []);
+
+        const { data } = await readAuditLog(user, { area: AuditArea.ACCESS });
+        expect(data[0]?.userAgent).toEqual(expect.any(String));
+        expect(isIP(data[0]?.ipAddress ?? '')).not.toBe(0);
+    });
+
+    test('should cut a long user agent to 512 characters', async () => {
+        const user = await admin();
+
+        await setFoxglovePreview(user, false, 'x'.repeat(600));
+
+        const { data } = await readAuditLog(user, { area: AuditArea.SYSTEM });
+        expect(data[0]?.userAgent).toBe('x'.repeat(512));
     });
 
     test('if a setting is saved with its current value, should record nothing', async () => {

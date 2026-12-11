@@ -33,6 +33,8 @@ interface Entry {
         project?: { uuid: string | null; name: string };
     };
     details: Record<string, unknown>;
+    ipAddress: string | null;
+    userAgent: string | null;
 }
 
 const send = (
@@ -556,6 +558,40 @@ describe('Project Audit Log', () => {
             project: null,
             projectName: 'audit_project',
         });
+    });
+
+    test('should show the request origin of an entry only to its actor', async () => {
+        const { user: member } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const group = await database
+            .getRepository(AccessGroupEntity)
+            .findOneOrFail({ where: { name: member.name } });
+        expect(
+            await statusOf(
+                owner,
+                'POST',
+                `/access-groups/${group.uuid}/projects`,
+                {
+                    projects: [
+                        { projectUuid, rights: AccessGroupRights.WRITE },
+                    ],
+                },
+            ),
+        ).toBeLessThan(300);
+
+        const [ownView] = ofType(
+            await readLog(owner, `/projects/${projectUuid}`),
+            ProjectEventType.PROJECT_CREATED,
+        );
+        const [memberView] = ofType(
+            await readLog(member, `/projects/${projectUuid}`),
+            ProjectEventType.PROJECT_CREATED,
+        );
+
+        expect(ownView.userAgent).toEqual(expect.any(String));
+        expect(memberView).toMatchObject({ ipAddress: null, userAgent: null });
     });
 
     test.each([

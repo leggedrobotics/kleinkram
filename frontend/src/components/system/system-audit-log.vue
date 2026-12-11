@@ -165,6 +165,21 @@
                         {{ AREA_LABELS[props.row.area as AuditArea] }} ·
                         {{ props.row.type }}
                         <q-menu class="audit-log__details">
+                            <dl
+                                v-if="
+                                    props.row.ipAddress || props.row.userAgent
+                                "
+                                class="audit-log__origin"
+                            >
+                                <template v-if="props.row.ipAddress">
+                                    <dt>IP address</dt>
+                                    <dd>{{ props.row.ipAddress }}</dd>
+                                </template>
+                                <template v-if="props.row.userAgent">
+                                    <dt>User agent</dt>
+                                    <dd>{{ props.row.userAgent }}</dd>
+                                </template>
+                            </dl>
                             <pre>{{
                                 JSON.stringify(props.row.details, null, 2)
                             }}</pre>
@@ -564,6 +579,8 @@ function exportCsv(): void {
         'project',
         'mission',
         'details',
+        'ip_address',
+        'user_agent',
     ];
     const lines = rows.value.map((entry) =>
         [
@@ -579,6 +596,8 @@ function exportCsv(): void {
             entry.target.project?.name ?? '',
             entry.target.mission?.name ?? '',
             JSON.stringify(entry.details),
+            entry.ipAddress ?? '',
+            entry.userAgent ?? '',
         ]
             .map((value) => csvCell(value))
             .join(','),
@@ -649,6 +668,25 @@ function exportCsv(): void {
     margin-top: 2px;
     font-size: 0.75rem;
     color: #6f6f6f;
+}
+
+.audit-log__origin {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 12px;
+    max-width: 480px;
+    margin: 0;
+    padding: 12px 12px 0;
+    font-size: 0.75rem;
+}
+
+.audit-log__origin dt {
+    color: #6f6f6f;
+}
+
+.audit-log__origin dd {
+    margin: 0;
+    overflow-wrap: anywhere;
 }
 
 .audit-log__details pre {

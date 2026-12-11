@@ -179,8 +179,14 @@ export class MissionController {
     async auditLog(
         @ParameterUuid('uuid') uuid: string,
         @Query() query: AuditLogPageQueryDto,
+        @AddUser() auth: AuthHeader,
     ): Promise<SystemAuditLogDto> {
-        return this.auditLogService.listScoped({ missionUuid: uuid }, query);
+        return this.auditLogService.listScoped(
+            { missionUuid: uuid },
+            query,
+            auth.user,
+            actionKeyOf(auth),
+        );
     }
 
     @Post(':uuid/metadata')

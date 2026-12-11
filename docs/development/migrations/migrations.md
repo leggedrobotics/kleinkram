@@ -521,6 +521,20 @@ template of each event's action run.
 - `down` drops both columns and restores `ON DELETE CASCADE`. Events whose references were set to null stay, without
   them.
 
+### Audit Event Request Origin (`1798850000000`)
+
+`1798850000000-audit-event-request-origin.ts` adds the nullable columns `ipAddress` (`character varying(64)`) and
+`userAgent` (`character varying(512)`) to `file_event`, `access_group_event` and `system_event`. They hold the client
+address and user agent of the HTTP request that caused the event.
+
+- Nullable columns without a default only change the catalog. One statement per table takes a brief `ACCESS EXCLUSIVE`
+  lock and runs instantly on any instance, however many events it holds. The lock waits for queries already running on
+  the table, such as a long audit log search, and blocks other reads and writes of the table while it waits.
+- Existing events keep `NULL`, as do events of the queue consumer and of background jobs.
+- `ADD COLUMN IF NOT EXISTS` lets the migration run where the columns were added by hand.
+- The old backend keeps working against the migrated schema; it never reads or writes the columns.
+- `down` drops the six columns.
+
 ### Project Events (`1798900000000`)
 
 `1798900000000-project-events.ts` adds the table `project_event` (enum `project_event_type_enum`): the history of
@@ -528,6 +542,7 @@ projects, missions, their metadata, metadata fields, categories and project READ
 mission and the area _Projects_ of the instance-wide audit log show. Every reference (`projectUuid`, `missionUuid`,
 `previousProjectUuid`, `actorUuid`, `apiKeyUuid`) has a foreign key with `ON DELETE SET NULL`, and the columns
 `projectName` and `missionName` keep the names, so the history stays readable after a project or mission is gone.
+`ipAddress` and `userAgent` hold the request origin, as on the other audit tables.
 
 - The table starts empty; nothing is backfilled. The history of projects and missions starts with the deploy.
 - Creating the table and its indexes is instant. Adding the foreign keys takes a `SHARE ROW EXCLUSIVE` lock on `user`,

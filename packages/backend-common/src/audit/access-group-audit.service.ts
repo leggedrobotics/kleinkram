@@ -5,6 +5,7 @@ import { EntityManager, Repository } from 'typeorm';
 import { AccessGroupEventEntity } from '../entities/auth/access-group-event.entity';
 import { AccessGroupEntity } from '../entities/auth/access-group.entity';
 import { UserEntity } from '../entities/user/user.entity';
+import { currentRequestOrigin } from './request-origin-context';
 
 const MAX_ACCESS_GROUP_LOGS = 1000;
 
@@ -70,6 +71,7 @@ export class AccessGroupAuditService {
             details,
             accessGroup: group,
             groupName: group.name,
+            ...currentRequestOrigin(),
             ...(actor ? { actor } : {}),
         });
         await manager.save(event);

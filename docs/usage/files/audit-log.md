@@ -12,7 +12,9 @@ metadata of **run 2**: weather sunny → **rainy**".
   file, access group and system events.
 
 Both tabs need <Write/> on the project; users with <Read/> do not see them. A project or mission audit log can be
-filtered by event type, actor and time, paged back with _Load older entries_ and saved with _Export CSV_.
+filtered by event type, actor and time, paged back with _Load older entries_ and saved with _Export CSV_. The IP address
+and user agent of the request behind an entry are personal data of whoever made the change: only admins and that person
+see them.
 
 The API equivalents are `GET /projects/{uuid}/audit-log` and `GET /missions/{uuid}/audit-log`.
 

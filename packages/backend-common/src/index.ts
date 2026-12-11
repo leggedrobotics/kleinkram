@@ -2,6 +2,7 @@ export * from './access-config';
 export * from './audit/access-group-audit.service';
 export * from './audit/audit.types';
 export * from './audit/file-audit.service';
+export * from './audit/request-origin-context';
 export * from './auth/key-scope-context';
 export * from './consts';
 export * from './entities/action/action-diagnostic.entity';

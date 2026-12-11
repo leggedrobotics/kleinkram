@@ -1,3 +1,4 @@
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import {
     AuditLogPageQueryDto,
     SystemAuditLogDto,
@@ -6,6 +7,8 @@ import {
     SystemAuditLogReferenceDto,
     SystemAuditLogTargetDto,
 } from '@kleinkram/api-dto';
+import { currentRequestOrigin } from '@kleinkram/backend-common/audit/request-origin-context';
+import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { AuditArea, MaintenanceJob, SystemEventType } from '@kleinkram/shared';
@@ -39,6 +42,8 @@ interface StreamRow {
     missionNameSnapshot: string | null;
     projectUuid: string | null;
     projectName: string | null;
+    ipAddress: string | null;
+    userAgent: string | null;
 }
 
 /** A condition on one audit table, given its alias */
@@ -68,7 +73,7 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
     {
         [AuditArea.FILE]: (where) => `
         SELECT 'file' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", e."actionUuid", 'file' AS "targetKind",
+               e."actorUuid", e."actionUuid", e."ipAddress", e."userAgent", 'file' AS "targetKind",
                CASE WHEN f."deletedAt" IS NULL THEN f.uuid END AS "targetUuid",
                COALESCE(f.filename, e."filenameSnapshot") AS "targetName",
                e."missionUuid", e."actionName" AS "actionNameSnapshot",
@@ -79,7 +84,8 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
         WHERE ${where}`,
         [AuditArea.ACCESS]: (where) => `
         SELECT 'access' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid", 'group' AS "targetKind",
+               e."actorUuid", NULL::uuid AS "actionUuid", e."ipAddress", e."userAgent",
+               'group' AS "targetKind",
                CASE WHEN ag."deletedAt" IS NULL THEN ag.uuid END AS "targetUuid",
                COALESCE(ag.name, e."groupName", e.details->>'name', 'Deleted group') AS "targetName",
                NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
@@ -90,7 +96,8 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
         WHERE ${where}`,
         [AuditArea.SYSTEM]: (where) => `
         SELECT 'system' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid", 'instance' AS "targetKind",
+               e."actorUuid", NULL::uuid AS "actionUuid", e."ipAddress", e."userAgent",
+               'instance' AS "targetKind",
                NULL::uuid AS "targetUuid", 'Instance' AS "targetName",
                NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
                NULL AS "missionNameSnapshot",
@@ -103,7 +110,7 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
         // left out once the mission moved to another one.
         [AuditArea.PROJECT]: (where, live) => `
         SELECT 'project' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid",
+               e."actorUuid", NULL::uuid AS "actionUuid", e."ipAddress", e."userAgent",
                CASE WHEN e."missionName" IS NULL THEN 'project' ELSE 'mission' END AS "targetKind",
                CASE WHEN e."missionName" IS NULL
                     THEN CASE WHEN pr."deletedAt" IS NULL AND (${live.project}) THEN pr.uuid END
@@ -128,7 +135,9 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
         WHERE ${where}`,
         [AuditArea.SIGN_IN]: (where) => `
         SELECT 'sign-in' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
-               e."actorUuid", NULL::uuid AS "actionUuid", 'user' AS "targetKind",
+               e."actorUuid", NULL::uuid AS "actionUuid",
+               e.details->>'ip' AS "ipAddress", e.details->>'userAgent' AS "userAgent",
+               'user' AS "targetKind",
                tu.uuid AS "targetUuid",
                COALESCE(tu.name, e.identity, 'Unknown account') AS "targetName",
                NULL::uuid AS "missionUuid", NULL AS "actionNameSnapshot",
@@ -227,6 +236,7 @@ export class SystemAuditLogService {
                 type: SystemEventType.SETTING_CHANGED,
                 details: { key, from, to },
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
@@ -240,6 +250,7 @@ export class SystemAuditLogService {
                 type: SystemEventType.MAINTENANCE_STARTED,
                 details: { job },
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
@@ -256,6 +267,7 @@ export class SystemAuditLogService {
                 type: SystemEventType.USER_EMAIL_CHANGED,
                 details: { userUuid: user.uuid, userName: user.name, from, to },
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
@@ -284,16 +296,35 @@ export class SystemAuditLogService {
                 type,
                 details,
                 actor,
+                ...currentRequestOrigin(),
             }),
         );
     }
 
     /** The audit log of one project or mission, see {@link scopeConditions}. */
+    /**
+     * The client address and user agent are personal data of the actor, so
+     * a scoped log shows them only to admins and to the actor. An action
+     * reads with the key of the user who launched it but runs code that user
+     * may not have written, so it sees neither.
+     */
     async listScoped(
         scope: AuditLogScope,
         query: AuditLogPageQueryDto,
+        viewer: UserEntity,
+        actionKey: ApiKeyEntity | undefined,
     ): Promise<SystemAuditLogDto> {
-        return this.list(query, scope);
+        const page = await this.list(query, scope);
+        const seesOrigin = (entry: SystemAuditLogEntryDto): boolean =>
+            actionKey === undefined &&
+            (isAdmin(viewer) || entry.actor?.uuid === viewer.uuid);
+        for (const entry of page.data) {
+            if (!seesOrigin(entry)) {
+                entry.ipAddress = null;
+                entry.userAgent = null;
+            }
+        }
+        return page;
     }
 
     async list(
@@ -451,6 +482,8 @@ export class SystemAuditLogService {
                     uuid,
                     name: references.get(uuid) ?? '',
                 })),
+            ipAddress: row.ipAddress,
+            userAgent: row.userAgent,
         };
     }
 

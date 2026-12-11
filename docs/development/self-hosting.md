@@ -75,7 +75,7 @@ The stack publishes its ports on `BIND_ADDRESS` (`127.0.0.1` by default), for th
 Uploads go from the browser and the CLI straight to the S3 API, so the reverse proxy must accept large request bodies
 on the S3 host name.
 
-`TRUST_PROXY=1` in `.env` tells the API that one reverse proxy forwards to it, so the list of sessions and the rate
+`TRUST_PROXY=1` in `.env` tells the API that one reverse proxy forwards to it, so the list of sessions, the audit log and the rate
 limits use the client's address instead of the proxy's (see
 [Environment Variables](./environment-variables.md#server-configuration)). Change it if more proxies sit in front of
 the API.

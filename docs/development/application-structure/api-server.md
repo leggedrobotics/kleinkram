@@ -52,6 +52,8 @@ Every request passes through these middlewares (`src/routing/middlewares/`):
 
 - `response-compression.ts` - Compresses responses, see `API_COMPRESSION_ENABLED` in the
   [Environment Variables](../environment-variables.md).
+- `request-origin-middleware.service.ts` - Holds the client address and user agent of the request for the audit log, so
+  the audit services record them on every event the request causes.
 - `api-key-resolver-middleware.service.ts` - Resolves the API key of an action (cookie or `x-api-key` header) to its
   user by the SHA-256 digest of the key; a malformed or unknown key gets `401`.
 - `audit-logger-middleware.service.ts` - Records the requests an action makes with its API key (cookie or header) in

@@ -1,3 +1,4 @@
+import { currentRequestOrigin } from '@kleinkram/backend-common/audit/request-origin-context';
 import { currentKeyScope } from '@kleinkram/backend-common/auth/key-scope-context';
 import { ProjectEventEntity } from '@kleinkram/backend-common/entities/project/project-event.entity';
 import { ProjectEventType } from '@kleinkram/shared';
@@ -124,6 +125,7 @@ export class ProjectAuditService {
                     : null,
                 actor: event.actor ? { uuid: event.actor.uuid } : null,
                 apiKey: apiKeyUuid === undefined ? null : { uuid: apiKeyUuid },
+                ...currentRequestOrigin(),
             }),
         );
         await manager

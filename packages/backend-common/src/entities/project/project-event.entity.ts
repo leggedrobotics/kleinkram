@@ -36,6 +36,18 @@ export class ProjectEventEntity {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     details!: Record<string, any>;
 
+    /**
+     * The client address of the HTTP request that caused the event, as
+     * reported by a trusted proxy. Null for events of the worker and of
+     * background jobs.
+     */
+    @Column({ type: 'varchar', length: 64, nullable: true })
+    ipAddress!: string | null;
+
+    /** The `User-Agent` of that request, cut to 512 characters. */
+    @Column({ type: 'varchar', length: 512, nullable: true })
+    userAgent!: string | null;
+
     @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
     @Index()
     actor?: UserEntity | null;

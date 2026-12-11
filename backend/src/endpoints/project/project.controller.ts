@@ -54,7 +54,7 @@ import {
     Query,
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
-import { AddUser, AuthHeader } from '../auth/parameter-decorator';
+import { actionKeyOf, AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     CanCreate,
     CanDeleteProject,
@@ -192,8 +192,14 @@ export class ProjectController {
     async auditLog(
         @ParameterUuid('uuid') uuid: string,
         @Query() query: AuditLogPageQueryDto,
+        @AddUser() auth: AuthHeader,
     ): Promise<SystemAuditLogDto> {
-        return this.auditLogService.listScoped({ projectUuid: uuid }, query);
+        return this.auditLogService.listScoped(
+            { projectUuid: uuid },
+            query,
+            auth.user,
+            actionKeyOf(auth),
+        );
     }
 
     @Get()

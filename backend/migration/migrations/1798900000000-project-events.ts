@@ -16,7 +16,7 @@ export class ProjectEvents1798900000000 implements MigrationInterface {
             `CREATE TYPE "public"."project_event_type_enum" AS ENUM('PROJECT_CREATED', 'PROJECT_RENAMED', 'PROJECT_UPDATED', 'PROJECT_VISIBILITY_CHANGED', 'PROJECT_README_CHANGED', 'PROJECT_DELETED', 'MISSION_CREATED', 'MISSION_RENAMED', 'MISSION_MOVED', 'MISSION_DELETED', 'MISSION_METADATA_CHANGED', 'METADATA_TYPE_CREATED', 'METADATA_TYPE_UPDATED', 'METADATA_TYPE_DELETED', 'CATEGORY_CREATED', 'CATEGORY_UPDATED')`,
         );
         await queryRunner.query(
-            `CREATE TABLE "project_event" ("uuid" uuid NOT NULL DEFAULT uuid_generate_v4(), "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "type" "public"."project_event_type_enum" NOT NULL, "details" jsonb NOT NULL DEFAULT '{}', "projectName" character varying NOT NULL, "missionName" character varying, "actorUuid" uuid, "apiKeyUuid" uuid, "projectUuid" uuid, "missionUuid" uuid, "previousProjectUuid" uuid, CONSTRAINT "PK_377fdbab745ca0c3f5689118bdf" PRIMARY KEY ("uuid"))`,
+            `CREATE TABLE "project_event" ("uuid" uuid NOT NULL DEFAULT uuid_generate_v4(), "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(), "type" "public"."project_event_type_enum" NOT NULL, "details" jsonb NOT NULL DEFAULT '{}', "ipAddress" character varying(64), "userAgent" character varying(512), "projectName" character varying NOT NULL, "missionName" character varying, "actorUuid" uuid, "apiKeyUuid" uuid, "projectUuid" uuid, "missionUuid" uuid, "previousProjectUuid" uuid, CONSTRAINT "PK_377fdbab745ca0c3f5689118bdf" PRIMARY KEY ("uuid"))`,
         );
         await queryRunner.query(
             `CREATE INDEX "IDX_4a23fbaaf9d43784cbe41aca20" ON "project_event"  ("createdAt") `,
