@@ -54,8 +54,13 @@ Every request passes through these middlewares (`src/routing/middlewares/`):
   [Environment Variables](../environment-variables.md).
 - `request-origin-middleware.service.ts` - Holds the client address and user agent of the request for the audit log, so
   the audit services record them on every event the request causes.
-- `api-key-resolver-middleware.service.ts` - Resolves the API key of an action (cookie or `x-api-key` header) to its
-  user by the SHA-256 digest of the key; a malformed or unknown key gets `401`.
+- `request-context-middleware.service.ts` - Gives the request a context of its own (`request-context.ts` in
+  `packages/backend-common`, an `AsyncLocalStorage`). The API key middleware and the JWT strategy store in it what the
+  request authenticated with; `AuditCredentialSubscriber`, a TypeORM subscriber, writes that onto every row inserted
+  into `file_event`, `access_group_event` and `system_event`. Rows written outside a request (the worker, scheduled
+  jobs) get `SYSTEM`.
+- `api-key-resolver-middleware.service.ts` - Resolves the API key (cookie or `x-api-key` header) to its user by the
+  SHA-256 digest of the key; a malformed or unknown key gets `401`.
 - `audit-logger-middleware.service.ts` - Records the requests an action makes with its API key (cookie or header) in
   the action's audit log, using the key `api-key-resolver-middleware.service.ts` resolved. Each entry is written once
   the response is sent; for a download it holds the size of the version the download handler served. Entries are

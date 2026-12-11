@@ -17,6 +17,7 @@ import {
 import {
     AccessGroupAuditService,
     AccessGroupEntity,
+    auditCredentialOf,
     ProjectAccessViewEntity,
 } from '@kleinkram/backend-common';
 import { GroupMembershipEntity } from '@kleinkram/backend-common/entities/auth/group-membership.entity';
@@ -808,6 +809,7 @@ export class AccessQueryService {
                     type: log.type,
                     details,
                     actor: log.actor ? userEntityToDto(log.actor) : undefined,
+                    credential: auditCredentialOf(log),
                 };
             }),
             count,

@@ -209,6 +209,14 @@ const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
             strong(string(details.to)),
         ];
     }
+    if ((entry.type as SystemEventType) === SystemEventType.API_KEY_RENAMED) {
+        return [
+            text('Renamed the API key '),
+            strong(string(details.previousName)),
+            text(` (${string(details.displayHint)}) to `),
+            strong(string(details.name)),
+        ];
+    }
     const apiKeyVerb = API_KEY_VERBS[entry.type as SystemEventType];
     if (apiKeyVerb !== undefined) {
         return [

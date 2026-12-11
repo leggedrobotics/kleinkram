@@ -547,6 +547,22 @@ address and user agent of the HTTP request that caused the event.
 - The old backend keeps working against the migrated schema; it never reads or writes the table.
 - `down` drops the table. The two enum values stay, because Postgres cannot drop an enum value.
 
+### Audit Log Credential (`1799000000000`)
+
+`1799000000000-audit-credential.ts` records on every audit log event what the request behind it authenticated with. It
+creates the enum `audit_credential_kind` and adds the nullable columns `credentialKind` and `apiKeyName` to
+`file_event`, `access_group_event` and `system_event`, and `apiKeyUuid` (foreign key to `apikey`, `ON DELETE SET NULL`,
+indexed) to `access_group_event` and `system_event`; `file_event` already has it. It also adds the system event
+`API_KEY_RENAMED`.
+
+- The nullable columns without a default only change the catalog, also on a large `file_event`: each takes a brief
+  `ACCESS EXCLUSIVE` lock and runs instantly.
+- The indexes and foreign keys are built on `access_group_event` and `system_event` only, which stay small (admin and
+  group changes). Building them scans each table once and blocks writes to it for that time.
+- Events written before the migration keep `NULL`: the log shows no credential for them.
+- The old backend keeps working against the migrated schema; it never reads or writes the columns.
+- `down` deletes the `API_KEY_RENAMED` events before it recreates the enum without that value.
+
 ## Release Checklist
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.

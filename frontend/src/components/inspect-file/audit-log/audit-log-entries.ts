@@ -1,5 +1,6 @@
 import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import { FileEventType, VERSION_RETENTION_DAYS } from '@kleinkram/shared';
+import { credentialLabel } from 'src/services/audit-credential-labels';
 import { formatDate } from 'src/services/date-formating';
 
 export type AuditLogFilter = 'all' | 'changes' | 'downloads';
@@ -91,6 +92,9 @@ const dayOf = (event: FileEventDto): string =>
 export const originOf = (
     event: FileEventDto,
 ): { label: string; value: string }[] => [
+    ...(event.credential
+        ? [{ label: 'Made', value: credentialLabel(event.credential) }]
+        : []),
     ...(event.ipAddress
         ? [{ label: 'IP address', value: event.ipAddress }]
         : []),

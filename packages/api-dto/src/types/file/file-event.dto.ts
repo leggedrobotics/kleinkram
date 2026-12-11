@@ -1,3 +1,4 @@
+import { AuditCredentialDto } from '@api-dto/audit-credential.dto';
 import { UserDto } from '@api-dto/user/user.dto';
 import { FileEventType } from '@kleinkram/shared';
 import { ApiProperty } from '@nestjs/swagger';
@@ -99,6 +100,17 @@ export class FileEventDto {
     @ValidateNested()
     @Type(() => FileEventApiKeyDto)
     apiKey?: FileEventApiKeyDto;
+
+    @ApiProperty({
+        nullable: true,
+        type: AuditCredentialDto,
+        description:
+            'What the request behind the event authenticated with; null if not known',
+    })
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => AuditCredentialDto)
+    credential!: AuditCredentialDto | null;
 
     @IsOptional()
     @ValidateNested()
