@@ -99,14 +99,16 @@ const BRANCHES: Record<AuditArea, (where: string, live: LiveNames) => string> =
         WHERE ${where}`,
         // An event about a mission targets the mission and names its project;
         // one about the project targets the project. The snapshots name what is
-        // gone.
+        // gone. A mission's link goes through the event's project, so it is
+        // left out once the mission moved to another one.
         [AuditArea.PROJECT]: (where, live) => `
         SELECT 'project' AS area, e.uuid, e."createdAt", e.type::text AS type, e.details,
                e."actorUuid", NULL::uuid AS "actionUuid",
                CASE WHEN e."missionName" IS NULL THEN 'project' ELSE 'mission' END AS "targetKind",
                CASE WHEN e."missionName" IS NULL
                     THEN CASE WHEN pr."deletedAt" IS NULL AND (${live.project}) THEN pr.uuid END
-                    ELSE CASE WHEN mi."deletedAt" IS NULL AND (${live.mission}) THEN mi.uuid END
+                    ELSE CASE WHEN mi."deletedAt" IS NULL AND mi."projectUuid" = e."projectUuid"
+                                   AND (${live.mission}) THEN mi.uuid END
                END AS "targetUuid",
                CASE WHEN e."missionName" IS NULL
                     THEN COALESCE(CASE WHEN ${live.project} THEN pr.name END, e."projectName")

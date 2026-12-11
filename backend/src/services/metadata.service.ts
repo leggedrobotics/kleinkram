@@ -100,8 +100,6 @@ interface MetadataValueError {
 @Injectable()
 export class MetadataService implements OnModuleInit {
     constructor(
-        @InjectRepository(MetadataEntity)
-        private metadataRepository: Repository<MetadataEntity>,
         @InjectRepository(MetadataTypeEntity)
         private metadataTypeRepository: Repository<MetadataTypeEntity>,
         @InjectRepository(MissionEntity)
@@ -860,134 +858,128 @@ export class MetadataService implements OnModuleInit {
         metadata: Record<string, string>,
         actor: UserEntity,
     ): Promise<UpdateMissionMetadataDto> {
-        const mission = await this.missionRepository.findOneOrFail({
-            where: { uuid: missionUUID },
-            relations: {
-                metadata: {
-                    metadataType: true,
-                },
-                project: {
-                    metadataTypes: true,
-                },
-            },
-        });
-
-        if (mission.metadata === undefined) {
-            throw new Error('Mission metadata is undefined');
-        }
-
         // Filter out empty values and identify metadata to keep/upsert
         const metadataToUpsert = Object.entries(metadata).filter(
             ([_, value]) => !isEmptyMetadataValue(value),
         );
         const metadataTypeUUIDsToKeep = new Set(
-            metadataToUpsert.map(([uuid]) => uuid),
+            metadataToUpsert.map(([uuid]) => uuid.toLowerCase()),
         );
 
-        // Delete any existing metadata whose type is not in the list to keep
-        const metadataToDelete = mission.metadata.filter(
-            (existing) =>
-                !metadataTypeUUIDsToKeep.has(existing.metadataType?.uuid ?? ''),
-        );
-
-        // A partial payload (e.g. from `klein mission update --metadata`) must
-        // never strip metadata the project requires.
-        const requiredMetadataTypeUUIDs = new Set(
-            (mission.project?.metadataTypes ?? [])
-                .filter((metadataType) => metadataType.required)
-                .map((metadataType) => metadataType.uuid),
-        );
-        const requiredMetadataToDelete = metadataToDelete.filter((existing) =>
-            requiredMetadataTypeUUIDs.has(existing.metadataType?.uuid ?? ''),
-        );
-        if (requiredMetadataToDelete.length > 0) {
-            const names = requiredMetadataToDelete
-                .map(
-                    (existing) =>
-                        existing.metadataType?.name ??
-                        existing.metadataType?.uuid ??
-                        '?',
-                )
-                .join(', ');
-            throw new BadRequestException(
-                `Cannot remove required metadata: ${names}. ` +
-                    'This endpoint replaces the full metadata set, so every ' +
-                    'metadata type required by the project must be included ' +
-                    'in the request.',
+        await this.dataSource.transaction(async (manager) => {
+            // locked for update, so a concurrent replace reads the values
+            // this one saves and its event starts from them
+            const projectUUID = await this.lockMission(
+                manager,
+                missionUUID,
+                'pessimistic_write',
             );
-        }
+            const mission = await manager.findOneOrFail(MissionEntity, {
+                where: { uuid: missionUUID },
+                relations: { metadata: { metadataType: true }, project: true },
+            });
+            if (mission.metadata === undefined) {
+                throw new Error('Mission metadata is undefined');
+            }
 
-        // Reject invalid values before anything is written, so a bad value
-        // does not leave the mission with a partially replaced metadata set.
-        await this.validateValues(
-            Object.fromEntries(metadataToUpsert),
-            mission.project?.uuid ?? '',
-        );
+            // Delete any existing metadata whose type is not in the list to keep
+            const metadataToDelete = mission.metadata.filter(
+                (existing) =>
+                    !metadataTypeUUIDsToKeep.has(
+                        existing.metadataType?.uuid ?? '',
+                    ),
+            );
 
-        if (metadataToDelete.length > 0) {
-            await this.metadataRepository.remove(metadataToDelete);
-        }
-
-        await Promise.all(
-            metadataToUpsert.map(async ([metadataTypeUUID, value]) => {
-                const existing = mission.metadata?.find(
-                    (_metadata) =>
-                        _metadata.metadataType?.uuid === metadataTypeUUID,
+            // A partial payload (e.g. from `klein mission update --metadata`)
+            // must never strip metadata the project requires.
+            const requiredMetadataToDelete = metadataToDelete.filter(
+                (existing) => existing.metadataType?.required === true,
+            );
+            if (requiredMetadataToDelete.length > 0) {
+                const names = requiredMetadataToDelete
+                    .map(
+                        (existing) =>
+                            existing.metadataType?.name ??
+                            existing.metadataType?.uuid ??
+                            '?',
+                    )
+                    .join(', ');
+                throw new BadRequestException(
+                    `Cannot remove required metadata: ${names}. ` +
+                        'This endpoint replaces the full metadata set, so every ' +
+                        'metadata type required by the project must be included ' +
+                        'in the request.',
                 );
-                if (existing) {
-                    return this.updateMetadata(
-                        missionUUID,
-                        metadataTypeUUID,
-                        value,
-                    );
-                }
-                return this.addMetadata(missionUUID, metadataTypeUUID, value);
-            }),
-        );
+            }
 
-        const fields = new Map(
-            (mission.project?.metadataTypes ?? []).map((type) => [
-                type.uuid,
-                type,
-            ]),
-        );
-        // a Map, as field names are user input and may be `__proto__`
-        const changes = new Map<string, Change>();
-        for (const existing of mission.metadata) {
-            const name = existing.metadataType?.name;
-            if (name !== undefined) {
-                changes.set(name, {
-                    before: storedMetadataValue(existing),
-                    after: null,
+            // Reject invalid values before anything is written, so a bad value
+            // does not leave the mission with a partially replaced metadata set.
+            await this.validateValues(
+                Object.fromEntries(metadataToUpsert),
+                projectUUID,
+            );
+
+            // a Map, as field names are user input and may be `__proto__`
+            const changes = new Map<string, Change>();
+            for (const existing of mission.metadata) {
+                const name = existing.metadataType?.name;
+                if (name !== undefined) {
+                    changes.set(name, {
+                        before: storedMetadataValue(existing),
+                        after: null,
+                    });
+                }
+            }
+
+            if (metadataToDelete.length > 0) {
+                await manager.remove(metadataToDelete);
+            }
+            for (const [metadataTypeUUID, value] of metadataToUpsert) {
+                // parse with the type as it is while the value is saved
+                const field = await this.lockForValues(
+                    manager,
+                    metadataTypeUUID,
+                    projectUUID,
+                );
+                const parsed = parseOrReject(field.name, field.datatype, value);
+                const existing = mission.metadata.find(
+                    (row) => row.metadataType?.uuid === field.uuid,
+                );
+                await (existing
+                    ? manager.update(
+                          MetadataEntity,
+                          { uuid: existing.uuid },
+                          parsed,
+                      )
+                    : manager.save(
+                          manager.create(MetadataEntity, {
+                              metadataType: field,
+                              mission,
+                              ...parsed,
+                          }),
+                      ));
+                changes.set(field.name, {
+                    before: changes.get(field.name)?.before ?? null,
+                    after: storedMetadataValue(parsed),
                 });
             }
-        }
-        for (const [metadataTypeUUID, value] of metadataToUpsert) {
-            const field = fields.get(metadataTypeUUID.toLowerCase());
-            if (!field) continue;
-            const parsed = parseMetadataValue(
-                field.name,
-                field.datatype,
-                value,
+
+            // `fromEntries` defines own properties, `__proto__` included
+            const changed = Object.fromEntries(
+                [...changes].filter(
+                    ([, { before, after }]) => before !== after,
+                ),
             );
-            changes.set(field.name, {
-                before: changes.get(field.name)?.before ?? null,
-                after: parsed.ok ? storedMetadataValue(parsed.columns) : value,
-            });
-        }
-        // `fromEntries` defines own properties, `__proto__` included
-        const changed = Object.fromEntries(
-            [...changes].filter(([, { before, after }]) => before !== after),
-        );
-        if (mission.project && Object.keys(changed).length > 0) {
-            await this.projectAudit.log({
-                type: ProjectEventType.MISSION_METADATA_CHANGED,
-                project: mission.project,
-                mission,
-                actor,
-                details: { metadata: changed },
-            });
-        }
+            if (mission.project && Object.keys(changed).length > 0) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.MISSION_METADATA_CHANGED,
+                    project: mission.project,
+                    mission,
+                    actor,
+                    details: { metadata: changed },
+                });
+            }
+        });
         return { success: true };
     }
 
@@ -995,28 +987,43 @@ export class MetadataService implements OnModuleInit {
         uuid: string,
         actor: UserEntity,
     ): Promise<DeleteMetadataDto> {
-        const existing = await this.metadataRepository.findOne({
-            where: { uuid },
-            relations: { metadataType: true, mission: { project: true } },
-        });
-        await this.metadataRepository.delete({ uuid });
-        const project = existing?.mission?.project;
-        if (existing?.mission && project && existing.metadataType) {
-            await this.projectAudit.log({
-                type: ProjectEventType.MISSION_METADATA_CHANGED,
-                project,
-                mission: existing.mission,
-                actor,
-                details: {
-                    metadata: {
-                        [existing.metadataType.name]: {
-                            before: storedMetadataValue(existing),
-                            after: null,
+        await this.dataSource.transaction(async (manager) => {
+            const row = await manager.findOne(MetadataEntity, {
+                where: { uuid },
+                relations: { mission: true },
+            });
+            if (row?.mission) {
+                // the same lock as a replace, so the event names the value
+                // that is deleted
+                await this.lockMission(
+                    manager,
+                    row.mission.uuid,
+                    'pessimistic_write',
+                );
+            }
+            const existing = await manager.findOne(MetadataEntity, {
+                where: { uuid },
+                relations: { metadataType: true, mission: { project: true } },
+            });
+            await manager.delete(MetadataEntity, { uuid });
+            const project = existing?.mission?.project;
+            if (existing?.mission && project && existing.metadataType) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.MISSION_METADATA_CHANGED,
+                    project,
+                    mission: existing.mission,
+                    actor,
+                    details: {
+                        metadata: {
+                            [existing.metadataType.name]: {
+                                before: storedMetadataValue(existing),
+                                after: null,
+                            },
                         },
                     },
-                },
-            });
-        }
+                });
+            }
+        });
         return { success: true };
     }
 

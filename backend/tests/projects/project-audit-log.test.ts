@@ -308,6 +308,53 @@ describe('Project Audit Log', () => {
         expect(JSON.stringify(entries)).not.toContain('audit_hidden_renamed');
     });
 
+    test('if a mission moved, should link only its events in the project it is in now', async () => {
+        const target = await createProjectUsingPost(
+            { name: 'audit_target', description: 'target' },
+            owner,
+        );
+        const missionUuid = await createMissionUsingPost(
+            { name: 'moving', projectUUID: projectUuid },
+            owner,
+        );
+        expect(
+            await statusOf(
+                owner,
+                'POST',
+                `/missions/${missionUuid}/move?projectUUID=${target}`,
+            ),
+        ).toBe(201);
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+
+        const response = await send(
+            admin,
+            'GET',
+            `/system/audit-log?area=${AuditArea.PROJECT}`,
+        );
+        const { data } = (await response.json()) as { data: Entry[] };
+        const missionEntries = data.filter(
+            (entry) => entry.target.kind === 'mission',
+        );
+
+        expect(missionEntries.map((entry) => entry.target)).toEqual([
+            {
+                kind: 'mission',
+                uuid: missionUuid,
+                name: 'moving',
+                project: { uuid: target, name: 'audit_target' },
+            },
+            {
+                kind: 'mission',
+                uuid: null,
+                name: 'moving',
+                project: { uuid: projectUuid, name: 'audit_project' },
+            },
+        ]);
+    });
+
     test('should record each change of required with the value it replaced', async () => {
         const fieldUuid = await createMetadataTypeUsingPost(
             { name: 'site', type: DataType.STRING },
@@ -361,6 +408,50 @@ describe('Project Audit Log', () => {
         expect(Object.entries(change.details.metadata as object)).toEqual([
             ['__proto__', { before: null, after: 'value' }],
         ]);
+    });
+
+    test('if metadata is replaced concurrently, should chain each change from the value it replaced', async () => {
+        const fieldUuid = await createMetadataTypeUsingPost(
+            { name: 'weather', type: DataType.STRING },
+            owner,
+            projectUuid,
+        );
+        const missionUuid = await createMissionUsingPost(
+            { name: 'busy_mission', projectUUID: projectUuid },
+            owner,
+        );
+        const values = ['sunny', 'rainy', 'sunny', 'rainy', 'sunny', 'rainy'];
+        const statuses = await Promise.all(
+            values.map((value) =>
+                statusOf(owner, 'POST', `/missions/${missionUuid}/metadata`, {
+                    metadata: { [fieldUuid]: value },
+                }),
+            ),
+        );
+        expect(statuses.every((status) => status < 300)).toBe(true);
+
+        // newest first
+        const changes = ofType(
+            await readLog(owner, `/missions/${missionUuid}`),
+            ProjectEventType.MISSION_METADATA_CHANGED,
+        ).map(
+            (entry) =>
+                (
+                    entry.details.metadata as Record<
+                        string,
+                        { before: unknown; after: unknown }
+                    >
+                ).weather,
+        );
+        const saved = await database.query<{ value: string }[]>(
+            `SELECT "STRING" AS value FROM metadata WHERE "missionUuid" = $1`,
+            [missionUuid],
+        );
+
+        expect(changes[0]?.after).toBe(saved[0]?.value);
+        for (const [index, change] of changes.entries()) {
+            expect(change.before).toBe(changes[index + 1]?.after ?? null);
+        }
     });
 
     test('should record changes to metadata fields', async () => {

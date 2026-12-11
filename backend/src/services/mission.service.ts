@@ -669,10 +669,7 @@ export class MissionService {
     async deleteMission(uuid: string, actor: UserEntity): Promise<void> {
         const mission = await this.missionRepository.findOneOrFail({
             where: { uuid },
-            relations: {
-                files: true,
-                project: true,
-            },
+            relations: { files: true },
         });
         if (mission.files === undefined) throw new Error('Files not loaded');
 
@@ -690,6 +687,12 @@ export class MissionService {
                 where: { uuid },
                 select: { uuid: true },
                 lock: { mode: 'pessimistic_write' },
+            });
+            // read again under the lock, so the event names the mission and
+            // project as they are when it is deleted
+            const locked = await manager.findOneOrFail(MissionEntity, {
+                where: { uuid },
+                relations: { project: true },
             });
             // a running action would keep working on a deleted mission
             // An action counts as running while its state says so, or while
@@ -741,12 +744,12 @@ export class MissionService {
             await manager.softDelete(ActionTriggerEntity, {
                 mission: { uuid },
             });
-            await manager.softRemove(mission);
-            if (mission.project) {
+            await manager.softRemove(locked);
+            if (locked.project) {
                 await this.projectAudit.record(manager, {
                     type: ProjectEventType.MISSION_DELETED,
-                    project: mission.project,
-                    mission,
+                    project: locked.project,
+                    mission: locked,
                     actor,
                 });
             }
