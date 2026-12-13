@@ -57,7 +57,7 @@ def recorded_after_option() -> Any:
         None,
         "--recorded-after",
         metavar="DATE|TIME",
-        help="only entries recorded at or after this, e.g. 2024-03-14 (UTC day) or 2024-03-14T10:00+01:00",
+        help="only entries recorded at or after this ISO time or the start of this UTC day, week, month or year",
     )
 
 
@@ -66,7 +66,7 @@ def recorded_before_option() -> Any:
         None,
         "--recorded-before",
         metavar="DATE|TIME",
-        help="only entries recorded at or before this; a date includes that whole UTC day",
+        help="only entries recorded at or before this ISO time or the end of this UTC day, week, month or year",
     )
 
 

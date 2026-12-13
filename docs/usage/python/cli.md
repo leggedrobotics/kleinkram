@@ -191,9 +191,13 @@ the recording times of its files.
 | `--recorded-before <time>` | Only missions or files whose recording starts at or before this.                                                                                                                              |
 | `--sort <key>`             | Sort by `name` (A to Z), `recorded`, `created`, `size` or, for files, `uploaded` (newest or largest first). Missions and files without a recording time come last. `-n` keeps the first ones. |
 
-A time is a date (`2024-03-14`), which covers that whole day in UTC, or an ISO 8601 time with an offset
-(`2024-03-14T10:00+01:00`); a time without an offset is UTC. Both options together list what was recorded in that
-range, also when it started before or ended after it. They never list missions or files without a recording time.
+A date covers a whole UTC day (`2024-03-14`, `20240314` or `2024-074`), week (`2024-W11`, Monday through Sunday),
+month (`2024-03`) or year (`2024`). `--recorded-after` uses the start of the period and `--recorded-before` uses its
+end. For example, using `2024-03` for both bounds lists recordings that overlap March, including those that start
+before March or end after it.
+
+An ISO 8601 timestamp (`2024-03-14T10:00+01:00`) specifies an exact instant. Times without an offset are UTC.
+Both filters exclude missions and files without a recording time.
 Without `--sort`, a table groups the entries by project and mission.
 
 ```bash
