@@ -204,10 +204,11 @@ def test_plan_missing_mission_without_create_raises(server, files):
         kleinkram.core.plan_upload(client=MagicMock(), query=QUERY, file_paths=files)
 
 
-def test_plan_missing_mission_with_create(server, files):
+@pytest.mark.parametrize("field", ["robot", "Robot"])
+def test_plan_missing_mission_with_create(server, files, field):
     server.get_mission.side_effect = MissionNotFound("nope")
     plan = kleinkram.core.plan_upload(
-        client=MagicMock(), query=QUERY, file_paths=files, create=True, metadata={"robot": "anymal"}
+        client=MagicMock(), query=QUERY, file_paths=files, create=True, metadata={field: "anymal"}
     )
     assert plan.creates_mission
     assert (plan.project_name, plan.mission_name) == ("proj", "run42")
