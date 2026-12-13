@@ -374,12 +374,15 @@ When the server has no hash for a file, an existing file of the same size is kep
 counts it as already present "(size only)", since its content was not compared. Pass `--overwrite` to download it
 again.
 
-Each file is fetched in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
+Files with a recorded size of zero are fetched in one request to determine their actual size. Other files are fetched
+in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
 are shared by all files, including `--topics`, `--start-time` and `--end-time` downloads: a large file uses all of them,
 small files are downloaded several at a time. Change the number with `--concurrency`; more connections help on links
-with a long round trip or packet loss. A file is written to a hidden `.<name>.<random>.part` next to it and renamed once
-complete, and its MD5 hash is checked while it downloads. On Ctrl+C or an error the `.part` file is removed, and a file
-that `--overwrite` would have replaced stays as it was; it also stays when the downloaded file's hash does not match.
+with a long round trip or packet loss.
+
+The CLI writes the download to a hidden `.<name>.<random>.part` file next to the destination. It renames the file
+only after the transfer finishes and the MD5 matches the recorded hash, if available. A hash mismatch, an error or
+Ctrl+C removes the temporary file and leaves any existing destination intact.
 
 #### MCAP Attachments
 

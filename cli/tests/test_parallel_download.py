@@ -175,15 +175,99 @@ def test_if_the_server_sends_too_much_should_fail(tmp_path: Path, monkeypatch) -
         _url_download(URL, path=tmp_path / "file.mcap", size=len(BLOB))
 
 
-def test_should_download_an_empty_file_without_a_request(tmp_path: Path, monkeypatch) -> None:
-    requests = serve(monkeypatch, lambda request: httpx.Response(500))
-    path = tmp_path / "empty.mcap"
+@pytest.mark.parametrize("content", [b"", BLOB], ids=["empty", "stale-size"])
+def test_if_size_is_zero_should_download_the_whole_object(tmp_path: Path, monkeypatch, content: bytes) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"Content-Length": str(len(content))}, content=iter([content]))
 
+    requests = serve(monkeypatch, handler)
+    path = tmp_path / "empty.mcap"
+    totals = []
+    progress = []
+
+    digest = _url_download(
+        URL,
+        path=path,
+        size=0,
+        on_file_start_cb=lambda _path, size: totals.append(size),
+        on_file_progress_cb=lambda _path, n: progress.append(n),
+    )
+
+    assert len(requests) == 1
+    assert requests[0].method == "GET"
+    assert "Range" not in requests[0].headers
+    assert path.read_bytes() == content
+    assert digest == md5(content)
+    assert totals == [len(content)]
+    assert sum(progress) == len(content)
+
+
+def test_if_size_is_zero_and_the_object_is_missing_should_leave_no_file(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: httpx.Response(404))
+    with pytest.raises(RuntimeError, match="HTTP 404"):
+        _url_download(URL, path=tmp_path / "missing.mcap", size=0)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_if_size_is_zero_should_count_bytes_received_without_a_content_length(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: httpx.Response(200, content=iter([BLOB])))
+    monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: URL)
+    path = tmp_path / "file.mcap"
+    remote = _remote_file(path.name, size=0, hash_=md5(BLOB))
+
+    state = file_transfer.download_file(None, file=remote, path=path)  # type: ignore[arg-type]
+
+    assert state == (DownloadState.DOWNLOADED_OK, len(BLOB))
+    assert path.read_bytes() == BLOB
+    assert file_transfer.download_file(None, file=remote, path=path) == (DownloadState.SKIPPED_OK, 0)  # type: ignore[arg-type]
+
+
+def test_if_size_is_zero_should_resume_from_the_length_in_the_response(tmp_path: Path, monkeypatch, sleeps) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "Range" not in request.headers:
+            return httpx.Response(200, headers={"Content-Length": str(len(BLOB))}, content=iter([BLOB[:8]]))
+        return partial_content(BLOB, request)
+
+    requests = serve(monkeypatch, handler)
+    path = tmp_path / "file.mcap"
     digest = _url_download(URL, path=path, size=0)
 
-    assert path.read_bytes() == b""
-    assert digest == md5(b"")
-    assert requests == []
+    assert len(requests) == 2
+    assert requested_range(requests[1]) == (8, len(BLOB))
+    assert digest == md5(BLOB)
+    assert path.read_bytes() == BLOB
+
+
+def test_if_length_is_unknown_should_restart_a_broken_stream(tmp_path: Path, monkeypatch, sleeps) -> None:
+    def broken() -> Iterator[bytes]:
+        yield BLOB[:12]
+        raise httpx.ReadError("connection reset")
+
+    bodies = iter([broken(), iter([b"short"])])
+    requests = serve(monkeypatch, lambda request: httpx.Response(200, content=next(bodies)))
+    path = tmp_path / "file.mcap"
+    digest = _url_download(URL, path=path, size=0)
+
+    assert len(requests) == 2
+    assert all("Range" not in r.headers for r in requests)
+    assert digest == md5(b"short")
+    assert path.read_bytes() == b"short"
+
+
+@pytest.mark.parametrize("size", [0, len(BLOB)])
+def test_if_the_hash_is_wrong_should_not_create_the_target(tmp_path: Path, monkeypatch, size: int) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return partial_content(BLOB, request) if size else httpx.Response(200, content=iter([BLOB]))
+
+    serve(monkeypatch, handler)
+    monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: URL)
+    path = tmp_path / "file.mcap"
+    remote = _remote_file(path.name, size=size, hash_=md5(b"other"))
+
+    state = file_transfer.download_file(None, file=remote, path=path)  # type: ignore[arg-type]
+
+    assert state == (DownloadState.DOWNLOADED_INVALID_HASH, 0)
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_if_canceled_should_stop_and_remove_the_partial_file(tmp_path: Path, monkeypatch) -> None:

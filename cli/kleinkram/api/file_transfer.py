@@ -712,6 +712,14 @@ class _PartFile:
             os.lseek(self._fd, offset, os.SEEK_SET)
             return os.read(self._fd, n)
 
+    def size(self) -> int:
+        assert self._fd is not None
+        return os.fstat(self._fd).st_size
+
+    def truncate(self) -> None:
+        assert self._fd is not None
+        os.ftruncate(self._fd, 0)
+
     def _pwrite(self, view: memoryview, offset: int) -> int:
         assert self._fd is not None
         if hasattr(os, "pwrite"):
@@ -797,42 +805,57 @@ def _download_part(
     *,
     out: _PartFile,
     start: int,
-    end: int,
+    end: Optional[int],
     size: int,
     name: str,
     on_progress: Callable[[int], None],
     stop: Callable[[], bool],
     wake: threading.Event,
+    on_size: Optional[Callable[[int], None]] = None,
 ) -> None:
     """Write bytes `start` to `end` of the object into `out` at the same offset.
 
-    A retry asks only for the bytes still missing from this part. `wake` ends
+    An open end requests the whole object, including a genuinely empty one.
+    A retry resumes the part when the length is known. `wake` ends
     the wait before a retry; it is set when the download stops.
     """
     retrier = Retrier(DOWNLOAD_RETRY, cancel_event=wake, name=f"download of {name}")
     renewed = False
     offset = start
-    while offset < end:
+    while end is None or offset < end:
         # Checked before every request too: a retry that waited out its backoff
         # must not start over once another part has failed.
         if stop():
             raise TransferCanceledError("Transfer canceled by user")
         current_url = url.value
         try:
-            headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
+            headers = {"Accept-Encoding": "identity"}
+            if end is not None:
+                headers["Range"] = f"bytes={offset}-{end - 1}"
             with client.stream("GET", current_url, headers=headers) as response:
-                _check_range_response(response, offset, end, size)
+                if end is not None:
+                    _check_range_response(response, offset, end, size)
+                else:
+                    response.raise_for_status()
+                    if response.status_code != 200:
+                        raise RuntimeError(f"Expected the whole object, got HTTP {response.status_code}")
+                    end = _content_length(response)
+                    size = end or 0
+                    if on_size is not None:
+                        on_size(size)
                 for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
                     if stop():
                         raise TransferCanceledError("Transfer canceled by user")
-                    if offset + len(chunk) > end:
-                        raise RuntimeError(f"Server sent more than the requested bytes {start}-{end - 1}")
+                    if end is not None and offset + len(chunk) > end:
+                        raise RuntimeError(f"Server sent more than the requested {end - start} bytes")
                     out.write_at(chunk, offset)
                     offset += len(chunk)
-                    retrier.reset()  # progress was made, so start counting failures again
+                    if end is not None:
+                        retrier.reset()  # a retry can resume from this offset
                     on_progress(len(chunk))
-            if offset < end:
+            if end is not None and offset < end:
                 raise httpx.ReadError(f"Connection closed after {offset - start} of {end - start} bytes")
+            return
         except TransferCanceledError:
             raise
         except Exception as e:
@@ -841,6 +864,10 @@ def _download_part(
                 continue
             if not retrier.record_failure(e):
                 raise _download_error(e) from e
+            if end is None and offset:
+                # Without a length, retry the entire stream from byte zero.
+                out.truncate()
+                offset = 0
             retrier.wait(e)
 
 
@@ -876,8 +903,8 @@ def _url_download(
     """Download `url` to `path` in parts over parallel connections; return its base64 MD5.
 
     `renew_url` fetches a new URL when the storage server refuses the current
-    one. An existing `path` is replaced only if `accept(md5)` is true, so a
-    corrupt download never destroys the file it was meant to replace.
+    one. When supplied, `accept(md5)` must pass before creating or replacing
+    the target.
 
     The parts go into a temporary `.<name>.<random>.part` next to `path`, each
     at its own offset, which replaces `path` once complete, so `path` never
@@ -888,8 +915,12 @@ def _url_download(
     if path.exists() and not overwrite:
         raise FileExistsError(f"file already exists: {path}")
 
-    if on_file_start_cb is not None:
-        on_file_start_cb(path, size)
+    def on_size(total: int) -> None:
+        if on_file_start_cb is not None:
+            on_file_start_cb(path, total)
+
+    if size:
+        on_size(size)
 
     def on_progress(n: int) -> None:
         if on_file_progress_cb is not None:
@@ -918,7 +949,12 @@ def _url_download(
         if connections is None:
             connections = DownloadConnections()
         download_url = _DownloadUrl(url, renew_url)
-        parts = [(start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)]
+        parts: List[Tuple[int, Optional[int]]] = [
+            (start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)
+        ]
+        # A zero in the file record can mean the object size is stale.
+        if size == 0:
+            parts = [(0, None)]
         file_priority = connections.next_file()
         for i, (start, end) in enumerate(parts):
             future = connections.scheduler.submit(
@@ -933,6 +969,7 @@ def _url_download(
                     size=size,
                     name=path.name,
                     on_progress=on_progress,
+                    on_size=on_size,
                     stop=stop,
                     wake=abort,
                 ),
@@ -943,7 +980,7 @@ def _url_download(
         try:
             for (start, end), future in zip(parts, futures):
                 _wait_for_part(future, cancel_event)
-                _hash_range(out, start, end, md5, stop)
+                _hash_range(out, start, end if end is not None else out.size(), md5, stop)
             if stop():
                 raise TransferCanceledError("Transfer canceled by user")
         except TransferCanceledError:
@@ -952,7 +989,7 @@ def _url_download(
                 raise failures[0] from None
             raise
         digest = base64.b64encode(md5.digest()).decode("utf-8")
-        if accept is None or accept(digest) or not path.exists():
+        if accept is None or accept(digest):
             out.move_to(path)
             complete = True
         return digest
@@ -1056,7 +1093,7 @@ def download_file(
     connections: Optional[DownloadConnections] = None,
 ) -> Tuple[DownloadState, int]:
     """\
-    Returns DownloadState and bytes downloaded (file.size if successful or skipped ok, 0 otherwise)
+    Returns DownloadState and the number of bytes downloaded successfully.
 
     Pass `connections` to share connections with other downloads running at the same time.
     """
@@ -1097,8 +1134,8 @@ def download_file(
     was_overwritten = False
     if path.exists():
 
-        # compare file size
-        if file.size == path.stat().st_size:
+        # A matching hash can confirm a previous download even when the recorded size is stale.
+        if file.size == path.stat().st_size or (file.size == 0 and file.hash is not None):
             if file.hash is None:
                 if not overwrite:
                     if is_corrupted:
@@ -1161,10 +1198,10 @@ def download_file(
             DownloadState.DOWNLOADED_INVALID_HASH,
             0,
         )  # 0 bytes considered successful transfer
-    # Hash matches or no remote hash to check against
+    downloaded_size = file.size or path.stat().st_size
     if is_corrupted:
-        return DownloadState.OVERWRITTEN_CORRUPTED if was_overwritten else DownloadState.DOWNLOADED_CORRUPTED, file.size
-    return DownloadState.OVERWRITTEN_OK if was_overwritten else DownloadState.DOWNLOADED_OK, file.size
+        return DownloadState.OVERWRITTEN_CORRUPTED if was_overwritten else DownloadState.DOWNLOADED_CORRUPTED, downloaded_size
+    return DownloadState.OVERWRITTEN_OK if was_overwritten else DownloadState.DOWNLOADED_OK, downloaded_size
 
 
 @dataclass
@@ -1226,7 +1263,7 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
             f"overwritten {path} (remote state is CORRUPTED; treat as potentially harmful)",
             True,
         ),
-        DownloadState.DOWNLOADED_INVALID_HASH: (f"downloaded {path} but failed hash check", True),
+        DownloadState.DOWNLOADED_INVALID_HASH: (f"discarded download of {path} after failed hash check", True),
         DownloadState.SKIPPED_OK: (f"skipped {path} already downloaded (hash ok)", False),
         DownloadState.SKIPPED_INVALID_HASH: (f"skipped {path}, exists with hash mismatch (use --overwrite?)", True),
         DownloadState.SKIPPED_FILE_SIZE_MISMATCH: (
