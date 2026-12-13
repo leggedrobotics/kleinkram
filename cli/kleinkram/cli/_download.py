@@ -102,7 +102,7 @@ def _echo_file_summary(result: DownloadResult) -> None:
         f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_HASH, 0)} skipped hash mismatch, "
         f"{result.state_counts.get(DownloadState.SKIPPED_FILE_SIZE_MISMATCH, 0)} skipped size mismatch, "
         f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_REMOTE_STATE, 0)} skipped invalid remote state, "
-        f"{result.state_counts.get(DownloadState.DOWNLOADED_INVALID_HASH, 0)} downloaded with invalid hash, "
+        f"{result.state_counts.get(DownloadState.DOWNLOADED_INVALID_HASH, 0)} discarded after hash mismatch, "
         f"{result.state_counts.get(DownloadState.CANCELED, 0)} canceled, "
         f"{result.failed} failed"
     )
