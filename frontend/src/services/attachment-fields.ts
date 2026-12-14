@@ -26,22 +26,21 @@ export const isMediaKind = (kind: RenderKind | undefined): kind is MediaKind =>
     kind === 'pdf' || kind === 'image' || kind === 'video';
 
 /** By extension; the media type an attachment names is often generic. */
-const IMAGE_TYPES: Record<string, string> = {
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    webp: 'image/webp',
-    gif: 'image/gif',
-    bmp: 'image/bmp',
-    avif: 'image/avif',
-    svg: 'image/svg+xml',
-};
-const VIDEO_TYPES: Record<string, string> = {
-    mp4: 'video/mp4',
-    m4v: 'video/mp4',
-    webm: 'video/webm',
-    ogv: 'video/ogg',
-};
+const MEDIA_TYPES = new Map([
+    ['png', 'image/png'],
+    ['jpg', 'image/jpeg'],
+    ['jpeg', 'image/jpeg'],
+    ['webp', 'image/webp'],
+    ['gif', 'image/gif'],
+    ['bmp', 'image/bmp'],
+    ['avif', 'image/avif'],
+    ['svg', 'image/svg+xml'],
+    ['mp4', 'video/mp4'],
+    ['m4v', 'video/mp4'],
+    ['webm', 'video/webm'],
+    ['ogv', 'video/ogg'],
+]);
+const KNOWN_MEDIA_TYPES = new Set(MEDIA_TYPES.values());
 
 const extensionOf = (name: string): string => {
     const base = baseNameOf(name);
@@ -55,12 +54,10 @@ const extensionOf = (name: string): string => {
  */
 export function mediaMimeType(attachment: RecordingAttachment): string {
     const extension = extensionOf(attachment.name);
-    const known = IMAGE_TYPES[extension] ?? VIDEO_TYPES[extension];
+    const known = MEDIA_TYPES.get(extension);
     if (known) return known;
     const mediaType = attachment.mediaType.toLowerCase();
-    return Object.values({ ...IMAGE_TYPES, ...VIDEO_TYPES }).includes(mediaType)
-        ? mediaType
-        : '';
+    return KNOWN_MEDIA_TYPES.has(mediaType) ? mediaType : '';
 }
 
 const isPdf = (attachment: RecordingAttachment): boolean =>
