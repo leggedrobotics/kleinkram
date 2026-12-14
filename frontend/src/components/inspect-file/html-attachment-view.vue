@@ -166,8 +166,8 @@ const PERMISSIONS = [
 /**
  * The sandbox host may let attachments contact the internet only because its
  * origin holds nothing. This page's origin holds Kleinkram's session, so a
- * sandbox host there is ignored for `attachment-frame.html` and its stricter
- * policy.
+ * sandbox host there is ignored in favor of `attachment-frame.html` and its
+ * stricter policy.
  */
 function sandboxUrl(): string | undefined {
     const configured = ENV.ATTACHMENT_SANDBOX_URL;
