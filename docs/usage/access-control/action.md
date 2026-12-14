@@ -124,8 +124,9 @@ The queue consumer masks the action's own key, and every other string that match
 
 An action key never acts as an admin, even for an action an admin launched, because the action runs an image its
 creator may not have written. The key reaches the action's mission with its own rights level, and otherwise only what
-the creator's access groups reach: it sees and runs the templates those groups can use, and lists such as actions and
-topics show what those groups can read, plus the key's mission.
+the creator's access groups reach: it sees and runs the templates those groups can use, and lists such as topics show
+what those groups can read, plus the key's mission. Lists of actions, triggers, missions and files show only the key's
+mission.
 
 An API key is scoped to exactly one mission and carries its own rights level. On
 trigger endpoints that scope is the ceiling, and nothing widens it:
