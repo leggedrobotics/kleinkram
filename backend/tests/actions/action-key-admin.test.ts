@@ -13,7 +13,11 @@ import {
     createProjectUsingPost,
     getAuthHeaders,
 } from '../utils/api-calls';
-import { createActionApiKey, setupDatabaseHooks } from '../utils/test-helpers';
+import {
+    createActionApiKey,
+    createMockWorker,
+    setupDatabaseHooks,
+} from '../utils/test-helpers';
 
 const keyHeaders = (key: string): Record<string, string> => ({
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -181,6 +185,51 @@ describe('Action keys of admins', () => {
             templateUuid: hiddenTemplateUuid,
         });
         expect(response.status).toBe(201);
+    });
+
+    describe('with a trigger the admin created on a hidden template', () => {
+        let triggerUuid: string;
+
+        beforeEach(async () => {
+            const created = await createTrigger(sessionHeaders(admin), {
+                templateUuid: hiddenTemplateUuid,
+            });
+            expect(created.status).toBe(201);
+            ({ uuid: triggerUuid } = (await created.json()) as {
+                uuid: string;
+            });
+        });
+
+        const patchTrigger = (
+            body: Record<string, unknown>,
+        ): Promise<Response> =>
+            fetch(`${DEFAULT_URL}/triggers/${triggerUuid}`, {
+                method: 'PATCH',
+                headers: keyHeaders(key),
+                body: JSON.stringify(body),
+            });
+
+        test('if an admin action key changes how the trigger starts, it gets 404', async () => {
+            const response = await patchTrigger({
+                type: TriggerType.TIME,
+                config: { cron: '0 * * * *' },
+            });
+            expect(response.status).toBe(404);
+        });
+
+        test('should let an admin action key rename the trigger', async () => {
+            const response = await patchTrigger({ name: 'renamed-trigger' });
+            expect(response.status).toBe(200);
+        });
+
+        test('should fire the webhook as the admin when the call carries an action key', async () => {
+            await createMockWorker();
+            const response = await fetch(
+                `${DEFAULT_URL}/hooks/actions/${triggerUuid}`,
+                { method: 'POST', headers: keyHeaders(key), body: '{}' },
+            );
+            expect(response.status).toBe(201);
+        });
     });
 
     test('should list only the actions of the key mission for an admin action key', async () => {

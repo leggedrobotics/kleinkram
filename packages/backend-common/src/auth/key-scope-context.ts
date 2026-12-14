@@ -50,6 +50,13 @@ export const runWithActionKey = <T>(grant: ActionKeyGrant, run: () => T): T =>
 export const currentActionKey = (): ActionKeyGrant | undefined =>
     actionKeyStorage.getStore();
 
+/**
+ * Runs `run` outside the API key of the current request, for checks of
+ * someone other than the caller, such as the stored creator of a trigger.
+ */
+export const runOutsideApiKey = <T>(run: () => T): T =>
+    storage.exit(() => actionKeyStorage.exit(run));
+
 /** Whether the current request authenticated with an API key of either kind. */
 export const requestUsesApiKey = (): boolean =>
     currentKeyScope() !== undefined || currentActionKey() !== undefined;

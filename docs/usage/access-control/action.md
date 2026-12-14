@@ -97,7 +97,8 @@ are:
 | delete        | Delete a Trigger               | <Delete /> <Creator hint="While they hold Write"/> |
 
 Only the creator of a trigger can change it, because it launches actions as them. Moving a trigger to another mission
-also needs <Write/> there. Once they lose <Write/> on the
+also needs <Write/> there. Changing its template, type, configuration or mission needs a template you can see and run,
+as when creating it; renaming it does not. Once they lose <Write/> on the
 mission, its actions fail; anyone with <Delete/> on the mission can then delete the trigger.
 
 Listing triggers without naming a mission returns every trigger in a mission you can read. Admins see all of them.
