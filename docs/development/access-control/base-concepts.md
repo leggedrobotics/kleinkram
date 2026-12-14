@@ -119,7 +119,8 @@ of such an entry at the next start until they sign in with Google again.
 
 Suspending or deleting the Workspace user stops new Kleinkram logins through that entry. Kleinkram sessions that are
 already running stay valid until they expire or are revoked, so offboarding should also sign out all of the user's
-Kleinkram sessions with the admin endpoint `POST /users/{uuid}/sessions/revoke`.
+Kleinkram sessions with the admin endpoint `POST /users/{uuid}/sessions/revoke`, with `{"revokeApiKeys": true}` to
+revoke the user's personal API keys in the same transaction.
 
 The fake OAuth provider used in development and tests passes an `hd` field of its users on like Google does.
 

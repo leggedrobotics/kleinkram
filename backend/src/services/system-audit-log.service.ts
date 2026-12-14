@@ -305,6 +305,9 @@ export class SystemAuditLogService {
             projectUuids?: string[];
             missionUuids?: string[];
             expiresAt?: string;
+            /** The owner of the key, when someone else revoked it. */
+            userUuid?: string;
+            userName?: string;
         },
         manager: EntityManager = this.systemEventRepository.manager,
     ): Promise<void> {

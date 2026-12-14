@@ -58,6 +58,11 @@ The ⋯ menu of a key has:
 
 `klein key list` and `klein key revoke` do the same from the command line.
 
+**Profile → Sessions → Sign out all other sessions** can revoke all your active keys at once, together with your other
+logins. An admin who signs a user out of all logins (**Access control → Users**, ⋯ menu, **Sign out all logins**) can
+revoke that user's keys the same way, for example when someone leaves. Keys of actions are not affected, as they end
+with their action.
+
 ## Audit
 
 Every audit log entry records how the request behind it signed in: in the web app, with `klein login`, with a personal
@@ -67,9 +72,9 @@ time, also after the key is revoked or deleted. The key itself is never stored i
 the list shows (e.g. `kkp_…a1b2`).
 
 The audit log of a file names the key next to the user, e.g. "Ada Lovelace · key upload script on lab PC". Creating,
-renaming, regenerating and revoking a key are recorded, with who did it, in the audit log on the System page. An admin
-who clicks the key of an entry there sees everything that key did, together with when it was created, renamed,
-regenerated and revoked.
+renaming, regenerating and revoking a key are recorded, with who did it, in the audit log on the System page; a key an
+admin revoked names its owner. An admin who clicks the key of an entry there sees everything that key did, together
+with when it was created, renamed, regenerated and revoked.
 
 ## Leaked Keys
 
