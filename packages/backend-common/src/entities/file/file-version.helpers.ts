@@ -79,7 +79,6 @@ export const saveVersionContent = async (
             stateComment: version.stateComment ?? null,
             topicStatsVersion: version.topicStatsVersion,
             attachmentIndexVersion: version.attachmentIndexVersion,
-            attachmentIndexFailures: version.attachmentIndexFailures,
             unindexedAttachmentCount: version.unindexedAttachmentCount ?? null,
             ...(version.hash === undefined ? {} : { hash: version.hash }),
             ...(version.recordingStartDate === undefined
