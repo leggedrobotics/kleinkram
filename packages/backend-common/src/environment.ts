@@ -56,17 +56,19 @@ export function asSecret(key: string, minLength = 32): string {
 }
 
 /**
- * Ensures extracted environment variable is a number
+ * Reads a number. The whole value must be one, so that `1,000` or `5s` is
+ * refused instead of read as 1 or 5.
  *
  * @param key - environment variable name
- * @returns environment variable as integer
+ * @returns environment variable as number
  */
 function asNumber(key: string): number {
     const stringValue = asString(key);
-    const numberValue = Number.parseFloat(stringValue);
+    // Number() reads an empty or blank string as 0
+    const numberValue = stringValue.trim() === '' ? NaN : Number(stringValue);
 
-    if (Number.isNaN(numberValue)) {
-        const message = `The environment variable "${key}" has to hold a stringified number value - not ${stringValue}`;
+    if (!Number.isFinite(numberValue)) {
+        const message = `The environment variable "${key}" has to hold a number - not "${stringValue}"`;
         throw new Error(message);
     }
 
