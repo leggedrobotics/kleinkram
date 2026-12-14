@@ -1,4 +1,6 @@
-import { normalizeDockerNamespace } from '@kleinkram/validation';
+// The subpath keeps the decorators of the package root (and @nestjs/swagger)
+// out of every module that only reads the environment.
+import { normalizeDockerNamespace } from '@kleinkram/validation/docker-image.validation';
 
 /**
  * Ensures extracted environment variable is a string
