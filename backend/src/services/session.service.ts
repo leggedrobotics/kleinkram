@@ -448,9 +448,18 @@ export class SessionService {
     ): Promise<number> {
         const now = new Date();
         if (reason === 'admin') {
+            // only ever moves forward: an overlapping sign-out that took its
+            // time earlier must not let logins approved in between through
             await manager
-                .getRepository(UserEntity)
-                .update({ uuid: userUuid }, { sessionsRevokedAt: now });
+                .createQueryBuilder()
+                .update(UserEntity)
+                .set({
+                    sessionsRevokedAt: () =>
+                        'GREATEST(COALESCE("sessionsRevokedAt", :now), :now)',
+                })
+                .setParameter('now', now)
+                .where('uuid = :userUuid', { userUuid })
+                .execute();
         }
         const result = await manager.getRepository(SessionEntity).update(
             {
