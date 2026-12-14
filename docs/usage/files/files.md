@@ -173,8 +173,8 @@ you are not signed in (`curl -LO <link>`, `wget --content-disposition <link>`).
   `Retry-After` header that says how many seconds to wait.
 
 To revoke a link before it expires, expand its row in the audit log and choose **Revoke link**. Anyone who opens it
-afterwards gets an error; downloads that already started are not stopped. You can revoke the links you created, and
-users with write access to the file can revoke anyone's.
+afterwards gets an error; downloads that already started are not stopped. You can revoke the links you created while
+you can still read the file, and users with write access to the file can revoke anyone's.
 
 Creating a link needs the same rights as downloading the file, see [File access](../access-control/file.md).
 
