@@ -89,7 +89,7 @@ Admins change the email of another user in **Access control → Users**: open th
 
 - moves the user into the affiliation groups of the new address and out of all others; for domains that require Google
   Workspace, the Google account of the user's last sign-in decides, and the dialog leaves those groups out,
-- signs the user out of every browser and CLI login,
+- signs the user out of every browser and CLI login and revokes their [personal API keys](api-keys.md),
 - records the old and the new address in the audit log on the System page.
 
 The user signs in again with a GitHub or Google account where the new address is verified. On an instance restricted
@@ -116,7 +116,8 @@ An instance can be limited to its own organization (`allow_external_users: false
 instance, only users with a **verified** email address on one of the affiliation domains can sign in. Anyone else sees
 the message _"This Kleinkram instance only accepts accounts with a verified email address of an allowed domain"_ on the
 login page, and no account is created for them. This also applies to admins and to users who already have an account:
-if their email is not (or no longer) on an allowed domain, they are signed out and cannot sign in again.
+if their email is not (or no longer) on an allowed domain, they are signed out, their personal API keys stop working,
+and they cannot sign in again.
 
 When signing in with GitHub, any verified address of your GitHub account counts, so add and verify your work address on
 GitHub if your primary address is a private one.

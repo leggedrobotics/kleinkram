@@ -39,17 +39,30 @@ export class UserSignOutService {
         options: SignOutOptions,
     ): Promise<SignedOutDto> {
         const { sessionCount, apiKeyCount } = await this.dataSource.transaction(
-            async (manager) => ({
-                sessionCount: await this.sessionService.revokeAllOfUser(
-                    userUuid,
-                    options.reason,
-                    options.keepSessionUuid,
-                    manager,
-                ),
-                apiKeyCount: options.revokeApiKeys
-                    ? await this.revokePersonalApiKeys(manager, actor, userUuid)
-                    : 0,
-            }),
+            async (manager) => {
+                // a personal key created during the sign-out waits for this
+                // lock and then finds its session ended
+                await manager.findOne(UserEntity, {
+                    where: { uuid: userUuid },
+                    select: { uuid: true },
+                    lock: { mode: 'pessimistic_write' },
+                });
+                return {
+                    sessionCount: await this.sessionService.revokeAllOfUser(
+                        userUuid,
+                        options.reason,
+                        options.keepSessionUuid,
+                        manager,
+                    ),
+                    apiKeyCount: options.revokeApiKeys
+                        ? await this.revokePersonalApiKeys(
+                              manager,
+                              actor,
+                              userUuid,
+                          )
+                        : 0,
+                };
+            },
         );
         await this.authAudit.recordSessionsRevoked(
             actor.uuid,
@@ -66,7 +79,7 @@ export class UserSignOutService {
      * Revokes the personal keys of the user that still work. Expired keys
      * keep their status, and action keys end with their runs.
      */
-    private async revokePersonalApiKeys(
+    async revokePersonalApiKeys(
         manager: EntityManager,
         actor: UserEntity,
         userUuid: string,
