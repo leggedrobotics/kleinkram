@@ -68,7 +68,7 @@ The action runs with the access rights of the user who created the trigger.
 - A `GET` request to the same URL also starts the action.
 - A `POST` body is optional. If you send one, it must be a JSON object of at most 100 KB. Kleinkram does not pass it on
   to the action container.
-- `POST` requests are limited to 10 per minute per client IP address. Further requests are answered with `429 Too Many Requests`.
+- `POST` and `GET` requests are each limited to 10 per minute per client IP address. Further requests are answered with `429 Too Many Requests`.
 - The response contains the ID of the new execution (`actionUUID`), the template ID (`templateUUID`), its state and
   creation time.
 - A trigger that was deleted, also together with its mission, answers `404 Not Found`.
