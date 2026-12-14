@@ -103,7 +103,7 @@ export class McapAttachmentsDto {
 
     @ApiPropertyOptional({
         description:
-            'Attachments the recording holds that its attachment index does not list, so they are missing from `attachments`. Null when none are missing or it is not known.',
+            'Attachments the recording holds that are missing from `attachments`, because its attachment index leaves them out or points to the wrong place. Null when none are missing or it is not known.',
         type: Number,
         nullable: true,
     })

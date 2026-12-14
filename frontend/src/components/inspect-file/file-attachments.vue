@@ -31,8 +31,8 @@
                                 ? 'attachment is'
                                 : 'attachments are'
                         }}
-                        in the recording but missing from its attachment index,
-                        so they are not listed.
+                        in the recording but not listed, because its attachment
+                        index leaves them out or points to the wrong place.
                     </span>
                 </div>
             </div>
