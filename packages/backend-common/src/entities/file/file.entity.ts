@@ -337,6 +337,14 @@ export class FileEntity extends BaseEntity {
         this.ensureActiveVersion().attachmentIndexVersion = value;
     }
 
+    get attachmentIndexFailures(): number {
+        return this.currentVersion.attachmentIndexFailures;
+    }
+
+    set attachmentIndexFailures(value: number) {
+        this.ensureActiveVersion().attachmentIndexFailures = value;
+    }
+
     get unindexedAttachmentCount(): number | null | undefined {
         return this.currentVersion.unindexedAttachmentCount;
     }

@@ -61,7 +61,6 @@
             :key="url"
             :src="url"
             sandbox="allow-scripts"
-            v-bind="online ? {} : { csp: blobPolicy }"
             referrerpolicy="no-referrer"
             :allow="PERMISSIONS"
             :title="title"
@@ -81,13 +80,16 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
  * `allow-scripts` without `allow-same-origin` gives the page an opaque
  * origin: it reaches neither Kleinkram's cookies and storage nor this page.
  *
- * With a sandbox host configured, the frame shows `attachment-sandbox.html`
- * from that host, which receives the attachment and may load resources from
- * the internet. Without one, or when it does not answer, the page is served
- * from a blob URL with a policy that allows only what is inline in it, or,
- * once the visitor asks for it, resources over https as well. A blob
- * URL rather than `srcdoc`, whose base URL would be the address of this page,
- * project and file IDs included.
+ * The frame shows a page that receives the attachment by `postMessage` and
+ * writes it into itself. With a sandbox host configured, that is
+ * `attachment-sandbox.html` on that host, and the attachment may load
+ * resources from the internet. Without one, or when it does not answer, it is
+ * `attachment-frame.html` on this origin, whose response header sandboxes it
+ * wherever it is opened, and the attachment gets a policy that allows only
+ * what is inline in it, or, once the visitor asks for it, resources over https
+ * as well. A page with an address of its own rather than a blob URL, which
+ * would run on this origin when opened as a tab, or `srcdoc`, whose base URL
+ * would be the address of this page, project and file IDs included.
  */
 const props = defineProps<{
     html: string;
@@ -162,8 +164,10 @@ const PERMISSIONS = [
     .join('; ');
 
 /**
- * A sandbox host on this page's own origin would gain nothing over the blob
- * URL, so it is only used on an origin of its own.
+ * The sandbox host may let attachments contact the internet only because its
+ * origin holds nothing. This page's origin holds Kleinkram's session, so a
+ * sandbox host there is ignored in favor of `attachment-frame.html` and its
+ * stricter policy.
  */
 function sandboxUrl(): string | undefined {
     const configured = ENV.ATTACHMENT_SANDBOX_URL;
@@ -183,6 +187,10 @@ function sandboxUrl(): string | undefined {
     }
 }
 const SANDBOX_URL = sandboxUrl();
+const FRAME_URL = new URL(
+    `${import.meta.env.BASE_URL}attachment-frame.html`,
+    globalThis.location.href,
+).href;
 
 /*
  * WebRTC reaches STUN and TURN servers past any content security policy, so
@@ -225,9 +233,6 @@ const url = ref<string>();
 const stopped = ref<StopReason>();
 const sandboxFailed = ref(false);
 const externalAllowed = ref(false);
-const blobPolicy = computed(() =>
-    externalAllowed.value ? EXTERNAL_POLICY : OFFLINE_POLICY,
-);
 const online = computed(
     () => SANDBOX_URL !== undefined && !sandboxFailed.value,
 );
@@ -246,21 +251,20 @@ function clearTimers(): void {
     clearTimeout(checkTimer);
 }
 
-function revoke(): void {
-    if (url.value?.startsWith('blob:')) URL.revokeObjectURL(url.value);
-    url.value = undefined;
-}
-
 function stop(reason: StopReason): void {
     clearTimers();
-    revoke();
+    url.value = undefined;
     stopped.value = reason;
 }
 
+/*
+ * A meta policy can only narrow the one from `attachment-frame.html`'s
+ * response header, which allows what "Load external resources" allows.
+ */
 function attachmentDocument(): string {
     const policy = online.value
         ? ''
-        : `<meta http-equiv="Content-Security-Policy" content="${blobPolicy.value}">`;
+        : `<meta http-equiv="Content-Security-Policy" content="${externalAllowed.value ? EXTERNAL_POLICY : OFFLINE_POLICY}">`;
     return `<!DOCTYPE html>${policy}<meta name="referrer" content="no-referrer">${guardScript(token)}${props.html}`;
 }
 
@@ -272,36 +276,31 @@ function startLoadTimer(): void {
 
 function reload(): void {
     clearTimers();
-    revoke();
     stopped.value = undefined;
     loadedAt = undefined;
     frameLoads = 0;
     sent = false;
     token = crypto.randomUUID();
-    if (online.value && SANDBOX_URL !== undefined) {
-        handshake = crypto.randomUUID();
-        url.value = `${SANDBOX_URL}#${handshake}`;
-        sandboxTimer = setTimeout(() => {
-            sandboxFailed.value = true;
-            reload();
-        }, SANDBOX_TIMEOUT_MS);
-        return;
-    }
-    url.value = URL.createObjectURL(
-        new Blob([attachmentDocument()], { type: 'text/html' }),
-    );
-    startLoadTimer();
+    handshake = crypto.randomUUID();
+    const onSandboxHost = online.value && SANDBOX_URL !== undefined;
+    url.value = `${onSandboxHost ? SANDBOX_URL : FRAME_URL}#${handshake}`;
+    sandboxTimer = setTimeout(() => {
+        if (!onSandboxHost) {
+            stop('stalled');
+            return;
+        }
+        sandboxFailed.value = true;
+        reload();
+    }, SANDBOX_TIMEOUT_MS);
 }
 
-/** The sandbox host's page and the attachment written into it both load. */
-function expectedLoads(): number {
-    return online.value ? 2 : 1;
-}
+/** The receiving page and the attachment written into it both load. */
+const EXPECTED_LOADS = 2;
 
 /*
- * The attachment is handed to the sandbox host only after the host answered
- * with the handshake from its address, so it never goes to whatever else
- * might answer on that address.
+ * The attachment is handed over only after the framed page answered with the
+ * handshake from its address, so it never goes to whatever else might answer
+ * on that address.
  */
 function onSandboxReady(): void {
     if (sent) return;
@@ -335,11 +334,7 @@ function onMessage(event: MessageEvent): void {
         return;
     }
     if (data === null || event.source !== frame.value?.contentWindow) return;
-    if (
-        online.value &&
-        data.kleinkramSandbox === handshake &&
-        data.state === 'ready'
-    ) {
+    if (data.kleinkramSandbox === handshake && data.state === 'ready') {
         onSandboxReady();
         return;
     }
@@ -354,11 +349,11 @@ function onLoad(): void {
     frameLoads++;
     const lateLoad =
         loadedAt !== undefined && Date.now() - loadedAt > REPORT_DELAY_MS;
-    if (frameLoads > expectedLoads() || lateLoad) {
+    if (frameLoads > EXPECTED_LOADS || lateLoad) {
         stop('navigated');
         return;
     }
-    if (frameLoads < expectedLoads()) return;
+    if (frameLoads < EXPECTED_LOADS) return;
     checkTimer = setTimeout(() => {
         if (loadedAt === undefined) stop('navigated');
     }, REPORT_DELAY_MS);
@@ -399,7 +394,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
     globalThis.removeEventListener('message', onMessage);
     clearTimers();
-    revoke();
 });
 </script>
 

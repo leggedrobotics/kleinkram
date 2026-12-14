@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+    Renders an HTML attachment for the web app when there is no sandbox host
+    (VITE_ATTACHMENT_SANDBOX_URL), served from the web app's own origin. The
+    web app frames this page and sends it the attachment, which replaces this
+    document with `document.write` and so keeps its policy.
+
+    The policy comes from the response header (frontend/nginx.conf): its
+    `sandbox` gives the page an opaque origin even when it is opened as a tab
+    of its own, so nothing on it runs with Kleinkram's cookies or storage.
+    Reopened, the address shows this empty page, never the attachment.
+-->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="referrer" content="no-referrer" />
+        <title>Attachment</title>
+        <script>
+            (() => {
+                // The attachment only ever runs on an opaque origin. The Vite
+                // dev server sends no policy header; there the frame's
+                // `sandbox` attribute alone provides it.
+                if (self.origin !== 'null' || window.parent === window) return;
+                const handshake = location.hash.slice(1);
+                if (handshake === '') return;
+                const parent = window.parent;
+                window.addEventListener('message', (event) => {
+                    const data = event.data;
+                    if (
+                        event.source !== parent ||
+                        data?.kleinkramSandbox !== handshake ||
+                        typeof data.html !== 'string'
+                    ) {
+                        return;
+                    }
+                    document.open();
+                    document.write(data.html);
+                    document.close();
+                });
+                parent.postMessage(
+                    { kleinkramSandbox: handshake, state: 'ready' },
+                    '*',
+                );
+            })();
+        </script>
+    </head>
+    <body></body>
+</html>

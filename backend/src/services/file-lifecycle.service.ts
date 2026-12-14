@@ -714,6 +714,7 @@ export class FileLifecycleService implements OnModuleInit {
                             source.recordingTimesCheckedAt ?? null,
                         topicStatsVersion: source.topicStatsVersion,
                         attachmentIndexVersion: source.attachmentIndexVersion,
+                        attachmentIndexFailures: source.attachmentIndexFailures,
                         unindexedAttachmentCount:
                             source.unindexedAttachmentCount ?? null,
                         size: source.size,
