@@ -331,8 +331,8 @@ def test_if_no_template_has_the_name_should_suggest_close_ones(monkeypatch):
 def listing_server(server, monkeypatch, tmp_path):
     """\
     `server` behind the listings of `klein mission list` and `klein file list`:
-    the file endpoint answers names matching nothing with a 404, the mission
-    endpoint with an empty list; logged in with an API key, so the project
+    the file endpoint answers names or ids matching nothing with a 404, the
+    mission endpoint with an empty list; logged in with an API key, so the project
     listing answers 401
     """
 
@@ -341,6 +341,12 @@ def listing_server(server, monkeypatch, tmp_path):
 
     def limited_request(_client, endpoint, params=None, limit=None, exact_match=False):
         if endpoint == kleinkram.api.routes.FILE_ENDPOINT:
+            # the fake server holds no ids, and checks them before the names
+            for kind, ids in [("Project", params.get("projectUuids")), ("Mission", params.get("missionUuids"))]:
+                if ids:
+                    raise NoMatchingResources(
+                        f"The following {kind} UUIDs do not exist or you do not have access: {', '.join(ids)}"
+                    )
             projects = params.get("projectPatterns", [])
             missions = params.get("missionPatterns", [])
             for kind, patterns, names in [
@@ -387,6 +393,45 @@ def test_if_a_list_command_names_an_unknown_project_or_mission_should_suggest_cl
 
     assert info.value.code == 1
     assert capsys.readouterr().err == error + "\n"
+
+
+UNKNOWN_UUID = "0b9e5c1e-7f43-4c56-9d2a-3f8e1b6a4c27"
+
+
+@pytest.mark.parametrize(
+    "args, error",
+    [
+        (["mission", "list", "-p", UNKNOWN_UUID], f"Error: No project with id {UNKNOWN_UUID}."),
+        (["mission", "list", "-p", UNKNOWN_UUID, "run_01"], f"Error: No project with id {UNKNOWN_UUID}."),
+        (["file", "list", "-p", UNKNOWN_UUID], f"Error: No project with id {UNKNOWN_UUID}."),
+        (
+            ["file", "list", "-p", "project_000", "-m", UNKNOWN_UUID],
+            f"Error: No mission with id {UNKNOWN_UUID} in project 'project_000'.",
+        ),
+    ],
+)
+def test_if_a_list_command_names_an_unknown_project_or_mission_id_should_name_the_id(listing_server, capsys, args, error):
+    with pytest.raises(SystemExit) as info:
+        app(["--no-verbose", *args], prog_name="klein", standalone_mode=False)
+
+    assert info.value.code == 1
+    assert capsys.readouterr().err == error + "\n"
+
+
+def test_if_some_ids_of_a_listing_exist_should_name_only_the_missing_ones(monkeypatch):
+    known, unknown = uuid4(), uuid4()
+
+    def answer_404(*_args, **_kwargs):
+        raise NoMatchingResources(f"The following Project UUIDs do not exist or you do not have access: {unknown}")
+        yield  # a generator, like the real one
+
+    monkeypatch.setattr(kleinkram.api.routes, "paginated_request", answer_404)
+    query = FileQuery(mission_query=MissionQuery(project_query=ProjectQuery(ids=[known, unknown])))
+
+    with pytest.raises(ProjectNotFound) as info:
+        list(kleinkram.api.routes.get_files(None, query))
+
+    assert str(info.value) == f"No project with id {unknown}."
 
 
 @pytest.mark.parametrize("names", [["-p", "calib_project"], ["-p", "project_000", "calib"]])
