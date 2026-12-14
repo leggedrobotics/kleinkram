@@ -76,8 +76,8 @@ export class FileAuditService {
 
     /**
      * Like {@link log}, but as part of the caller's transaction: the event is
-     * only stored if the transaction commits, and a failure is thrown so the
-     * transaction rolls back.
+     * only stored if the transaction commits, and a failure, including a file
+     * that is gone, is thrown so the transaction rolls back.
      */
     async logInTransaction(
         manager: EntityManager,
@@ -85,16 +85,21 @@ export class FileAuditService {
         context: AuditContext,
         isSuccess: boolean,
     ): Promise<void> {
-        await this.write(manager, action, context, isSuccess);
+        const written = await this.write(manager, action, context, isSuccess);
+        if (!written)
+            throw new Error(
+                `Audit event ${action} not written: file ${String(context.fileUuid)} not found`,
+            );
     }
 
+    /** @returns whether the event was written */
     private async write(
         manager: EntityManager,
         action: AuditActionType,
         context: AuditContext,
         isSuccess: boolean,
         error?: string,
-    ): Promise<void> {
+    ): Promise<boolean> {
         // Resolve File and Mission Relations
         let file: FileEntity | undefined;
         let mission: MissionEntity | undefined;
@@ -122,7 +127,7 @@ export class FileAuditService {
             this.logger.warn(
                 `Dropped audit event ${action}: file ${String(context.fileUuid)} not found`,
             );
-            return;
+            return false;
         }
 
         // Construct the Event
@@ -144,5 +149,6 @@ export class FileAuditService {
         });
 
         await manager.save(FileEventEntity, event);
+        return true;
     }
 }
