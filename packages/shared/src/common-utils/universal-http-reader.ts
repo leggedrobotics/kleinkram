@@ -19,10 +19,20 @@ export class UniversalHttpReader implements IReadable {
     private readonly MAX_CACHE_SIZE = 256 * 1024 * 1024; // 256 MB limit
     private activeRequests = new Map<string, Promise<Uint8Array>>();
     private logInterval: ReturnType<typeof setInterval> | null = null;
+    private readonly signal: AbortSignal | undefined;
 
-    constructor(url: string, additionalHeaders: Record<string, string> = {}) {
+    /**
+     * @param options.signal - aborts every request of this reader, e.g.
+     *   `AbortSignal.timeout()` to bound how long reading a file may take
+     */
+    constructor(
+        url: string,
+        additionalHeaders: Record<string, string> = {},
+        options: { signal?: AbortSignal } = {},
+    ) {
         this.url = url;
         this.additionalHeaders = additionalHeaders;
+        this.signal = options.signal;
     }
 
     async init(): Promise<void> {
@@ -31,6 +41,7 @@ export class UniversalHttpReader implements IReadable {
                 Range: 'bytes=0-0', // Request only 1 byte to get Content-Range
                 ...this.additionalHeaders,
             },
+            signal: this.signal,
         });
 
         if (!response.ok) {
@@ -122,6 +133,7 @@ export class UniversalHttpReader implements IReadable {
                 Range: `bytes=${start}-${end}`,
                 ...this.additionalHeaders,
             },
+            signal: this.signal,
         });
 
         if (!response.ok) {
@@ -205,7 +217,10 @@ export class UniversalHttpReader implements IReadable {
         try {
             return await this.fetchRange(offset, length);
         } catch (error) {
-            if (error instanceof DOMException && error.name === 'AbortError') {
+            if (
+                this.signal?.aborted ||
+                (error instanceof DOMException && error.name === 'AbortError')
+            ) {
                 throw error;
             }
             return this.fetchRange(offset, length);
