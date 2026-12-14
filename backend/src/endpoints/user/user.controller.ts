@@ -43,12 +43,7 @@ import {
 } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
-import {
-    AdminOnly,
-    LoggedIn,
-    NoApiKeys,
-    UserOnly,
-} from '../auth/roles.decorator';
+import { AdminOnly, LoggedIn, UserOnly } from '../auth/roles.decorator';
 
 /** How many of their own sign-in events a user sees at most. */
 const OWN_SIGN_INS_LIMIT = 100;
@@ -138,8 +133,7 @@ export class UserController {
     }
 
     @Get('me/permissions')
-    @LoggedIn()
-    @NoApiKeys()
+    @UserOnly()
     @ApiOkResponse({
         type: PermissionsDto,
         description: 'The permissions of the currently logged in user',
@@ -151,7 +145,7 @@ export class UserController {
     }
 
     @Get('me/api-keys')
-    @LoggedIn()
+    @UserOnly()
     @ApiOperation({ summary: 'Get API key metadata for the current user' })
     @ApiOkResponse({
         description: 'API key metadata (excluding secret key values)',
