@@ -11,6 +11,7 @@ import {
     FileEventEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { redis } from '@kleinkram/backend-common/consts';
 import {
     buildFile,
     insertFile,
@@ -22,6 +23,7 @@ import {
     FileType,
     UserRole,
 } from '@kleinkram/shared';
+import { Redis } from 'ioredis';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import { getAuthHeaders } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
@@ -169,8 +171,24 @@ const setupFile = async (
     return { user, file, projectUuid, missionUuid };
 };
 
+/**
+ * Forgets the requests the rate limit counted, so a run does not start
+ * blocked by the one before it.
+ */
+const resetRateLimits = async (): Promise<void> => {
+    const client = new Redis(redis);
+    try {
+        const keys = await client.keys('{*:default}:*');
+        if (keys.length > 0) await client.del(...keys);
+    } finally {
+        client.disconnect();
+    }
+};
+
 describe('Download links', () => {
     setupDatabaseHooks();
+    beforeAll(resetRateLimits);
+    afterAll(resetRateLimits);
 
     test('should create a link that redirects to the file in the storage', async () => {
         const { user, file } = await setupFile();
@@ -204,6 +222,40 @@ describe('Download links', () => {
         });
     });
 
+    test('if the creation event cannot be written, should create no link', async () => {
+        const { user, file } = await setupFile();
+        await database.query(`
+            CREATE FUNCTION fail_link_created() RETURNS trigger AS $$
+            BEGIN
+                IF NEW.type = 'DOWNLOAD_LINK_CREATED' THEN
+                    RAISE EXCEPTION 'audit log unavailable';
+                END IF;
+                RETURN NEW;
+            END $$ LANGUAGE plpgsql`);
+        await database.query(
+            'CREATE TRIGGER fail_link_created BEFORE INSERT ON file_event FOR EACH ROW EXECUTE FUNCTION fail_link_created()',
+        );
+        try {
+            const response = await send(
+                user,
+                'POST',
+                `/files/${file.uuid}/download-links`,
+            );
+            expect(response.status).toBeGreaterThanOrEqual(400);
+        } finally {
+            await database.query(
+                'DROP TRIGGER fail_link_created ON file_event',
+            );
+            await database.query('DROP FUNCTION fail_link_created()');
+        }
+
+        expect(
+            await database
+                .getRepository(DownloadLinkEntity)
+                .countBy({ fileUuid: file.uuid }),
+        ).toBe(0);
+    });
+
     test('should log each use of a link with the address and client but no actor', async () => {
         const { user, file } = await setupFile();
         const link = await createLink(user, file.uuid);
@@ -223,7 +275,7 @@ describe('Download links', () => {
         });
     });
 
-    test('if the same client uses a link again within five minutes, should log one use', async () => {
+    test('if the same address uses a link again within an hour, should count the uses in one row with the first user agent', async () => {
         const { user, file } = await setupFile();
         const link = await createLink(user, file.uuid);
         await open(link.url);
@@ -235,10 +287,32 @@ describe('Download links', () => {
             file.uuid,
             FileEventType.DOWNLOAD_LINK_USED,
         );
-        expect(uses).toHaveLength(2);
-        expect(uses.map((use) => use.userAgent)).toEqual(
-            expect.arrayContaining([BROWSER, CURL]),
+        expect(uses).toHaveLength(1);
+        expect(uses[0]?.userAgent).toBe(BROWSER);
+        expect(uses[0]?.details.count).toBe(3);
+        expect(typeof uses[0]?.details.lastUsedAt).toBe('string');
+    });
+
+    test('if the same address used a link more than an hour ago, should log the use in a new row', async () => {
+        const { user, file } = await setupFile();
+        const link = await createLink(user, file.uuid);
+        await open(link.url);
+        await database
+            .getRepository(FileEventEntity)
+            .createQueryBuilder()
+            .update()
+            .set({ createdAt: () => "now() - interval '61 minutes'" })
+            .where('type = :type', { type: FileEventType.DOWNLOAD_LINK_USED })
+            .andWhere("details ->> 'linkId' = :linkId", { linkId: link.uuid })
+            .execute();
+        await open(link.url);
+
+        const uses = await eventsOf(
+            user,
+            file.uuid,
+            FileEventType.DOWNLOAD_LINK_USED,
         );
+        expect(uses).toHaveLength(2);
     });
 
     test('if the same client opens a link several times at once, should log one use', async () => {
@@ -504,5 +578,20 @@ describe('Download links', () => {
 
         expect(await revoke(user, other.uuid, link.uuid)).toBe(404);
         expect(await openStatus(link.url)).toBe(302);
+    });
+
+    // last, as it blocks the address of the tests until afterAll
+    test('if one address opens links more than 60 times a minute, should refuse it with a time to wait', async () => {
+        const unknown = `${DEFAULT_URL}/download/${crypto.randomUUID()}.x/run.mcap`;
+        let response = await open(unknown);
+        for (let sent = 1; sent <= 60 && response.status !== 429; sent++)
+            response = await open(unknown);
+
+        expect(response.status).toBe(429);
+        expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0);
+        const body = (await response.json()) as { message: string };
+        expect(body.message).toMatch(
+            /^Too many requests from your address\. Try again in \d+ seconds?\.$/,
+        );
     });
 });

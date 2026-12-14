@@ -166,8 +166,10 @@ you are not signed in (`curl -LO <link>`, `wget --content-disposition <link>`).
 - The link always serves the version that was current when you created it, also after a new version is uploaded.
 - It stops working when it expires, when it is revoked, or when the file or that version is deleted.
 - Every download through the link is written to the [audit log](#audit-log) of the file, with the IP address and user
-  agent of whoever used it. Uses from the same address and client within 5 minutes count once. You see the address and
-  user agent on the links you created; admins see them on every link.
+  agent of whoever used it. Uses from the same address within an hour are one entry that counts them and keeps the user
+  agent of the first. You see the address and user agent on the links you created; admins see them on every link.
+- One address can open download links at most 60 times a minute. Further requests get `429 Too Many Requests` with a
+  `Retry-After` header that says how many seconds to wait.
 
 To revoke a link before it expires, expand its row in the audit log and choose **Revoke link**. Anyone who opens it
 afterwards gets an error; downloads that already started are not stopped. You can revoke the links you created, and

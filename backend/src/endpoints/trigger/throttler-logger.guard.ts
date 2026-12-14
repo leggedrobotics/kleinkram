@@ -19,4 +19,15 @@ export class ThrottlerLoggerGuard extends ThrottlerGuard {
 
         await super.throwThrottlingException(context, throttlerLimitDetail);
     }
+
+    protected getErrorMessage(
+        _context: ExecutionContext,
+        { timeToBlockExpire }: ThrottlerLimitDetail,
+    ): Promise<string> {
+        // the same wait as the Retry-After header, in seconds
+        const seconds = Math.max(1, timeToBlockExpire);
+        return Promise.resolve(
+            `Too many requests from your address. Try again in ${seconds.toString()} ${seconds === 1 ? 'second' : 'seconds'}.`,
+        );
+    }
 }

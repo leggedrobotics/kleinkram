@@ -14,6 +14,9 @@ import {
 } from 'typeorm';
 
 @Entity({ name: 'file_event' })
+// the audit log of a file, newest first, and the repeated uses of a download
+// link are both read by file and time
+@Index(['file', 'createdAt'])
 export class FileEventEntity {
     @Column({ primary: true, generated: 'uuid' })
     uuid!: string;

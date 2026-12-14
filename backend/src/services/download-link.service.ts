@@ -42,12 +42,13 @@ const LINK_LIFETIME_DAYS = 7;
 const REDIRECT_LIFETIME_SECONDS = 60 * 60;
 
 /**
- * Uses of a link from the same address and client within this time count as
- * one: a browser that retries or a download manager that opens several
- * connections should not fill the audit log. Microsoft Purview treats
- * repeated access to a file the same way.
+ * Uses of a link from the same address within this time are one row of the
+ * audit log, which counts them: a browser that retries or a download manager
+ * that opens several connections should not fill the log. The user agent is
+ * not part of the key, since a client can send any it likes; the row keeps
+ * the one of the first use.
  */
-const REPEAT_WINDOW_MS = 5 * 60 * 1000;
+const REPEAT_WINDOW_MS = 60 * 60 * 1000;
 
 const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/;
 
@@ -102,33 +103,42 @@ export class DownloadLinkService {
                 `File ${file.uuid} has no version ${versionUuid ?? ''}`.trim(),
             );
 
-        const link = await this.linkRepository.save(
-            this.linkRepository.create({
-                fileUuid: file.uuid,
-                versionUuid: version.uuid,
-                createdByUuid: creator.uuid,
-                expiresAt: new Date(
-                    Date.now() + LINK_LIFETIME_DAYS * 24 * 60 * 60 * 1000,
-                ),
-            }),
-        );
-
-        await this.auditService.log(
-            FileEventType.DOWNLOAD_LINK_CREATED,
-            {
-                fileUuid: file.uuid,
-                filename: file.filename,
-                missionUuid: file.mission?.uuid ?? '',
-                actor: creator,
-                ...(action ? { action } : {}),
-                details: {
-                    linkId: link.uuid,
-                    versionNumber: version.versionNumber,
-                    expiresIn: `${LINK_LIFETIME_DAYS.toString()} days`,
-                    expiresAt: link.expiresAt.toISOString(),
-                },
+        // a link without the event that names its creator must not exist:
+        // the event is how the audit log learns of the link and offers to
+        // revoke it
+        const link = await this.linkRepository.manager.transaction(
+            async (manager) => {
+                const saved = await manager.save(
+                    manager.create(DownloadLinkEntity, {
+                        fileUuid: file.uuid,
+                        versionUuid: version.uuid,
+                        createdByUuid: creator.uuid,
+                        expiresAt: new Date(
+                            Date.now() +
+                                LINK_LIFETIME_DAYS * 24 * 60 * 60 * 1000,
+                        ),
+                    }),
+                );
+                await this.auditService.logInTransaction(
+                    manager,
+                    FileEventType.DOWNLOAD_LINK_CREATED,
+                    {
+                        fileUuid: file.uuid,
+                        filename: file.filename,
+                        missionUuid: file.mission?.uuid ?? '',
+                        actor: creator,
+                        ...(action ? { action } : {}),
+                        details: {
+                            linkId: saved.uuid,
+                            versionNumber: version.versionNumber,
+                            expiresIn: `${LINK_LIFETIME_DAYS.toString()} days`,
+                            expiresAt: saved.expiresAt.toISOString(),
+                        },
+                    },
+                    true,
+                );
+                return saved;
             },
-            true,
         );
 
         return {
@@ -255,7 +265,7 @@ export class DownloadLinkService {
     ): Promise<void> {
         const origin = currentRequestOrigin();
         // the lock on the link makes the parallel requests of a download
-        // manager wait for each other, so only the first of them logs the use,
+        // manager wait for each other, so only the first of them adds a row,
         // and makes a use wait for a revocation that is under way
         await this.linkRepository.manager.transaction(async (manager) => {
             const locked = await manager.findOne(DownloadLinkEntity, {
@@ -268,6 +278,7 @@ export class DownloadLinkService {
 
             const repeated = await events
                 .createQueryBuilder('event')
+                .select('event.uuid')
                 .where('event.file = :fileUuid', { fileUuid: file.uuid })
                 .andWhere('event.type = :type', {
                     type: FileEventType.DOWNLOAD_LINK_USED,
@@ -281,11 +292,20 @@ export class DownloadLinkService {
                 .andWhere('event.ipAddress IS NOT DISTINCT FROM :ipAddress', {
                     ipAddress: origin.ipAddress,
                 })
-                .andWhere('event.userAgent IS NOT DISTINCT FROM :userAgent', {
-                    userAgent: origin.userAgent,
-                })
-                .getExists();
-            if (repeated) return;
+                .orderBy('event.createdAt', 'DESC')
+                .getOne();
+            if (repeated) {
+                await events
+                    .createQueryBuilder()
+                    .update(FileEventEntity)
+                    .set({
+                        details: () =>
+                            `details || jsonb_build_object('count', COALESCE((details ->> 'count')::int, 1) + 1, 'lastUsedAt', now())`,
+                    })
+                    .where('uuid = :uuid', { uuid: repeated.uuid })
+                    .execute();
+                return;
+            }
 
             await events.save(
                 events.create({

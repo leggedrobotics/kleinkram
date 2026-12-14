@@ -237,7 +237,11 @@ const rawLabel = (event: FileEventDto): string => {
     if (event.type === FileEventType.VERSION_UPLOADED) return 'Version added';
     if (event.type === FileEventType.DOWNLOAD_LINK_CREATED)
         return `Created by ${event.actor?.name ?? 'a deleted user'}`;
-    if (event.type === FileEventType.DOWNLOAD_LINK_USED) return 'Downloaded';
+    if (event.type === FileEventType.DOWNLOAD_LINK_USED) {
+        const { count = 1, lastUsedAt } = detailsOf(event);
+        if (count === 1 || lastUsedAt === undefined) return 'Downloaded';
+        return `Downloaded ${count.toString()} times, last ${formatDate(new Date(lastUsedAt), true).slice(0, -4)}`;
+    }
     if (event.type === FileEventType.DOWNLOAD_LINK_REVOKED)
         return `Revoked by ${event.actor?.name ?? 'a deleted user'}`;
     const { label, notes } = describe(event);

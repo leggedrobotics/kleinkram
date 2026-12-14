@@ -528,11 +528,12 @@ Defined in: `file/file-event.entity.ts`
 
 ### Indices
 
-| Index Definition               |
-| :----------------------------- |
-| Column `createdAt`: `@Index()` |
-| Column `mission`: `@Index()`   |
-| Column `apiKey`: `@Index()`    |
+| Index Definition                |
+| :------------------------------ |
+| `@Index(['file', 'createdAt'])` |
+| Column `createdAt`: `@Index()`  |
+| Column `mission`: `@Index()`    |
+| Column `apiKey`: `@Index()`     |
 
 ### Columns
 

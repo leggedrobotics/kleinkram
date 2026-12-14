@@ -50,12 +50,15 @@ const REPEATABLE = new Set<FileEventType>([
 
 interface Details {
     copiedFrom?: string;
+    /** uses of a download link from one address that the event stands for */
+    count?: number;
     error?: string;
     expiresAt?: string;
     expiresIn?: string;
     linkId?: string;
     fromMission?: string;
     generatedFilename?: string;
+    lastUsedAt?: string;
     newFilename?: string;
     oldFilename?: string;
     reason?: string;
@@ -78,6 +81,12 @@ export const isUpload = (event: FileEventDto): boolean =>
 /** Downloaded by whoever had a download link, so by nobody Kleinkram knows. */
 export const isLinkUse = (event: FileEventDto): boolean =>
     event.type === FileEventType.DOWNLOAD_LINK_USED;
+
+/** How often the events used a download link; one event can stand for several uses. */
+export const linkUsesOf = (events: FileEventDto[]): number =>
+    events
+        .filter((event) => isLinkUse(event))
+        .reduce((sum, event) => sum + (detailsOf(event).count ?? 1), 0);
 
 export const isAutomatic = (event: FileEventDto): boolean =>
     AUTOMATIC.has(event.type) ||
@@ -475,11 +484,13 @@ export const isActiveLink = (entry: AuditLogEntry): boolean =>
 
 /** The description of a row, which may stand for several events. */
 export const describeEntry = (entry: AuditLogEntry): AuditLogDescription => {
+    if (isLinkUse(entry.event))
+        return describe(entry.event, linkUsesOf(entry.events));
     if (entry.event.type !== FileEventType.DOWNLOAD_LINK_CREATED)
         return describe(entry.event, entry.events.length);
 
     const description = describe(entry.event);
-    const uses = entry.events.filter((event) => isLinkUse(event)).length;
+    const uses = linkUsesOf(entry.events);
     const [validity = '', ...rest] = description.notes;
     return {
         ...description,
