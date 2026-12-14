@@ -286,9 +286,9 @@ The search box matches names, suggests terms and values as you type, and support
 Switch from **Rows** to **Fields** to view JSON and YAML contents as columns with dot paths (such as
 `settings.thresholds.face`).
 
-An attachment that the recording's own attachment index leaves out, or points to the wrong place in the file, is not
-listed; the tab says how many are missing. The messages and topics of the recording are read as usual, and
-`mcap recover` writes a copy with a correct index.
+The tab lists up to 1,000 attachments of a recording, in file order. An attachment that the recording's own attachment
+index leaves out, or points to the wrong place in the file, is not listed either; the tab says how many are missing.
+The messages and topics of the recording are read as usual, and `mcap recover` writes a copy with a correct index.
 
 ## Downloading Several Files
 

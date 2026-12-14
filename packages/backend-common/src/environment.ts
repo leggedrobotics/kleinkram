@@ -227,6 +227,23 @@ export default {
     },
 
     /**
+     * How long the queue consumer may take to read the summary section of an
+     * MCAP, including the heads of its attachment records. The summary is a
+     * small part of even the largest recording, so the limit does not grow
+     * with the file.
+     *
+     * @returns the limit in milliseconds
+     */
+    get MCAP_SUMMARY_READ_TIMEOUT_MS(): number {
+        if (
+            asOptionalString('MCAP_SUMMARY_READ_TIMEOUT_SECONDS') === undefined
+        ) {
+            return 5 * 60 * 1000;
+        }
+        return asNumber('MCAP_SUMMARY_READ_TIMEOUT_SECONDS') * 1000;
+    },
+
+    /**
      * @returns backend port for lambda functions
      */
     get SERVER_PORT(): number {

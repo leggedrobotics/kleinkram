@@ -6,6 +6,7 @@ import {
 } from '@mcap/core';
 import {
     AttachmentIndexSource,
+    MAX_ATTACHMENT_HEADS,
     readAttachmentIndex,
     tryReadAttachmentIndex,
 } from '../src/file-processor/handlers/mcap-attachments';
@@ -140,26 +141,30 @@ describe('MCAP attachment index', () => {
     });
 
     it('should take the data offset from the record when the indexed name does not match its bytes', async () => {
-        const buffer = await writeMcap(ATTACHMENTS);
+        const data = encode('raw');
+        const buffer = await writeMcap([
+            { name: 'ab', mediaType: 'text/plain', data },
+        ]);
         const reader = await McapIndexedReader.Initialize({ readable: buffer });
-        // A name that was not valid UTF-8 reaches us with replacement
-        // characters, so its length no longer matches the record.
-        const garbled = {
-            attachmentIndexes: reader.attachmentIndexes.map((index) => ({
+        // Two bytes that are not valid UTF-8 reach us as two replacement
+        // characters, longer than the bytes in the record.
+        const garbled = withIndexes(
+            reader,
+            reader.attachmentIndexes.map((index) => ({
                 ...index,
-                name: '�',
+                name: '\uFFFD\uFFFD',
             })),
-            statistics: reader.statistics,
-            footer: reader.footer,
-        } as unknown as McapIndexedReader;
+        );
 
         const { attachments } = await readAttachmentIndex(garbled, buffer);
 
-        const data = await buffer.read(
-            attachments[0]?.dataOffset ?? 0n,
-            attachments[0]?.dataSize ?? 0n,
-        );
-        expect(data).toEqual(ATTACHMENTS[0]?.data);
+        expect(attachments).toHaveLength(1);
+        expect(
+            await buffer.read(
+                attachments[0]?.dataOffset ?? 0n,
+                attachments[0]?.dataSize ?? 0n,
+            ),
+        ).toEqual(data);
     });
 
     it('should skip an index entry that points at bytes other than its record', async () => {
@@ -284,5 +289,67 @@ describe('MCAP attachment index', () => {
         await expect(
             tryReadAttachmentIndex(reader, storage, 'test.mcap'),
         ).resolves.toBeUndefined();
+    });
+    it('should not read a head longer than the indexed name and media type', async () => {
+        const buffer = await writeMcap(ATTACHMENTS);
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        const storage = new StorageLike(buffer);
+        const first = reader.attachmentIndexes[0];
+
+        const { attachments, unindexedCount } = await readAttachmentIndex(
+            withIndexes(reader, [{ ...first, name: '' }]),
+            storage,
+        );
+
+        expect(attachments).toEqual([]);
+        expect(unindexedCount).toBe(ATTACHMENTS.length);
+        expect(storage.reads).toEqual([]);
+    });
+
+    it('should list a record once when the index has several entries for it', async () => {
+        const buffer = await writeMcap(ATTACHMENTS);
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        const storage = new StorageLike(buffer);
+        const first = reader.attachmentIndexes[0];
+        const copies = Array.from({ length: 50 }, () => ({ ...first }));
+
+        const { attachments, unindexedCount } = await readAttachmentIndex(
+            withIndexes(reader, [...copies, ...reader.attachmentIndexes]),
+            storage,
+        );
+
+        expect(attachments.map((a) => a.name)).toEqual(
+            ATTACHMENTS.map((a) => a.name),
+        );
+        expect(unindexedCount).toBe(copies.length);
+        expect(storage.reads).toHaveLength(ATTACHMENTS.length);
+    });
+
+    it('if the index has more entries than the limit, should read the limit and count the rest', async () => {
+        const extra = 5;
+        const buffer = await writeMcap(
+            Array.from(
+                { length: MAX_ATTACHMENT_HEADS + extra },
+                (_, index) => ({
+                    name: `frame-${String(index)}.txt`,
+                    mediaType: 'text/plain',
+                    data: encode(String(index)),
+                }),
+            ),
+        );
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        const storage = new StorageLike(buffer);
+
+        const { attachments, unindexedCount } = await readAttachmentIndex(
+            reader,
+            storage,
+        );
+
+        expect(attachments).toHaveLength(MAX_ATTACHMENT_HEADS);
+        expect(attachments.at(-1)?.name).toBe(
+            `frame-${String(MAX_ATTACHMENT_HEADS - 1)}.txt`,
+        );
+        expect(unindexedCount).toBe(extra);
+        expect(storage.reads).toHaveLength(MAX_ATTACHMENT_HEADS);
     });
 });
