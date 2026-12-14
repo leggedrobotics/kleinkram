@@ -242,7 +242,15 @@ export default {
         ) {
             return 5 * 60 * 1000;
         }
-        return asNumber('MCAP_SUMMARY_READ_TIMEOUT_SECONDS') * 1000;
+        const seconds = asNumber('MCAP_SUMMARY_READ_TIMEOUT_SECONDS');
+        // Node fires timers above 2^31 - 1 ms after 1 ms instead.
+        const maxSeconds = Math.floor((2 ** 31 - 1) / 1000);
+        if (!(seconds > 0 && seconds <= maxSeconds)) {
+            throw new Error(
+                `The environment variable "MCAP_SUMMARY_READ_TIMEOUT_SECONDS" has to be a number of seconds above 0 and at most ${String(maxSeconds)} - not ${String(seconds)}`,
+            );
+        }
+        return seconds * 1000;
     },
 
     /**

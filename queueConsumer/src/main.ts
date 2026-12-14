@@ -1,3 +1,4 @@
+import environment from '@kleinkram/backend-common/environment';
 import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ActionManagerService } from './actions/services/action-manager.service';
@@ -26,6 +27,11 @@ process.once('SIGTERM', () => {
 });
 
 async function bootstrap(): Promise<void> {
+    // Read before any upload so that an invalid value stops the worker here,
+    // instead of failing each MCAP it processes as if the file were damaged.
+    logger.info(
+        `MCAP summary read timeout: ${String(environment.MCAP_SUMMARY_READ_TIMEOUT_MS / 1000)} s`,
+    );
     const instance = await NestFactory.create(AppModule, {
         logger: new NestLoggerWrapper(),
     });
