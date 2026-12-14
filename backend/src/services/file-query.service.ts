@@ -686,9 +686,18 @@ export class FileQueryService {
             const foundUuids = new Set(foundProjects.map((p) => p.uuid));
 
             // Calculate missing
-            const missing = uniqueProjectUuids.filter(
+            let missing = uniqueProjectUuids.filter(
                 (id) => !foundUuids.has(id),
             );
+
+            if (missing.length > 0) {
+                const shown = await this.projectUuidsShownThroughMissions(
+                    missing,
+                    [],
+                    userUuid,
+                );
+                missing = missing.filter((id) => !shown.has(id));
+            }
 
             if (missing.length > 0) {
                 throw new NotFoundException(
@@ -731,6 +740,36 @@ export class FileQueryService {
         }
     }
 
+    /**
+     * The projects that a mission shared with the user, but not the whole
+     * project, makes visible: the file listing shows the files of such a
+     * mission, so the project counts as accessible here too.
+     */
+    private async projectUuidsShownThroughMissions(
+        projectUuids: string[],
+        projectPatterns: string[],
+        userUuid: string,
+        exactMatch = false,
+    ): Promise<Set<string>> {
+        let query = this.missionRepository
+            .createQueryBuilder('mission')
+            .leftJoin('mission.project', 'project');
+        query = addAccessConstraintsToMissionQuery(query, userUuid);
+        query = addProjectFilters(
+            query,
+            this.projectRepository,
+            projectUuids,
+            projectPatterns,
+            exactMatch,
+        );
+
+        const rows = await query
+            .select('project.uuid', 'uuid')
+            .distinct(true)
+            .getRawMany<{ uuid: string }>();
+        return new Set(rows.map((row) => row.uuid));
+    }
+
     async checkResourceAccessByName(
         projectNamePatterns: string[],
         missionNamePatterns: string[],
@@ -761,7 +800,15 @@ export class FileQueryService {
                 );
 
                 const count = await query.getCount();
-                if (count === 0) {
+                if (count > 0) continue;
+
+                const shown = await this.projectUuidsShownThroughMissions(
+                    [],
+                    [pattern],
+                    userUuid,
+                    exactMatch,
+                );
+                if (shown.size === 0) {
                     missingPatterns.push(pattern);
                 }
             }
