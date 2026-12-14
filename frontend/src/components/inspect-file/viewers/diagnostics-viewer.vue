@@ -53,6 +53,7 @@
                 :position="cursor.position.value"
                 :current="cursor.current.value"
                 :is-pending="cursor.isPending.value"
+                :is-unavailable="cursor.isUnavailable.value"
                 playable
                 :is-playing="cursor.isPlaying.value"
                 @seek="seekByUser"
