@@ -39,8 +39,6 @@ export class ProjectAccessGuard extends BaseGuard {
 
         if (apiKey) {
             if (requiredRight === AccessGroupRights.READ) {
-                // Check if this is an action API key
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Runtime type safety for apiKey.key_type
                 if (apiKey.key_type === KeyTypes.ACTION) {
                     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Runtime null check: mission and project may not be loaded
                     const missionProject = apiKey.mission?.project;
