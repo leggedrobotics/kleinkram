@@ -427,6 +427,8 @@
             :versions="file.versions ?? []"
             :file-uuid="file.uuid"
             :can-revoke-links="canWrite"
+            :has-older="events.count > events.data.length"
+            @load-older="loadOlderEvents"
         />
     </div>
 
@@ -486,6 +488,7 @@ import { notify } from 'src/services/notify';
 import {
     createDownloadLink,
     downloadFile,
+    FILE_EVENTS_PAGE,
     getFoxgloveLink,
 } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
@@ -557,7 +560,14 @@ const backTo = computed(() => {
         };
     return { to: { name: 'ProjectsPage' }, label: 'All projects' };
 });
-const { data: events } = useFileEvents(fileUuid);
+const eventLimit = ref(FILE_EVENTS_PAGE);
+watch(fileUuid, () => {
+    eventLimit.value = FILE_EVENTS_PAGE;
+});
+const { data: events } = useFileEvents(fileUuid, eventLimit);
+const loadOlderEvents = (): void => {
+    eventLimit.value += FILE_EVENTS_PAGE;
+};
 const { data: permissions } = usePermissionsQuery();
 const { data: me } = useUser();
 const canWrite = computed(

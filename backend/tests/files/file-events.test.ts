@@ -276,6 +276,49 @@ describe('File events', () => {
         expect(event.userAgent).toBeNull();
     });
 
+    test('should return a page of the newest events and the number of all of them', async () => {
+        const { owner, file } = await setupMovedFile();
+        const events = database.getRepository(FileEventEntity);
+        await events.save(
+            Array.from({ length: 5 }, (_, index) =>
+                events.create({
+                    type: FileEventType.TOPICS_EXTRACTED,
+                    file: { uuid: file.uuid },
+                    filenameSnapshot: file.filename,
+                    details: {},
+                    createdAt: new Date(Date.now() + (index + 1) * 1000),
+                }),
+            ),
+        );
+        const total = await events.countBy({ file: { uuid: file.uuid } });
+        const page = async (skip: number): Promise<FileEventsDto> => {
+            const response = await fetch(
+                `${DEFAULT_URL}/files/${file.uuid}/events?take=3&skip=${String(skip)}`,
+                { headers: getAuthHeaders(owner) },
+            );
+            expect(response.status).toBe(200);
+            return (await response.json()) as FileEventsDto;
+        };
+
+        const first = await page(0);
+        const second = await page(3);
+        expect(first.count).toBe(total);
+        expect(first.data).toHaveLength(3);
+        const createdAt = [...first.data, ...second.data].map((event) =>
+            new Date(event.createdAt).getTime(),
+        );
+        expect(
+            createdAt.every(
+                (time, index) =>
+                    index === 0 || time <= (createdAt[index - 1] ?? 0),
+            ),
+        ).toBe(true);
+        expect(
+            new Set([...first.data, ...second.data].map(({ uuid }) => uuid))
+                .size,
+        ).toBe(first.data.length + second.data.length);
+    });
+
     test('should log the start of an upload of a new file before it is confirmed', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
             'file-events@kleinkram.dev',

@@ -145,8 +145,9 @@ as deleting the file, see [File access](../access-control/file.md).
 ## Audit Log
 
 The **Audit log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
-by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
-expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
+by day. It shows the newest 100 events; **Show older events** loads the next 100. Filter it for changes or downloads.
+Rows that stand for several events, such as repeated downloads, can be expanded.
+Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
 Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user. Changes made by
 an action run name its template, also after the run was deleted; only the link to the run is gone then.
 Expanding a row shows how each event was made, e.g. "via web app sign-in", "via CLI sign-in" or "via personal API key

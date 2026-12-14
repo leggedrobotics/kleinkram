@@ -901,12 +901,15 @@ export class FileQueryService {
         return result;
     }
 
+    /** The events of a file, newest first; `count` is the number of all of them. */
     async getFileEvents(
         fileUuid: string,
         user: UserEntity,
+        skip: number,
+        take: number,
         apiKey?: ApiKeyEntity,
     ): Promise<FileEventsDto> {
-        const events = await this.eventRepo.find({
+        const [events, count] = await this.eventRepo.findAndCount({
             where: {
                 file: { uuid: fileUuid },
             },
@@ -919,9 +922,12 @@ export class FileQueryService {
                     creator: true,
                 },
             },
-            order: { createdAt: 'DESC' },
+            // the uuid breaks ties, so pages neither repeat nor skip an event
+            order: { createdAt: 'DESC', uuid: 'DESC' },
             // a revoked key still names the events it caused
             withDeleted: true,
+            skip,
+            take,
         });
 
         const missions = await this.findEventMissions(events, user, apiKey);
@@ -929,7 +935,7 @@ export class FileQueryService {
             typeof uuid === 'string' ? missions.get(uuid) : undefined;
 
         return {
-            count: events.length,
+            count,
             data:
                 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 events.map((event) => ({
