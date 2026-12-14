@@ -47,7 +47,7 @@ export class SignInEventDto {
     @ApiProperty({
         required: false,
         description:
-            'Client address. Behind a reverse proxy, the API sees the real address only if `TRUST_PROXY` names that proxy.',
+            'Client address. Empty when another user, such as an admin, did it. Behind a reverse proxy, the API sees the real address only if `TRUST_PROXY` names that proxy.',
     })
     @IsOptional()
     @IsString()

@@ -198,7 +198,8 @@ browser's user agent. Tokens, authorization codes and CLI login codes are never 
 recorded either; the last use of each session is shown under **Profile → Sessions**.
 
 Every user sees the sign-ins of their own account from the last 30 days under **Profile → Sessions → Recent sign-ins**
-(`GET /users/me/sign-ins`), including refused ones.
+(`GET /users/me/sign-ins`), including refused ones. Each entry shows the client address it came from, except an entry of
+another user, such as an admin who signed the account out: that address stays in the audit log.
 
 ## Primary Group
 

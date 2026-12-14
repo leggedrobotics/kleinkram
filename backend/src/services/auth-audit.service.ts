@@ -287,20 +287,26 @@ export class AuthAuditService {
             const details = event.details as Record<string, unknown>;
             const text = (key: string): string | undefined =>
                 typeof details[key] === 'string' ? details[key] : undefined;
+            const byOtherUser = event.actorUuid !== userUuid;
+            // The address of another user, such as an admin who signed the
+            // account out, is that user's personal data. Without an actor,
+            // the caller acted on this account (a refused sign-in, a reused
+            // refresh token), and its address is what the user needs to see.
+            const showsAddress = event.actorUuid === null || !byOtherUser;
             return {
                 uuid: event.uuid,
                 type: event.type,
                 createdAt: event.createdAt,
                 method: text('method'),
                 device: text('device') ?? text('hostname'),
-                ip: text('ip'),
+                ip: showsAddress ? text('ip') : undefined,
                 // revocations store `user`, `admin` or `reuse` under the same key
                 reason:
                     event.type === AuthEventType.SIGN_IN_FAILED
                         ? (text('reason') as SignInFailureReason | undefined)
                         : undefined,
                 newDevice: details.newDevice === true,
-                byOtherUser: event.actorUuid !== userUuid,
+                byOtherUser,
             };
         });
     }
