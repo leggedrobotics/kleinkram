@@ -14,7 +14,7 @@
 
 <script setup lang="ts">
 import CrumbStepper from 'components/common/crumb-stepper.vue';
-import { useMissionNeighbours } from 'src/composables/use-mission-neighbours';
+import { useMissionNeighbors } from 'src/composables/use-mission-neighbors';
 
-const { previous, next, position, total } = useMissionNeighbours();
+const { previous, next, position, total } = useMissionNeighbors();
 </script>

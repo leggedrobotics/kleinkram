@@ -34,7 +34,7 @@ const CHUNK_CONCURRENCY = 6;
 /**
  * Reads at least this long are taken exactly as asked. The bag reader asks for
  * whole chunks, and inflating those to the streaming read-ahead size fetches
- * most of the neighbouring chunk as well -- which the coarse-to-fine order
+ * most of the neighboring chunk as well -- which the coarse-to-fine order
  * then does not read next.
  */
 const EXACT_READ_THRESHOLD = 64 * 1024;

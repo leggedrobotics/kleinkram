@@ -66,15 +66,15 @@ const readMissionOrder = (projectUuid: string | undefined): MissionOrder => {
     }
 };
 
-export interface MissionNeighbour {
+export interface MissionNeighbor {
     uuid: string;
     name: string;
     to: RouteLocationRaw;
 }
 
-export interface MissionNeighbours {
-    previous: ComputedRef<MissionNeighbour | undefined>;
-    next: ComputedRef<MissionNeighbour | undefined>;
+export interface MissionNeighbors {
+    previous: ComputedRef<MissionNeighbor | undefined>;
+    next: ComputedRef<MissionNeighbor | undefined>;
     /** 1-based position of the current mission, undefined while loading */
     position: ComputedRef<number | undefined>;
     total: ComputedRef<number | undefined>;
@@ -132,7 +132,7 @@ export const visibleMissionTab = ref('');
  * search is dropped. Links are named routes, so they resolve the same with or
  * without a tab segment in the current URL, and keep the current tab.
  */
-export const useMissionNeighbours = (): MissionNeighbours => {
+export const useMissionNeighbors = (): MissionNeighbors => {
     const projectUuid = useProjectUUID();
     const missionUuid = useMissionUUID();
     const route = useRoute();
@@ -140,7 +140,7 @@ export const useMissionNeighbours = (): MissionNeighbours => {
     const order = computed(() => readMissionOrder(projectUuid.value));
 
     const { data: ordered } = useQuery<MissionsDto>({
-        queryKey: ['missions', 'neighbours', projectUuid, order],
+        queryKey: ['missions', 'neighbors', projectUuid, order],
         queryFn: () =>
             fetchOrderedMissions(projectUuid.value ?? '', order.value),
         enabled: computed(() => !!projectUuid.value),
@@ -155,7 +155,7 @@ export const useMissionNeighbours = (): MissionNeighbours => {
 
     const unfilteredOrder = computed(() => ({ ...order.value, search: '' }));
     const { data: unfiltered } = useQuery<MissionsDto>({
-        queryKey: ['missions', 'neighbours', projectUuid, unfilteredOrder],
+        queryKey: ['missions', 'neighbors', projectUuid, unfilteredOrder],
         queryFn: () =>
             fetchOrderedMissions(
                 projectUuid.value ?? '',
@@ -174,7 +174,7 @@ export const useMissionNeighbours = (): MissionNeighbours => {
         missions.value.findIndex((m) => m.uuid === missionUuid.value),
     );
 
-    const neighbour = (offset: number): MissionNeighbour | undefined => {
+    const neighbor = (offset: number): MissionNeighbor | undefined => {
         if (index.value === -1) return undefined;
         const mission = missions.value[index.value + offset];
         if (!mission) return undefined;
@@ -198,8 +198,8 @@ export const useMissionNeighbours = (): MissionNeighbours => {
     };
 
     return {
-        previous: computed(() => neighbour(-1)),
-        next: computed(() => neighbour(1)),
+        previous: computed(() => neighbor(-1)),
+        next: computed(() => neighbor(1)),
         position: computed(() =>
             index.value === -1 ? undefined : index.value + 1,
         ),

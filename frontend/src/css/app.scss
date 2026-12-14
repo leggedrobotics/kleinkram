@@ -17,7 +17,7 @@ body {
      * Fixed-width (tabular) digits everywhere. Inter's default figures are
      * proportional: a "1" is narrower than an "8", so a value that ticks
      * (playback time, frame counter, upload progress, timestamps) changes
-     * width on every update and pushes its neighbours around, and numbers
+     * width on every update and pushes its neighbors around, and numbers
      * stacked in a column do not line up. Inter ships the `tnum` feature,
      * so this costs nothing but a slightly looser "1" in prose.
      */

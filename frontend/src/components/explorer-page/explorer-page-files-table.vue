@@ -465,7 +465,7 @@ import {
     type MissionFileList,
     missionFilesQuery,
     rememberMissionFileList,
-} from 'src/composables/use-file-neighbours';
+} from 'src/composables/use-file-neighbors';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';

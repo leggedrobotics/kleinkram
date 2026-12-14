@@ -144,7 +144,7 @@ interface ListPrefix {
 /**
  * Reads the list page by page until it passes the current file: the API has
  * no lightweight file listing, so a large mission is not loaded whole just to
- * find the neighbours of an early file.
+ * find the neighbors of an early file.
  */
 const fetchListPrefix = async (
     queryClient: QueryClient,
@@ -157,7 +157,7 @@ const fetchListPrefix = async (
     for (;;) {
         const skip = files.length;
         const page = await queryClient.query({
-            queryKey: ['files', 'neighbour-pages', missionUuid, list, skip],
+            queryKey: ['files', 'neighbor-pages', missionUuid, list, skip],
             queryFn: () =>
                 fetchFilteredFiles(
                     missionFilesQuery(missionUuid, list, PAGE_SIZE, skip),
@@ -174,15 +174,15 @@ const fetchListPrefix = async (
     }
 };
 
-export interface FileNeighbour {
+export interface FileNeighbor {
     uuid: string;
     name: string;
     to: RouteLocationRaw;
 }
 
-export interface FileNeighbours {
-    previous: ComputedRef<FileNeighbour | undefined>;
-    next: ComputedRef<FileNeighbour | undefined>;
+export interface FileNeighbors {
+    previous: ComputedRef<FileNeighbor | undefined>;
+    next: ComputedRef<FileNeighbor | undefined>;
     /** 1-based position of the current file, undefined while loading */
     position: ComputedRef<number | undefined>;
     total: ComputedRef<number | undefined>;
@@ -194,7 +194,7 @@ export interface FileNeighbours {
  * by name otherwise). When the current file is not part of the filtered list,
  * the filters are dropped and the sort kept.
  */
-export const useFileNeighbours = (): FileNeighbours => {
+export const useFileNeighbors = (): FileNeighbors => {
     const projectUuid = useProjectUUID();
     const missionUuid = useMissionUUID();
     const fileUuid = useFileUUID();
@@ -202,7 +202,7 @@ export const useFileNeighbours = (): FileNeighbours => {
 
     const list = computed(() => readMissionFileList(missionUuid.value));
 
-    const fetchNeighbours = async (): Promise<ListPrefix> => {
+    const fetchNeighbors = async (): Promise<ListPrefix> => {
         const mission = missionUuid.value ?? '';
         const file = fileUuid.value ?? '';
         const filtered = await fetchListPrefix(
@@ -220,8 +220,8 @@ export const useFileNeighbours = (): FileNeighbours => {
     };
 
     const { data } = useQuery<ListPrefix>({
-        queryKey: ['files', 'neighbours', missionUuid, fileUuid, list],
-        queryFn: fetchNeighbours,
+        queryKey: ['files', 'neighbors', missionUuid, fileUuid, list],
+        queryFn: fetchNeighbors,
         enabled: computed(() => !!missionUuid.value && !!fileUuid.value),
         // the previous file's list usually holds this file too, so the
         // buttons keep working while the next lookup runs
@@ -233,7 +233,7 @@ export const useFileNeighbours = (): FileNeighbours => {
         files.value.findIndex((file) => file.uuid === fileUuid.value),
     );
 
-    const neighbour = (offset: number): FileNeighbour | undefined => {
+    const neighbor = (offset: number): FileNeighbor | undefined => {
         if (index.value === -1) return undefined;
         const file = files.value[index.value + offset];
         if (!file) return undefined;
@@ -253,8 +253,8 @@ export const useFileNeighbours = (): FileNeighbours => {
     };
 
     return {
-        previous: computed(() => neighbour(-1)),
-        next: computed(() => neighbour(1)),
+        previous: computed(() => neighbor(-1)),
+        next: computed(() => neighbor(1)),
         position: computed(() =>
             index.value === -1 ? undefined : index.value + 1,
         ),
