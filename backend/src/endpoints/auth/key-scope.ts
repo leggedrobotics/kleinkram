@@ -1,10 +1,12 @@
 import {
+    ActionKeyGrant,
     ApiKeyEntity,
+    currentActionKey,
     currentKeyScope,
     KeyScope,
 } from '@kleinkram/backend-common';
-import { AccessGroupRights, UserRole } from '@kleinkram/shared';
-import { Brackets, SelectQueryBuilder } from 'typeorm';
+import { AccessGroupRights } from '@kleinkram/shared';
+import { Brackets, SelectQueryBuilder, WhereExpressionBuilder } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
 
 /** Expects `projects`, `missions` and `missions.project` to be loaded. */
@@ -23,12 +25,12 @@ export const keyScopeOf = (apiKey: ApiKeyEntity): KeyScope => ({
     rights: apiKey.rights,
 });
 
-/**
- * Whether the user may skip the access checks. A request made with an API
- * key never does: an admin's key has the rights of the admin's groups only.
- */
-export const isAdmin = (user: { role?: UserRole }): boolean =>
-    user.role === UserRole.ADMIN && currentKeyScope() === undefined;
+/** Expects `mission.project` to be loaded. */
+export const actionKeyGrantOf = (apiKey: ApiKeyEntity): ActionKeyGrant => ({
+    missionUuid: apiKey.mission.uuid,
+    projectUuid: apiKey.mission.project?.uuid ?? '',
+    rights: apiKey.rights,
+});
 
 const sameUuid = (a: string, b: string): boolean =>
     a.toLowerCase() === b.toLowerCase();
@@ -72,6 +74,56 @@ export const keyScopeAllowsMission = (
     );
 };
 
+/** Whether the action key of the current request, if any, grants `rights` on the mission. */
+export const actionKeyGrantsMission = (
+    missionUuid: string,
+    rights: AccessGroupRights,
+): boolean => {
+    const grant = currentActionKey();
+    return (
+        grant !== undefined &&
+        sameUuid(grant.missionUuid, missionUuid) &&
+        rights <= grant.rights
+    );
+};
+
+/** An action key may read the project of its mission, but not change it. */
+export const actionKeyGrantsProject = (
+    projectUuid: string,
+    rights: AccessGroupRights,
+): boolean => {
+    const grant = currentActionKey();
+    return (
+        grant !== undefined &&
+        rights === AccessGroupRights.READ &&
+        sameUuid(grant.projectUuid, projectUuid)
+    );
+};
+
+/**
+ * Adds the mission of the current action key, if any, to the alternatives of
+ * an access condition. `missionColumn` is left out for queries over projects,
+ * which then include the project of the key's mission.
+ */
+export const orActionKeyGrant = (
+    qb: WhereExpressionBuilder,
+    projectColumn: string,
+    missionColumn?: string,
+): void => {
+    const grant = currentActionKey();
+    if (grant === undefined) return;
+    const tok = uuidv4().replaceAll('-', '');
+    if (missionColumn === undefined) {
+        qb.orWhere(`${projectColumn} = :actionKeyProject_${tok}`, {
+            [`actionKeyProject_${tok}`]: grant.projectUuid,
+        });
+        return;
+    }
+    qb.orWhere(`${missionColumn} = :actionKeyMission_${tok}`, {
+        [`actionKeyMission_${tok}`]: grant.missionUuid,
+    });
+};
+
 /**
  * Limits a list query to what the current key may read. `missionColumn` is
  * left out for queries over projects, which then include the projects of the
@@ -107,7 +159,11 @@ export const addKeyScopeToQuery = <T extends SelectQueryBuilder<any>>( // eslint
 };
 
 export {
+    currentActionKey,
     currentKeyScope,
+    isAdmin,
+    requestUsesApiKey,
+    runWithActionKey,
     runWithKeyScope,
     type KeyScope,
 } from '@kleinkram/backend-common';

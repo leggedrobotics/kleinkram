@@ -1,5 +1,10 @@
 import { AuthenticatedUser } from '@/endpoints/auth/auth.types';
-import { keyScopeOf, runWithKeyScope } from '@/endpoints/auth/key-scope';
+import {
+    actionKeyGrantOf,
+    keyScopeOf,
+    runWithActionKey,
+    runWithKeyScope,
+} from '@/endpoints/auth/key-scope';
 import { clientIp } from '@/routing/client-ip';
 import { ApiKeyService } from '@/services/api-key.service';
 import { UserService } from '@/services/user.service';
@@ -17,7 +22,8 @@ const clientVersion = (request: Request): string | null => {
 /**
  * Resolves the user from the API key of the request. A request with a
  * personal key runs in the key's scope (see `key-scope.ts`) and is logged
- * for the key's activity view.
+ * for the key's activity view; one with an action key runs with the key's
+ * grant on its mission.
  */
 @Injectable()
 export class APIKeyResolverMiddleware implements NestMiddleware {
@@ -51,6 +57,8 @@ export class APIKeyResolverMiddleware implements NestMiddleware {
         const apiKey = (request.user as AuthenticatedUser | undefined)?.apiKey;
         if (apiKey?.key_type === KeyTypes.ACTION) {
             setRequestCredential({ kind: AuditCredentialKind.ACTION_KEY });
+            runWithActionKey(actionKeyGrantOf(apiKey), next);
+            return;
         }
         if (apiKey?.key_type !== KeyTypes.PERSONAL) {
             next();
