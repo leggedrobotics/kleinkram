@@ -1,4 +1,4 @@
-import { currentKeyScope } from '@backend-common/auth/key-scope-context';
+import { isAdmin } from '@backend-common/auth/key-scope-context';
 import { AccessGroupEntity } from '@backend-common/entities/auth/access-group.entity';
 import {
     AccessGroupRights,
@@ -28,10 +28,6 @@ interface Caller {
     uuid: string;
     role?: UserRole | undefined;
 }
-
-/** A personal API key of an admin has the rights of the admin's groups only. */
-const isAdmin = (user: Caller): boolean =>
-    user.role === UserRole.ADMIN && currentKeyScope() === undefined;
 
 /**
  * Groups that can own templates. The public group has no members, so nobody

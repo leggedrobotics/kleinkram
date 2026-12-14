@@ -213,17 +213,20 @@ export class TriggerService implements OnModuleInit {
                 );
             }
 
-            if (dto.templateUuid) {
-                const template = await manager.findOneBy(ActionTemplateEntity, {
-                    uuid: dto.templateUuid,
-                });
-                if (
-                    !template ||
-                    !(await this.templateAccessService.canUse(caller, template))
-                ) {
-                    throw new NotFoundException('Template not found');
-                }
-                trigger.template = template;
+            // Whoever changes what the trigger runs, or when, must be able to
+            // run its template, as when creating it.
+            if (
+                dto.templateUuid !== undefined ||
+                dto.type !== undefined ||
+                dto.config !== undefined ||
+                isMoved
+            ) {
+                trigger.template = await this.usableTemplate(
+                    manager,
+                    dto.templateUuid,
+                    trigger.template,
+                    caller,
+                );
             }
 
             // Partial update of matching fields. A changed name follows the
@@ -248,6 +251,27 @@ export class TriggerService implements OnModuleInit {
 
             return this.toDto(await manager.save(trigger));
         });
+    }
+
+    /** The template `templateUuid`, or else `current`, if `caller` may use it. */
+    private async usableTemplate(
+        manager: EntityManager,
+        templateUuid: string | undefined,
+        current: ActionTemplateEntity,
+        caller: UserEntity,
+    ): Promise<ActionTemplateEntity> {
+        const template = templateUuid
+            ? await manager.findOneBy(ActionTemplateEntity, {
+                  uuid: templateUuid,
+              })
+            : current;
+        if (
+            !template ||
+            !(await this.templateAccessService.canUse(caller, template))
+        ) {
+            throw new NotFoundException('Template not found');
+        }
+        return template;
     }
 
     async delete(uuid: string): Promise<void> {

@@ -1,7 +1,7 @@
 import { ActionGuardService } from '@/endpoints/auth/action-guard.service';
 import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
-import { TemplateAccessService, UserEntity } from '@kleinkram/backend-common';
+import { TemplateAccessService } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
@@ -11,7 +11,6 @@ import {
     KeyTypes,
     rightsRequiredToRunAction,
     SCRIPT_RUNNER_TEMPLATE_NAME,
-    UserRole,
 } from '@kleinkram/shared';
 import { normalizeUuid } from '@kleinkram/validation';
 import {
@@ -320,21 +319,6 @@ export class ReadActionGuard extends BaseGuard {
 }
 
 /**
- * Whether the caller may use `template`. An API key acts for its user but is
- * never an admin, so it only reaches templates its user could use otherwise.
- */
-const canUseTemplate = (
-    templateAccessService: TemplateAccessService,
-    user: UserEntity,
-    apiKey: unknown,
-    template: ActionTemplateEntity,
-): Promise<boolean> =>
-    templateAccessService.canUse(
-        apiKey ? { uuid: user.uuid, role: UserRole.USER } : user,
-        template,
-    );
-
-/**
  * Guards `POST /actions`.
  *
  * Running an action is a write operation on the mission, so the caller needs at
@@ -370,14 +354,7 @@ export class CreateActionGuard extends BaseGuard {
                 where: { uuid: actionTemplateUUID },
             });
 
-        if (
-            !(await canUseTemplate(
-                this.templateAccessService,
-                user,
-                apiKey,
-                actionTemplate,
-            ))
-        ) {
+        if (!(await this.templateAccessService.canUse(user, actionTemplate))) {
             return false;
         }
 
@@ -625,14 +602,7 @@ export class CreateActionsGuard extends BaseGuard {
                 where: { uuid: actionTemplateUUID },
             });
 
-        if (
-            !(await canUseTemplate(
-                this.templateAccessService,
-                user,
-                apiKey,
-                actionTemplate,
-            ))
-        ) {
+        if (!(await this.templateAccessService.canUse(user, actionTemplate))) {
             return false;
         }
 
