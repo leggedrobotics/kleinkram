@@ -98,7 +98,9 @@ storage. An attachment may contact any https server, and the browser of everyone
 Without `ATTACHMENT_SANDBOX_URL`, or when the sandbox host does not answer within 8 seconds, HTML attachments render
 offline: their scripts run, but nothing outside the attachment loads, so a map that pulls Leaflet from a CDN stays
 empty. **Load external resources** in the preview then lets that one page load scripts, styles, fonts and images over
-https from the web app's own sandbox; requests from its scripts stay blocked there.
+https; requests from its scripts stay blocked. The web app renders these from `attachment-frame.html` on its own
+origin, whose `Content-Security-Policy` header keeps the page sandboxed even when opened in a tab of its own; a reverse
+proxy in front of the web app must pass that header through.
 
 ## Upgrading
 
