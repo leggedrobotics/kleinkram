@@ -1,5 +1,6 @@
 import { ActionEntity } from '@kleinkram/backend-common';
 import {
+    AccessGroupRights,
     ActionState,
     CANCELABLE_ACTION_STATES,
     isCancelableActionState,
@@ -101,6 +102,7 @@ describe('DeleteActionGuard', () => {
                 state,
                 mission: { uuid: 'mission-uuid' },
                 creator: { uuid: userUuid },
+                template: { accessRights: AccessGroupRights.READ },
             }),
         } as unknown as Repository<ActionEntity>;
 
@@ -122,6 +124,16 @@ describe('DeleteActionGuard', () => {
             await expect(guard.canActivate(buildContext())).resolves.toBe(true);
         },
     );
+
+    test('should ask the creator for the rights to launch the action, not for Delete', async () => {
+        const { guard, canAccessMission } = buildGuard(ActionState.DONE);
+        await guard.canActivate(buildContext());
+        expect(canAccessMission).toHaveBeenCalledWith(
+            { uuid: userUuid },
+            'mission-uuid',
+            AccessGroupRights.WRITE,
+        );
+    });
 
     test.each([
         ActionState.PENDING,

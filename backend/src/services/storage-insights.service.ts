@@ -2,6 +2,7 @@ import {
     addAccessConstraintsToFileQuery,
     addAccessConstraintsToMissionQuery,
 } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import {
     StorageInsightsDto,
     StorageMissionDto,
@@ -12,7 +13,7 @@ import {
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { FileState, UserRole } from '@kleinkram/shared';
+import { FileState } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -181,7 +182,7 @@ export class StorageInsightsService {
 
     /** The files and missions the user may see, see `Scope` */
     private scopeOf(user: UserEntity): Scope {
-        if (user.role === UserRole.ADMIN) return UNRESTRICTED;
+        if (isAdmin(user)) return UNRESTRICTED;
 
         // deleted files too: the monthly history counts files deleted since
         const files = this.fileRepository

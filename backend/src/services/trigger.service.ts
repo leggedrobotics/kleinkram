@@ -1,4 +1,5 @@
 import { addAccessConstraintsToTriggerQuery } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import {
     ActionTriggerDto,
@@ -14,6 +15,7 @@ import {
     ActionTriggerEntity,
     ApiKeyEntity,
     MissionEntity,
+    TemplateAccessService,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { redis } from '@kleinkram/backend-common/consts';
@@ -24,7 +26,6 @@ import {
     isValidCron,
     TriggerEvent,
     TriggerType,
-    UserRole,
 } from '@kleinkram/shared';
 import { getNameValidationError } from '@kleinkram/validation';
 import {
@@ -55,6 +56,7 @@ export class TriggerService implements OnModuleInit {
         private templateRepository: Repository<ActionTemplateEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
         private readonly missionGuardService: MissionGuardService,
+        private readonly templateAccessService: TemplateAccessService,
     ) {}
 
     onModuleInit(): void {
@@ -67,7 +69,7 @@ export class TriggerService implements OnModuleInit {
         apiKey?: ApiKeyEntity,
         page: { skip?: number | undefined; take?: number | undefined } = {},
     ): Promise<{ triggers: ActionTriggerDto[]; count: number }> {
-        if (missionUuid && user.role !== UserRole.ADMIN) {
+        if (missionUuid && !isAdmin(user)) {
             const hasAccess = apiKey
                 ? this.missionGuardService.canKeyAccessMission(
                       apiKey,
@@ -89,8 +91,8 @@ export class TriggerService implements OnModuleInit {
             .leftJoinAndSelect('trigger.template', 'template')
             .leftJoinAndSelect('trigger.creator', 'creator')
             // inner join: triggers of deleted missions are hidden with them
-            .innerJoin('trigger.mission', 'mission')
-            .leftJoin('mission.project', 'project');
+            .innerJoinAndSelect('trigger.mission', 'mission')
+            .leftJoinAndSelect('mission.project', 'project');
 
         if (missionUuid) {
             query.andWhere('trigger.missionUuid = :missionUuid', {
@@ -100,7 +102,7 @@ export class TriggerService implements OnModuleInit {
 
         // API keys are scoped to their mission (verified above); skip user-level
         // access constraints for them. Session users get SQL-level filtering.
-        if (user.role !== UserRole.ADMIN && !apiKey) {
+        if (!isAdmin(user) && !apiKey) {
             addAccessConstraintsToTriggerQuery(query, user.uuid);
         }
 
@@ -122,7 +124,11 @@ export class TriggerService implements OnModuleInit {
     async findOne(uuid: string): Promise<ActionTriggerDto> {
         const trigger = await this.triggerRepository.findOne({
             where: { uuid },
-            relations: { template: true, creator: true },
+            relations: {
+                template: true,
+                creator: true,
+                mission: { project: true },
+            },
         });
 
         if (!trigger) {
@@ -139,7 +145,11 @@ export class TriggerService implements OnModuleInit {
         const template = await this.templateRepository.findOneBy({
             uuid: dto.templateUuid,
         });
-        if (!template) {
+        // a trigger launches as its creator, who must be able to run it
+        if (
+            !template ||
+            !(await this.templateAccessService.canUse(creator, template))
+        ) {
             throw new NotFoundException('Template not found');
         }
 
@@ -150,6 +160,7 @@ export class TriggerService implements OnModuleInit {
                 manager,
                 dto.type,
                 dto.config as Record<string, unknown>,
+                creator,
             );
 
             const saved = await manager.save(
@@ -170,6 +181,7 @@ export class TriggerService implements OnModuleInit {
     async update(
         uuid: string,
         dto: UpdateActionTriggerDto,
+        caller: UserEntity,
     ): Promise<ActionTriggerDto> {
         // The mission the trigger ends up in is locked before the trigger, the
         // same order as when a mission is deleted with its triggers.
@@ -197,17 +209,24 @@ export class TriggerService implements OnModuleInit {
                     manager,
                     dto.type ?? trigger.type,
                     (dto.config ?? trigger.config) as Record<string, unknown>,
+                    caller,
                 );
             }
 
-            if (dto.templateUuid) {
-                const template = await manager.findOneBy(ActionTemplateEntity, {
-                    uuid: dto.templateUuid,
-                });
-                if (!template) {
-                    throw new NotFoundException('Template not found');
-                }
-                trigger.template = template;
+            // Whoever changes what the trigger runs, or when, must be able to
+            // run its template, as when creating it.
+            if (
+                dto.templateUuid !== undefined ||
+                dto.type !== undefined ||
+                dto.config !== undefined ||
+                isMoved
+            ) {
+                trigger.template = await this.usableTemplate(
+                    manager,
+                    dto.templateUuid,
+                    trigger.template,
+                    caller,
+                );
             }
 
             // Partial update of matching fields. A changed name follows the
@@ -234,6 +253,27 @@ export class TriggerService implements OnModuleInit {
         });
     }
 
+    /** The template `templateUuid`, or else `current`, if `caller` may use it. */
+    private async usableTemplate(
+        manager: EntityManager,
+        templateUuid: string | undefined,
+        current: ActionTemplateEntity,
+        caller: UserEntity,
+    ): Promise<ActionTemplateEntity> {
+        const template = templateUuid
+            ? await manager.findOneBy(ActionTemplateEntity, {
+                  uuid: templateUuid,
+              })
+            : current;
+        if (
+            !template ||
+            !(await this.templateAccessService.canUse(caller, template))
+        ) {
+            throw new NotFoundException('Template not found');
+        }
+        return template;
+    }
+
     async delete(uuid: string): Promise<void> {
         const result = await this.triggerRepository.delete({ uuid });
         if (result.affected === 0) {
@@ -249,14 +289,19 @@ export class TriggerService implements OnModuleInit {
         manager: EntityManager,
         uuid: string,
     ): Promise<MissionEntity> {
-        const mission = await manager.findOne(MissionEntity, {
+        // locked without its project: Postgres can't lock outer joins
+        const locked = await manager.findOne(MissionEntity, {
             where: { uuid },
+            select: { uuid: true },
             lock: { mode: 'pessimistic_write' },
         });
-        if (!mission) {
+        if (!locked) {
             throw new NotFoundException('Mission not found');
         }
-        return mission;
+        return manager.findOneOrFail(MissionEntity, {
+            where: { uuid },
+            relations: { project: true },
+        });
     }
 
     /** Locks the trigger and loads its state as of now. */
@@ -272,7 +317,11 @@ export class TriggerService implements OnModuleInit {
         });
         const trigger = await manager.findOne(ActionTriggerEntity, {
             where: { uuid },
-            relations: { template: true, mission: true, creator: true },
+            relations: {
+                template: true,
+                mission: { project: true },
+                creator: true,
+            },
         });
         if (!trigger) {
             throw new NotFoundException('Trigger not found');
@@ -308,6 +357,7 @@ export class TriggerService implements OnModuleInit {
             templateUuid: entity.templateUuid,
             templateName: entity.template.name,
             missionUuid: entity.missionUuid,
+            projectUuid: entity.mission?.project?.uuid ?? null,
             type: entity.type,
             config: entity.config,
             creatorUuid: entity.creatorUuid,
@@ -377,6 +427,7 @@ export class TriggerService implements OnModuleInit {
         manager: EntityManager,
         type: TriggerType,
         config: Record<string, unknown>,
+        caller: UserEntity,
     ): Promise<TriggerConfig> {
         if (type === TriggerType.TIME) {
             const cron = config.cron;
@@ -387,7 +438,7 @@ export class TriggerService implements OnModuleInit {
         }
 
         if (type === TriggerType.ACTION_COMPLETED) {
-            return this.validateActionCompletedConfig(manager, config);
+            return this.validateActionCompletedConfig(manager, config, caller);
         }
 
         if (type === TriggerType.FILE) {
@@ -413,6 +464,7 @@ export class TriggerService implements OnModuleInit {
     private async validateActionCompletedConfig(
         manager: EntityManager,
         config: Record<string, unknown>,
+        caller: UserEntity,
     ): Promise<TriggerConfig> {
         const { upstreamTemplateUuid, states } = config;
         if (
@@ -440,10 +492,19 @@ export class TriggerService implements OnModuleInit {
                 uuid: upstreamTemplateUuid.toLowerCase(),
                 isArchived: false,
             },
-            select: { uuid: true },
+            select: {
+                uuid: true,
+                isSystem: true,
+                visibility: true,
+                ownerGroupUuid: true,
+                ownerProjectUuid: true,
+            },
             lock: { mode: 'pessimistic_read' },
         });
-        if (!upstreamTemplate) {
+        if (
+            !upstreamTemplate ||
+            !(await this.templateAccessService.canUse(caller, upstreamTemplate))
+        ) {
             throw new NotFoundException('Upstream template not found');
         }
         return {

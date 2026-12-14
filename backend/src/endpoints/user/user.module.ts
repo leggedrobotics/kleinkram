@@ -1,4 +1,6 @@
 import { EmailLookupLimiter } from '@/services/email-lookup-limiter.service';
+import { UserEmailService } from '@/services/user-email.service';
+import { UserSignOutService } from '@/services/user-sign-out.service';
 import { UserService } from '@/services/user.service';
 import {
     AccountEntity,
@@ -8,6 +10,7 @@ import {
 } from '@kleinkram/backend-common';
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { SystemSettingsModule } from '../system/system-settings.module';
 import { UserController } from './user.controller';
 
 @Global()
@@ -19,9 +22,15 @@ import { UserController } from './user.controller';
             AccountEntity,
             ProjectAccessViewEntity,
         ]),
+        SystemSettingsModule,
     ],
     controllers: [UserController],
-    providers: [UserService, EmailLookupLimiter],
+    providers: [
+        UserService,
+        UserEmailService,
+        UserSignOutService,
+        EmailLookupLimiter,
+    ],
     exports: [
         UserService,
         TypeOrmModule.forFeature([

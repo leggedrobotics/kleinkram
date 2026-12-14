@@ -1,11 +1,10 @@
 import { SessionDto } from '@kleinkram/api-dto';
 import {
     externalUsersAllowed,
-    isInternalEmail,
+    isInternalLogin,
 } from '@kleinkram/backend-common';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import env from '@kleinkram/backend-common/environment';
 import { AccessGroupConfig, CookieNames, SessionKind } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -14,8 +13,10 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { IsNull, Not, Repository } from 'typeorm';
+import { EntityManager, IsNull, Not, Repository } from 'typeorm';
 import logger from '../logger';
+import { AuthAuditService } from './auth-audit.service';
+import { signingKey } from './signing-keys';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -53,6 +54,7 @@ export interface SessionClient {
     name?: string | undefined;
     platform?: string | undefined;
     clientVersion?: string | undefined;
+    ip?: string | null | undefined;
 }
 
 export interface SessionTokens {
@@ -172,6 +174,7 @@ export class SessionService {
         private readonly sessionRepository: Repository<SessionEntity>,
         private readonly jwtService: JwtService,
         private readonly configService: ConfigService,
+        private readonly authAudit: AuthAuditService,
     ) {}
 
     private get accessConfig(): AccessGroupConfig {
@@ -180,33 +183,44 @@ export class SessionService {
 
     /**
      * Whether the user may still sign in: with `allow_external_users: false`
-     * in the access config, only users with an email on one of its domains.
-     * Checked on refresh, so a user who no longer qualifies (the config
-     * changed) cannot extend a session.
+     * in the access config, only users whose stored email and Google hosted
+     * domain match an entry of `emails`. Checked on refresh, so a user who
+     * no longer qualifies (the config changed) cannot extend a session.
      */
     async userMaySignIn(userUuid: string): Promise<boolean> {
         if (externalUsersAllowed(this.accessConfig)) return true;
         const user = await this.sessionRepository.manager.findOne(UserEntity, {
             where: { uuid: userUuid },
-            select: { uuid: true, email: true },
+            relations: { account: true },
+            select: {
+                uuid: true,
+                email: true,
+                account: { uuid: true, hostedDomain: true },
+            },
         });
-        return isInternalEmail(this.accessConfig, user?.email);
+        return isInternalLogin(this.accessConfig, {
+            email: user?.email,
+            googleHostedDomain: user?.account?.hostedDomain ?? null,
+        });
     }
 
     async create(
         user: Pick<UserEntity, 'uuid'>,
         client: SessionClient,
+        manager: EntityManager = this.sessionRepository.manager,
     ): Promise<{ session: SessionEntity; tokens: SessionTokens }> {
+        const sessions = manager.getRepository(SessionEntity);
         const now = new Date();
         const secret = randomBytes(32).toString('base64url');
-        const session = await this.sessionRepository.save(
-            this.sessionRepository.create({
+        const session = await sessions.save(
+            sessions.create({
                 userUuid: user.uuid,
                 kind: client.kind,
                 name: client.name?.slice(0, 255) ?? null,
                 platform: client.platform?.slice(0, 255) ?? null,
                 clientVersion: client.clientVersion?.slice(0, 64) ?? null,
                 lastUsedAt: now,
+                lastUsedIp: client.ip ?? null,
                 expiresAt: new Date(
                     now.getTime() + SESSION_LIFETIMES[client.kind].absoluteMs,
                 ),
@@ -219,16 +233,82 @@ export class SessionService {
     }
 
     /**
+     * Starts a session for a login the user approved at `approvedAt`, unless
+     * an admin signed the user out at or after that time.
+     *
+     * The share lock on the user waits for an admin sign-out in progress,
+     * which holds the row lock while it ends the user's sessions; so either
+     * this sees its time or the sign-out ends the session started here.
+     *
+     * @returns null if the user no longer exists or was signed out since
+     */
+    async createForApproval(
+        userUuid: string,
+        approvedAt: Date,
+        client: SessionClient,
+    ): Promise<{
+        user: UserEntity;
+        session: SessionEntity;
+        tokens: SessionTokens;
+    } | null> {
+        return this.sessionRepository.manager.transaction(async (manager) => {
+            const user = await manager.findOne(UserEntity, {
+                where: { uuid: userUuid },
+                select: { uuid: true, name: true, sessionsRevokedAt: true },
+                lock: { mode: 'pessimistic_read' },
+            });
+            if (user === null) return null;
+            if (
+                user.sessionsRevokedAt &&
+                approvedAt <= user.sessionsRevokedAt
+            ) {
+                return null;
+            }
+            return { user, ...(await this.create(user, client, manager)) };
+        });
+    }
+
+    /**
+     * Ends a session just created by a login if the user's email changed
+     * since the login checked it. The share lock waits for an email change
+     * in progress, whose session revocation may not have seen this session.
+     *
+     * @returns whether the session stays
+     */
+    async confirmLoginEmail(
+        session: SessionEntity,
+        checkedEmail: string | undefined,
+    ): Promise<boolean> {
+        return this.sessionRepository.manager.transaction(async (manager) => {
+            const user = await manager.findOne(UserEntity, {
+                where: { uuid: session.userUuid },
+                select: { uuid: true, email: true },
+                lock: { mode: 'pessimistic_read' },
+            });
+            if (user !== null && user.email === checkedEmail) return true;
+            await manager
+                .getRepository(SessionEntity)
+                .update(
+                    { uuid: session.uuid },
+                    { revokedAt: new Date(), revokedReason: 'admin' },
+                );
+            return false;
+        });
+    }
+
+    /**
      * Exchanges a refresh token for a new access token (and, where the
      * client supports it, a new refresh token).
      *
      * @param refreshToken - the presented refresh token
      * @param clientVersion - the `kleinkram-client-version` header, if any
+     * @param ip - the client address, if known
      * @throws InvalidSessionError when the token is invalid or the session ended
      */
     async refresh(
         refreshToken: string,
         clientVersion: string | undefined,
+        ip: string | null = null,
     ): Promise<RefreshResult> {
         const parsed = this.parseRefreshToken(refreshToken);
         if (!parsed) throw new InvalidSessionError('Malformed refresh token');
@@ -269,7 +349,7 @@ export class SessionService {
             // stale. Claiming an old version gains a thief nothing beyond
             // what the current token already allows.
             if (!session.rotating || !clientRotates) {
-                await this.touch(session, now);
+                await this.touch(session, now, ip);
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -281,7 +361,7 @@ export class SessionService {
             // grace period would turn a still delayed request with the
             // previous token into "reuse" and end a legitimate session
             if (this.rotatedRecently(session, now)) {
-                await this.touch(session, now);
+                await this.touch(session, now, ip);
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -292,12 +372,18 @@ export class SessionService {
             // others continue below as "previous token within grace"
             const result = await this.sessionRepository.update(
                 { uuid: session.uuid, generation: current },
-                { generation: current + 1, rotatedAt: now, lastUsedAt: now },
+                {
+                    generation: current + 1,
+                    rotatedAt: now,
+                    lastUsedAt: now,
+                    lastUsedIp: ip,
+                },
             );
             if (result.affected === 1) {
                 session.generation = current + 1;
                 session.rotatedAt = now;
                 session.lastUsedAt = now;
+                session.lastUsedIp = ip;
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -306,22 +392,28 @@ export class SessionService {
             }
             const reloaded = await this.findWithSecret(session.uuid);
             if (!reloaded) throw new InvalidSessionError('Unknown session');
-            return this.withinGrace(reloaded, parsed.generation, now);
+            return this.withinGrace(reloaded, parsed.generation, now, ip);
         }
 
-        return this.withinGrace(session, parsed.generation, now);
+        return this.withinGrace(session, parsed.generation, now, ip);
     }
 
-    /** Ends the session a refresh token belongs to (logout). */
-    async revokeByRefreshToken(refreshToken: string): Promise<boolean> {
+    /**
+     * Ends the session a refresh token belongs to (logout).
+     *
+     * @returns the session that ended, or null if the token named no active one
+     */
+    async revokeByRefreshToken(
+        refreshToken: string,
+    ): Promise<Pick<SessionEntity, 'uuid' | 'userUuid'> | null> {
         const parsed = this.parseRefreshToken(refreshToken);
-        if (!parsed) return false;
+        if (!parsed) return null;
         const session = await this.findWithSecret(parsed.sessionUuid);
-        if (!session) return false;
+        if (!session) return null;
         if (!this.macMatches(session, parsed.generation, parsed.mac)) {
-            return false;
+            return null;
         }
-        return this.revoke(session.uuid, 'logout');
+        return (await this.revoke(session.uuid, 'logout')) ? session : null;
     }
 
     async revoke(
@@ -340,13 +432,27 @@ export class SessionService {
         return (result.affected ?? 0) > 0;
     }
 
-    /** Ends all sessions of a user, except `keepSessionUuid` if given. */
+    /**
+     * Ends all sessions of a user, except `keepSessionUuid` if given.
+     *
+     * An admin sign-out also stores its time on the user, which keeps CLI
+     * logins approved before it from starting a session later (see
+     * `createForApproval`). Run it in a transaction, so the row lock taken
+     * by that update covers the session update too.
+     */
     async revokeAllOfUser(
         userUuid: string,
         reason: SessionRevokeReason,
         keepSessionUuid?: string,
+        manager: EntityManager = this.sessionRepository.manager,
     ): Promise<number> {
-        const result = await this.sessionRepository.update(
+        const now = new Date();
+        if (reason === 'admin') {
+            await manager
+                .getRepository(UserEntity)
+                .update({ uuid: userUuid }, { sessionsRevokedAt: now });
+        }
+        const result = await manager.getRepository(SessionEntity).update(
             {
                 userUuid,
                 revokedAt: IsNull(),
@@ -354,7 +460,7 @@ export class SessionService {
                     ? {}
                     : { uuid: Not(keepSessionUuid) }),
             },
-            { revokedAt: new Date(), revokedReason: reason },
+            { revokedAt: now, revokedReason: reason },
         );
         return result.affected ?? 0;
     }
@@ -378,6 +484,7 @@ export class SessionService {
                 clientVersion: session.clientVersion ?? undefined,
                 createdAt: session.createdAt,
                 lastUsedAt: session.lastUsedAt,
+                lastUsedIp: session.lastUsedIp ?? undefined,
                 expiresAt: sessionEndsAt(session),
                 current: session.uuid === currentSessionUuid,
             }));
@@ -394,7 +501,9 @@ export class SessionService {
         const restricted = !externalUsersAllowed(this.accessConfig);
         const session = await this.sessionRepository.findOne({
             where: { uuid: payload.sid, revokedAt: IsNull() },
-            relations: { user: true },
+            // the email and the account only when they have to be checked
+            // (see below)
+            relations: { user: restricted ? { account: true } : true },
             select: {
                 uuid: true,
                 kind: true,
@@ -402,8 +511,15 @@ export class SessionService {
                 lastUsedAt: true,
                 expiresAt: true,
                 revokedAt: true,
-                // the email only when it has to be checked (see below)
-                user: { uuid: true, role: true, name: true, email: restricted },
+                user: {
+                    uuid: true,
+                    role: true,
+                    name: true,
+                    email: restricted,
+                    account: restricted
+                        ? { uuid: true, hostedDomain: true }
+                        : false,
+                },
             },
         });
         if (session?.userUuid !== payload.uuid) return null;
@@ -411,7 +527,10 @@ export class SessionService {
         // longer qualify stop working at once, not only at the next refresh
         if (
             restricted &&
-            !isInternalEmail(this.accessConfig, session.user?.email)
+            !isInternalLogin(this.accessConfig, {
+                email: session.user?.email,
+                googleHostedDomain: session.user?.account?.hostedDomain ?? null,
+            })
         ) {
             return null;
         }
@@ -450,20 +569,29 @@ export class SessionService {
         session: SessionEntity,
         presented: number,
         now: Date,
+        ip: string | null,
     ): Promise<RefreshResult> {
         const inGrace =
             presented === session.generation - 1 &&
             this.rotatedRecently(session, now);
 
         if (!inGrace) {
-            await this.revoke(session.uuid, 'reuse');
+            if (await this.revoke(session.uuid, 'reuse')) {
+                await this.authAudit.recordSessionRevoked(
+                    null,
+                    session.userUuid,
+                    session.uuid,
+                    'reuse',
+                    { ip },
+                );
+            }
             logger.warn(
                 `Refresh token reuse for session ${session.uuid}: session revoked`,
             );
             throw new InvalidSessionError('Refresh token was already used');
         }
 
-        await this.touch(session, now);
+        await this.touch(session, now, ip);
         return {
             session,
             tokens: this.issueTokens(session, session.secret),
@@ -479,11 +607,16 @@ export class SessionService {
         );
     }
 
-    private async touch(session: SessionEntity, now: Date): Promise<void> {
+    private async touch(
+        session: SessionEntity,
+        now: Date,
+        ip: string | null,
+    ): Promise<void> {
         session.lastUsedAt = now;
+        session.lastUsedIp = ip;
         await this.sessionRepository.update(
             { uuid: session.uuid },
-            { lastUsedAt: now },
+            { lastUsedAt: now, lastUsedIp: ip },
         );
     }
 
@@ -516,7 +649,7 @@ export class SessionService {
     }
 
     private mac(sessionUuid: string, generation: number, secret: string) {
-        return createHmac('sha256', env.JWT_SECRET)
+        return createHmac('sha256', signingKey('refresh-token'))
             .update(`${sessionUuid}.${String(generation)}.${secret}`)
             .digest('base64url');
     }
@@ -558,25 +691,6 @@ export class SessionService {
     }
 }
 
-/** Claims of a JWT from before sessions existed (refresh or access token). */
-export interface LegacyTokenPayload extends AccessTokenPayload {
-    iat?: number;
-    exp?: number;
-}
-
-/** Old refresh tokens lived 7 days, access tokens 30 to 60 minutes. */
-const LEGACY_REFRESH_MIN_LIFETIME_S = 24 * 60 * 60;
-
-/**
- * Whether a JWT is a refresh token issued before sessions existed. Such
- * tokens keep working until they expire (at most 7 days after the update).
- */
-export const isLegacyRefreshToken = (payload: LegacyTokenPayload): boolean =>
-    payload.sid === undefined &&
-    payload.iat !== undefined &&
-    payload.exp !== undefined &&
-    payload.exp - payload.iat >= LEGACY_REFRESH_MIN_LIFETIME_S;
-
-/** Whether a refresh token uses the session format (and not a legacy JWT). */
+/** Whether a refresh token has the format of a session refresh token. */
 export const isSessionRefreshToken = (token: string): boolean =>
     token.startsWith(`${TOKEN_PREFIX}.`);

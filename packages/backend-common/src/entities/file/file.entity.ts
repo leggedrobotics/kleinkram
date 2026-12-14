@@ -329,6 +329,30 @@ export class FileEntity extends BaseEntity {
         this.ensureActiveVersion().topicStatsVersion = value;
     }
 
+    get attachmentIndexVersion(): number {
+        return this.currentVersion.attachmentIndexVersion;
+    }
+
+    set attachmentIndexVersion(value: number) {
+        this.ensureActiveVersion().attachmentIndexVersion = value;
+    }
+
+    get attachmentIndexFailures(): number {
+        return this.currentVersion.attachmentIndexFailures;
+    }
+
+    set attachmentIndexFailures(value: number) {
+        this.ensureActiveVersion().attachmentIndexFailures = value;
+    }
+
+    get unindexedAttachmentCount(): number | null | undefined {
+        return this.currentVersion.unindexedAttachmentCount;
+    }
+
+    set unindexedAttachmentCount(value: number | null | undefined) {
+        this.ensureActiveVersion().unindexedAttachmentCount = value;
+    }
+
     get topics() {
         return this.currentVersion.topics;
     }

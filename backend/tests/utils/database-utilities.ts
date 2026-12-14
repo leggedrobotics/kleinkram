@@ -1,3 +1,4 @@
+import { AuthAuditService } from '@/services/auth-audit.service';
 import {
     AccessGroupEntity,
     AccountEntity,
@@ -7,14 +8,25 @@ import {
     loadAccessConfig,
     UserEntity,
 } from '@kleinkram/backend-common';
-import { Providers, UserRole } from '@kleinkram/shared';
+import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
+import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
+import { Providers, SessionKind, UserRole } from '@kleinkram/shared';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
 import jwt from 'jsonwebtoken';
 import * as crypto from 'node:crypto';
 
 import { createNewUser } from '@/services/auth.service';
+import { SessionService } from '@/services/session.service';
+import { signingKey } from '@/services/signing-keys';
 import path from 'node:path';
 import process from 'node:process';
-import { DataSource } from 'typeorm';
+import {
+    DataSource,
+    EntitySubscriberInterface,
+    EventSubscriber,
+    InsertEvent,
+} from 'typeorm';
 
 /** The access config used by local development and the test stack. */
 export const DEV_ACCESS_CONFIG_PATH = path.join(
@@ -23,6 +35,36 @@ export const DEV_ACCESS_CONFIG_PATH = path.join(
 );
 
 const databasePort = process.env.DB_PORT;
+
+/** The session `getJwtToken` signs tokens for, by user uuid. */
+const testSessions = new Map<string, string>();
+
+/**
+ * Starts a session for every user a test inserts, so that `getJwtToken` can
+ * sign an access token for that session without the test logging in.
+ */
+@EventSubscriber()
+class TestSessionSubscriber implements EntitySubscriberInterface<UserEntity> {
+    listenTo() {
+        return UserEntity;
+    }
+
+    async afterInsert(event: InsertEvent<UserEntity>): Promise<void> {
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        if (event.entity?.uuid === undefined) return;
+        const sessionService = new SessionService(
+            event.manager.getRepository(SessionEntity),
+            new JwtService({ secret: signingKey('access-token') }),
+            new ConfigService(),
+            new AuthAuditService(event.manager.getRepository(AuthEventEntity)),
+        );
+        const { session } = await sessionService.create(event.entity, {
+            kind: SessionKind.WEB,
+            name: 'test session',
+        });
+        testSessions.set(event.entity.uuid, session.uuid);
+    }
+}
 
 export const database = new DataSource({
     type: 'postgres',
@@ -34,6 +76,7 @@ export const database = new DataSource({
     database: process.env.DB_DATABASE ?? '',
     synchronize: true,
     entities: ALL_ENTITIES,
+    subscribers: [TestSessionSubscriber],
 });
 
 export const clearAllData = async () => {
@@ -122,14 +165,20 @@ export const mockDatabaseUser = async (
     return user.uuid;
 };
 
-export const getJwtToken = (user: UserEntity): string => {
-    const jwtSecret = process.env.JWT_SECRET;
-    if (!jwtSecret) {
+/**
+ * An access token for the session the test database started when `user` was
+ * inserted (see `TestSessionSubscriber`).
+ */
+export const getJwtToken = (user: Pick<UserEntity, 'uuid'>): string => {
+    const sid = testSessions.get(user.uuid);
+    if (sid === undefined) {
         throw new Error(
-            'JWT_SECRET is not defined in the environment variables.',
+            `User ${user.uuid} has no test session: insert the user through the test database (e.g. mockDatabaseUser).`,
         );
     }
-    return jwt.sign({ uuid: user.uuid }, jwtSecret);
+    return jwt.sign({ uuid: user.uuid, sid }, signingKey('access-token'), {
+        algorithm: 'HS256',
+    });
 };
 
 export const getUserFromDatabase = async (uuid: string) => {

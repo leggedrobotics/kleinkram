@@ -2,6 +2,7 @@
 
 # Kleinkram - Open Robotic Data Management
 
+[![JOSS](https://joss.theoj.org/papers/10.21105/joss.08636/status.svg)](https://doi.org/10.21105/joss.08636)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.23804897.svg)](https://doi.org/10.5281/zenodo.23804897)
 
 Kleinkram is a self-hosted, open-source platform for managing and processing robotics data. It provides a structured way to store, organize, and act on your data.
@@ -93,11 +94,27 @@ For help and support:
 
 ## Citation
 
-If you use Kleinkram in your research, please cite the archived software:
+If you use Kleinkram in your research, please cite our article in the Journal of Open Source Software:
 
-> Püntener, C., Schwabe, J., Garmier, D., Frey, J., & Hutter, M. (2026). Kleinkram. Zenodo. https://doi.org/10.5281/zenodo.23804897
+> Püntener, C., Schwabe, J., Garmier, D., Frey, J., & Hutter, M. (2026). Kleinkram: Open Robotic Data Management. Journal of Open Source Software, 11(128), 8636. https://doi.org/10.21105/joss.08636
 
-The DOI above always resolves to the latest archived version. Each release also has its own version-specific DOI listed on the Zenodo record.
+```bibtex
+@article{Puntener2026Kleinkram,
+  author  = {P{\"u}ntener, Cyrill and Schwabe, Johann and Garmier, Dominique and Frey, Jonas and Hutter, Marco},
+  title   = {Kleinkram: Open Robotic Data Management},
+  journal = {Journal of Open Source Software},
+  year    = {2026},
+  volume  = {11},
+  number  = {128},
+  pages   = {8636},
+  doi     = {10.21105/joss.08636},
+  url     = {https://doi.org/10.21105/joss.08636}
+}
+```
+
+GitHub's "Cite this repository" button reads the same reference from [`CITATION.cff`](CITATION.cff).
+
+To cite a specific version of the software, use its DOI from the [Zenodo record](https://doi.org/10.5281/zenodo.23804897); the concept DOI 10.5281/zenodo.23804897 resolves to the latest archived version.
 
 ## License
 

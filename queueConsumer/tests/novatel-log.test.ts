@@ -327,6 +327,9 @@ describe('Text log levels', () => {
         ['E1203 12:32:55.104 1234 driver.cpp:42] timeout', 'ERROR'],
         ['12:00:00 | CRITICAL | out of memory', 'FATAL'],
         ['DEBUG: tick', 'DEBUG'],
+        ['_MSG_ Converted IMU data [30537 epochs]', 'INFO'],
+        ['_WARNING_ Detected L2C on one or more GPB files!', 'WARN'],
+        ['_ERROR_ Unable to open file', 'ERROR'],
     ])('should read the level of "%s"', (line, expected) => {
         expect(detectLineLevel(line)).toBe(expected);
     });
@@ -339,6 +342,7 @@ describe('Text log levels', () => {
 
     it('should not read a level from a word inside the message', () => {
         expect(detectLineLevel('request finished, Errors: 0')).toBeUndefined();
+        expect(detectLineLevel('_MSG_backup.txt saved')).toBeUndefined();
         expect(detectLineLevel('INFORMATION follows')).toBeUndefined();
     });
 

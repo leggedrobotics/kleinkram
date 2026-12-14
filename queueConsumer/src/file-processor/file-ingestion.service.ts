@@ -23,6 +23,7 @@ import {
     FileOrigin,
     FileState,
     FileType,
+    fileTypeOfFilename,
     QueueState,
     TriggerEvent,
 } from '@kleinkram/shared';
@@ -336,27 +337,9 @@ export class FileIngestionService {
             );
         }
 
-        const isBag = data.filename.endsWith('.bag');
-        const isDb3 = data.filename.endsWith('.db3');
-        const isMcap = data.filename.endsWith('.mcap');
-        const isSvo2 = data.filename.endsWith('.svo2');
-        const isTum = data.filename.endsWith('.tum');
-        const isYaml =
-            data.filename.endsWith('.yaml') || data.filename.endsWith('.yml');
-        const isMarkdown = data.filename.endsWith('.md');
-        const isCsv = data.filename.endsWith('.csv');
-        const isLog = data.filename.endsWith('.log');
-
-        let type = FileType.MCAP;
-        if (isBag) type = FileType.BAG;
-        if (isDb3) type = FileType.DB3;
-        if (isMcap) type = FileType.MCAP;
-        if (isSvo2) type = FileType.SVO2;
-        if (isTum) type = FileType.TUM;
-        if (isYaml) type = FileType.YAML;
-        if (isMarkdown) type = FileType.MD;
-        if (isCsv) type = FileType.CSV;
-        if (isLog) type = FileType.LOG;
+        // A Drive folder lists any file; one of another type fails the MCAP
+        // check that follows.
+        const type = fileTypeOfFilename(data.filename) ?? FileType.MCAP;
 
         const entity = buildFile({
             ...(queueItem.mission ? { mission: queueItem.mission } : {}),

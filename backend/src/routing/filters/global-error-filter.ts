@@ -12,6 +12,7 @@ import {
     UnauthorizedException,
 } from '@nestjs/common';
 import { HttpException } from '@nestjs/common/exceptions/http.exception';
+import { ThrottlerException } from '@nestjs/throttler';
 import { Response } from 'express';
 import { EntityNotFoundError, QueryFailedError } from 'typeorm';
 import logger from '../../logger';
@@ -40,18 +41,23 @@ export class GlobalErrorFilter implements ExceptionFilter {
         //////////////////////////////
         // Errors that don't get logged
         //////////////////////////////
-        if (exception.name === 'InvalidJwtTokenException') {
-            response.status(401).json({
-                statusCode: 401,
-                message: 'Invalid JWT token. Are you logged in?',
-            });
-            return;
-        }
-
         if (
             exception instanceof ForbiddenException ||
             exception instanceof UnauthorizedException
         ) {
+            response.status(exception.getStatus()).json({
+                statusCode: exception.getStatus(),
+                message: exception.message,
+            });
+            return;
+        }
+
+        // the guard that refused the request has logged it already
+        if (exception instanceof ThrottlerException) {
+            response.header(
+                'Access-Control-Expose-Headers',
+                'kleinkram-version, Date, Retry-After',
+            );
             response.status(exception.getStatus()).json({
                 statusCode: exception.getStatus(),
                 message: exception.message,

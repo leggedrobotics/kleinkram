@@ -4,6 +4,7 @@ import {
     ActionTemplateEntity,
     DependencyUnavailableException,
     MissionEntity,
+    TemplateAccessService,
     UserEntity,
     WorkerEntity,
 } from '@kleinkram/backend-common';
@@ -92,6 +93,9 @@ describe('ActionDispatcherService Unit Tests', () => {
             gauge,
             gauge,
             accessControlService,
+            {
+                canUse: jest.fn().mockResolvedValue(true),
+            } as unknown as TemplateAccessService,
             lokiHealthService,
         );
     });

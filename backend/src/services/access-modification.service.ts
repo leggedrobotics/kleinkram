@@ -22,6 +22,8 @@ import {
     AccessGroupEventType,
     AccessGroupRights,
     AccessGroupType,
+    ProjectEventType,
+    PUBLIC_ACCESS_GROUP,
 } from '@kleinkram/shared';
 import {
     BadRequestException,
@@ -32,10 +34,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Not, QueryFailedError, Repository } from 'typeorm';
-import logger from '../logger';
 import { AccessQueryService } from './access-query.service';
 import { notExpired } from './membership-filters';
 import { ownerGrant } from './owner-grant';
+import { ProjectAuditService } from './project-audit.service';
 import { ProjectGuardService } from './project-guard.service';
 import {
     assertGrantableAccessRights,
@@ -50,6 +52,9 @@ const accessGroupNameTaken = (name: string): ConflictException =>
 
 /** Rolls back a group deletion that has to start over, see `deleteAccessGroup`. */
 class RetryAccessGroupDeletion extends Error {}
+
+const visibility = (isPublic: boolean): string =>
+    isPublic ? 'public' : 'restricted';
 
 /** Whether a project access entry's end date has passed. */
 const hasEnded = (access: ProjectAccessEntity): boolean =>
@@ -70,6 +75,7 @@ export class AccessModificationService {
         private readonly accessGroupAuditService: AccessGroupAuditService,
         private readonly accessQueryService: AccessQueryService,
         private readonly projectGuardService: ProjectGuardService,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     async createAccessGroup(
@@ -113,16 +119,12 @@ export class AccessModificationService {
             throw error;
         }
 
-        this.accessGroupAuditService
-            .log(
-                savedGroup.uuid,
-                AccessGroupEventType.CREATE_GROUP,
-                { name },
-                auth.user,
-            )
-            .catch((error: unknown) =>
-                logger.error(`Audit log failed: ${String(error)}`),
-            );
+        void this.accessGroupAuditService.log(
+            savedGroup.uuid,
+            AccessGroupEventType.CREATE_GROUP,
+            { name },
+            auth.user,
+        );
 
         return savedGroup;
     }
@@ -305,16 +307,12 @@ export class AccessModificationService {
         );
 
         for (const userUuid of uuids) {
-            this.accessGroupAuditService
-                .log(
-                    accessGroupUUID,
-                    AccessGroupEventType.ADD_USER,
-                    { userUuid, canEditGroup, expireDate },
-                    auth?.user as unknown as UserEntity,
-                )
-                .catch((error: unknown) =>
-                    logger.error(`Audit log failed: ${String(error)}`),
-                );
+            void this.accessGroupAuditService.log(
+                accessGroupUUID,
+                AccessGroupEventType.ADD_USER,
+                { userUuid, canEditGroup, expireDate },
+                auth?.user as unknown as UserEntity,
+            );
         }
 
         return result;
@@ -339,6 +337,11 @@ export class AccessModificationService {
         }
         const result = await this.entityManager.transaction(
             async (transactionalEntityManager) => {
+                await this.lockGroupForMembershipChange(
+                    transactionalEntityManager,
+                    accessGroupUUID,
+                );
+
                 const usersWithEditRights =
                     await transactionalEntityManager.count(
                         GroupMembershipEntity,
@@ -377,16 +380,12 @@ export class AccessModificationService {
             },
         );
 
-        this.accessGroupAuditService
-            .log(
-                accessGroupUUID,
-                AccessGroupEventType.REMOVE_USER,
-                { userUuids },
-                auth?.user as unknown as UserEntity,
-            )
-            .catch((error: unknown) =>
-                logger.error(`Audit log failed: ${String(error)}`),
-            );
+        void this.accessGroupAuditService.log(
+            accessGroupUUID,
+            AccessGroupEventType.REMOVE_USER,
+            { userUuids },
+            auth?.user as unknown as UserEntity,
+        );
 
         return result;
     }
@@ -490,22 +489,29 @@ export class AccessModificationService {
                         auth,
                     );
                     if (event !== undefined) changes.push({ event, ...entry });
+                    if (
+                        event === AccessGroupEventType.ADD_PROJECT &&
+                        isPublicAccessGroup(accessGroup.uuid)
+                    ) {
+                        await this.recordVisibilityChange(
+                            transaction,
+                            entry.projectUuid,
+                            false,
+                            auth.user,
+                        );
+                    }
                 }
                 return changes;
             },
         );
 
         for (const { event, projectUuid, rights, expirationDate } of events) {
-            this.accessGroupAuditService
-                .log(
-                    accessGroup.uuid,
-                    event,
-                    { projectUuid, rights, expirationDate },
-                    auth.user,
-                )
-                .catch((error: unknown) =>
-                    logger.error(`Audit log failed: ${String(error)}`),
-                );
+            void this.accessGroupAuditService.log(
+                accessGroup.uuid,
+                event,
+                { projectUuid, rights, expirationDate },
+                auth.user,
+            );
         }
 
         const fullProjects = await this.projectRepository.find({
@@ -612,7 +618,7 @@ export class AccessModificationService {
                 );
             }
 
-            await transaction.delete(ProjectAccessEntity, {
+            const removed = await transaction.delete(ProjectAccessEntity, {
                 project: { uuid: projectUUID },
                 accessGroup: { uuid: accessGroupUUID },
             });
@@ -621,18 +627,23 @@ export class AccessModificationService {
                 transaction,
                 projectUUID,
             );
+
+            if (isPublicAccessGroup(accessGroupUUID) && removed.affected) {
+                await this.recordVisibilityChange(
+                    transaction,
+                    projectUUID,
+                    true,
+                    auth.user,
+                );
+            }
         });
 
-        this.accessGroupAuditService
-            .log(
-                accessGroupUUID,
-                AccessGroupEventType.REMOVE_PROJECT,
-                { projectUuid: projectUUID },
-                auth.user,
-            )
-            .catch((error: unknown) =>
-                logger.error(`Audit log failed: ${String(error)}`),
-            );
+        void this.accessGroupAuditService.log(
+            accessGroupUUID,
+            AccessGroupEventType.REMOVE_PROJECT,
+            { projectUuid: projectUUID },
+            auth.user,
+        );
     }
 
     async deleteAccessGroup(uuid: string, auth: AuthHeader): Promise<void> {
@@ -792,6 +803,41 @@ export class AccessModificationService {
         };
     }
 
+    private async isPublic(
+        transaction: EntityManager,
+        projectUuid: string,
+    ): Promise<boolean> {
+        return transaction.exists(ProjectAccessEntity, {
+            where: {
+                project: { uuid: projectUuid },
+                accessGroup: { uuid: PUBLIC_ACCESS_GROUP.uuid },
+            },
+        });
+    }
+
+    /** Records that the project became public, or restricted again. */
+    private async recordVisibilityChange(
+        transaction: EntityManager,
+        projectUuid: string,
+        wasPublic: boolean,
+        actor: UserEntity,
+    ): Promise<void> {
+        const project = await transaction.findOneByOrFail(ProjectEntity, {
+            uuid: projectUuid,
+        });
+        await this.projectAudit.record(transaction, {
+            type: ProjectEventType.PROJECT_VISIBILITY_CHANGED,
+            project,
+            actor,
+            details: {
+                visibility: {
+                    before: visibility(wasPublic),
+                    after: visibility(!wasPublic),
+                },
+            },
+        });
+    }
+
     private async uncheckedProjectAccessTransactionalUpdate(
         transaction: EntityManager,
         projectUuid: string,
@@ -845,6 +891,22 @@ export class AccessModificationService {
     ): Promise<ProjectEntity> {
         return transaction.findOneOrFail(ProjectEntity, {
             where: { uuid: projectUuid },
+            lock: { mode: 'pessimistic_write' },
+        });
+    }
+
+    /**
+     * Locks the group row until the transaction ends. Changes that can take
+     * edit rights away (demoting or removing members) take this lock before
+     * counting the editors that stay, so each one counts after the other
+     * has committed and two of them cannot leave the group without an editor.
+     */
+    private async lockGroupForMembershipChange(
+        transaction: EntityManager,
+        accessGroupUuid: string,
+    ): Promise<void> {
+        await transaction.findOneOrFail(AccessGroupEntity, {
+            where: { uuid: accessGroupUuid },
             lock: { mode: 'pessimistic_write' },
         });
     }
@@ -1061,6 +1123,11 @@ export class AccessModificationService {
                     authHeader,
                 );
 
+                const wasPublic = await this.isPublic(
+                    transactionalEntityManager,
+                    projectUuid,
+                );
+
                 await this.uncheckedProjectAccessTransactionalUpdate(
                     transactionalEntityManager,
                     projectUuid,
@@ -1071,24 +1138,32 @@ export class AccessModificationService {
                     transactionalEntityManager,
                     projectUuid,
                 );
+
+                const isPublic = newProjectAccess.some((access) =>
+                    isPublicAccessGroup(access.uuid),
+                );
+                if (wasPublic !== isPublic) {
+                    await this.recordVisibilityChange(
+                        transactionalEntityManager,
+                        projectUuid,
+                        wasPublic,
+                        authHeader.user,
+                    );
+                }
             },
         );
 
         for (const access of newProjectAccess) {
-            this.accessGroupAuditService
-                .log(
-                    access.uuid,
-                    AccessGroupEventType.UPDATE_PROJECT_ACCESS,
-                    {
-                        projectUuid: projectUuid,
-                        rights: access.rights,
-                        expirationDate: access.expirationDate ?? null,
-                    },
-                    authHeader.user,
-                )
-                .catch((error: unknown) =>
-                    logger.error(`Audit log failed: ${String(error)}`),
-                );
+            void this.accessGroupAuditService.log(
+                access.uuid,
+                AccessGroupEventType.UPDATE_PROJECT_ACCESS,
+                {
+                    projectUuid: projectUuid,
+                    rights: access.rights,
+                    expirationDate: access.expirationDate ?? null,
+                },
+                authHeader.user,
+            );
         }
 
         return await this.accessQueryService.getProjectAccesses(
@@ -1123,16 +1198,12 @@ export class AccessModificationService {
                 },
             });
 
-        this.accessGroupAuditService
-            .log(
-                uuid,
-                AccessGroupEventType.UPDATE_EXPIRE_DATE,
-                { userUuid, expireDate },
-                auth?.user as unknown as UserEntity,
-            )
-            .catch((error: unknown) =>
-                logger.error(`Audit log failed: ${String(error)}`),
-            );
+        void this.accessGroupAuditService.log(
+            uuid,
+            AccessGroupEventType.UPDATE_EXPIRE_DATE,
+            { userUuid, expireDate },
+            auth?.user as unknown as UserEntity,
+        );
 
         return groupMembershipEntityToDto(savedMembership);
     }
@@ -1143,55 +1214,61 @@ export class AccessModificationService {
         canEditGroup: boolean,
         auth?: AuthHeader,
     ): Promise<GroupMembershipDto> {
-        const agu = await this.groupMembershipRepository.findOneOrFail({
-            where: {
-                accessGroup: { uuid },
-                user: { uuid: userUuid },
-            },
-        });
+        const savedMembership = await this.entityManager.transaction(
+            async (transaction) => {
+                await this.lockGroupForMembershipChange(transaction, uuid);
 
-        if (!canEditGroup) {
-            // count the editors that stay, ignoring expired ones: they can
-            // no longer act on the group
-            const otherEditors = await this.groupMembershipRepository.count({
-                where: {
-                    accessGroup: { uuid },
-                    user: { uuid: Not(userUuid) },
-                    canEditGroup: true,
-                    expirationDate: notExpired(),
-                },
-            });
-            if (otherEditors === 0) {
-                throw new ConflictException(
-                    'Cannot demote the last user with edit rights',
+                const agu = await transaction.findOneOrFail(
+                    GroupMembershipEntity,
+                    {
+                        where: {
+                            accessGroup: { uuid },
+                            user: { uuid: userUuid },
+                        },
+                    },
                 );
-            }
-        }
 
-        agu.canEditGroup = canEditGroup;
-        const { uuid: membershipUuid } =
-            await this.groupMembershipRepository.save(agu);
+                if (!canEditGroup) {
+                    // count the editors that stay, ignoring expired ones:
+                    // they can no longer act on the group
+                    const otherEditors = await transaction.count(
+                        GroupMembershipEntity,
+                        {
+                            where: {
+                                accessGroup: { uuid },
+                                user: { uuid: Not(userUuid) },
+                                canEditGroup: true,
+                                expirationDate: notExpired(),
+                            },
+                        },
+                    );
+                    if (otherEditors === 0) {
+                        throw new ConflictException(
+                            'Cannot demote the last user with edit rights',
+                        );
+                    }
+                }
 
-        const savedMembership =
-            await this.groupMembershipRepository.findOneOrFail({
-                where: { uuid: membershipUuid },
-                relations: {
-                    user: true,
-                },
-            });
+                agu.canEditGroup = canEditGroup;
+                await transaction.save(agu);
 
-        this.accessGroupAuditService
-            .log(
-                uuid,
-                canEditGroup
-                    ? AccessGroupEventType.PROMOTE_USER
-                    : AccessGroupEventType.DEMOTE_USER,
-                { userUuid, canEditGroup },
-                auth?.user as unknown as UserEntity,
-            )
-            .catch((error: unknown) =>
-                logger.error(`Audit log failed: ${String(error)}`),
-            );
+                return transaction.findOneOrFail(GroupMembershipEntity, {
+                    where: { uuid: agu.uuid },
+                    relations: {
+                        user: true,
+                    },
+                });
+            },
+        );
+
+        void this.accessGroupAuditService.log(
+            uuid,
+            canEditGroup
+                ? AccessGroupEventType.PROMOTE_USER
+                : AccessGroupEventType.DEMOTE_USER,
+            { userUuid, canEditGroup },
+            auth?.user as unknown as UserEntity,
+        );
 
         return groupMembershipEntityToDto(savedMembership);
     }

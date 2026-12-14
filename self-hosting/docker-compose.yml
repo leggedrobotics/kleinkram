@@ -82,11 +82,13 @@ services:
                 BACKEND_URL: ${BACKEND_URL}
                 VITE_S3_ENDPOINT: ${S3_ENDPOINT}
                 VITE_STATUS_PAGE_URL: ${STATUS_PAGE_URL:-}
+                VITE_ATTACHMENT_SANDBOX_URL: ${ATTACHMENT_SANDBOX_URL:-}
                 GIT_BRANCH: v${KLEINKRAM_VERSION}
                 GIT_COMMIT: ${GIT_COMMIT:-}
         restart: unless-stopped
         ports:
             - ${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-8003}:80
+            - ${BIND_ADDRESS:-127.0.0.1}:${ATTACHMENT_SANDBOX_PORT:-8004}:8081
         networks:
             - public
 

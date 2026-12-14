@@ -68,7 +68,7 @@ function headerWidth(handle: HTMLElement): number {
 
 /**
  * Pin every resizable column at its current width. Without this the browser
- * redistributes the space of the dragged column over its neighbours, and the
+ * redistributes the space of the dragged column over its neighbors, and the
  * edge under the cursor does not follow it.
  */
 function freezeHeaderRow(handle: HTMLElement): void {

@@ -1,8 +1,8 @@
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { notExpired } from '@/services/membership-filters';
 import { AccessGroupEntity } from '@kleinkram/backend-common';
 import { GroupMembershipEntity } from '@kleinkram/backend-common/entities/auth/group-membership.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { UserRole } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -28,7 +28,7 @@ export class AuthGuardService {
             );
             return false;
         }
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
         return await this.accessGroupRepository.exists({
@@ -51,7 +51,7 @@ export class AuthGuardService {
             );
             return false;
         }
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 

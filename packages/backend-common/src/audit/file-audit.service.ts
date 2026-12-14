@@ -1,3 +1,4 @@
+import { currentRequestOrigin } from '@backend-common/audit/request-origin-context';
 import { FileEventEntity } from '@backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
@@ -39,9 +40,44 @@ export class FileAuditService {
     }
 
     /**
+     * Like {@link log}, one event per file, for files the caller already
+     * loaded with their mission: a single insert for all of them.
+     */
+    async logFiles(
+        action: AuditActionType,
+        files: FileEntity[],
+        context: Pick<AuditContext, 'actor' | 'action' | 'details'>,
+        isSuccess: boolean,
+    ): Promise<void> {
+        if (files.length === 0) return;
+        const origin = currentRequestOrigin();
+        try {
+            await this.eventRepo.save(
+                files.map((file) =>
+                    this.eventRepo.create({
+                        type: action,
+                        file,
+                        filenameSnapshot: file.filename,
+                        details: { ...context.details, success: isSuccess },
+                        ...origin,
+                        ...(file.mission ? { mission: file.mission } : {}),
+                        ...(context.actor ? { actor: context.actor } : {}),
+                        ...(context.action ? { action: context.action } : {}),
+                    }),
+                ),
+            );
+        } catch (databaseError) {
+            this.logger.error(
+                // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
+                `Failed to save audit log for ${action}: ${databaseError}`,
+            );
+        }
+    }
+
+    /**
      * Like {@link log}, but as part of the caller's transaction: the event is
-     * only stored if the transaction commits, and a failure is thrown so the
-     * transaction rolls back.
+     * only stored if the transaction commits, and a failure, including a file
+     * that is gone, is thrown so the transaction rolls back.
      */
     async logInTransaction(
         manager: EntityManager,
@@ -49,16 +85,21 @@ export class FileAuditService {
         context: AuditContext,
         isSuccess: boolean,
     ): Promise<void> {
-        await this.write(manager, action, context, isSuccess);
+        const written = await this.write(manager, action, context, isSuccess);
+        if (!written)
+            throw new Error(
+                `Audit event ${action} not written: file ${String(context.fileUuid)} not found`,
+            );
     }
 
+    /** @returns whether the event was written */
     private async write(
         manager: EntityManager,
         action: AuditActionType,
         context: AuditContext,
         isSuccess: boolean,
         error?: string,
-    ): Promise<void> {
+    ): Promise<boolean> {
         // Resolve File and Mission Relations
         let file: FileEntity | undefined;
         let mission: MissionEntity | undefined;
@@ -86,7 +127,7 @@ export class FileAuditService {
             this.logger.warn(
                 `Dropped audit event ${action}: file ${String(context.fileUuid)} not found`,
             );
-            return;
+            return false;
         }
 
         // Construct the Event
@@ -101,11 +142,13 @@ export class FileAuditService {
                 success: isSuccess,
                 error,
             },
+            ...currentRequestOrigin(),
             ...(mission ? { mission } : {}),
             ...(context.actor ? { actor: context.actor } : {}),
             ...(context.action ? { action: context.action } : {}),
         });
 
         await manager.save(FileEventEntity, event);
+        return true;
     }
 }

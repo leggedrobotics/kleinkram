@@ -54,6 +54,7 @@ export class SystemAdminController {
             domains: config.emails.map((entry) => ({
                 domain: entry.email,
                 groupUuids: entry.access_groups,
+                googleHostedDomain: entry.google_hosted_domain,
             })),
             groups: config.access_groups.map((group) => ({
                 uuid: group.uuid,

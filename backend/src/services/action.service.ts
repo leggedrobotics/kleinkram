@@ -1,26 +1,28 @@
 import { addAccessConstraints } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { actionEntityToDto } from '@/serialization/action';
 import {
     ActionDto,
     ActionLogsDto,
+    ActionLogsQueryDto,
     ActionQuery,
     ActionScriptDto,
     ActionsDto,
     ActionSubmitResponseDto,
-    PaginatedQueryDto,
     SortOrder,
     SubmitActionDto,
     SubmitActionMulti,
     SubmitScriptActionDto,
 } from '@kleinkram/api-dto';
-import { ApiKeyEntity } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import environment from '@kleinkram/backend-common/environment';
+import { quoteLogQlString } from '@kleinkram/backend-common/loki/logql';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
     contentDisposition,
@@ -34,7 +36,6 @@ import {
     LogType,
     MAX_ACTION_SCRIPT_BYTES,
     SCRIPT_RUNNER_TEMPLATE_NAME,
-    UserRole,
 } from '@kleinkram/shared';
 import {
     BadRequestException,
@@ -48,12 +49,7 @@ import { randomUUID } from 'node:crypto';
 import { rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import {
-    Brackets,
-    EntityManager,
-    Repository,
-    SelectQueryBuilder,
-} from 'typeorm';
+import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
 import { addSort } from './utilities';
 
@@ -92,8 +88,6 @@ export class ActionService {
         private actionRepository: Repository<ActionEntity>,
         @InjectRepository(UserEntity)
         private userRepository: Repository<UserEntity>,
-        @InjectRepository(ApiKeyEntity)
-        private apikeyRepository: Repository<ApiKeyEntity>,
         @InjectRepository(MissionEntity)
         private missionRepository: Repository<MissionEntity>,
 
@@ -324,7 +318,7 @@ export class ActionService {
         const user = await this.userRepository.findOneOrFail({
             where: { uuid: auth.user.uuid },
         });
-        const isAdmin = user.role === UserRole.ADMIN;
+        const callerIsAdmin = isAdmin(user);
 
         const qb = this.buildBaseActionQuery();
 
@@ -365,7 +359,7 @@ export class ActionService {
         }
 
         // Security
-        if (!isAdmin) {
+        if (!callerIsAdmin) {
             addAccessConstraints(qb, auth.user.uuid);
         }
 
@@ -416,7 +410,7 @@ export class ActionService {
 
     async getLogs(
         actionUuid: string,
-        query: PaginatedQueryDto,
+        query: ActionLogsQueryDto,
     ): Promise<ActionLogsDto> {
         const action = await this.actionRepository.findOneOrFail({
             where: { uuid: actionUuid },
@@ -433,14 +427,13 @@ export class ActionService {
             (action.executionEndedAt?.getTime() ?? Date.now()) * 1_000_000 +
             60_000_000_000;
 
-        let logQl = `{job="queue-consumer"} | json action_run_uuid="labels.action_run_uuid" | action_run_uuid="${actionUuid}"`;
+        let logQl = `{job="queue-consumer"} | json action_run_uuid="labels.action_run_uuid" | action_run_uuid=${quoteLogQlString(actionUuid)}`;
         if (query.search) {
-            logQl += ` |= "${query.search}"`;
+            logQl += ` |= ${quoteLogQlString(query.search)}`;
         }
         if (query.level) {
-            // Filter by level (stdout/stderr)
-            // Assuming log ingestion structures it as JSON with "type" field
-            logQl += ` | json | type="${query.level}"`;
+            // The queue consumer ships each line as JSON with its stream in "type"
+            logQl += ` | json | type=${quoteLogQlString(query.level)}`;
         }
 
         try {
@@ -597,7 +590,15 @@ export class ActionService {
             where: { uuid: actionUUID },
             select: { uuid: true, scriptObject: true },
         });
-        await this.actionRepository.delete(actionUUID);
+        await this.actionRepository.manager.transaction(async (manager) => {
+            await manager.query(
+                `UPDATE file_event e SET "actionName" = t.name
+                 FROM action a JOIN action_template t ON t.uuid = a."templateUuid"
+                 WHERE a.uuid = $1 AND e."actionUuid" = a.uuid AND e."actionName" IS NULL`,
+                [actionUUID],
+            );
+            await manager.delete(ActionEntity, actionUUID);
+        });
 
         // Every script object belongs to exactly one action, so once the
         // action is gone nothing can reach the source any more.
@@ -635,51 +636,46 @@ export class ActionService {
         await this.actionDispatcher.stopAction(actionUUID, actorUuid);
     }
 
+    /**
+     * Appends `auditLog` to the audit log of the action. The entry is appended
+     * in SQL, so requests of one action that arrive at the same time do not
+     * overwrite each other's entries.
+     */
     async writeAuditLog(
-        apiKey: string,
+        actionUuid: string,
         auditLog: { method: string; url: string; message?: string },
-        fileUuid?: string,
+        downloadedVersionUuid?: string,
     ): Promise<void> {
-        await this.apikeyRepository.manager.transaction(
-            async (manager: EntityManager): Promise<void> => {
-                const key: ApiKeyEntity = await manager.findOneOrFail(
-                    ApiKeyEntity,
+        if (downloadedVersionUuid !== undefined) {
+            try {
+                const version = await this.actionRepository.manager.findOne(
+                    FileVersionEntity,
                     {
-                        where: { apikey: apiKey },
-                        relations: {
-                            action: true,
-                        },
+                        where: { uuid: downloadedVersionUuid },
+                        select: { uuid: true, size: true },
                     },
                 );
-
-                const action: ActionEntity | undefined = key.action;
-                if (action === undefined) return;
-
-                if (fileUuid) {
-                    try {
-                        // the size lives on the active version, which is
-                        // eager-loaded with the file
-                        const file = await manager.findOne(FileEntity, {
-                            where: [
-                                { uuid: fileUuid },
-                                { activeVersionUuid: fileUuid },
-                            ],
-                        });
-                        if (file?.size && file.size > 0) {
-                            auditLog.message = `Downloaded ${file.size.toString()}`;
-                        }
-                    } catch (error) {
-                        logger.warn(
-                            `Failed to fetch file size for audit log: ${String(error)}`,
-                        );
-                    }
+                const size = version?.size;
+                if (size !== undefined && size > 0) {
+                    auditLog.message = `Downloaded ${size.toString()}`;
                 }
+            } catch (error) {
+                logger.warn(
+                    `Failed to fetch file size for audit log: ${String(error)}`,
+                );
+            }
+        }
 
-                action.auditLogs ??= [];
-                action.auditLogs.push(auditLog);
-                await manager.save(action);
-            },
-        );
+        await this.actionRepository
+            .createQueryBuilder()
+            .update(ActionEntity)
+            .set({
+                auditLogs: () =>
+                    `(coalesce("auditLogs"::jsonb, '[]'::jsonb) || :entry::jsonb)::json`,
+            })
+            .setParameter('entry', JSON.stringify([auditLog]))
+            .where('uuid = :actionUuid', { actionUuid })
+            .execute();
     }
 
     private buildBaseActionQuery(): SelectQueryBuilder<ActionEntity> {

@@ -25,6 +25,9 @@ On a mission page, the arrows at the end of the breadcrumb bar ("Mission 6 of 14
 the project, on the same tab. The order is the one the project's mission list last had in this browser tab (its sorting
 and search), by name otherwise. The keys `K` and `J` do the same.
 
+A file page has the same arrows ("File 3 of 40") for the files of its mission. They follow the mission's file list as it
+was last sorted and filtered in this browser tab, by name otherwise.
+
 ### READMEs
 
 Describe your data where others look for it. Both READMEs are written in Markdown:
@@ -34,10 +37,26 @@ Describe your data where others look for it. Both READMEs are written in Markdow
 - **Mission**: the file called `README.md`, shown on the **Mission info** tab. Edit it there, or upload the file. Every
   change is a new [version](./files/files.md#file-versions) of the file.
 
+A mission can show another of its Markdown files or a PDF instead, for example a report: choose **Show as README** in
+the file's ⋯ menu on the **Files** tab, or pick the file from the arrow next to the README's name on **Mission info**
+(`klein mission readme set` in the [CLI](./python/cli.md#mission-readme)). The Files tab marks the README with a
+**README** chip. A PDF README is shown in the PDF viewer and changed by uploading a new version of it; a Markdown one is
+edited on **Mission info** like `README.md`. **Stop showing as README** in the file's ⋯ menu, or deleting or moving the
+file, shows `README.md` again.
+
 A project or mission with a README opens on that tab. Editing needs <Write/> rights. If someone else saves while you
 are editing, you can look at their text and decide whether to overwrite it.
 
-Images are not shown, and raw HTML is not rendered.
+A mission README shows the images stored in its mission (PNG, JPEG, WebP or SVG), referenced by file name:
+
+```markdown
+![Trajectory from the ground truth](trajectory.png)
+```
+
+Paste or drop an image into the editor to upload it to the mission; the reference is added where the cursor is. The
+image is uploaded right away, also if you cancel the edit. Images from other missions or from the web are not shown;
+the README shows a placeholder with the reason instead. Task lists (`- [ ]`, `- [x]`) show as checkboxes; raw HTML is
+not rendered.
 
 ### Naming Rules
 

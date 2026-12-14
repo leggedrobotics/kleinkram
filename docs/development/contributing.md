@@ -85,8 +85,8 @@ Every push to `dev` does the same for the dev instance: it pushes the `<service>
 publishes a pre-release of the CLI with the version `<version>-dev<timestamp>`.
 
 The images go to the Docker Hub namespace in the repository variable `DOCKER_NAMESPACE` (`rslethz` when unset). The
-web app image contains the URLs of one instance: the build takes them from the variables `BACKEND_URL`, `S3_ENDPOINT`
-and `STATUS_PAGE_URL` (with the suffix `_DEV` for `dev`).
+web app image contains the URLs of one instance: the build takes them from the variables `BACKEND_URL`, `S3_ENDPOINT`,
+`STATUS_PAGE_URL` and `ATTACHMENT_SANDBOX_URL` (with the suffix `_DEV` for `dev`).
 
 ## Reporting Issues
 

@@ -132,6 +132,19 @@ export class FlatMissionDto extends MissionWithCreatorDto {
     @Expose()
     @Transform(({ value, obj }) => obj.size ?? value ?? 0)
     size!: number;
+
+    @ApiPropertyOptional({
+        nullable: true,
+        description:
+            'The file marked as the README of the mission, a Markdown file ' +
+            'or a PDF. Null if none is marked: the file called README.md is ' +
+            'the README then, if there is one.',
+    })
+    @IsUUID()
+    @IsOptional()
+    @Expose()
+    @Transform(({ value, obj }) => obj.readmeFileUuid ?? value ?? null)
+    readmeFileUuid!: string | null;
 }
 
 export class MissionsDto implements Paginated<FlatMissionDto> {

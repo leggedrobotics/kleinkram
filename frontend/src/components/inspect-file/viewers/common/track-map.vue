@@ -3,7 +3,9 @@
         ref="container"
         class="track-map bg-grey-2 rounded-borders relative-position overflow-hidden non-selectable"
         :class="{ dragging: isDragging }"
-        :style="{ height: `${String(height)}px` }"
+        :style="{
+            height: `var(--preview-stage-height, ${String(height)}px)`,
+        }"
         @mousedown="onDragStart"
         @mousemove="onMouseMove"
         @mouseup="onDragEnd"

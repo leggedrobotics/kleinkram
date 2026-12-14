@@ -57,9 +57,12 @@ Action Templates are version-controlled. When you create or modify an action tem
 allows you to track changes over time and revert to previous versions if needed. Each execution of an action is tied to
 a specific version of the template, ensuring consistency and reproducibility.
 
-Only the creator of a template (the person who saved its first version) and administrators can save new versions of it
-or delete it. If you want to change a template someone else made, save your changes as a new template with its own
-name. See [Access Control for Actions](../access-control/action.md#action-template).
+Every template has an owner: you, an access group or a project. Its maintainers (you, the members of the group, or
+the users with Write on the project) and administrators can save new versions of it, change its owner or visibility,
+or delete it. A new template belongs to you and only you see it until you give it to a group or project or make it
+visible to everyone. Set both when you create the template, or later with "Change owner" and "Change visibility" in
+its menu. If you want to change a template you do not maintain, save your changes as a new template with its own name.
+See [Access Control for Actions](../access-control/action.md#action-template).
 
 Deleting a template removes it if it never ran. A template with executions is archived instead, so the executions keep
 their template. A template that a [trigger](triggers.md) still runs can't be deleted or archived: delete the trigger or
@@ -87,7 +90,8 @@ steps occur behind the scenes:
 
 1. The action is queued for execution.
 2. When a runner is available, the action starts executing. During execution:
-    - The specified Docker image is pulled (if not already cached on the runner).
+    - The specified Docker image is pulled, unless the runner already has the image the registry holds under that tag.
+      If the registry cannot be reached, the runner uses its local copy.
     - The action's container is started with the defined resource limits (CPU, Memory).
     - The action's entrypoint/command is executed.
 3. Any output files placed in `/out` are saved as artifacts.
@@ -123,7 +127,8 @@ Artifacts are kept for 3 months (90 days) before being automatically deleted by 
 
 ### Audit Logs
 
-All action executions generate detailed audit logs that capture every file operation performed during the action's
-lifecycle, including file uploads, and downloads. Audit logs provide transparency and help with debugging.
+Every action has an audit log with one entry per request the action makes to the Kleinkram API with its API key,
+whether the key is sent as the `x-api-key` header or by the CLI and SDK. Each entry holds the method and the path; a
+download the action was allowed to make also records the size of the file version it downloaded. Audit logs provide transparency and help with debugging.
 
 ![Action Audit Logs](../../assets/action-audit-logs.png)

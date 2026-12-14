@@ -123,6 +123,28 @@ klein --no-verbose verify -p testProject -m testMission -r ./recordings || exit 
 
 See the [Setup Guide](./setup.md#authentication) for how the login works.
 
+### API Keys
+
+Personal API keys let scripts and `klein` on other machines act as you (see
+[API Keys](../access-control/api-keys.md)). Managing them needs a regular login, not an API key.
+
+| Command                                 | What it does                                                                                                                                     |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `klein key list`                        | Lists your keys, including those revoked or expired in the last 30 days; with `--no-verbose` only the UUIDs of the active keys.                  |
+| `klein key create <name>`               | Creates a key and prints only the key, so `$(klein key create …)` captures it. What it reaches and when it expires go to stderr.                 |
+| `klein key create -p <project>`         | The key reaches this project (name or UUID). Repeat for several projects.                                                                        |
+| `klein key create -m <project/mission>` | The key reaches this mission (`PROJECT/MISSION` or UUID). Repeat for several missions; combine with `--project`. Up to 100 in total.             |
+| `klein key create --all-projects`       | The key reaches every project you can access, now and later.                                                                                     |
+| `klein key create --permission <p>`     | The highest permission: `read` (default), `create` (also upload), `write` (also edit) or `delete`. The key never gets more than your own rights. |
+| `klein key create --expires-in <days>`  | Days until the key expires, 1 to 365 (default 30).                                                                                               |
+| `klein key revoke <key>`                | Revokes a key by UUID or name, after asking; `--yes` skips the question.                                                                         |
+
+```bash
+# read-only access to one mission for a week, stored on a robot
+key=$(klein key create "robot-07 uploads" -m forest/run_04 --expires-in 7)
+ssh robot-07 klein login datasets.example.org --key "$key"
+```
+
 ## Core Workflows
 
 ### Listing Resources
@@ -131,6 +153,10 @@ Every resource has a `list` command. The positional arguments filter by name, ID
 
 A table shows the newest 20 entries, and a line on stderr says how many there are in total. `-n`/`--limit` sets the
 number of entries, `-n 0` lists all of them. With `--no-verbose` a `list` command prints every ID unless `-n` is given.
+
+A table always prints IDs in full. When the terminal is too narrow for the whole table, it hides the less important
+columns (for files: `categories`, `size`, `project`, `recorded`, `mission`, in this order) and names them in a line
+on stderr. When even the name and the ID do not fit, the entries are printed one below the other, field by field.
 
 ```bash
 # List the projects your user has access to
@@ -346,6 +372,23 @@ with a long round trip or packet loss. A file is written to a hidden `.<name>.<r
 complete, and its MD5 hash is checked while it downloads. On Ctrl+C or an error the `.part` file is removed, and a file
 that `--overwrite` would have replaced stays as it was; it also stays when the downloaded file's hash does not match.
 
+#### MCAP Attachments
+
+`--attachments` also saves the attachments embedded in each `.mcap` into a folder `<name>_attachments` next to it, and
+`--attachments-only` saves only that folder. Attachment names that contain slashes keep their folders
+(`calibration/cam0.yaml`). Each attachment is read from the recording on its own through range requests, so
+`--attachments-only` transfers none of the messages and cannot be combined with `--topics`, `--start-time` or
+`--end-time`.
+
+```bash
+klein download -p testProject -m testMission --dest ./downloaded_data --attachments-only
+```
+
+An attachment is checked against the CRC stored in the recording before it replaces anything. One that is already
+in the folder with the same size and CRC is skipped; a different file in its place is kept unless you pass
+`--overwrite`. Two attachments with the same name are saved as `report.json` and `report (2).json`. Files that are not
+`.mcap` have no attachments and only get a note.
+
 `download` asks before it creates a missing destination directory and before it downloads files marked as `CORRUPTED`
 (`--include-corrupt-files`). `--create-dirs` and `--allow-corrupt` answer the respective prompt with yes, and `--yes`
 answers both.
@@ -446,6 +489,18 @@ klein project readme delete testProject
 `show` renders the README in a terminal and prints the raw Markdown if the output is piped. It exits with code 1 if the
 project has no README. `klein download` does not download the README of the project.
 
+#### Mission README
+
+A mission shows its file called `README.md` as its README, or the Markdown file or PDF marked as the README:
+
+```bash
+klein mission readme set testMission report.pdf --project testProject   # by file name or id
+klein mission readme unset testMission --project testProject            # README.md again
+```
+
+`klein mission info` names the marked file under **README file**. The mark is removed when the file is deleted or moved
+to another mission.
+
 ### Running a Python Script as an Action
 
 Use `klein action run-script` to run a single `.py` file on a mission without building or pushing a Docker image. The
@@ -497,6 +552,8 @@ klein template list                        # --all lists every version, not only
 klein template create my-action --description "Extracts metadata" --docker-image rslethz/action:extract-metadata-latest
 klein template revisions my-action
 klein template create-version my-action --cpu-memory 4
+klein template change-owner my-action --project testProject  # or --group <group>, --personal
+klein template change-visibility my-action everyone          # or owner
 klein template delete my-action            # archived instead if it already has executions
 
 # executions
@@ -527,11 +584,21 @@ klein trigger delete <TRIGGER_UUID>
 `20` modify, `30` delete), and optionally `--command` and `--entrypoint`. `create-version` only changes the values you
 pass.
 
+A new template belongs to you and only you see it. `template create` takes `--owner-project` (a project you have Write
+access to) or `--owner-group` (an access group you are a member of), each by ID or name, and `--visibility everyone` to
+let every user see and run it. `template list` shows the owner and visibility of each template. See
+[Template ownership](../access-control/action.md#template-ownership).
+
 A file trigger takes one or more `--file-patterns` (globs on the file name) and `--file-events` (`UPLOAD`, `RENAME`,
 `MOVE`, `DELETE`). A time trigger takes a `--cron` expression. An `ACTION_COMPLETED` trigger takes the
 `--after-template` (ID or name; every version counts) whose actions start it when they finish, and one or more
 `--after-states` (`DONE`, `FAILED`; `DONE` by default). `trigger update` needs `--type` whenever it changes these
 values. See [Action Triggers](../actions/triggers.md).
+
+`execution download` saves the artifacts as `<template>-<execution id>.tar.gz`, or under the name given with
+`--filename`. `--extract` unpacks the archive into a folder of the same name without `.tar.gz`, next to it. If that
+folder already exists, the command fails before downloading; `--overwrite` replaces the folder and everything in it.
+The old folder stays until the new one is completely extracted.
 
 ## Supported File Types
 

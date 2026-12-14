@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import shutil
 import tarfile
 import tempfile
 import time
@@ -34,6 +35,7 @@ from typing import Sequence
 from typing import Tuple
 from typing import Union
 from uuid import UUID
+from uuid import uuid4
 
 import httpx
 from tqdm import tqdm
@@ -110,6 +112,22 @@ COPY_POLL_BATCH_SIZE = 100
 COPY_POLL_MAX_ERRORS = 5
 
 
+def _extraction_folder_name(archive_path: str) -> str:
+    return os.path.basename(archive_path).removesuffix(".tar.gz")
+
+
+def _extraction_path(archive_path: str) -> str:
+    parent_dir = os.path.dirname(os.path.abspath(archive_path))
+    return os.path.join(parent_dir, _extraction_folder_name(archive_path))
+
+
+def _remove_path(path: str) -> None:
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path)
+    else:
+        os.remove(path)
+
+
 def download_artifact(
     *,
     client: AuthenticatedClient,
@@ -117,6 +135,7 @@ def download_artifact(
     output_dir: Optional[str] = None,
     filename: Optional[str] = None,
     extract: bool = False,
+    overwrite: bool = False,
     verbose: bool = False,
 ) -> str:
     """
@@ -126,7 +145,8 @@ def download_artifact(
         execution_id: The ID of the execution to download artifacts for.
         output_dir: Directory to save the artifacts to (optional).
         filename: Custom filename for the downloaded artifact (optional, must end with .tar.gz).
-        extract: Automatically extract the archive after downloading.
+        extract: Extract the archive into a folder named after it, next to the archive.
+        overwrite: Replace that folder if it already exists; otherwise raise FileExistsError.
         verbose: Print progress and extraction info.
 
     Returns:
@@ -153,6 +173,8 @@ def download_artifact(
     if filename:
         if not filename.endswith(".tar.gz"):
             raise ValueError(f"Filename must end with .tar.gz, got: {filename}")
+        if extract and _extraction_folder_name(filename) in ("", ".", ".."):
+            raise ValueError(f"Filename must have a name before .tar.gz to extract into, got: {filename}")
 
     if not filename:
         filename = f"{execution.template_name}-{execution_id}.tar.gz"
@@ -161,6 +183,13 @@ def download_artifact(
         raise ValueError(f"Output directory {output_dir} does not exist or is not a directory.")
 
     filepath = Path(os.path.join(output_dir, filename) if output_dir else filename)
+    extract_path = _extraction_path(str(filepath))
+
+    # checked before the download so that a name clash costs no transfer
+    if extract and not overwrite and os.path.lexists(extract_path):
+        raise FileExistsError(
+            f"{extract_path} already exists; remove it, choose another filename or pass overwrite to replace it."
+        )
 
     if verbose:
         print(f"Artifact size: {execution.artifact_size} bytes")
@@ -177,32 +206,34 @@ def download_artifact(
     if verbose:
         print(f"\nSuccessfully downloaded to {filepath}")
 
-    # Extraction Logic
-    if extract:
-        try:
-            base_name = os.path.basename(str(filepath))
-            folder_name = base_name.split(".")[0]
-            parent_dir = os.path.dirname(os.path.abspath(str(filepath)))
-            extract_path = os.path.join(parent_dir, folder_name)
+    if not extract:
+        return str(filepath)
 
-            if verbose:
-                print(f"Extracting to: {extract_path}...")
+    if verbose:
+        print(f"Extracting to: {extract_path}...")
 
-            with tarfile.open(filepath, "r:gz") as tar:
-                if hasattr(tarfile, "data_filter"):
-                    tar.extractall(path=extract_path, filter="data")
-                else:
-                    tar.extractall(path=extract_path)
+    # extracting next to the target and renaming it keeps the old folder until the new one is complete
+    staging_path = os.path.join(os.path.dirname(extract_path), f".{os.path.basename(extract_path)}.{uuid4().hex[:8]}.part")
+    os.mkdir(staging_path)
+    try:
+        with tarfile.open(filepath, "r:gz") as tar:
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(path=staging_path, filter="data")
+            else:
+                tar.extractall(path=staging_path)
+        if overwrite and os.path.lexists(extract_path):
+            _remove_path(extract_path)
+        os.rename(staging_path, extract_path)
+    except tarfile.TarError as e:
+        raise ValueError(f"Failed to extract archive: {e}") from e
+    finally:
+        if os.path.exists(staging_path):
+            shutil.rmtree(staging_path)
 
-            if verbose:
-                print("Successfully extracted.")
+    if verbose:
+        print("Successfully extracted.")
 
-            return extract_path
-
-        except tarfile.TarError as e:
-            raise ValueError(f"Failed to extract archive: {e}")
-
-    return str(filepath)
+    return extract_path
 
 
 def download(
@@ -214,6 +245,8 @@ def download(
     nested: bool = False,
     overwrite: bool = False,
     mcap_slice: Optional[kleinkram.api.file_transfer.McapSlice] = None,
+    attachments: bool = False,
+    attachments_only: bool = False,
     concurrency: int = kleinkram.api.file_transfer.DOWNLOAD_CONNECTIONS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
@@ -227,7 +260,13 @@ def download(
     if `mcap_slice` is given, `.mcap` files are fetched partially, using their
     index to transfer only the chunks holding the selected messages; files of
     any other type are skipped
+
+    `attachments` also saves the attachments embedded in each `.mcap` into a
+    folder `<name>_attachments` next to it; `attachments_only` saves only
+    those folders and not the files themselves
     """
+    if attachments_only and mcap_slice:
+        raise ValueError("attachments_only downloads no messages, so it cannot be combined with a slice")
 
     if not base_dir.exists():
         raise ValueError(f"Destination {base_dir.absolute()} does not exist")
@@ -243,19 +282,42 @@ def download(
         )
     paths = file_paths_from_files(files, dest=base_dir, allow_nested=nested)
 
-    return kleinkram.api.file_transfer.download_files(
-        client,
-        paths,
-        allow_corrupt_files=allow_corrupt_files,
-        overwrite=overwrite,
-        create_parents=nested,
-        mcap_slice=mcap_slice,
-        concurrency=concurrency,
-        on_overall_progress_cb=on_overall_progress_cb,
-        on_file_start_cb=on_file_start_cb,
-        on_file_progress_cb=on_file_progress_cb,
-        on_message_cb=on_message_cb,
-    )
+    if attachments_only:
+        result = kleinkram.api.file_transfer.DownloadResult()
+    else:
+        result = kleinkram.api.file_transfer.download_files(
+            client,
+            paths,
+            allow_corrupt_files=allow_corrupt_files,
+            overwrite=overwrite,
+            create_parents=nested,
+            mcap_slice=mcap_slice,
+            concurrency=concurrency,
+            on_overall_progress_cb=on_overall_progress_cb,
+            on_file_start_cb=on_file_start_cb,
+            on_file_progress_cb=on_file_progress_cb,
+            on_message_cb=on_message_cb,
+        )
+
+    if attachments or attachments_only:
+        started = time.monotonic()
+        try:
+            for path, file in paths.items():
+                kleinkram.api.file_transfer.download_mcap_attachments(
+                    client,
+                    file=file,
+                    folder=kleinkram.api.file_transfer.attachments_folder(path),
+                    result=result,
+                    overwrite=overwrite,
+                    allow_corrupt_files=allow_corrupt_files,
+                    on_message_cb=on_message_cb,
+                )
+        except KeyboardInterrupt:
+            result.elapsed_seconds += time.monotonic() - started
+            raise transfer_interrupted(result)
+        result.elapsed_seconds += time.monotonic() - started
+
+    return result
 
 
 def inspect_file(
@@ -1170,7 +1232,13 @@ def create_template(
     access_rights: int = 0,
     command: Optional[str] = None,
     entrypoint: Optional[str] = None,
+    owner: Optional[kleinkram.models.TemplateOwner] = None,
+    visibility: Optional[str] = None,
 ) -> UUID:
+    """
+    Without `owner` the template is personal; without `visibility` only its
+    owner sees it.
+    """
     _validate_template_name(client, name, description)
     _validate_docker_namespace(docker_image)
     _validate_docker_image(docker_image)
@@ -1193,7 +1261,71 @@ def create_template(
         access_rights,
         command,
         entrypoint,
+        owner=owner,
+        visibility=_template_visibility(visibility) if visibility is not None else None,
     )
+
+
+TEMPLATE_VISIBILITIES = ("owner", "everyone")
+
+
+def _template_visibility(visibility: str) -> str:
+    if visibility.lower() not in TEMPLATE_VISIBILITIES:
+        raise kleinkram.errors.TemplateValidationError(
+            f"Visibility must be one of {', '.join(TEMPLATE_VISIBILITIES)}, got '{visibility}'"
+        )
+    return visibility.upper()
+
+
+def resolve_template_owner(
+    client: AuthenticatedClient,
+    *,
+    project: Optional[str] = None,
+    group: Optional[str] = None,
+) -> kleinkram.models.TemplateOwner:
+    """
+    Resolve a project or an access group, by id or name, to an owner the
+    logged-in user may give a template. With neither, the owner is the user
+    themself (their personal group).
+    """
+    if project is not None and group is not None:
+        raise kleinkram.errors.TemplateValidationError("Give either a project or a group as owner, not both")
+
+    options = kleinkram.api.routes.get_template_owner_options(client)
+    if project is None and group is None:
+        for option in options:
+            if option.personal:
+                return option
+        raise kleinkram.errors.TemplateValidationError("Your account has no personal group to own templates")
+
+    kind, wanted = ("PROJECT", project) if project is not None else ("GROUP", group)
+    candidates = [option for option in options if option.kind == kind and not option.personal]
+    for option in candidates:
+        if str(option.uuid) == wanted or option.name == wanted:
+            return option
+
+    noun = "project" if kind == "PROJECT" else "group"
+    needed = "Write access to" if kind == "PROJECT" else "membership of"
+    names = [option.name for option in candidates]
+    suggestions = close_matches(str(wanted), names)
+    hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+    raise kleinkram.errors.TemplateValidationError(
+        f"No {noun} '{wanted}' you can give templates to; owning a template needs {needed} the {noun}.{hint}"
+    )
+
+
+def change_template_owner(
+    client: AuthenticatedClient,
+    template_id: UUID,
+    owner: kleinkram.models.TemplateOwner,
+) -> None:
+    """Move every version of the template to `owner`."""
+    kleinkram.api.routes._change_template_owner(client, template_id, owner)
+
+
+def change_template_visibility(client: AuthenticatedClient, template_id: UUID, visibility: str) -> None:
+    """Set who sees and runs every version of the template: "owner" or "everyone"."""
+    kleinkram.api.routes._change_template_visibility(client, template_id, _template_visibility(visibility))
 
 
 def create_template_version(

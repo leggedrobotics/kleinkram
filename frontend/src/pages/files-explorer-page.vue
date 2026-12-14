@@ -65,6 +65,20 @@
                                 label="Copy UUID"
                                 @click="copyMissionUuidToClipboard"
                             />
+                            <create-api-key-dialog-opener
+                                v-if="!isReadOnlyPublicView"
+                                :scope-to="{
+                                    kind: 'mission',
+                                    uuid: mission.uuid,
+                                    name: mission.name,
+                                    projectName: mission.project.name,
+                                }"
+                            >
+                                <menu-item
+                                    icon="sym_o_key"
+                                    label="Create API key"
+                                />
+                            </create-api-key-dialog-opener>
                             <q-separator />
                             <EditMissionDialogOpener :mission="mission">
                                 <menu-item icon="sym_o_edit" label="Edit" />
@@ -120,6 +134,12 @@
                         label="Preview"
                         style="color: #222"
                     />
+                    <q-tab
+                        v-if="canReadAuditLog"
+                        name="audit-log"
+                        label="Audit log"
+                        style="color: #222"
+                    />
                 </q-tabs>
             </template>
         </title-section>
@@ -163,6 +183,17 @@
                 <!-- keyed: moving to another mission starts a fresh preview -->
                 <MissionPreview :key="missionUuid" />
             </q-tab-panel>
+
+            <q-tab-panel
+                v-if="canReadAuditLog && missionUuid"
+                name="audit-log"
+                class="q-pa-none"
+            >
+                <SystemAuditLog
+                    :key="missionUuid"
+                    :scope="{ kind: 'mission', uuid: missionUuid }"
+                />
+            </q-tab-panel>
         </q-tab-panels>
 
         <MissionMetadataDrawer
@@ -174,6 +205,7 @@
 </template>
 
 <script setup lang="ts">
+import CreateApiKeyDialogOpener from 'components/button-wrapper/create-api-key-dialog-opener.vue';
 import DeleteMissionDialogOpener from 'components/button-wrapper/delete-mission-dialog-opener.vue';
 import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dialog-opener.vue';
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
@@ -189,11 +221,13 @@ import MissionInfo from 'components/explorer-page/mission-info.vue';
 import MissionMetadataDrawer from 'components/explorer-page/mission-metadata-drawer.vue';
 import MissionPreview from 'components/explorer-page/mission-preview.vue';
 import MissionTitleChips from 'components/explorer-page/mission-title-chips.vue';
+import SystemAuditLog from 'components/system/system-audit-log.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
-import { visibleMissionTab } from 'src/composables/use-mission-neighbours';
+import { visibleMissionTab } from 'src/composables/use-mission-neighbors';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
+import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import {
     canModifyMission,
     useMission,
@@ -210,6 +244,7 @@ const $q = useQuasar();
 
 const missionUuid = useMissionUUID();
 const projectUuid = useProjectUUID();
+const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 const { isEnabled: isPreviewEnabled, isDisabled: isPreviewDisabled } =
     useFoxglovePreviewEnabled(missionUuid);
 
@@ -243,6 +278,8 @@ const { data: permissions } = usePermissionsQuery();
 const canEditReadme = computed(() =>
     canModifyMission(missionUuid.value, projectUuid.value, permissions.value),
 );
+/** The audit log takes WRITE rights, the same as editing the README. */
+const canReadAuditLog = canEditReadme;
 /** Without a README, the tab is where those who may can add one. */
 const isInfoAvailable = computed(() => !!readme.value || canEditReadme.value);
 /**
@@ -261,7 +298,13 @@ function setEditingReadme(value: boolean): void {
  */
 const activeTab = computed({
     get: (): string => {
-        const requested = $route.params.tab as string | undefined;
+        let requested = $route.params.tab as string | undefined;
+        // a shared link to the audit log opens the default tab for those
+        // who may not read it
+        if (requested === 'audit-log' && !canReadAuditLog.value) {
+            if (permissions.value === undefined) return '';
+            requested = undefined;
+        }
         if (requested && requested !== 'info') return requested;
         if (isEditingReadme.value) return 'info';
         // Query parameters only come from the file list (filters, paging,
@@ -273,9 +316,10 @@ const activeTab = computed({
         return showInfo ? 'info' : 'files';
     },
     set: (value: string) => {
-        void $router.replace({
+        // the query holds the file list's filters, page and sorting
+        void $router.push({
             params: { ...$route.params, tab: value },
-            query: {}, // Clear query on tab switch to avoid pollution
+            query: {},
         });
     },
 });

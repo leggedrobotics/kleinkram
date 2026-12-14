@@ -58,3 +58,17 @@ export class MissionReadmeDto {
     @Expose()
     filename!: string;
 }
+
+export class SetMissionReadmeFileDto {
+    @ApiProperty({
+        description:
+            'The Markdown file or PDF of the mission to show as its README, ' +
+            'or null to show the file called README.md again',
+        type: String,
+        nullable: true,
+    })
+    @ValidateIf((dto: SetMissionReadmeFileDto) => dto.fileUuid !== null)
+    @IsUUID()
+    @NormalizeUuid()
+    fileUuid!: string | null;
+}

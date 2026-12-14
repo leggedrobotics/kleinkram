@@ -1,3 +1,4 @@
+import { AuditCredentialDto } from '@api-dto/audit-credential.dto';
 import { AuditArea } from '@kleinkram/shared';
 import { NormalizeUuid } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
@@ -18,8 +19,8 @@ import {
 
 export const MAX_SYSTEM_AUDIT_LOG_TAKE = 100;
 
-/** Filters and paging of the instance-wide audit log, newest first. */
-export class SystemAuditLogQueryDto {
+/** Filters and paging of an audit log, newest first: the audit log of a project or mission takes these. */
+export class AuditLogPageQueryDto {
     @ApiProperty({
         required: false,
         default: 50,
@@ -63,11 +64,6 @@ export class SystemAuditLogQueryDto {
     @Type(() => Date)
     to?: Date;
 
-    @ApiProperty({ required: false, enum: AuditArea })
-    @IsOptional()
-    @IsEnum(AuditArea)
-    area?: AuditArea;
-
     @ApiProperty({
         required: false,
         description: 'Event type, e.g. `DELETED` or `ADD_USER`',
@@ -86,7 +82,25 @@ export class SystemAuditLogQueryDto {
     @ApiProperty({
         required: false,
         description:
-            'Case-insensitive match on the file, group, mission or project the entry is about',
+            'Only events made with this personal API key, and the creation, renaming, regeneration and revocation of the key',
+    })
+    @IsOptional()
+    @IsUUID()
+    @NormalizeUuid()
+    apiKeyUuid?: string;
+}
+
+/** Filters and paging of the instance-wide audit log. */
+export class SystemAuditLogQueryDto extends AuditLogPageQueryDto {
+    @ApiProperty({ required: false, enum: AuditArea })
+    @IsOptional()
+    @IsEnum(AuditArea)
+    area?: AuditArea;
+
+    @ApiProperty({
+        required: false,
+        description:
+            'Case-insensitive match on the file, group, mission or project the entry is about, or the name or email of the account a sign-in event is for',
     })
     @IsOptional()
     @IsString()
@@ -110,16 +124,18 @@ export class SystemAuditLogReferenceDto {
 
 export class SystemAuditLogTargetDto {
     @ApiProperty({
-        enum: ['file', 'group', 'instance'],
-        description: 'What the entry is about',
+        enum: ['file', 'group', 'instance', 'project', 'mission', 'user'],
+        description:
+            'What the entry is about; `user` is the account a sign-in event is for',
     })
     @IsString()
-    kind!: 'file' | 'group' | 'instance';
+    kind!: 'file' | 'group' | 'instance' | 'project' | 'mission' | 'user';
 
     @ApiProperty({
         nullable: true,
         type: String,
-        description: 'Null for the instance and for deleted items',
+        description:
+            'Null for the instance, for deleted items and for sign-ins refused to someone without an account',
     })
     @IsOptional()
     @IsUUID()
@@ -153,7 +169,7 @@ export class SystemAuditLogEntryDto {
 
     @ApiProperty({
         description:
-            'Event type within the area: a `FileEventType`, `AccessGroupEventType` or `SystemEventType`',
+            'Event type within the area: a `FileEventType`, `AccessGroupEventType`, `SystemEventType`, `ProjectEventType` or `AuthEventType`',
     })
     @IsString()
     type!: string;
@@ -191,6 +207,17 @@ export class SystemAuditLogEntryDto {
     @Type(() => SystemAuditLogReferenceDto)
     action!: SystemAuditLogReferenceDto | null;
 
+    @ApiProperty({
+        nullable: true,
+        type: AuditCredentialDto,
+        description:
+            'What the request behind the event authenticated with; null if not known',
+    })
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => AuditCredentialDto)
+    credential!: AuditCredentialDto | null;
+
     @ApiProperty({ type: SystemAuditLogTargetDto })
     @ValidateNested()
     @Type(() => SystemAuditLogTargetDto)
@@ -198,7 +225,7 @@ export class SystemAuditLogEntryDto {
 
     @ApiProperty({
         description:
-            'Event-specific values as recorded, e.g. old and new filename or the rights granted',
+            'Event-specific values as recorded, e.g. old and new filename or the rights granted. Project events hold `{ <field>: { before, after } }` for each field that changed.',
     })
     @IsObject()
     details!: Record<string, unknown>;
@@ -211,6 +238,26 @@ export class SystemAuditLogEntryDto {
     @ValidateNested({ each: true })
     @Type(() => SystemAuditLogReferenceDto)
     references!: SystemAuditLogReferenceDto[];
+
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description:
+            'Client address of the request that caused the event; null if the worker or a background job caused it',
+    })
+    @IsOptional()
+    @IsString()
+    ipAddress!: string | null;
+
+    @ApiProperty({
+        nullable: true,
+        type: String,
+        description:
+            'User agent of the request that caused the event, at most 512 characters; null like `ipAddress`',
+    })
+    @IsOptional()
+    @IsString()
+    userAgent!: string | null;
 }
 
 export class SystemAuditLogDto {

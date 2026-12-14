@@ -1,4 +1,8 @@
-import { actionKeyRejection } from '@/endpoints/auth/action-key-validity';
+import {
+    actionKeyRejection,
+    personalKeyRejection,
+} from '@/endpoints/auth/action-key-validity';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import {
     apiKeyEntityToMetadataDto,
@@ -24,16 +28,22 @@ import {
 } from '@kleinkram/api-dto';
 import { SortOrder } from '@kleinkram/api-dto/types/pagination';
 import {
+    apiKeyDigest,
     ApiKeyEntity,
+    externalUsersAllowed,
     GroupMembershipEntity,
+    isInternalLogin,
+    isWellFormedApiKey,
     MissionAccessViewEntity,
     ProjectAccessViewEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { systemUser } from '@kleinkram/backend-common/consts';
 import {
+    AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
+    KeyTypes,
     UserRole,
 } from '@kleinkram/shared';
 import {
@@ -45,6 +55,7 @@ import {
     OnModuleInit,
     UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
     FindOptionsRelations,
@@ -77,6 +88,7 @@ export class UserService implements OnModuleInit {
         @InjectRepository(MissionAccessViewEntity)
         private missionAccessView: Repository<MissionAccessViewEntity>,
         private readonly emailLookupLimiter: EmailLookupLimiter,
+        private readonly configService: ConfigService,
     ) {}
 
     async onModuleInit(): Promise<void> {
@@ -113,20 +125,29 @@ export class UserService implements OnModuleInit {
         });
     }
 
+    /**
+     * Runs under the role-change lock, so two users claiming at once cannot
+     * both see no admin and both become one.
+     */
     async claimAdmin(auth: AuthHeader): Promise<CurrentAPIUserDto> {
-        const nrAdmins = await this.userRepository.count({
-            where: { role: UserRole.ADMIN },
-        });
-        if (nrAdmins > 0) {
-            throw new ForbiddenException('Admin already exists');
-        }
-        const user = await this.userRepository.findOneOrFail({
-            where: { uuid: auth.user.uuid },
-        });
+        return this.userRepository.manager.transaction(async (manager) => {
+            await manager.query('SELECT pg_advisory_xact_lock($1)', [
+                ROLE_CHANGE_LOCK,
+            ]);
+            const nrAdmins = await manager.count(UserEntity, {
+                where: { role: UserRole.ADMIN },
+            });
+            if (nrAdmins > 0) {
+                throw new ForbiddenException('Admin already exists');
+            }
+            const user = await manager.findOneOrFail(UserEntity, {
+                where: { uuid: auth.user.uuid },
+            });
 
-        user.role = UserRole.ADMIN;
-        await this.userRepository.save(user);
-        return userEntityToCurrentAPIUserDto(user);
+            user.role = UserRole.ADMIN;
+            await manager.save(user);
+            return userEntityToCurrentAPIUserDto(user);
+        });
     }
 
     async me(auth: AuthHeader): Promise<CurrentAPIUserDto> {
@@ -284,7 +305,7 @@ export class UserService implements OnModuleInit {
 
     /** Whether the requester may search all users and groups by name */
     searchesEveryone(requester: UserEntity): boolean {
-        return requester.role === UserRole.ADMIN;
+        return isAdmin(requester);
     }
 
     /**
@@ -297,7 +318,7 @@ export class UserService implements OnModuleInit {
         search: string,
     ): Promise<UserEntity | null> {
         if (!looksLikeEmail(search)) return null;
-        if (requester.role !== UserRole.ADMIN) {
+        if (!isAdmin(requester)) {
             await this.emailLookupLimiter.consume(requester.uuid);
         }
         return this.userRepository
@@ -320,7 +341,7 @@ export class UserService implements OnModuleInit {
         exactMatchUuid?: string,
     ): Promise<Set<string>> {
         const userUuids = users.map((user) => user.uuid);
-        if (requester.role === UserRole.ADMIN) return new Set(userUuids);
+        if (isAdmin(requester)) return new Set(userUuids);
         const visible = await this.usersSharingAffiliation(
             requester.uuid,
             userUuids,
@@ -458,48 +479,82 @@ export class UserService implements OnModuleInit {
     }
 
     /**
-     * Find a user by their API key.
+     * Resolves an API key to the key and the user it acts for.
      *
-     * Returns the user and the API key.
-     * Fails if the user or API key is not found.
-     *
+     * Throws 401 for a malformed, unknown, revoked or expired key. Only the
+     * digest reaches the database, so a failed lookup cannot write the key
+     * into a log.
      */
     async findUserByAPIKey(
-        apikey: string,
+        presentedKey: unknown,
     ): Promise<{ apiKey: ApiKeyEntity; user: UserEntity }> {
-        const user = await this.userRepository.findOneOrFail({
-            // eslint-disable-next-line @typescript-eslint/naming-convention
-            where: { api_keys: { apikey } },
-            relations: {
-                api_keys: true,
-            },
-            select: {
-                uuid: true,
-                name: true,
-                role: true,
-            },
-        });
+        if (!isWellFormedApiKey(presentedKey)) {
+            throw new UnauthorizedException('malformed API key');
+        }
 
-        const apiKey = await this.apikeyRepository.findOneOrFail({
-            where: { apikey },
+        const apiKey = await this.apikeyRepository.findOne({
+            where: { keyDigest: apiKeyDigest(presentedKey) },
             // Disable global eager loading to ensure your manual relations take precedence
             loadEagerRelations: false,
             relations: {
+                user: true,
                 action: {
                     template: true,
                 },
                 mission: {
                     project: true,
                 },
+                projects: true,
+                missions: {
+                    project: true,
+                },
             },
         });
+        if (!apiKey?.user) {
+            throw new UnauthorizedException('unknown API key');
+        }
 
-        const rejection = actionKeyRejection(apiKey);
+        const rejection =
+            actionKeyRejection(apiKey) ?? personalKeyRejection(apiKey);
         if (rejection !== undefined) {
             throw new UnauthorizedException(rejection);
         }
 
+        if (
+            apiKey.key_type === KeyTypes.PERSONAL &&
+            !(await this.mayStillSignIn(apiKey.user.uuid))
+        ) {
+            throw new UnauthorizedException(
+                'API key owner may no longer sign in',
+            );
+        }
+
+        const { user } = apiKey;
         return { user, apiKey };
+    }
+
+    /**
+     * With `allow_external_users: false`, a personal key stops working as
+     * soon as its owner no longer qualifies, like the owner's sessions.
+     * Action keys end with their run and are left alone.
+     */
+    private async mayStillSignIn(userUuid: string): Promise<boolean> {
+        const config =
+            this.configService.getOrThrow<AccessGroupConfig>('accessConfig');
+        if (externalUsersAllowed(config)) return true;
+        const owner = await this.userRepository.findOne({
+            where: { uuid: userUuid },
+            relations: { account: true },
+            select: {
+                uuid: true,
+                email: true,
+                account: { uuid: true, hostedDomain: true },
+            },
+        });
+        return isInternalLogin(config, {
+            email: owner?.email,
+            googleHostedDomain: owner?.account?.hostedDomain ?? null,
+        });
     }
 
     /**
@@ -519,8 +574,7 @@ export class UserService implements OnModuleInit {
         sortBy?: string,
         sortOrder: SortOrder = SortOrder.DESC,
     ): Promise<ApiKeysDto> {
-        // only metadata columns: sorting by `apikey` would order the list by
-        // the secret keys
+        // only the columns the UI shows can be sorted by
         const sortField = sortBy ?? 'createdAt';
         if (!API_KEY_SORT_FIELDS.includes(sortField)) {
             throw new BadRequestException(
@@ -533,11 +587,13 @@ export class UserService implements OnModuleInit {
 
         const [keys, count] = await this.apikeyRepository.findAndCount({
             withDeleted: true,
-            where: { user: { uuid: userUuid } },
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            where: { user: { uuid: userUuid }, key_type: KeyTypes.ACTION },
             select: {
                 uuid: true,
                 // eslint-disable-next-line @typescript-eslint/naming-convention
                 key_type: true,
+                displayHint: true,
                 rights: true,
                 createdAt: true,
                 updatedAt: true,

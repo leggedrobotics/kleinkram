@@ -1,4 +1,5 @@
 import {
+    AccessControlModule,
     ActionEntity,
     ActionTemplateEntity,
     ActionTriggerEntity,
@@ -24,6 +25,7 @@ import { TriggerQueueProcessorProvider } from './trigger-queue-processor.provide
             ActionEntity,
         ]),
         ActionDispatcherModule,
+        AccessControlModule,
     ],
     providers: [TriggerQueueProcessorProvider],
 })

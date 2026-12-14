@@ -2,8 +2,9 @@
     <FileHeader
         v-if="file"
         :file="file"
+        :insights="insights"
         @download="handleDownload"
-        @copy-link="copyPublicLink"
+        @copy-link="copyDownloadLink"
         @copy-hash="copyHash"
         @copy-uuid="copyUuid"
         @copy-foxglove="copyFoxgloveLink"
@@ -66,21 +67,12 @@
                     </div>
                 </q-tab>
                 <q-tab
-                    v-if="metadataCount > 0"
-                    name="metadata"
+                    v-if="insights"
+                    name="details"
+                    label="Details"
                     no-caps
                     style="color: #222"
-                >
-                    <div class="row items-center no-wrap">
-                        <span>Metadata</span>
-                        <q-badge
-                            color="grey-4"
-                            text-color="black"
-                            class="q-ml-xs"
-                            :label="metadataCount"
-                        />
-                    </div>
-                </q-tab>
+                />
                 <q-tab
                     v-if="hasMultipleVersions"
                     name="versions"
@@ -108,14 +100,7 @@
         <!-- YAML/Text Preview -->
         <div v-if="isYaml" class="q-mb-lg">
             <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
-            <div
-                v-if="yamlContent"
-                class="bg-grey-1 q-pa-md rounded-borders border-solid code-block"
-            >
-                <pre class="q-ma-none text-code" style="overflow-x: auto">{{
-                    yamlContent
-                }}</pre>
-            </div>
+            <YamlViewer v-if="yamlContent" :content="yamlContent" />
             <div v-else class="row items-center q-gutter-sm text-grey-7">
                 <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
             </div>
@@ -123,46 +108,80 @@
 
         <!-- TUM Preview -->
         <div v-else-if="isTum" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Trajectory</h2>
-            <TumViewer
-                v-if="tumPreview"
-                :trajectory="tumPreview.trajectory"
-                :truncated="tumPreview.truncated"
-                :loaded-bytes="tumPreview.loadedBytes"
-                :size="file.size"
-            />
-            <div v-else-if="tumPreview === null" class="text-negative">
-                <q-icon name="sym_o_warning" /> The trajectory could not be
-                loaded.
-            </div>
-            <div v-else class="row items-center q-gutter-sm text-grey-7">
-                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
-            </div>
+            <PreviewFullscreen v-if="tumPreview">
+                <template #title>
+                    <h2 class="text-h5 text-md-h4 q-my-none">Trajectory</h2>
+                </template>
+                <TumViewer
+                    :trajectory="tumPreview.trajectory"
+                    :truncated="tumPreview.truncated"
+                    :loaded-bytes="tumPreview.loadedBytes"
+                    :size="file.size"
+                />
+            </PreviewFullscreen>
+            <template v-else>
+                <h2 class="text-h5 text-md-h4 q-mb-md">Trajectory</h2>
+                <div v-if="tumPreview === null" class="text-negative">
+                    <q-icon name="sym_o_warning" /> The trajectory could not be
+                    loaded.
+                </div>
+                <div v-else class="row items-center q-gutter-sm text-grey-7">
+                    <q-spinner-dots size="1.5em" />
+                    <span>Loading content...</span>
+                </div>
+            </template>
         </div>
 
         <!-- Markdown Preview -->
         <div v-else-if="isMarkdown" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
-            <div v-if="textContent">
+            <PreviewFullscreen v-if="textContent">
+                <template #title>
+                    <h2 class="text-h5 text-md-h4 q-my-none">
+                        Content preview
+                    </h2>
+                </template>
                 <MarkdownViewer
                     :content="textContent"
                     :truncated="textTruncated"
+                    :images="{ files: missionImages }"
                 />
-            </div>
-            <div v-else class="row items-center q-gutter-sm text-grey-7">
-                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
-            </div>
+            </PreviewFullscreen>
+            <template v-else>
+                <h2 class="text-h5 text-md-h4 q-mb-md">Content preview</h2>
+                <div class="row items-center q-gutter-sm text-grey-7">
+                    <q-spinner-dots size="1.5em" />
+                    <span>Loading content...</span>
+                </div>
+            </template>
+        </div>
+
+        <div v-else-if="isPdf" class="q-mb-lg">
+            <PdfViewer :url="documentUrl" />
+        </div>
+
+        <div v-else-if="isImage" class="q-mb-lg">
+            <ImageViewer
+                :url="documentUrl"
+                :mime-type="imageMimeType(file.type)"
+                :alt="file.filename"
+            />
         </div>
 
         <!-- CSV Preview -->
         <div v-else-if="isCsv" class="q-mb-lg">
-            <h2 class="text-h5 text-md-h4 q-mb-md">Table preview</h2>
-            <div v-if="textContent">
+            <PreviewFullscreen v-if="textContent">
+                <template #title>
+                    <h2 class="text-h5 text-md-h4 q-my-none">Table preview</h2>
+                </template>
                 <CsvViewer :content="textContent" :truncated="textTruncated" />
-            </div>
-            <div v-else class="row items-center q-gutter-sm text-grey-7">
-                <q-spinner-dots size="1.5em" /> <span>Loading content...</span>
-            </div>
+            </PreviewFullscreen>
+            <template v-else>
+                <h2 class="text-h5 text-md-h4 q-mb-md">Table preview</h2>
+                <div class="row items-center q-gutter-sm text-grey-7">
+                    <q-spinner-dots size="1.5em" />
+                    <span>Loading content...</span>
+                </div>
+            </template>
         </div>
 
         <!-- Logs: the content decides the viewer, see detectLogFormat. The
@@ -199,13 +218,20 @@
                         :per-minute="logTable === 'text'"
                     >
                         <template #preview="{ row }">
-                            <LogTopicPreview
-                                :url="logUrl"
-                                :size="file.size"
-                                :format="logTable"
-                                :topic="row.name"
-                                :count="row.nrMessages"
-                            />
+                            <PreviewFullscreen>
+                                <template #title>
+                                    <span class="text-subtitle2 text-grey-8">
+                                        {{ row.name }}
+                                    </span>
+                                </template>
+                                <LogTopicPreview
+                                    :url="logUrl"
+                                    :size="file.size"
+                                    :format="logTable"
+                                    :topic="row.name"
+                                    :count="row.nrMessages"
+                                />
+                            </PreviewFullscreen>
                         </template>
                     </FileTopicTable>
                 </template>
@@ -225,10 +251,14 @@
                     </span>
                 </div>
                 <template v-if="logTable === 'text'">
-                    <h3 class="text-h6 text-md-h5 q-mt-lg q-mb-md">
-                        All lines
-                    </h3>
-                    <TextLogViewer :url="logUrl" :size="file.size" />
+                    <PreviewFullscreen class="q-mt-lg">
+                        <template #title>
+                            <h3 class="text-h6 text-md-h5 q-my-none">
+                                All lines
+                            </h3>
+                        </template>
+                        <TextLogViewer :url="logUrl" :size="file.size" />
+                    </PreviewFullscreen>
                 </template>
             </template>
             <div
@@ -273,8 +303,6 @@
 
         <!-- Binary/ROS Preview -->
         <div v-else-if="displayTopics">
-            <RecordingFacts v-if="insights" :insights="insights" />
-
             <FileTopicTable
                 :topics="file.topics"
                 :is-loading="isLoading"
@@ -285,7 +313,9 @@
                 :topic-errors="preview.topicErrors"
                 :sample-cost="preview.sampleCost"
                 :open-progress="preview.openProgress.value"
+                :topic-indexes="preview.topicIndexes.value"
                 @load-preview="preview.fetchTopicMessages"
+                @load-range="preview.fetchTopicRange"
                 @pause-preview="preview.cancelTopic"
                 @load-window="preview.fetchTopicWindow"
                 @resume-preview="handleResumePreview"
@@ -352,29 +382,38 @@
 
     <div v-if="file && activeTab === 'attachments'" class="q-my-lg">
         <FileAttachments
+            :key="attachmentSource.listingId.value"
             :attachments="attachments"
-            :read="preview.readAttachment"
+            :read="attachmentSource.read"
+            :unindexed-count="attachmentSource.unindexedCount.value"
         />
     </div>
 
     <!-- Kept mounted once opened, so coming back to the tab neither reads
          every record again nor folds the rows that were open. -->
     <div
-        v-if="file && insights && metadataOpenedFor === file.uuid"
-        v-show="activeTab === 'metadata'"
+        v-if="file && insights && detailsOpenedFor === file.uuid"
+        v-show="activeTab === 'details'"
         class="q-my-lg"
     >
-        <FileMetadataRecords :key="file.uuid" :read="preview.readMetadata" />
+        <FileRecordingDetails :insights="insights" />
+        <FileMetadataRecords
+            v-if="metadataCount > 0"
+            :key="file.uuid"
+            :read="preview.readMetadata"
+        />
     </div>
 
     <div
         v-if="file && logFormat === 'novatel' && activeTab === 'track'"
         class="q-my-lg"
     >
-        <NovatelTrack
-            :summary="novatel.summary.value"
-            :failed="novatel.failed.value"
-        />
+        <PreviewFullscreen>
+            <NovatelTrack
+                :summary="novatel.summary.value"
+                :failed="novatel.failed.value"
+            />
+        </PreviewFullscreen>
     </div>
 
     <div v-if="file && activeTab === 'versions'" class="q-my-lg">
@@ -386,6 +425,8 @@
             v-if="events !== undefined"
             :events="events"
             :versions="file.versions ?? []"
+            :file-uuid="file.uuid"
+            :can-revoke-links="canWrite"
         />
     </div>
 
@@ -408,21 +449,29 @@
 import type { TopicDto } from '@kleinkram/api-dto/types/topic.dto';
 import type { FileTopicStats, LogFormat } from '@kleinkram/shared';
 import {
+    AccessGroupRights,
     FileState,
     FileType,
+    IMAGE_FILE_TYPES,
     LOG_LEVEL_ORDER,
     rebaseSpans,
     storedFileTopicStats,
 } from '@kleinkram/shared';
 import { copyToClipboard } from 'quasar';
 import PageErrorState from 'src/components/common/page-error-state.vue';
+import { useMissionImages } from 'src/composables/use-markdown-images';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
+import { useRouteTab } from 'src/composables/use-route-tab';
+import { useStoredAttachments } from 'src/composables/use-stored-attachments';
 import {
+    canModifyFiles,
     useFile,
     useFileEvents,
     useMission,
+    usePermissionsQuery,
     useProjectQuery,
+    useUser,
 } from 'src/hooks/query-hooks';
 import {
     useFileUUID,
@@ -431,9 +480,14 @@ import {
 } from 'src/hooks/router-hooks';
 import { getErrorMessage } from 'src/services/error-handling';
 import { _downloadFile } from 'src/services/generic';
+import { imageMimeType } from 'src/services/image-blob';
 import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
 import { notify } from 'src/services/notify';
-import { downloadFile, getFoxgloveLink } from 'src/services/queries/file';
+import {
+    createDownloadLink,
+    downloadFile,
+    getFoxgloveLink,
+} from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
 import type { TumPreview } from 'src/services/tum-preview';
 import { fetchTumPreview } from 'src/services/tum-preview';
@@ -444,18 +498,22 @@ import FileAttachments from './file-attachments.vue';
 import FileErrorState from './file-error-state.vue';
 import FileHeader from './file-header.vue';
 import FileMetadataRecords from './file-metadata-records.vue';
+import FileRecordingDetails from './file-recording-details.vue';
 import FileTopicTable from './file-topic-table.vue';
 import FileVersions from './file-versions.vue';
-import RecordingFacts from './recording-facts.vue';
+import PreviewFullscreen from './viewers/common/preview-fullscreen.vue';
 import CsvViewer from './viewers/csv-viewer.vue';
+import ImageViewer from './viewers/image-viewer.vue';
 import LogFacts from './viewers/log-facts.vue';
 import LogTopicPreview from './viewers/log-topic-preview.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
 import NovatelTrack from './viewers/novatel-track.vue';
+import PdfViewer from './viewers/pdf-viewer.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumPosesTable from './viewers/tum-poses-table.vue';
 import TumViewer from './viewers/tum-viewer.vue';
+import YamlViewer from './viewers/yaml-viewer.vue';
 
 const fileUuid = useFileUUID();
 const {
@@ -500,18 +558,33 @@ const backTo = computed(() => {
     return { to: { name: 'ProjectsPage' }, label: 'All projects' };
 });
 const { data: events } = useFileEvents(fileUuid);
+const { data: permissions } = usePermissionsQuery();
+const { data: me } = useUser();
+const canWrite = computed(
+    () =>
+        file.value !== undefined &&
+        canModifyFiles(
+            [file.value],
+            file.value.mission.uuid,
+            file.value.mission.project.uuid,
+            AccessGroupRights.WRITE,
+            me.value?.uuid,
+            permissions.value,
+        ),
+);
 
 const preview = useRosmsgPreview();
 
-type FileTab =
-    | 'content'
-    | 'track'
-    | 'poses'
-    | 'attachments'
-    | 'metadata'
-    | 'versions'
-    | 'audit-log';
-const tab = ref<FileTab>('content');
+const FILE_TABS = [
+    'content',
+    'track',
+    'poses',
+    'attachments',
+    'details',
+    'versions',
+    'audit-log',
+] as const;
+type FileTab = (typeof FILE_TABS)[number];
 
 // Most files only ever have one version: the tab shows up with the second.
 const hasMultipleVersions = computed(
@@ -519,7 +592,15 @@ const hasMultipleVersions = computed(
 );
 
 const insights = computed(() => preview.insights.value);
-const attachments = computed(() => insights.value?.attachments ?? []);
+const attachmentSource = useStoredAttachments(
+    fileUuid,
+    computed(() => file.value?.type === FileType.MCAP),
+    {
+        attachments: computed(() => insights.value?.attachments ?? []),
+        read: preview.readAttachment,
+    },
+);
+const attachments = attachmentSource.attachments;
 
 /**
  * Span, rate and coverage per topic: stored with the file once it has been
@@ -544,48 +625,6 @@ const metadataCount = computed(
     () => new Set(insights.value?.metadataNames).size,
 );
 
-const selectTab = (name: FileTab): void => {
-    tab.value = name;
-};
-
-/**
- * The attachment and metadata tabs only exist once the file's index has been
- * read and turned out to hold some, so a tab can go away under the selection
- * (another file, a failed read). The content tab is always there to fall back to.
- */
-const activeTab = computed<FileTab>(() => {
-    if (tab.value === 'attachments' && attachments.value.length === 0) {
-        return 'content';
-    }
-    if (tab.value === 'metadata' && metadataCount.value === 0) {
-        return 'content';
-    }
-    if (tab.value === 'versions' && !hasMultipleVersions.value) {
-        return 'content';
-    }
-    if (tab.value === 'track' && logFormat.value !== 'novatel') {
-        return 'content';
-    }
-    if (tab.value === 'poses' && !tumPreview.value?.trajectory.count)
-        return 'content';
-    return tab.value;
-});
-// The file whose metadata tab has been opened; another file starts closed.
-const metadataOpenedFor = ref<string | undefined>(undefined);
-watch(
-    activeTab,
-    (current) => {
-        if (current === 'metadata' && file.value) {
-            metadataOpenedFor.value = file.value.uuid;
-        }
-    },
-    { immediate: true },
-);
-// Leaving a file closes its panel: on return it is only mounted again once
-// the tab is opened, by which time the file's reader is ready to read from.
-watch(fileUuid, () => {
-    metadataOpenedFor.value = undefined;
-});
 const yamlContent = ref<string | undefined>(undefined);
 // `null`: the file could not be read
 const tumPreview = ref<TumPreview | null | undefined>(undefined);
@@ -593,11 +632,65 @@ const textContent = ref<string | undefined>(undefined);
 const textTruncated = ref(false);
 const svo2Url = ref<string | undefined>(undefined);
 const logUrl = ref<string | undefined>(undefined);
+/** Where a PDF or an image is read from. */
+const documentUrl = ref<string | undefined>(undefined);
 // `failed`: the first bytes could not be read, so the format is not known.
 const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
 // Tracks which file the loaded preview belongs to, so navigating to another
 // file clears it instead of showing the previous file's content.
 const loadedFileUuid = ref<string | undefined>(undefined);
+
+/**
+ * The details tab only exists once the file's index has been read, the
+ * attachments tab only if that index lists some, and the track and poses tabs
+ * once the file has been read, so a requested tab can be missing for a while
+ * or for good. The content tab is always there to fall back to.
+ */
+const { tab: activeTab } = useRouteTab(FILE_TABS, 'content', {
+    // the open attachments belong to their tab, not to a link to another
+    dropOnSwitch: ['attachment'],
+    isAvailable: (tab) => {
+        switch (tab) {
+            case 'attachments': {
+                return attachments.value.length > 0;
+            }
+            case 'details': {
+                return !!insights.value;
+            }
+            case 'versions': {
+                return hasMultipleVersions.value;
+            }
+            case 'track': {
+                return logFormat.value === 'novatel';
+            }
+            case 'poses': {
+                return !!tumPreview.value?.trajectory.count;
+            }
+            default: {
+                return true;
+            }
+        }
+    },
+});
+const selectTab = (name: FileTab): void => {
+    activeTab.value = name;
+};
+// The file whose details tab has been opened; another file starts closed.
+const detailsOpenedFor = ref<string | undefined>(undefined);
+watch(
+    activeTab,
+    (current) => {
+        if (current === 'details' && file.value) {
+            detailsOpenedFor.value = file.value.uuid;
+        }
+    },
+    { immediate: true },
+);
+// Leaving a file closes its panel: on return it is only mounted again once
+// the tab is opened, by which time the file's reader is ready to read from.
+watch(fileUuid, () => {
+    detailsOpenedFor.value = undefined;
+});
 
 const fileExtension = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -623,6 +716,10 @@ const isMarkdown = computed(
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.MD && file.value?.state === FileState.OK,
 );
+/** The images a Markdown file may show: those of its mission. */
+const missionImages = useMissionImages(
+    computed(() => (isMarkdown.value ? file.value?.mission.uuid : undefined)),
+);
 const isCsv = computed(
     () =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -632,6 +729,17 @@ const isLog = computed(
     () =>
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.LOG && file.value?.state === FileState.OK,
+);
+const isPdf = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.PDF && file.value?.state === FileState.OK,
+);
+const isImage = computed(
+    () =>
+        file.value !== undefined &&
+        IMAGE_FILE_TYPES.includes(file.value.type) &&
+        file.value.state === FileState.OK,
 );
 const isSvo2 = computed(
     () =>
@@ -733,7 +841,7 @@ watch(
             svo2Url.value = undefined;
             logUrl.value = undefined;
             logFormat.value = undefined;
-            tab.value = 'content';
+            documentUrl.value = undefined;
             preview.reset();
         }
 
@@ -764,6 +872,8 @@ watch(
                 textTruncated.value = loaded?.truncated ?? false;
             } else if (isLog.value) {
                 await loadLogPreview(url, currentFile.size, isStale);
+            } else if (isPdf.value || isImage.value) {
+                documentUrl.value = url;
             } else if (isSvo2.value) {
                 // For SVO2, we just need the URL to be available for the viewer
                 // The viewer will handle the range requests
@@ -820,11 +930,17 @@ async function copyFoxgloveLink(): Promise<void> {
         );
     }
 }
-async function copyPublicLink(): Promise<void> {
+async function copyDownloadLink(): Promise<void> {
     if (!fileUuid.value) return;
-    const link = await downloadFile(fileUuid.value, false);
-    await copyToClipboard(link);
-    notify.success('Copied: Link valid for 7 days');
+    try {
+        const link = await createDownloadLink(fileUuid.value);
+        await copyToClipboard(link.url);
+        notify.success('Copied: link valid for 7 days');
+    } catch (linkError: unknown) {
+        notify.error(
+            getErrorMessage(linkError, 'Failed to create download link'),
+        );
+    }
 }
 
 function handleResumePreview(t: string, limit: number) {

@@ -60,8 +60,8 @@ To persist data beyond the lifetime of the action, Kleinkram provides two approa
 When the action's container has stopped, Kleinkram packs the `/out` directory into a single `<execution-id>.tar.gz`
 archive and stores it with the execution. This happens whether the action succeeded or failed, but not when the
 execution was canceled. Inside the archive, the files are in an `out/` directory. Download the archive from the
-execution page, with `klein execution download <EXECUTION_ID>` (`--extract` unpacks it), or with
-`kleinkram.download_artifact()`. Artifacts are deleted after 90 days.
+execution page, with `klein execution download <EXECUTION_ID>` (`--extract` unpacks it, see the
+[CLI reference](../python/cli.md#kleinkram-actions)), or with `kleinkram.download_artifact()`. Artifacts are deleted after 90 days.
 
 If the upload of the artifacts fails, the execution keeps its state, but gets a warning with the code
 `ARTIFACT_UPLOAD_FAILED` and the last line of the uploader's error output. A successful run then shows as done with a
@@ -243,7 +243,9 @@ klein execution diagnostics <execution-id>
 
 Every change of state is recorded with a timestamp and a reason. The **State history** on the action detail page shows
 them in order, for example _Submitted by Jane Doe_, _Pulling the image and starting the container_, _The action
-container is running_, _Canceled by John Doe_. The API returns the same list from `GET /actions/{uuid}/state-history`.
+container is running_, _Canceled by John Doe_, together with how long the action spent in each state. A bar above the
+list shows those durations at a glance, e.g. whether a run waited in the queue, spent its time pulling the image, or
+ran. The API returns the same list from `GET /actions/{uuid}/state-history`.
 
 Next to the human-readable `stateCause`, the API returns a stable `stateCauseCode`. Match on the code rather than the
 text, which may be reworded:
@@ -267,6 +269,7 @@ text, which may be reworded:
 | `EXIT_SIGTERM`              | `FAILED`        | `USER`    | Exit code `143`.                                                  |
 | `TIME_LIMIT_EXCEEDED`       | `FAILED`        | `USER`    | The action ran past the maximum runtime of its template.          |
 | `MISSION_ACCESS_LOST`       | `FAILED`        | `USER`    | Whoever submitted the action lost write access before it started. |
+| `TEMPLATE_ACCESS_LOST`      | `FAILED`        | `USER`    | Whoever submitted the action can no longer see its template.      |
 | `RUNNER_REPLACED`           | `FAILED`        | `SYSTEM`  | Its runner became inactive and was replaced.                      |
 | `ORPHANED_CONTAINER_KILLED` | `FAILED`        | `SYSTEM`  | A container was left running for an action no longer active.      |
 | `CONTAINER_LOST`            | `FAILED`        | `SYSTEM`  | The container disappeared while the action was running.           |
@@ -301,7 +304,7 @@ The following environment variables are available within the Docker container du
 
 | Environment Variable             | Description                                          |
 | -------------------------------- | ---------------------------------------------------- |
-| `KLEINKRAM_API_KEY`              | API key for Kleinkram API authentication             |
+| `KLEINKRAM_API_KEY`              | API key for Kleinkram API authentication (`kka_…`)   |
 | `KLEINKRAM_PROJECT_UUID`         | UUID of the project the action is running within     |
 | `KLEINKRAM_MISSION_UUID`         | UUID of the mission the action is                    |
 | `KLEINKRAM_ACTION_UUID`          | UUID of the currently running action                 |

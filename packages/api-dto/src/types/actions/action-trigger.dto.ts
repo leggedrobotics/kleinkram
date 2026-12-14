@@ -72,7 +72,11 @@ export class ActionTriggerDto {
     @IsOptional()
     missionUuid?: string | null;
 
-    @ApiProperty({ required: false, nullable: true })
+    @ApiProperty({
+        required: false,
+        nullable: true,
+        description: 'Project of the mission the trigger belongs to.',
+    })
     @IsUUID()
     @IsOptional()
     projectUuid?: string | null;

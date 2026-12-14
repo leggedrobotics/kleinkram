@@ -38,58 +38,49 @@
                     </div>
                 </template>
             </Suspense>
-            <div
-                class="q-pa-md bg-grey-1 rounded-borders border-grey-3 files-header__search"
-                style="border: 1px solid #e0e0e0"
-            >
-                <div
-                    class="search-row"
-                    :class="{ 'search-row--stacked': isMobile }"
-                >
-                    <div class="search-row__input">
-                        <SmartSearchInput
-                            :model-value="filterText"
-                            :provider="provider"
-                            :context-data="contextData"
-                            :highlight-keys="highlightKeys"
-                            :placeholder="placeholderText"
-                            :validator="validateSyntax"
-                            @update:model-value="onFilterUpdate"
-                            @submit="refresh"
-                            @toggle-advanced="toggleAdvanced"
+            <search-panel class="files-header__search">
+                <SmartSearchInput
+                    :model-value="filterText"
+                    :provider="provider"
+                    :context-data="contextData"
+                    :highlight-keys="highlightKeys"
+                    :placeholder="placeholderText"
+                    :validator="validateSyntax"
+                    @update:model-value="onFilterUpdate"
+                    @submit="refresh"
+                    @toggle-advanced="toggleAdvanced"
+                />
+                <template #actions>
+                    <create-file-dialog-opener
+                        :mission="missionData as FlatMissionDto"
+                    >
+                        <app-create-button
+                            label="Upload file"
+                            icon="sym_o_upload"
                         />
-                    </div>
-                    <div class="search-row__actions">
-                        <create-file-dialog-opener
-                            :mission="missionData as FlatMissionDto"
-                            class="search-row__upload"
-                        >
-                            <app-create-button
-                                label="Upload file"
-                                icon="sym_o_upload"
-                                class="full-width"
+                    </create-file-dialog-opener>
+                </template>
+                <template #below>
+                    <q-slide-transition>
+                        <div v-if="showAdvanced">
+                            <q-separator class="q-my-sm" />
+                            <!-- @ts-ignore - Generic mismatch on props -->
+                            <ComposableFilterPopup
+                                :filters="filters"
+                                :state="state"
+                                :context="contextData"
+                                @reset="resetFilter"
                             />
-                        </create-file-dialog-opener>
-                    </div>
-                </div>
-
-                <q-slide-transition>
-                    <div v-if="showAdvanced">
-                        <q-separator class="q-my-sm" />
-                        <!-- @ts-ignore - Generic mismatch on props -->
-                        <ComposableFilterPopup
-                            :filters="filters"
-                            :state="state"
-                            :context="contextData"
-                            @reset="resetFilter"
-                        />
-                    </div>
-                </q-slide-transition>
-            </div>
+                        </div>
+                    </q-slide-transition>
+                </template>
+            </search-panel>
         </div>
         <table-selection-bar
             v-else
             noun="file"
+            replaces-search-panel
+            class="files-selection"
             :count="selectedFiles.length"
             @clear="deselect"
         >
@@ -175,13 +166,19 @@
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type { FileUploadDto } from '@kleinkram/api-dto/types/upload.dto';
-import { AccessGroupRights, DateField, FileType } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    DateField,
+    FileType,
+    UserRole,
+} from '@kleinkram/shared';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import CreateFileDialogOpener from 'components/button-wrapper/dialog-opener-create-file.vue';
 import OpenMultCategoryAdd from 'components/buttons/open-mult-category-add-dialog-button.vue';
 import OpenMultiFileMoveDialog from 'components/buttons/open-multi-file-move-dialog-button.vue';
 import KleinDownloadFiles from 'components/cli-links/klein-download-files.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import ExplorerPageFilesTable from 'components/explorer-page/explorer-page-files-table.vue';
 import ExplorerPageTableHeader from 'components/explorer-page/explorer-page-table-header.vue';
@@ -201,11 +198,10 @@ import ConfirmDeleteFileDialog from 'src/dialogs/confirm-delete-file-dialog.vue'
 import CreateFileDialog from 'src/dialogs/create-file-dialog.vue';
 import {
     canCreateInMission,
-    canModifyFiles,
+    getEffectiveMissionRights,
     useHandler,
     useMission,
     usePermissionsQuery,
-    useUser,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { deleteFiles } from 'src/services/mutations/file';
@@ -223,17 +219,17 @@ const projectUuid = useProjectUUID();
 const missionUuid = useMissionUUID();
 
 const { data: permissions } = usePermissionsQuery();
-// Deleting files needs DELETE on the mission, uploading needs CREATE.
-const { data: user } = useUser();
-const canDeleteFiles = computed(() =>
-    canModifyFiles(
-        selectedFiles.value,
-        missionUuid.value,
-        projectUuid.value,
-        AccessGroupRights.DELETE,
-        user.value?.uuid,
-        permissions.value,
-    ),
+// Deleting several files at once needs Delete on the mission, whoever
+// created them (`DELETE /files`); uploading needs Create.
+const canDeleteFiles = computed(
+    () =>
+        selectedFiles.value.length > 0 &&
+        (permissions.value?.role === UserRole.ADMIN ||
+            getEffectiveMissionRights(
+                missionUuid.value,
+                projectUuid.value,
+                permissions.value,
+            ) >= AccessGroupRights.DELETE),
 );
 const canUploadFiles = computed(() =>
     canCreateInMission(missionUuid.value, projectUuid.value, permissions.value),
@@ -543,22 +539,11 @@ const openUploadDialogWithFiles = (files: File[]) => {
     height: 67px;
 }
 
-.search-row {
-    display: flex;
-    flex-wrap: nowrap;
-    align-items: flex-start;
-    gap: 8px;
-}
-
-.search-row__input {
-    flex: 1 1 auto;
-    min-width: 0;
-}
-
-.search-row__actions {
-    display: flex;
-    flex: 0 0 auto;
-    gap: 8px;
+/* The bar also takes the place of the header's bottom margin. */
+@media (min-width: 600px) {
+    .files-selection {
+        margin-bottom: 24px;
+    }
 }
 
 .files-selection__cli {
@@ -571,23 +556,6 @@ const openUploadDialogWithFiles = (files: File[]) => {
         flex: 1 0 100%;
         max-width: 100%;
     }
-}
-
-/* Mobile: search input on its own row, the buttons on a second one */
-.search-row--stacked {
-    flex-direction: column;
-}
-
-.search-row--stacked .search-row__actions {
-    width: 100%;
-}
-
-.search-row--stacked .search-row__upload {
-    flex: 1 1 auto;
-}
-
-.search-row--stacked .q-btn {
-    min-height: 40px;
 }
 
 @media (max-width: 1023px) {

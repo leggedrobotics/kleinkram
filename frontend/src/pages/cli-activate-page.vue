@@ -78,18 +78,10 @@
                     {{ user?.email ?? user?.name }}. You can close this tab and
                     return to your terminal.
                 </p>
-                <div class="activate-command">
-                    <code>klein project list</code>
-                    <q-btn
-                        flat
-                        dense
-                        no-caps
-                        size="sm"
-                        color="link-primary"
-                        :label="copied ? 'Copied' : 'Copy'"
-                        @click="copyFirstCommand"
-                    />
-                </div>
+                <copy-command
+                    class="activate-command"
+                    command="klein project list"
+                />
             </template>
 
             <!-- 5. denied -->
@@ -179,6 +171,7 @@
 import type { DeviceAuthorizationInfoDto } from '@kleinkram/api-dto/types/cli/device-authorization.dto';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import AuthFrame from 'components/common/auth-frame.vue';
+import CopyCommand from 'components/common/copy-command.vue';
 import { useUser } from 'src/hooks/query-hooks';
 import { notify } from 'src/services/notify';
 import {
@@ -318,12 +311,6 @@ const { mutate: deny, isPending: isDenying } = useMutation({
 });
 
 // ----- copy -----
-const copied = ref(false);
-const copyFirstCommand = async (): Promise<void> => {
-    await navigator.clipboard.writeText('klein project list');
-    copied.value = true;
-    setTimeout(() => (copied.value = false), 1500);
-};
 </script>
 
 <style scoped>
@@ -478,17 +465,7 @@ const copyFirstCommand = async (): Promise<void> => {
 }
 
 .activate-command {
-    align-items: center;
-    background: #f4f4f4;
-    display: flex;
-    gap: 8px;
-    padding: 4px 4px 4px 12px;
     text-align: left;
-}
-
-.activate-command code {
-    flex: 1 1 auto;
-    font-size: 13px;
 }
 
 /* Comfortable touch targets on touch-sized viewports */

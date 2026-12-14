@@ -2,11 +2,14 @@ from flask import Flask, render_template, request, redirect, jsonify
 
 app = Flask(__name__)
 
-# Fake users in HitobitoProfile format
+# Fake users in HitobitoProfile format. "hd" plays the hosted domain claim of
+# Google accounts managed by a Google Workspace organization; the API matches it
+# against "google_hosted_domain" in the access config.
 FAKE_USERS = [
     {
         "id": "1",
         "email": "admin@leggedrobotics.com",
+        "hd": "leggedrobotics.com",
         "displayName": "Kleinkram Admin User Nr. 1",
         "photo": "https://randomuser.me/api/portraits/men/8.jpg",
         "comment": "This user has admin access to Kleinkram. It sees all seeded projects.",
@@ -14,6 +17,7 @@ FAKE_USERS = [
     {
         "id": "2",
         "email": "internal-user@leggedrobotics.com",
+        "hd": "leggedrobotics.com",
         "displayName": "Kleinkram User Nr. 2",
         "photo": "https://randomuser.me/api/portraits/women/71.jpg",
         "comment": "This user is an internal user of Kleinkram. She is part of an affiliation group and can create projects. This user sees the seeded projects.",
@@ -24,6 +28,13 @@ FAKE_USERS = [
         "displayName": "External Kleinkram User Nr. 3",
         "photo": "https://randomuser.me/api/portraits/women/88.jpg",
         "comment": "This user is an external user of Kleinkram. She cannot create any new projects, be default she sees no projects.",
+    },
+    {
+        "id": "4",
+        "email": "personal-account@leggedrobotics.com",
+        "displayName": "Personal Account User Nr. 4",
+        "photo": "https://randomuser.me/api/portraits/men/32.jpg",
+        "comment": "A personal account with a company address but no hosted domain. It joins the affiliation groups of entries without google_hosted_domain only.",
     },
 ]
 
@@ -49,7 +60,7 @@ def authorize():
     if user_id:
         user = next((u for u in FAKE_USERS if u["id"] == user_id), None)
         if not user:
-            return f"User with ID {user_id} not found. Available user IDs: 1, 2, 3", 400
+            return f"User with ID {user_id} not found. Available user IDs: 1, 2, 3, 4", 400
 
         # Generate auth code and redirect immediately
         fake_auth_code = f"fake-auth-code-{user['id']}"

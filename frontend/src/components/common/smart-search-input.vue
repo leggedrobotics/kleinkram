@@ -52,6 +52,7 @@
                 />
                 <slot name="append-actions">
                     <q-btn
+                        v-if="!noAdvanced"
                         aria-label="Advanced filters"
                         flat
                         dense
@@ -102,6 +103,8 @@ const props = defineProps<{
     highlightKeys?: string[];
     validator?: (value: string) => string | null;
     placeholder?: string;
+    /** Hides the button that opens the advanced filters. */
+    noAdvanced?: boolean;
 }>();
 
 const emit = defineEmits<{

@@ -81,7 +81,9 @@ In principle the setup works similar to running the project locally, however, th
   :::
 
 3. You can now open the projects:
-    - frontend at `http://localhost:8003`.
+    - frontend at `http://localhost:8003`. Open it at `localhost`, not `127.0.0.1`: HTML attachments render from
+      `http://127.0.0.1:8003/attachment-sandbox.html` (`VITE_ATTACHMENT_SANDBOX_URL` in `.env`), which must be another
+      origin than the web app.
     - seaweedfs console at `http://localhost:9333`.
     - documentation at `http://localhost:4000`.
 
@@ -244,11 +246,16 @@ klein login --oauth-provider fake-oauth --user 3
 
 **Available fake users:**
 
-| User ID | Email                              | Role          | Description                                                             |
-| ------- | ---------------------------------- | ------------- | ----------------------------------------------------------------------- |
-| 1       | `admin@leggedrobotics.com`         | Admin         | Has admin access, sees all seeded projects                              |
-| 2       | `internal-user@leggedrobotics.com` | Internal User | Part of affiliation group, can create projects, sees no seeded projects |
-| 3       | `external-user@example.com`        | External User | Cannot create projects, sees no projects by default                     |
+| User ID | Email                                 | Role             | Description                                                             |
+| ------- | ------------------------------------- | ---------------- | ----------------------------------------------------------------------- |
+| 1       | `admin@leggedrobotics.com`            | Admin            | Has admin access, sees all seeded projects                              |
+| 2       | `internal-user@leggedrobotics.com`    | Internal User    | Part of affiliation group, can create projects, sees no seeded projects |
+| 3       | `external-user@example.com`           | External User    | Cannot create projects, sees no projects by default                     |
+| 4       | `personal-account@leggedrobotics.com` | Personal Account | Company address without a Google hosted domain (`hd`)                   |
+
+Users 1 and 2 carry `"hd": "leggedrobotics.com"` like Google accounts of a Workspace organization; user 4 has none. Set
+`google_hosted_domain` on an entry of `backend/access_config.dev.json` to try
+[Google Workspace accounts](./access-control/base-concepts.md#google-workspace-accounts) locally.
 
 ::: tip
 The `--user` parameter only works with the `fake-oauth` provider. Using it with other providers (Google, GitHub) will result in an error.

@@ -70,12 +70,51 @@ Passing --topics, --start-time or --end-time downloads only part of each .mcap, 
 using the file's own index to fetch only the selected messages (or, for \
 compressed chunks, only the chunks holding them). Files that are not .mcap \
 cannot be sliced and are skipped.
+
+--attachments also saves the files embedded in each .mcap into a folder \
+<name>_attachments next to it; --attachments-only saves only that folder. \
+Attachments are read from the recording on their own, without its messages.
 """
 
 
 def _count_not_done(result: DownloadResult) -> int:
     """files that did not end up locally as requested: failures and the skips in `DOWNLOAD_STATES_NOT_DONE`"""
-    return result.failed + sum(result.state_counts.get(state, 0) for state in DOWNLOAD_STATES_NOT_DONE)
+    return (
+        result.failed
+        + result.attachments_not_done
+        + sum(result.state_counts.get(state, 0) for state in DOWNLOAD_STATES_NOT_DONE)
+    )
+
+
+def _echo_file_summary(result: DownloadResult) -> None:
+    typer.echo(
+        "Summary: "
+        f"{result.state_counts.get(DownloadState.DOWNLOADED_OK, 0)} downloaded OK, "
+        f"{result.state_counts.get(DownloadState.DOWNLOADED_PARTIAL, 0)} downloaded partially, "
+        f"{result.state_counts.get(DownloadState.SKIPPED_NOT_SLICEABLE, 0)} skipped not sliceable, "
+        f"{result.state_counts.get(DownloadState.SKIPPED_SLICE_EXISTS, 0)} skipped slice target exists, "
+        f"{result.state_counts.get(DownloadState.DOWNLOADED_CORRUPTED, 0)} downloaded corrupted, "
+        f"{result.state_counts.get(DownloadState.OVERWRITTEN_OK, 0)} overwritten OK, "
+        f"{result.state_counts.get(DownloadState.OVERWRITTEN_CORRUPTED, 0)} overwritten corrupted, "
+        f"{result.state_counts.get(DownloadState.SKIPPED_OK, 0)} skipped already-present, "
+        f"{result.state_counts.get(DownloadState.SKIPPED_CORRUPTED, 0)} skipped corrupted (blocked), "
+        f"{result.state_counts.get(DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0)} skipped corrupted (already present), "
+        f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_HASH, 0)} skipped hash mismatch, "
+        f"{result.state_counts.get(DownloadState.SKIPPED_FILE_SIZE_MISMATCH, 0)} skipped size mismatch, "
+        f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_REMOTE_STATE, 0)} skipped invalid remote state, "
+        f"{result.state_counts.get(DownloadState.DOWNLOADED_INVALID_HASH, 0)} downloaded with invalid hash, "
+        f"{result.state_counts.get(DownloadState.CANCELED, 0)} canceled, "
+        f"{result.failed} failed"
+    )
+
+
+def _attachments_summary(result: DownloadResult) -> str:
+    text = f"Saved {result.attachments_saved} attachment(s)"
+    if result.attachments_present:
+        text += f", {result.attachments_present} already present"
+    if result.attachments_not_done:
+        text += f", {result.attachments_not_done} NOT saved"
+    return text
 
 
 download_typer = typer.Typer(
@@ -133,6 +172,16 @@ def download(
         "--end-time",
         help="drop messages logged at or after this time: ISO 8601 (UTC if no zone) or epoch nanoseconds (.mcap only)",
     ),
+    attachments: bool = typer.Option(
+        False,
+        "--attachments",
+        help="also save the attachments of each .mcap into a <name>_attachments folder next to it",
+    ),
+    attachments_only: bool = typer.Option(
+        False,
+        "--attachments-only",
+        help="save only the attachments of each .mcap into <name>_attachments, not the file itself",
+    ),
     concurrency: int = typer.Option(
         DOWNLOAD_CONNECTIONS,
         "--concurrency",
@@ -160,6 +209,9 @@ def download(
         start_time=parsed_start,
         end_time=parsed_end,
     )
+
+    if attachments_only and mcap_slice:
+        raise typer.BadParameter("--attachments-only downloads no messages; drop --topics, --start-time and --end-time")
 
     if mcap_slice:
         # Messages can only be addressed one by one in uncompressed chunks. In a
@@ -218,6 +270,8 @@ def download(
                     nested=nested,
                     overwrite=overwrite,
                     mcap_slice=mcap_slice if mcap_slice else None,
+                    attachments=attachments,
+                    attachments_only=attachments_only,
                     concurrency=concurrency,
                     on_overall_progress_cb=cbs.on_overall_progress,
                     on_file_start_cb=cbs.on_file_start,
@@ -232,25 +286,10 @@ def download(
         label = "Total transferred" if mcap_slice else "Total downloaded/verified"
         typer.echo(f"{label}: {format_bytes(result.total_bytes)}")
         typer.echo(f"Average speed: {format_bytes(avg_speed, speed=True)}")
-        typer.echo(
-            "Summary: "
-            f"{result.state_counts.get(DownloadState.DOWNLOADED_OK, 0)} downloaded OK, "
-            f"{result.state_counts.get(DownloadState.DOWNLOADED_PARTIAL, 0)} downloaded partially, "
-            f"{result.state_counts.get(DownloadState.SKIPPED_NOT_SLICEABLE, 0)} skipped not sliceable, "
-            f"{result.state_counts.get(DownloadState.SKIPPED_SLICE_EXISTS, 0)} skipped slice target exists, "
-            f"{result.state_counts.get(DownloadState.DOWNLOADED_CORRUPTED, 0)} downloaded corrupted, "
-            f"{result.state_counts.get(DownloadState.OVERWRITTEN_OK, 0)} overwritten OK, "
-            f"{result.state_counts.get(DownloadState.OVERWRITTEN_CORRUPTED, 0)} overwritten corrupted, "
-            f"{result.state_counts.get(DownloadState.SKIPPED_OK, 0)} skipped already-present, "
-            f"{result.state_counts.get(DownloadState.SKIPPED_CORRUPTED, 0)} skipped corrupted (blocked), "
-            f"{result.state_counts.get(DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0)} skipped corrupted (already present), "
-            f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_HASH, 0)} skipped hash mismatch, "
-            f"{result.state_counts.get(DownloadState.SKIPPED_FILE_SIZE_MISMATCH, 0)} skipped size mismatch, "
-            f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_REMOTE_STATE, 0)} skipped invalid remote state, "
-            f"{result.state_counts.get(DownloadState.DOWNLOADED_INVALID_HASH, 0)} downloaded with invalid hash, "
-            f"{result.state_counts.get(DownloadState.CANCELED, 0)} canceled, "
-            f"{result.failed} failed"
-        )
+        if not attachments_only:
+            _echo_file_summary(result)
+        if attachments or attachments_only:
+            typer.echo(_attachments_summary(result))
         not_done = _count_not_done(result)
         if not_done and not interrupted:
             typer.echo(
@@ -271,6 +310,8 @@ def download(
                 nested=nested,
                 overwrite=overwrite,
                 mcap_slice=mcap_slice if mcap_slice else None,
+                attachments=attachments,
+                attachments_only=attachments_only,
                 concurrency=concurrency,
                 on_message_cb=print_errors_only,
             )
@@ -288,7 +329,9 @@ def download(
         )
         canceled = result.state_counts.get(DownloadState.CANCELED, 0)
         not_done = _count_not_done(result)
-        parts = [f"Downloaded {downloaded} file(s)"]
+        parts = [] if attachments_only else [f"Downloaded {downloaded} file(s)"]
+        if attachments or attachments_only:
+            parts.append(_attachments_summary(result))
         if present > 0:
             parts.append(f"{present} already present")
         if not_done > 0 or canceled > 0:

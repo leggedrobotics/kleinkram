@@ -103,7 +103,7 @@
                 <q-tab name="projects" label="Projects" style="color: #222" />
                 <q-tab
                     v-if="!personal && currentUserCanEdit"
-                    name="auditLogs"
+                    name="audit-log"
                     label="Audit logs"
                     style="color: #222"
                 />
@@ -118,25 +118,27 @@
         style="background: transparent"
     >
         <q-tab-panel name="projects">
-            <div class="flex justify-between items-center q-mb-lg ag-toolbar">
-                <div />
-                <button-group class="ag-toolbar__actions">
-                    <app-search-bar
-                        v-model="search"
-                        placeholder="Search"
-                        class="q-mr-sm ag-toolbar__search"
-                    />
+            <search-panel v-if="selectedProjects.length === 0" class="q-mb-lg">
+                <app-search-bar
+                    v-model="search"
+                    panel
+                    placeholder="Search projects"
+                />
+                <template #actions>
                     <app-refresh-button @click="refetchOnClick" />
                     <app-create-button
                         v-if="canAddProject"
                         label="Add project"
                         @click="openAddProject"
                     />
-                </button-group>
-            </div>
+                </template>
+            </search-panel>
 
             <!-- TODO: bulk actions go in the default slot as they arrive -->
             <table-selection-bar
+                v-else
+                replaces-search-panel
+                class="q-mb-lg"
                 noun="project"
                 :count="selectedProjects.length"
                 @clear="deselectProjects"
@@ -378,17 +380,13 @@
             </app-table>
         </q-tab-panel>
         <q-tab-panel v-if="!personal" name="members">
-            <div
-                v-if="selectedUsers.length === 0"
-                class="flex justify-between items-center q-mb-lg ag-toolbar"
-            >
-                <div />
-                <button-group class="ag-toolbar__actions">
-                    <app-search-bar
-                        v-model="search"
-                        placeholder="Search"
-                        class="q-mr-sm ag-toolbar__search"
-                    />
+            <search-panel v-if="selectedUsers.length === 0" class="q-mb-lg">
+                <app-search-bar
+                    v-model="search"
+                    panel
+                    placeholder="Search members"
+                />
+                <template #actions>
                     <app-refresh-button @click="refetchOnClick" />
 
                     <DialogOpenerAddUser
@@ -397,10 +395,12 @@
                     >
                         <app-create-button label="Add user" />
                     </DialogOpenerAddUser>
-                </button-group>
-            </div>
+                </template>
+            </search-panel>
             <table-selection-bar
                 v-else
+                replaces-search-panel
+                class="q-mb-lg"
                 noun="user"
                 :count="selectedUsers.length"
                 @clear="deselectUsers"
@@ -737,7 +737,7 @@
                 </template>
             </app-table>
         </q-tab-panel>
-        <q-tab-panel v-if="!personal && currentUserCanEdit" name="auditLogs">
+        <q-tab-panel v-if="!personal && currentUserCanEdit" name="audit-log">
             <app-table
                 table-id="access-group-audit-log"
                 flat
@@ -896,6 +896,29 @@
                             }}</span>
                         </div>
                         <div
+                            v-else-if="props.row.type === 'PROMOTE_USER'"
+                            class="row items-center q-gutter-x-sm"
+                        >
+                            <span class="text-grey-7">Let</span>
+                            <span class="text-weight-bold">{{
+                                props.row.details.userName ||
+                                props.row.details.userUuid
+                            }}</span>
+                            <span class="text-grey-7">edit the group</span>
+                        </div>
+                        <div
+                            v-else-if="props.row.type === 'DEMOTE_USER'"
+                            class="row items-center q-gutter-x-sm"
+                        >
+                            <span class="text-grey-7"
+                                >Took editing the group away from</span
+                            >
+                            <span class="text-weight-bold">{{
+                                props.row.details.userName ||
+                                props.row.details.userUuid
+                            }}</span>
+                        </div>
+                        <div
                             v-else-if="props.row.type === 'ADD_PROJECT'"
                             class="row items-center q-gutter-x-sm"
                         >
@@ -966,7 +989,6 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import DialogOpenerAddUser from 'components/button-wrapper/dialog-opener-add-user.vue';
 import ChangeProjectRightsDialogOpener from 'components/button-wrapper/dialog-opener-change-project-rights.vue';
 import RemoveProjectDialogOpener from 'components/button-wrapper/remove-project-dialog-opener.vue';
-import ButtonGroup from 'components/buttons/button-group.vue';
 import ActionMenu from 'components/common/action-menu.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
@@ -975,11 +997,13 @@ import AppStatusChip from 'components/common/app-status-chip.vue';
 import AppTable from 'components/common/app-table.vue';
 import MenuItem from 'components/common/menu-item.vue';
 import PageErrorState from 'components/common/page-error-state.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import UserAvatar from 'components/common/user-avatar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
 import { projectAccessColumns } from 'src/components/explorer-page/explorer-page-table-columns';
+import { useRouteTab } from 'src/composables/use-route-tab';
 import { useUrlPagination } from 'src/composables/use-url-pagination';
 import AddProjectToAccessGroupDialog from 'src/dialogs/add-project-access-group-dialog.vue';
 import SetAccessGroupExpirationDialog from 'src/dialogs/modify-membership-expiration-date-dialog.vue';
@@ -999,21 +1023,12 @@ import {
 } from 'src/services/mutations/access';
 import { notify } from 'src/services/notify';
 import { searchRows } from 'src/services/table-search';
-import { computed, ComputedRef, ref, watch } from 'vue';
+import { computed, ComputedRef, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
 const $q = useQuasar();
 const router = useRouter();
 const route = useRoute();
-const TABS = ['members', 'projects', 'auditLogs'];
-// The tab and search live in the URL, so Back restores the list the page
-// number belongs to.
-const tab = computed({
-    get: () => TABS.find((name) => name === route.query.tab) ?? 'members',
-    set: (name: string) => {
-        void router.replace({ query: { ...route.query, tab: name } });
-    },
-});
 const uuid: ComputedRef<string> = computed(
     () => router.currentRoute.value.params.uuid,
 ) as ComputedRef<string>;
@@ -1154,16 +1169,6 @@ const personalAvatarUrl = computed(
     () => accessGroup.value?.memberships?.[0]?.user.avatarUrl ?? null,
 );
 
-watch(
-    () => personal.value,
-    (value) => {
-        if (value) {
-            tab.value = 'projects';
-        }
-    },
-    { immediate: true },
-);
-
 const projectRows = computed(() =>
     searchRows(
         accessGroup.value?.projectAccesses ?? [],
@@ -1294,15 +1299,20 @@ const currentUserCanEdit = computed(() => {
     );
 });
 
-// The audit log tab is not shown to users who cannot edit the group.
-watch(
-    () => [accessGroup.value, currentUserCanEdit.value] as const,
-    ([group, canEdit]) => {
-        if (group !== undefined && !canEdit && tab.value === 'auditLogs') {
-            tab.value = 'members';
-        }
+// Personal groups have no members tab, and the audit log is only shown to
+// those who may edit the group. The search and each table's page live in the
+// URL too, so Back restores the list the page number belongs to.
+const { tab } = useRouteTab(
+    ['members', 'projects', 'audit-log'],
+    () => (personal.value ? 'projects' : 'members'),
+    {
+        isAvailable: (name) => {
+            if (name === 'members') return !personal.value;
+            if (name === 'audit-log')
+                return !personal.value && currentUserCanEdit.value;
+            return true;
+        },
     },
-    { immediate: true },
 );
 
 /**
@@ -1462,28 +1472,5 @@ const activeAuditLogCols = computed(() =>
 
 .ag-card--selected {
     background-color: #e7efff;
-}
-
-/* below 1024px the toolbars stack: search on its own row, buttons below */
-@media (max-width: 1023px) {
-    .ag-toolbar {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 12px;
-    }
-
-    .ag-toolbar__actions {
-        flex-wrap: wrap;
-    }
-
-    .ag-toolbar__search {
-        flex: 1 0 100%;
-        margin-right: 0;
-    }
-
-    .ag-toolbar :deep(.q-btn) {
-        min-height: 40px;
-        min-width: 40px;
-    }
 }
 </style>

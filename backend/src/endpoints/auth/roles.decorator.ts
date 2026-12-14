@@ -16,10 +16,13 @@ import {
 } from './access-source';
 import {
     AdminOnlyGuard,
+    API_KEYS_FORBIDDEN,
     CancelActionGuard,
+    CanDeleteTriggerGuard,
     CanEditGroupByGroupUuid,
     CanModifyTriggerGuard,
     CanReadTriggerGuard,
+    CanRunTriggerTemplateGuard,
     CopyFilesGuard,
     CreateActionGuard,
     CreateActionsGuard,
@@ -28,7 +31,9 @@ import {
     DeleteActionGuard,
     DeleteMetadataGuard,
     FileAccessGuard,
+    FilesAccessGuard,
     LoggedInUserGuard,
+    MAX_FILES_METADATA_KEY,
     MissionAccessGuard,
     MoveFilesGuard,
     MoveMissionToProjectGuard,
@@ -37,6 +42,7 @@ import {
     ReadActionGuard,
     ReportActionDiagnosticGuard,
     UserGuard,
+    UserOrPersonalKeyGuard,
 } from './guards';
 
 export {
@@ -60,6 +66,38 @@ export function LoggedIn() {
 }
 
 // Logged-in user route decorator (not API key)
+/**
+ * Rejects personal API keys on a route whose other guards would let them
+ * through, for what a key must not do even within its scope, such as
+ * granting access to others.
+ */
+export function NoApiKeys() {
+    return applyDecorators(
+        SetMetadata(API_KEYS_FORBIDDEN, true),
+        ApiResponse({
+            status: 403,
+            description: 'API keys are not valid on this endpoint.',
+        }),
+    );
+}
+
+/**
+ * For signed-in users and personal API keys, whose scope the service limits
+ * the result to; action keys are rejected.
+ */
+export function UserOrPersonalKey() {
+    return applyDecorators(
+        SetMetadata('isLoggedIn', true),
+        UseGuards(UserOrPersonalKeyGuard),
+        ApiResponse({
+            status: 401,
+            type: UnauthorizedExceptionDto,
+            description:
+                'Not authenticated. Action keys are not valid on this endpoint.',
+        }),
+    );
+}
+
 export function UserOnly() {
     return applyDecorators(
         SetMetadata('isLoggedIn', true),
@@ -229,6 +267,28 @@ export function CanReadFile(source: AccessSource = fromParameter()) {
 }
 
 /**
+ * Requires READ rights on every file of a list in the request body.
+ *
+ * @param key the body property that holds the file uuids
+ * @param maxFiles the most files one request may list; checked before any
+ *   access check, so an oversized list costs no queries
+ */
+export function CanReadFiles(key: string, maxFiles: number) {
+    return applyDecorators(
+        SetMetadata('accessRight', AccessGroupRights.READ),
+        SetMetadata(ACCESS_SOURCE_METADATA_KEY, fromBody(key)),
+        SetMetadata(MAX_FILES_METADATA_KEY, maxFiles),
+        UseGuards(FilesAccessGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                'User does not have Read permissions on one of the files.',
+        }),
+    );
+}
+
+/**
  * Requires WRITE rights on a file.
  *
  * @param source where the file uuid lives, defaults to the `uuid` route parameter
@@ -249,7 +309,7 @@ export function CanWriteFile(source: AccessSource = fromParameter()) {
 
 /**
  * Requires CREATE rights on the mission of a file, i.e. the right that was
- * needed to start its upload. The creator of the file always passes.
+ * needed to start its upload.
  *
  * @param source where the file uuid lives, defaults to the `uuid` body property
  */
@@ -554,13 +614,38 @@ export function CanModifyTrigger() {
     );
 }
 
+/** Requires the rights to run the trigger's template on its mission. */
+export function CanRunTriggerTemplate() {
+    return applyDecorators(
+        UseGuards(CanRunTriggerTemplateGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                "User does not have the rights to run the trigger's template on the mission.",
+        }),
+    );
+}
+
+export function CanDeleteTrigger() {
+    return applyDecorators(
+        SetMetadata('CanDeleteTrigger', true),
+        UseGuards(CanDeleteTriggerGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                'User does not have permission to delete this trigger.',
+        }),
+    );
+}
+
 /**
- * Requires READ rights on the trigger's mission, or authorship of the trigger.
+ * Requires READ rights on the trigger's mission.
  *
  * The mission uuid is read off the trigger addressed by the `uuid` route
  * parameter, so the caller never supplies it. Requests authenticated with an
- * API key are held to the key's own mission scope and get neither the author
- * nor the admin shortcut.
+ * API key are held to the key's own mission scope and get no admin shortcut.
  */
 export function CanReadTrigger() {
     return applyDecorators(

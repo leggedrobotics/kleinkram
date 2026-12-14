@@ -1,4 +1,9 @@
-import { AccessGroupRights, ActionState, UserRole } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    ActionState,
+    TemplateVisibility,
+    UserRole,
+} from '@kleinkram/shared';
 import {
     database,
     getUserFromDatabase,
@@ -641,14 +646,16 @@ describe('Action Management Tests', () => {
                     UserRole.USER,
                 ),
             );
+            // visible to everyone, so `other` is refused for not maintaining it
+            // rather than for not seeing it
             const templateUuid = await createActionUsingPost(
-                basePayload,
+                { ...basePayload, visibility: TemplateVisibility.EVERYONE },
                 owner,
             );
             return { owner, other, templateUuid };
         };
 
-        test('should reject a new version from a user who did not create the template', async () => {
+        test('should reject a new version from a user who does not maintain the template', async () => {
             const { other, templateUuid } = await setupOwnerAndOther();
 
             const response = await postVersion(
@@ -748,7 +755,7 @@ describe('Action Management Tests', () => {
             expect(versions).toBe(1);
         }, 30_000);
 
-        test('should reject deleting a template from a user who did not create it', async () => {
+        test('should reject deleting a template from a user who does not maintain it', async () => {
             const { other, templateUuid } = await setupOwnerAndOther();
 
             const response = await fetch(

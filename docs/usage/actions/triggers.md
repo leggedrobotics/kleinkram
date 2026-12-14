@@ -16,7 +16,12 @@ Kleinkram supports four types of triggers:
 | After Another Action          | Pipeline       | Build a report once the conversion of the mission's recordings is done    |
 
 Every trigger belongs to one action template and one mission: the action always runs on that mission, with the
-access rights of the user who created the trigger. Deleting the mission deletes its triggers. The only exception is the
+access rights of the user who created the trigger. Creating or changing a trigger takes the rights needed to start its
+template on the mission by hand, also with a personal API key. The user who created the trigger must also be able to
+see the template, and for an _After another action_ trigger also the template it waits for. Once either is hidden from
+them, the trigger starts no more actions and creates no failed execution either. Its actions that are already queued
+fail with `TEMPLATE_ACCESS_LOST` only when the template they run is hidden; hiding the template an _After another
+action_ trigger waits for lets them run. Deleting the mission deletes its triggers. The only exception is the
 [automatic MCAP recovery](#automatic-mcap-recovery), which Kleinkram manages for a whole project.
 
 ## Time Schedule (Cron) Triggers
@@ -63,7 +68,7 @@ The action runs with the access rights of the user who created the trigger.
 - A `GET` request to the same URL also starts the action.
 - A `POST` body is optional. If you send one, it must be a JSON object of at most 100 KB. Kleinkram does not pass it on
   to the action container.
-- `POST` requests are limited to 10 per minute per client IP address. Further requests are answered with `429 Too Many Requests`.
+- `POST` and `GET` requests are each limited to 10 per minute per client IP address. Further requests are answered with `429 Too Many Requests`.
 - The response contains the ID of the new execution (`actionUUID`), the template ID (`templateUUID`), its state and
   creation time.
 - A trigger that was deleted, also together with its mission, answers `404 Not Found`.

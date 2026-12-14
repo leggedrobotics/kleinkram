@@ -691,7 +691,7 @@ const magicBytes = computed(() => {
 }
 
 .viewport {
-    height: 420px;
+    height: var(--preview-stage-height, 420px);
     background: #f5f5f5;
     cursor: pointer;
 }

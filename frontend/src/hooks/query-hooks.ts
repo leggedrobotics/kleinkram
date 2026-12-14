@@ -9,6 +9,7 @@ import type { ActionWorkersDto } from '@kleinkram/api-dto/types/action-workers.d
 import type { CategoriesDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
+import type { McapAttachmentsDto } from '@kleinkram/api-dto/types/file/mcap-attachment.dto';
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type {
@@ -23,7 +24,11 @@ import type { StorageUploadersDto } from '@kleinkram/api-dto/types/storage-uploa
 import type { ApiKeysDto } from '@kleinkram/api-dto/types/user/api-keys.dto';
 import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-api-user.dto';
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
-import { AccessGroupRights, UserRole } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    rightsRequiredToRunAction,
+    UserRole,
+} from '@kleinkram/shared';
 import {
     ThrowOnError,
     useQuery,
@@ -41,6 +46,7 @@ import {
 import { getCategories } from 'src/services/queries/categories';
 import {
     fetchFile,
+    fetchMcapAttachments,
     getFileEvents,
     getIsUploading,
     getStorage,
@@ -268,27 +274,24 @@ export const resolveLaunchTargets = (
 };
 
 /**
- * Canceling an action: admins, its creator, or anyone with the template's
- * access rights on the mission (CancelActionGuard in the backend).
+ * Canceling an action: admins, or anyone with the rights to launch it on the
+ * mission, its creator included (CancelActionGuard in the backend).
  */
 export const canCancelAction = (
     action: {
-        creator: { uuid: string };
         mission: { uuid: string; project: { uuid: string } };
         template: { accessRights: AccessGroupRights };
     },
-    userUuid: string | undefined,
     permissions: PermissionsDto | null | undefined,
 ): boolean => {
     if (!permissions) return false;
     if (permissions.role === UserRole.ADMIN) return true;
-    if (userUuid !== undefined && action.creator.uuid === userUuid) return true;
     return (
         getEffectiveMissionRights(
             action.mission.uuid,
             action.mission.project.uuid,
             permissions,
-        ) >= action.template.accessRights
+        ) >= rightsRequiredToRunAction(action.template.accessRights)
     );
 };
 
@@ -305,8 +308,8 @@ export const canModifyProject = (
 
 /**
  * Rights on a set of files, as the backend's FileGuardService checks them:
- * admins and each file's creator always pass, everyone else needs `rights`
- * on the files' mission or project.
+ * admins pass, everyone needs `rights` on the files' mission or project, and
+ * for files they created only the Create it took to upload them.
  */
 export const canModifyFiles = (
     files: { creator?: { uuid: string } | null }[],
@@ -318,15 +321,33 @@ export const canModifyFiles = (
 ): boolean => {
     if (!permissions || files.length === 0) return false;
     if (permissions.role === UserRole.ADMIN) return true;
-    if (
-        getEffectiveMissionRights(missionUuid, projectUuid, permissions) >=
-        rights
-    ) {
-        return true;
-    }
+    const held = getEffectiveMissionRights(
+        missionUuid,
+        projectUuid,
+        permissions,
+    );
+    if (held >= rights) return true;
     return (
+        held >= AccessGroupRights.CREATE &&
         userUuid !== undefined &&
         files.every((file) => file.creator?.uuid === userUuid)
+    );
+};
+
+/**
+ * Moving files out of a mission needs Delete there, also for their creator
+ * (FileGuardService.canMoveFiles in the backend).
+ */
+export const canMoveFilesOutOf = (
+    missionUuid: string | undefined,
+    projectUuid: string | undefined,
+    permissions: PermissionsDto | null | undefined,
+): boolean => {
+    if (!permissions) return false;
+    if (permissions.role === UserRole.ADMIN) return true;
+    return (
+        getEffectiveMissionRights(missionUuid, projectUuid, permissions) >=
+        AccessGroupRights.DELETE
     );
 };
 
@@ -659,6 +680,17 @@ export const useFile = (
         enabled: computed(() => unref(uuid) !== undefined),
     });
 };
+
+/** Stored per file version, so it changes only with a new version. */
+export const useMcapAttachments = (
+    uuid: Ref<string | undefined>,
+    enabled: Ref<boolean>,
+): UseQueryReturnType<McapAttachmentsDto | undefined, Error> =>
+    useQuery({
+        queryKey: ['mcap-attachments', uuid],
+        queryFn: async () => fetchMcapAttachments(unref(uuid) ?? ''),
+        enabled: computed(() => unref(uuid) !== undefined && enabled.value),
+    });
 
 export const useAccessGroup = (
     uuid: Ref<string | undefined> | ComputedRef<string | undefined> | string,

@@ -1,29 +1,20 @@
 <template>
     <div class="column q-gutter-y-md">
-        <div
-            :class="
-                $q.screen.xs
-                    ? 'column q-gutter-y-sm'
-                    : 'flex justify-between items-center'
-            "
-        >
+        <search-panel>
             <AppSearchBar
                 v-model="searchTerm"
-                placeholder="Search action triggers..."
-                :style="$q.screen.xs ? undefined : 'min-width: 300px'"
+                panel
+                placeholder="Search action triggers"
             />
-            <div
-                class="row q-gutter-x-sm"
-                :class="$q.screen.xs ? 'justify-end' : ''"
-            >
+            <template #actions>
                 <AppRefreshButton @click="loadTriggers" />
                 <AppCreateButton
                     v-if="canCreateTrigger"
                     label="New trigger"
                     @click="openCreateDrawer"
                 />
-            </div>
-        </div>
+            </template>
+        </search-panel>
 
         <div v-if="isLoading" class="flex flex-center q-pa-lg">
             <q-spinner color="primary" size="3em" />
@@ -81,10 +72,7 @@
 
                         <q-card-actions align="right">
                             <q-btn
-                                v-if="
-                                    itemProps.row.creatorUuid ===
-                                    currentUser?.uuid
-                                "
+                                v-if="canEditTrigger(itemProps.row)"
                                 flat
                                 round
                                 icon="sym_o_edit"
@@ -95,10 +83,7 @@
                                 <q-tooltip>Edit</q-tooltip>
                             </q-btn>
                             <q-btn
-                                v-if="
-                                    itemProps.row.creatorUuid ===
-                                    currentUser?.uuid
-                                "
+                                v-if="canDeleteTrigger(itemProps.row)"
                                 flat
                                 round
                                 icon="sym_o_delete"
@@ -151,9 +136,7 @@
                     <q-td key="actions" :props="props">
                         <div class="row justify-end q-gutter-x-sm">
                             <q-btn
-                                v-if="
-                                    props.row.creatorUuid === currentUser?.uuid
-                                "
+                                v-if="canEditTrigger(props.row)"
                                 flat
                                 round
                                 dense
@@ -164,9 +147,7 @@
                                 <q-tooltip>Edit</q-tooltip>
                             </q-btn>
                             <q-btn
-                                v-if="
-                                    props.row.creatorUuid === currentUser?.uuid
-                                "
+                                v-if="canDeleteTrigger(props.row)"
                                 flat
                                 round
                                 dense
@@ -213,15 +194,17 @@
 <script setup lang="ts">
 import type { ActionTriggerDto } from '@kleinkram/api-dto/types/actions/action-trigger.dto';
 import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-api-user.dto';
-import { AccessGroupRights, TriggerType } from '@kleinkram/shared';
+import { AccessGroupRights, TriggerType, UserRole } from '@kleinkram/shared';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppTable from 'components/common/app-table.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import { QTableColumn, useQuasar } from 'quasar';
 import { ActionService } from 'src/api/services/action.service';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
 import {
+    getEffectiveMissionRights,
     hasRightsAnywhere,
     useHandler,
     usePermissionsQuery,
@@ -242,12 +225,31 @@ const isDrawerOpen = ref(false);
 const selectedTrigger = ref<ActionTriggerDto | undefined>(undefined);
 const currentUser = ref<CurrentAPIUserDto | null>(null);
 
-// A trigger is created on a mission and needs CREATE there
-// (CanCreateInMissionByBody in the backend).
+// A trigger is created on a mission and needs Write there, as it launches
+// actions (CanWriteMissionByBody in the backend).
 const { data: permissions } = usePermissionsQuery();
 const canCreateTrigger = computed(() =>
-    hasRightsAnywhere(AccessGroupRights.CREATE, permissions.value),
+    hasRightsAnywhere(AccessGroupRights.WRITE, permissions.value),
 );
+
+const rightsOn = (trigger: ActionTriggerDto): AccessGroupRights =>
+    getEffectiveMissionRights(
+        trigger.missionUuid ?? undefined,
+        trigger.projectUuid ?? undefined,
+        permissions.value,
+    );
+
+// A trigger launches actions as its creator, so only they may change it, and
+// only while they hold Write (CanModifyTriggerGuard in the backend).
+const canEditTrigger = (trigger: ActionTriggerDto): boolean =>
+    trigger.creatorUuid === currentUser.value?.uuid &&
+    rightsOn(trigger) >= AccessGroupRights.WRITE;
+
+// Delete on the mission removes anyone's trigger (CanDeleteTriggerGuard).
+const canDeleteTrigger = (trigger: ActionTriggerDto): boolean =>
+    canEditTrigger(trigger) ||
+    permissions.value?.role === UserRole.ADMIN ||
+    rightsOn(trigger) >= AccessGroupRights.DELETE;
 
 // Columns
 const columns: QTableColumn[] = [

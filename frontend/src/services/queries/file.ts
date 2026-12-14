@@ -1,10 +1,16 @@
 import type { FileExistsResponseDto } from '@kleinkram/api-dto/types/file/access.dto';
+import type { DownloadLinkDto } from '@kleinkram/api-dto/types/file/download-link.dto';
 import type { DownloadResponseDto } from '@kleinkram/api-dto/types/file/download-response.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FilesDto } from '@kleinkram/api-dto/types/file/files.dto';
-import type { FoxgloveLinkResponseDto } from '@kleinkram/api-dto/types/file/foxglove-link-response.dto';
+import type {
+    FoxgloveLinkResponseDto,
+    FoxgloveLinksDto,
+    FoxgloveLinksResponseDto,
+} from '@kleinkram/api-dto/types/file/foxglove-link-response.dto';
 import type { IsUploadingDto } from '@kleinkram/api-dto/types/file/is-uploading.dto';
+import type { McapAttachmentsDto } from '@kleinkram/api-dto/types/file/mcap-attachment.dto';
 import type { ExistingFilenamesResponseDto } from '@kleinkram/api-dto/types/file/transfer-files.dto';
 import type { StorageInsightsDto } from '@kleinkram/api-dto/types/storage-insights.dto';
 import type { StorageOverviewDto } from '@kleinkram/api-dto/types/storage-overview.dto';
@@ -14,6 +20,7 @@ import {
     FileState,
     FileType,
     HealthStatus,
+    MAX_FOXGLOVE_LINK_BATCH_SIZE,
 } from '@kleinkram/shared';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
@@ -122,6 +129,16 @@ export const fetchFile = async (uuid: string): Promise<FileWithTopicDto> => {
         throw error; // Rethrow or handle as appropriate
     }
 };
+/** The attachments indexed for the active version of an MCAP file. */
+export const fetchMcapAttachments = async (
+    uuid: string,
+): Promise<McapAttachmentsDto> => {
+    const response = await axios.get<McapAttachmentsDto>(
+        `/files/${uuid}/attachments`,
+    );
+    return response.data;
+};
+
 /**
  * Resolves a download url for a file. `versionUuid` picks a specific - possibly
  * superseded - version; without it the active version is served.
@@ -241,6 +258,18 @@ export const existsFile = async (
     return response.data;
 };
 
+/** A link that anyone who has it can download the file with for 7 days. */
+export const createDownloadLink = async (
+    fileUuid: string,
+    versionUuid?: string,
+): Promise<DownloadLinkDto> => {
+    const response = await axios.post<DownloadLinkDto>(
+        `/files/${fileUuid}/download-links`,
+        versionUuid ? { versionUuid } : {},
+    );
+    return response.data;
+};
+
 export const getFileEvents = async (
     fileUuid: string,
 ): Promise<FileEventsDto> => {
@@ -255,6 +284,32 @@ export async function getFoxgloveLink(fileUuid: string): Promise<string> {
         `files/${fileUuid}/foxglove-link`,
     );
     return response.data.url;
+}
+
+/**
+ * Foxglove links of several files, in the order of the uuids, in as few
+ * requests as the server's batch limit allows.
+ */
+export async function getFoxgloveLinks(fileUuids: string[]): Promise<string[]> {
+    const urls: string[] = [];
+    for (
+        let start = 0;
+        start < fileUuids.length;
+        start += MAX_FOXGLOVE_LINK_BATCH_SIZE
+    ) {
+        const body: FoxgloveLinksDto = {
+            fileUuids: fileUuids.slice(
+                start,
+                start + MAX_FOXGLOVE_LINK_BATCH_SIZE,
+            ),
+        };
+        const response = await axios.post<FoxgloveLinksResponseDto>(
+            'files/foxglove-links',
+            body,
+        );
+        urls.push(...response.data.links.map((link) => link.url));
+    }
+    return urls;
 }
 
 /**

@@ -183,7 +183,8 @@
                 :virtual-scroll-item-size="22"
                 class="log-output bg-grey-1 rounded-borders q-pa-sm"
                 :class="{ 'log-output--nowrap': !wrapLines }"
-                style="max-height: 500px"
+                style="max-height: var(--preview-stage-height, 500px)"
+                @virtual-scroll="onScroll"
             >
                 <template #default="{ item, index }">
                     <div :key="index" class="log-line">
@@ -228,21 +229,13 @@
 
             <div
                 v-if="messages.length < totalCount"
-                class="text-center q-pa-md bg-grey-1"
+                class="row items-center justify-center q-pa-sm bg-grey-1 text-caption text-grey-7"
             >
-                <SmoothLoading
-                    :current="messages.length"
-                    :total="totalCount"
-                    message="Showing {current} / {total} logs."
-                />
-                <q-btn
-                    label="Load more"
-                    icon="sym_o_download"
-                    size="sm"
-                    flat
-                    color="primary"
-                    @click="loadMore"
-                />
+                <q-spinner v-if="isLoading" size="14px" class="q-mr-sm" />
+                {{ messages.length }} of {{ totalCount }} logs loaded<template
+                    v-if="!isLoading"
+                    >, scroll down to load more</template
+                >
             </div>
         </div>
     </div>
@@ -255,10 +248,10 @@ import {
     copyToClipboard as quasarCopy,
     useQuasar,
 } from 'quasar';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { formatDate } from 'src/services/date-formating';
 import { notify } from 'src/services/notify';
 import { computed, nextTick, onMounted, ref, watch } from 'vue';
-import SmoothLoading from '../../common/smooth-loading.vue';
 
 const $q = useQuasar();
 
@@ -280,9 +273,13 @@ const properties = defineProps<{
     messages: RosLogMessage[];
     totalCount: number;
     topicName: string;
+    isLoading: boolean;
 }>();
 
-const emit = defineEmits(['load-required', 'load-more']);
+const emit = defineEmits<{
+    'load-required': [];
+    'load-range': [request: RangeRequest];
+}>();
 
 onMounted(() => {
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -597,8 +594,21 @@ const downloadLogs = (): void => {
     globalThis.URL.revokeObjectURL(url);
 };
 
-const loadMore = (): void => {
-    emit('load-more');
+/** Logs loaded per step once the end of the list comes into view. */
+const PAGE = 5000;
+/** Lines from the end at which the next logs start loading. */
+const AHEAD = 100;
+
+const onScroll = (details: { to: number }): void => {
+    const loaded = properties.messages.length;
+    if (properties.isLoading || loaded >= properties.totalCount) return;
+    if (details.to < filteredMessages.value.length - AHEAD) return;
+    emit('load-range', {
+        indexRange: {
+            start: loaded,
+            end: Math.min(properties.totalCount, loaded + PAGE),
+        },
+    });
 };
 </script>
 

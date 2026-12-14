@@ -220,7 +220,7 @@ import { notify } from 'src/services/notify';
 import {
     downloadFile,
     filesOfMission,
-    getFoxgloveLink,
+    getFoxgloveLinks,
 } from 'src/services/queries/file';
 import {
     computed,
@@ -384,9 +384,7 @@ async function load(): Promise<void> {
                 uuids.map(async (uuid) => fetchAsFile(uuid, abort.signal)),
             );
         } else {
-            nextUrls = await Promise.all(
-                uuids.map((uuid) => getFoxgloveLink(uuid)),
-            );
+            nextUrls = await getFoxgloveLinks(uuids);
         }
         if (generation !== loadGeneration) return;
         localFiles.value = nextFiles;

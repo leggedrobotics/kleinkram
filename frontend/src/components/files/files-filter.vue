@@ -1,46 +1,38 @@
 <template>
-    <div
-        class="q-pa-md q-mt-md bg-grey-1 rounded-borders q-mb-md border-grey-3"
-        style="border: 1px solid #e0e0e0"
-    >
-        <div
-            class="row items-start"
-            :class="isPhone ? 'q-col-gutter-sm' : 'no-wrap q-gutter-x-sm'"
-        >
-            <div :class="isPhone ? 'col-12' : 'col'">
-                <SmartSearchInput
-                    :model-value="filterText"
-                    :provider="provider"
-                    :context-data="augmentedContext"
-                    :highlight-keys="highlightKeys"
-                    :placeholder="placeholderText"
-                    :validator="validateSyntax"
-                    @update:model-value="onFilterUpdate"
-                    @submit="refresh"
-                    @toggle-advanced="toggleAdvanced"
-                />
-            </div>
-        </div>
+    <search-panel class="q-mt-md q-mb-md">
+        <SmartSearchInput
+            :model-value="filterText"
+            :provider="provider"
+            :context-data="augmentedContext"
+            :highlight-keys="highlightKeys"
+            :placeholder="placeholderText"
+            :validator="validateSyntax"
+            @update:model-value="onFilterUpdate"
+            @submit="refresh"
+            @toggle-advanced="toggleAdvanced"
+        />
 
-        <q-slide-transition>
-            <div v-if="showAdvanced">
-                <q-separator class="q-my-sm" />
-                <ComposableFilterPopup
-                    :filters="filters"
-                    :state="state"
-                    :context="augmentedContext"
-                    @update-project="setProjectUUID"
-                    @update-mission="setMissionUUID"
-                    @reset="onResetFilter"
-                />
-            </div>
-        </q-slide-transition>
-    </div>
+        <template #below>
+            <q-slide-transition>
+                <div v-if="showAdvanced">
+                    <q-separator class="q-my-sm" />
+                    <ComposableFilterPopup
+                        :filters="filters"
+                        :state="state"
+                        :context="augmentedContext"
+                        @update-project="setProjectUUID"
+                        @update-mission="setMissionUUID"
+                        @reset="onResetFilter"
+                    />
+                </div>
+            </q-slide-transition>
+        </template>
+    </search-panel>
 </template>
 
 <script setup lang="ts">
 import { DateField } from '@kleinkram/shared';
-import { useQuasar } from 'quasar';
+import SearchPanel from 'src/components/common/search-panel.vue';
 import SmartSearchInput from 'src/components/common/smart-search-input.vue';
 import ComposableFilterPopup from 'src/components/files/filter/composable-filter-popup.vue';
 import { DEFAULT_STATE, useFileFilter } from 'src/composables/use-file-filter';
@@ -59,14 +51,6 @@ const props = defineProps({
 defineEmits(['update:model-value']);
 
 const { state } = props.useFilter;
-
-const $q = useQuasar();
-
-/**
- * On phones the search field and its button do not fit next to each other,
- * so they are stacked and both span the full width.
- */
-const isPhone = computed(() => $q.screen.xs);
 
 const handler = useHandler();
 const showAdvanced = ref(false);

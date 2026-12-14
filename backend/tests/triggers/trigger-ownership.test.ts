@@ -5,6 +5,7 @@ import { ProjectEntity } from '@kleinkram/backend-common/entities/project/projec
 import {
     AccessGroupRights,
     AccessGroupType,
+    TemplateVisibility,
     TriggerType,
 } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
@@ -66,6 +67,8 @@ describe('Trigger Ownership API Tests', () => {
                 cpuCores: 1,
                 cpuMemory: 2,
                 gpuMemory: 0,
+                // other users set up triggers with it
+                visibility: TemplateVisibility.EVERYONE,
             },
             userA,
         );

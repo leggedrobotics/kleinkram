@@ -61,7 +61,8 @@
                 <h3 class="system-panel__heading">Email domains</h3>
                 <p class="system-panel__hint">
                     Users who sign in with an address of the domain join these
-                    affiliation groups.
+                    affiliation groups. Where a Google Workspace domain is set,
+                    only Google accounts managed by that organization do.
                 </p>
                 <app-table
                     table-id="system-access-config-domains"
@@ -231,6 +232,13 @@ const domainColumns: QTableColumn<AccessConfigDomainDto>[] = [
         field: 'domain',
         align: 'left',
         format: (domain: string) => `@${domain}`,
+    },
+    {
+        name: 'googleHostedDomain',
+        label: 'Google Workspace domain',
+        field: 'googleHostedDomain',
+        align: 'left',
+        format: (hostedDomain?: string) => hostedDomain ?? 'Any account',
     },
     { name: 'groups', label: 'Joins', field: 'groupUuids', align: 'left' },
 ];

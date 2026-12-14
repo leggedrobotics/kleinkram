@@ -13,6 +13,8 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
+import { AttachmentIndexBackfillProvider } from './attachment-index-backfill.provider';
+import { AttachmentIndexBackfillService } from './attachment-index-backfill.service';
 import { FileQueueProcessorProvider } from './file-queue-processor.provider';
 import { FileRepairProcessor } from './file-repair.consumer';
 import { RosBagHandler } from './handlers/bag.handler';
@@ -50,6 +52,8 @@ import { TumHandler } from './handlers/tum.handler';
         RecordingTimesBackfillProvider,
         TopicStatsBackfillService,
         TopicStatsBackfillProvider,
+        AttachmentIndexBackfillService,
+        AttachmentIndexBackfillProvider,
         GoogleDriveStrategy,
         S3Strategy,
 

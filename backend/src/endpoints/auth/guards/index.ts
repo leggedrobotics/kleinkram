@@ -1,10 +1,12 @@
 // Base guards
 export {
+    API_KEYS_FORBIDDEN,
     AdminOnlyGuard,
     BaseGuard,
     LoggedInUserGuard,
     PublicGuard,
     UserGuard,
+    UserOrPersonalKeyGuard,
 } from './base.guards';
 
 // Project guards
@@ -18,15 +20,23 @@ export {
 } from './mission.guards';
 
 // File guards
-export { CopyFilesGuard, FileAccessGuard, MoveFilesGuard } from './file.guards';
+export {
+    CopyFilesGuard,
+    FileAccessGuard,
+    FilesAccessGuard,
+    MAX_FILES_METADATA_KEY,
+    MoveFilesGuard,
+} from './file.guards';
 
 // Queue guards
 export { QueueItemAccessGuard } from './queue.guards';
 
 // Action guards
 export {
+    CanDeleteTriggerGuard,
     CanModifyTriggerGuard,
     CanReadTriggerGuard,
+    CanRunTriggerTemplateGuard,
     CancelActionGuard,
     CreateActionGuard,
     CreateActionsGuard,

@@ -106,7 +106,7 @@ onMounted(async () => {
                 fileEvent.type === FileEventType.RECOVERY_TRIGGERED &&
                 fileEvent.action !== undefined,
         );
-        recoveryActionUuid.value = recoveryEvent?.action?.uuid;
+        recoveryActionUuid.value = recoveryEvent?.action?.uuid ?? undefined;
     } catch {
         // A missing history only costs the link to the running recovery.
     }

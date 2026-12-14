@@ -4,6 +4,7 @@ import { ProjectAccessViewEntity } from '@backend-common/viewEntities/project-ac
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AccessControlService } from './access-control.service';
+import { TemplateAccessService } from './template-access.service';
 
 @Module({
     imports: [
@@ -13,8 +14,8 @@ import { AccessControlService } from './access-control.service';
             ProjectAccessViewEntity,
         ]),
     ],
-    providers: [AccessControlService],
-    exports: [AccessControlService],
+    providers: [AccessControlService, TemplateAccessService],
+    exports: [AccessControlService, TemplateAccessService],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class AccessControlModule {}

@@ -58,8 +58,8 @@
                                 @click="handleCopyFoxglove"
                             />
                             <menu-item
-                                icon="sym_o_content_copy"
-                                label="Copy public link"
+                                icon="sym_o_link"
+                                label="Copy download link"
                                 :disable="isInvalid"
                                 @click="handleCopyLink"
                             />
@@ -138,6 +138,14 @@
                         <span v-if="duration" class="file-header__secondary">
                             · {{ duration }}
                         </span>
+                        <span v-if="pauseLabel" class="file-header__warning">
+                            · {{ pauseLabel }}
+                            <q-tooltip>
+                                <div v-for="line in pauseLines" :key="line">
+                                    {{ line }}
+                                </div>
+                            </q-tooltip>
+                        </span>
                     </dd>
                 </div>
                 <div class="file-header__fact">
@@ -180,16 +188,10 @@
         <template #footer>
             <div v-if="file" class="file-header__cli">
                 <span class="file-header__cli-label">CLI</span>
-                <code class="file-header__cli-command">{{ cliCommand }}</code>
-                <q-btn
-                    flat
-                    dense
-                    no-caps
-                    class="file-header__cli-copy"
-                    :icon="copied ? 'sym_o_check' : 'sym_o_content_copy'"
-                    :label="copied ? 'Copied' : 'Copy'"
-                    aria-label="Copy CLI command"
-                    @click="copyCli"
+                <copy-command
+                    class="file-header__cli-command"
+                    :command="cliCommand"
+                    label="CLI command"
                 />
             </div>
         </template>
@@ -209,15 +211,25 @@ import ButtonGroup from 'components/buttons/button-group.vue';
 import EditFileButton from 'components/buttons/edit-file-button.vue';
 import ActionMenu from 'components/common/action-menu.vue';
 import AppTimestamp from 'components/common/app-timestamp.vue';
+import CopyCommand from 'components/common/copy-command.vue';
 import MenuItem from 'components/common/menu-item.vue';
 import TitleSection from 'components/title-section.vue';
 import { formatDuration } from 'src/services/date-formating';
+import type { RecordingInsights } from 'src/services/decoding-strategies/recording-insights';
+import {
+    clockTime,
+    formatSpan,
+} from 'src/services/decoding-strategies/recording-insights';
 import { formatSize } from 'src/services/general-formatting';
 import { categoryTagStyle, getIcon, getTooltip } from 'src/services/generic';
 import { missingRecordingReason } from 'src/services/recording-time';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 
-const properties = defineProps<{ file: FileWithTopicDto }>();
+const properties = defineProps<{
+    file: FileWithTopicDto;
+    /** Read from the recording's own index; MCAP only. */
+    insights?: RecordingInsights | null | undefined;
+}>();
 const emit = defineEmits([
     'download',
     'copy-link',
@@ -232,6 +244,30 @@ const duration = computed(() => {
     return seconds === undefined || seconds <= 0
         ? undefined
         : formatDuration(seconds);
+});
+
+// A pause is a chunk spanning far more time than the others, so its
+// length is an upper bound and its time the start of that chunk.
+const pauses = computed(() => properties.insights?.coverage?.pauses ?? []);
+
+const pauseLabel = computed(() => {
+    const list = pauses.value;
+    const start = properties.insights?.coverage?.startTime;
+    if (list.length === 0 || start === undefined) return;
+    const longest = Math.max(...list.map((pause) => pause.end - pause.start));
+    if (list.length > 1) {
+        return `${list.length.toString()} pauses, longest ${formatSpan(longest)}`;
+    }
+    return `${formatSpan(longest)} pause at ${clockTime(start, list[0]?.start ?? 0).slice(0, 5)}`;
+});
+
+const pauseLines = computed(() => {
+    const start = properties.insights?.coverage?.startTime;
+    if (start === undefined) return [];
+    return pauses.value.map(
+        (pause) =>
+            `Up to ${formatSpan(pause.end - pause.start)} without data, from ${clockTime(start, pause.start)}`,
+    );
 });
 
 // The number of versions that still exist. Deleted versions keep their
@@ -333,12 +369,6 @@ const missionPath = computed(
 const cliCommand = computed(
     () => `klein download --dest=. ${properties.file.uuid}`,
 );
-const copied = ref(false);
-const copyCli = async (): Promise<void> => {
-    await navigator.clipboard.writeText(cliCommand.value);
-    copied.value = true;
-    setTimeout(() => (copied.value = false), 1500);
-};
 
 const handleDownload = (): void => {
     emit('download');
@@ -450,6 +480,11 @@ const handleCopyFoxglove = (): void => {
     color: #525252; /* $text-secondary */
 }
 
+.file-header__warning {
+    color: #b45309;
+    white-space: normal;
+}
+
 .file-header__cli {
     display: flex;
     align-items: center;
@@ -463,22 +498,12 @@ const handleCopyFoxglove = (): void => {
     font-size: 12px;
 }
 
+/* the footer band has the box's own gray */
 .file-header__cli-command {
     flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    font-size: 13px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
-
-.file-header__cli-copy {
-    flex: none;
-    padding: 0 10px;
-    border: 1px solid #c6c6c6;
-    border-radius: 4px;
     background: #fff;
 }
+
 .button-border {
     border: 1px solid #ddd;
 }

@@ -7,17 +7,19 @@ export class DisposableAPIKey implements AsyncDisposable {
     apikeyType: KeyTypes;
     mission: MissionEntity;
     uuid: string;
+    /** The plaintext key; the database only has its digest. */
     apikey: string;
 
     constructor(
         _apikey: ApiKeyEntity,
+        plaintext: string,
         private apikeyRepository: Repository<ApiKeyEntity>,
     ) {
         this.apikeyRepository = apikeyRepository;
         this.apikeyType = _apikey.key_type;
         this.mission = _apikey.mission;
         this.uuid = _apikey.uuid;
-        this.apikey = _apikey.apikey;
+        this.apikey = plaintext;
     }
 
     /**

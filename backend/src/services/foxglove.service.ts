@@ -1,14 +1,42 @@
+import { FoxgloveFileLinkDto } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import environment from '@kleinkram/backend-common/environment';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import { FileEventType, FileType } from '@kleinkram/shared';
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+    BadRequestException,
+    Inject,
+    Injectable,
+    NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as crypto from 'node:crypto';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import logger from '../logger';
+import { signingKey } from './signing-keys';
+
+const FOXGLOVE_TYPES = new Set([FileType.MCAP, FileType.BAG]);
+const FOXGLOVE_EXTENSIONS = ['.mcap', '.bag'];
+
+const assertOpensInFoxglove = (file: FileEntity): void => {
+    if (!FOXGLOVE_TYPES.has(file.type)) {
+        throw new BadRequestException(
+            `Foxglove opens only MCAP and bag files: ${file.filename}`,
+        );
+    }
+    // the link ends in the filename, which Foxglove reads the format from
+    if (
+        !FOXGLOVE_EXTENSIONS.some((extension) =>
+            file.filename.toLowerCase().endsWith(extension),
+        )
+    ) {
+        throw new BadRequestException(
+            `Foxglove opens only files ending in .mcap or .bag: ${file.filename}`,
+        );
+    }
+};
 
 /**
  * Service for generating and resolving Foxglove file URLs.
@@ -20,7 +48,7 @@ import logger from '../logger';
  */
 @Injectable()
 export class FoxgloveService {
-    private readonly LINK_SECRET = environment.JWT_SECRET;
+    private readonly LINK_KEY = signingKey('foxglove-link');
     private readonly BASE_URL = environment.BACKEND_URL;
 
     constructor(
@@ -32,45 +60,44 @@ export class FoxgloveService {
     ) {}
 
     async generateFoxgloveUrl(uuid: string, user: UserEntity): Promise<string> {
-        logger.debug(`Generating Foxglove URL for file UUID: ${uuid}`);
-        const file = await this.fileRepository.findOneOrFail({
-            where: { uuid },
+        const [link] = await this.generateFoxgloveLinks([uuid], user);
+        return link.url;
+    }
+
+    /**
+     * One signed link per file, in the order of the uuids, valid for 4
+     * hours.
+     */
+    async generateFoxgloveLinks(
+        uuids: string[],
+        user: UserEntity,
+    ): Promise<FoxgloveFileLinkDto[]> {
+        logger.debug(
+            `Generating Foxglove URLs for ${String(uuids.length)} files`,
+        );
+        const files = await this.fileRepository.find({
+            where: { uuid: In(uuids) },
+            relations: { mission: true },
+        });
+        const byUuid = new Map(files.map((file) => [file.uuid, file]));
+        const requested = uuids.map((uuid) => {
+            const file = byUuid.get(uuid);
+            if (!file) throw new NotFoundException(`File ${uuid} not found`);
+            assertOpensInFoxglove(file);
+            return file;
         });
 
-        // only allow MCAP and BAG files
-        const allowedTypes = [FileType.MCAP, FileType.BAG];
-        if (!allowedTypes.includes(file.type)) {
-            throw new BadRequestException(
-                'Foxglove opens only MCAP and bag files',
-            );
-        }
-
-        // additional check based on file extension
-        const allowedExtensions = ['.mcap', '.bag'];
-        if (
-            !allowedExtensions.some((extension) =>
-                file.filename.toLowerCase().endsWith(extension),
-            )
-        ) {
-            throw new BadRequestException(
-                'Foxglove opens only files ending in .mcap or .bag',
-            );
-        }
-
-        // Audit the URL generation
-        await this.auditService.log(
+        await this.auditService.logFiles(
             FileEventType.FOXGLOVE_URL_GENERATED,
-            {
-                fileUuid: file.uuid,
-                filename: file.filename,
-                missionUuid: file.mission?.uuid ?? '',
-                actor: user,
-            },
+            files,
+            { actor: user },
             true,
         );
 
-        // Generate signed URL valid for 4 hours
-        return this.generateSignedUrl(file.uuid, file.filename, user.uuid);
+        return requested.map((file) => ({
+            fileUuid: file.uuid,
+            url: this.generateSignedUrl(file.uuid, file.filename, user.uuid),
+        }));
     }
 
     async resolveRedirectUrl(
@@ -86,12 +113,15 @@ export class FoxgloveService {
         });
         // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
         const dataToSign = `${uuid}:${file.filename}:${expires}:${userUuid}`;
-        const expectedSignature = crypto
-            .createHmac('sha256', this.LINK_SECRET)
-            .update(dataToSign)
-            .digest('hex');
-
-        if (signature !== expectedSignature)
+        const expected = Buffer.from(this.generateSignature(dataToSign));
+        // a query parameter can be missing or repeated (an array)
+        const given = Buffer.from(
+            typeof signature === 'string' ? signature : '',
+        );
+        if (
+            expected.length !== given.length ||
+            !crypto.timingSafeEqual(expected, given)
+        )
             throw new BadRequestException('Invalid signature');
 
         return await this.dataStorage.getPresignedDownloadUrl(
@@ -102,7 +132,7 @@ export class FoxgloveService {
 
     private generateSignature(data: string): string {
         return crypto
-            .createHmac('sha256', this.LINK_SECRET)
+            .createHmac('sha256', this.LINK_KEY)
             .update(data)
             .digest('hex');
     }

@@ -2,17 +2,19 @@
 
 Kleinkram supports a variety of robotics data formats. All other files should be stored in a different Cloud Storage Solution like Google Drive.
 
-| Extension        | Description                                                      |
-| :--------------- | :--------------------------------------------------------------- |
-| `.mcap`          | Standard container format for multimodal data (ROS2, Foxglove).  |
-| `.bag`           | Legacy ROS1 bag file. Optionally converted to MCAP on upload.    |
-| `.db3`           | ROS2 bag file (SQLite3).                                         |
-| `.svo2`          | ZED camera recording (v2)                                        |
-| `.tum`           | TUM trajectory, see [TUM trajectories](#tum-trajectories)        |
-| `.yaml` / `.yml` | YAML configuration files                                         |
-| `.md`            | Markdown notes, rendered in the file preview                     |
-| `.csv`           | Comma/semicolon/tab separated tables, shown as a table preview   |
-| `.log`           | Text logs and NovAtel receiver logs, see [Log files](#log-files) |
+| Extension                                    | Description                                                                                                                                             |
+| :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `.mcap`                                      | Standard container format for multimodal data (ROS2, Foxglove).                                                                                         |
+| `.bag`                                       | Legacy ROS1 bag file. Optionally converted to MCAP on upload.                                                                                           |
+| `.db3`                                       | ROS2 bag file (SQLite3).                                                                                                                                |
+| `.svo2`                                      | ZED camera recording (v2)                                                                                                                               |
+| `.tum`                                       | TUM trajectory, see [TUM trajectories](#tum-trajectories)                                                                                               |
+| `.yaml` / `.yml`                             | YAML configuration files, shown with syntax highlighting                                                                                                |
+| `.md`                                        | Markdown notes, rendered in the file preview                                                                                                            |
+| `.csv`                                       | Comma, semicolon, tab or pipe separated tables, shown as a table preview; lines above the header (an export's date range, account) show above the table |
+| `.log`                                       | Text logs and NovAtel receiver logs, see [Log files](#log-files)                                                                                        |
+| `.pdf`                                       | Reports and documents, shown page by page in the file preview                                                                                           |
+| `.png` / `.jpg` / `.jpeg` / `.webp` / `.svg` | Images such as plots and camera snapshots, shown in the file preview                                                                                    |
 
 ::: tip Requesting New File Types
 If you need support for additional file types, please [open a new issue](https://github.com/leggedrobotics/kleinkram/issues/new) on GitHub.
@@ -50,6 +52,9 @@ sets the file's recording time to the first and last time stamp found:
 - NovAtel: the GPS time of each message.
 - Text: a date and time near the start of an entry (`2024-12-03 13:12:05.123`, ISO 8601 with `T` and a time zone, or
   ROS-style `[1733231525.123]`). A time without a time zone is read as UTC.
+
+A line's level is a keyword near its start: in capitals (`ERROR:`, `| WARN |`), in brackets in any case (`[warning]`),
+a glog prefix (`E1203 12:32:55`) or an Inertial Explorer prefix (`_WARNING_`, `_ERROR_`; `_MSG_` counts as `INFO`).
 
 An entry is a line with a level or a time stamp, together with the lines that follow it without one, such as a
 traceback. A log without any time stamp has no recording time and no coverage, but its levels are still counted. A quiet
@@ -142,6 +147,35 @@ as deleting the file, see [File access](../access-control/file.md).
 The **Audit log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
 by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
 expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
+Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user. Changes made by
+an action run name its template, also after the run was deleted; only the link to the run is gone then.
+Expanding a row shows how each event was made, e.g. "via web app sign-in", "via CLI sign-in" or "via personal API key
+“laptop”", and the IP address and user agent of the request behind it. Admins see the address and user agent on every
+event, other users only on their own. Events Kleinkram writes on its own, such as processing an upload, record neither.
+
+A **Download** row means Kleinkram handed out a link that the browser, the CLI or an action used right away. Whether
+the transfer finished is not recorded. A [download link](#download-links) has a row of its own, "Created download
+link", with how often it was used; expand it to see each use.
+
+## Download Links
+
+**Copy download link** in the menu of a file copies a link that anyone who has it can download the file with, without
+signing in, for 7 days. Use it to hand a file to someone without a Kleinkram account, or to download on a machine where
+you are not signed in (`curl -LO <link>`, `wget --content-disposition <link>`).
+
+- The link always serves the version that was current when you created it, also after a new version is uploaded.
+- It stops working when it expires, when it is revoked, or when the file or that version is deleted.
+- Every download through the link is written to the [audit log](#audit-log) of the file, with the IP address and user
+  agent of whoever used it. Uses from the same address within an hour are one entry that counts them and keeps the user
+  agent of the first. You see the address and user agent on the links you created; admins see them on every link.
+- One address can open download links at most 60 times a minute. Further requests get `429 Too Many Requests` with a
+  `Retry-After` header that says how many seconds to wait.
+
+To revoke a link before it expires, expand its row in the audit log and choose **Revoke link**. Anyone who opens it
+afterwards gets an error; downloads that already started are not stopped. You can revoke the links you created, and
+users with write access to the file can revoke anyone's.
+
+Creating a link needs the same rights as downloading the file, see [File access](../access-control/file.md).
 
 ## File States
 
@@ -207,6 +241,57 @@ rosbag2 stores in the file (Iron and newer). Older files have none; for those, K
 (`sensor_msgs/Image`, `CompressedImage`, `PointCloud2` and `grid_map_msgs/GridMap`). Messages of other types show as
 raw bytes.
 
+Previews load only the messages on screen. Under a preview of single messages, such as a point cloud, a scrubber spans
+the whole recording with a mark for each loaded message; click or drag it to jump to any message, which loads it and its
+neighbors. Hatched parts of the track are gaps in the topic. Lists of messages, such as strings or transforms, have a
+row for every message of the topic and load rows as they scroll into view. ROS logs load in order and continue when you
+scroll to the end. A `.db3` has no index of where its messages lie, so its previews load front to back up to the message
+you pick. The button in the top right corner of every preview shows it on the whole screen; press Esc or the button
+again to return.
+
+## Details Tab
+
+The **Details** tab of a `.mcap` lists what the file says about itself: the library that wrote it, its profile
+(`ros1`, `ros2`, …), the number of chunks and their compression, how much smaller the chunk data is than uncompressed,
+and the pauses of the whole recording. The file's metadata records follow below. See
+[MCAP Chunking and Compression](compression.md) for what the chunk size and the compression change.
+
+A pause also shows in orange next to the duration at the top of the page. Its length is an upper bound: a pause is
+found as one chunk spanning far more time than the others, and lies somewhere inside that chunk.
+
+## MCAP Attachments
+
+When a `.mcap` embeds files (such as calibrations, URDFs or reports), its page shows a read-only **Attachments** tab.
+Select rows to download several at once. The page URL keeps the tab and open attachments, and **Copy link** in a row's
+menu copies a direct link to that attachment.
+
+Expand a row to preview it: JSON, YAML, XML and plain text show inline; CSV shows as a table; Markdown renders like a README and shows
+images from the same recording by their path relative to it (`![Map](../figures/map.png)`); GPX shows on a map; `.log` opens
+in the log viewer with level chips; PDFs show page by page; PNG, JPEG, WebP, GIF, BMP, AVIF and SVG images show
+in the page and MP4, WebM and Ogg videos play there; and HTML renders with its scripts, isolated from Kleinkram (**Source** switches
+rendered previews to raw text). Previews that render the whole attachment stop at 16 MB; larger attachments and other
+types can only be downloaded.
+
+Whether an HTML page may load libraries and map tiles from the internet depends on whether the instance has an
+[attachment sandbox host](../../development/self-hosting.md#attachment-sandbox). Without one, the page starts offline
+and **Load external resources** lets it load them.
+
+The search box matches names, suggests terms and values as you type, and supports:
+
+| Term                | Matches                                            |
+| ------------------- | -------------------------------------------------- |
+| `folder:inspection` | attachments whose path contains `inspection/`      |
+| `type:json`         | the file extension or the media type               |
+| `name:review`       | the file name without its folder                   |
+| `<field>:<value>`   | JSON or YAML attachments with that field and value |
+
+Switch from **Rows** to **Fields** to view JSON and YAML contents as columns with dot paths (such as
+`settings.thresholds.face`).
+
+The tab lists up to 1,000 attachments of a recording, in file order. An attachment that the recording's own attachment
+index leaves out, or points to the wrong place in the file, is not listed either; the tab says how many are missing.
+The messages and topics of the recording are read as usual, and `mcap recover` writes a copy with a correct index.
+
 ## Downloading Several Files
 
 Select files in the file table of a mission and click **Download**.
@@ -233,7 +318,8 @@ lets you:
 - copy the equivalent `klein file move` / `klein file copy` command.
 
 Moving needs <Delete /> rights on the files, copying <Read /> rights; both need <Create /> rights on the target
-mission. API keys cannot move or copy files.
+mission. Action keys cannot move or copy files; [personal API keys](../access-control/api-keys.md) can, within what
+they reach.
 
 Both are all-or-nothing: if a name conflict is left, Kleinkram rejects the request, lists the conflicting names and
 changes nothing. A copy keeps the topics, dates and hash of its original. Categories belong to a project, so a copy into

@@ -7,7 +7,14 @@ import { IngestionJobEntity } from '@backend-common/entities/file/ingestion-job.
 import { MetadataEntity } from '@backend-common/entities/metadata/metadata.entity';
 import { ProjectEntity } from '@backend-common/entities/project/project.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
+import {
+    Column,
+    Entity,
+    Index,
+    JoinColumn,
+    ManyToOne,
+    OneToMany,
+} from 'typeorm';
 
 @Index('unique_mission_name_per_project', ['name', 'project'], {
     where: '"deletedAt" IS NULL',
@@ -24,6 +31,11 @@ import { Column, Entity, Index, ManyToOne, OneToMany } from 'typeorm';
         where: '"deletedAt" IS NULL',
     },
 )
+// Missions that show a file as their README. A purged file clears the mark
+// through the foreign key, which looks the missions up here.
+@Index('IDX_mission_readme_file', ['readmeFileUuid'], {
+    where: '"readmeFileUuid" IS NOT NULL',
+})
 @Entity({ name: 'mission' })
 export class MissionEntity extends BaseEntity {
     @Column()
@@ -73,6 +85,20 @@ export class MissionEntity extends BaseEntity {
         (metadata: MetadataEntity) => metadata.mission,
     )
     metadata?: MetadataEntity[];
+
+    /**
+     * The file shown as the README of the mission, a Markdown file or a PDF
+     * of the mission. Null: the file called `README.md` is shown, if any.
+     */
+    @ManyToOne(() => FileEntity, {
+        nullable: true,
+        onDelete: 'SET NULL',
+    })
+    @JoinColumn({ name: 'readmeFileUuid' })
+    readmeFile?: FileEntity | null;
+
+    @Column({ type: 'uuid', nullable: true })
+    readmeFileUuid?: string | null;
 
     /**
      * First message timestamp over the current versions of the files of the

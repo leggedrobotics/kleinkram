@@ -47,6 +47,10 @@ export class SessionEntity {
     @Column({ type: 'timestamptz' })
     lastUsedAt!: Date;
 
+    /** Client address of the sign-in or the last refresh. */
+    @Column({ type: 'varchar', length: 64, nullable: true })
+    lastUsedIp?: string | null;
+
     /** Absolute end of the session, no matter how actively it is used. */
     @Column({ type: 'timestamptz' })
     expiresAt!: Date;

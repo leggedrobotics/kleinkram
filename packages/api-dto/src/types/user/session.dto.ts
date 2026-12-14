@@ -50,6 +50,16 @@ export class SessionDto {
     lastUsedAt!: Date;
 
     @ApiProperty({
+        required: false,
+        example: '203.0.113.7',
+        description:
+            'Client address of the sign-in or the last refresh. Behind a reverse proxy, the API sees the real address only if `TRUST_PROXY` names that proxy.',
+    })
+    @IsOptional()
+    @IsString()
+    lastUsedIp?: string;
+
+    @ApiProperty({
         description:
             'When the session ends unless it is used again (idle or absolute limit, whichever comes first)',
     })

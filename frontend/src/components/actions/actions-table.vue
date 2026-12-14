@@ -277,11 +277,7 @@ import MenuItem from 'components/common/menu-item.vue';
 import { QTable, useQuasar } from 'quasar';
 import { useCancelAction } from 'src/composables/use-action-mutations';
 import { useActionList } from 'src/composables/use-actions-queries';
-import {
-    canCancelAction,
-    usePermissionsQuery,
-    useUser,
-} from 'src/hooks/query-hooks';
+import { canCancelAction, usePermissionsQuery } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { formatDate, formatDuration } from 'src/services/date-formating';
 import { getActionColor } from 'src/services/generic';
@@ -300,9 +296,8 @@ const { mutateAsync: cancelAction } = useCancelAction();
 const canCancel = (state: ActionState) => isCancelableActionState(state);
 
 const { data: permissions } = usePermissionsQuery();
-const { data: currentUser } = useUser();
 const hasCancelPermission = (action: ActionDto): boolean =>
-    canCancelAction(action, currentUser.value?.uuid, permissions.value);
+    canCancelAction(action, permissions.value);
 
 const handleCancel = async (uuid: string) => {
     try {

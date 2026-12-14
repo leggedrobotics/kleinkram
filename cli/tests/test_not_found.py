@@ -5,6 +5,8 @@ suggests close names and the command listing what exists
 
 from __future__ import annotations
 
+from datetime import datetime
+from datetime import timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from unittest.mock import patch
@@ -13,8 +15,12 @@ from uuid import uuid4
 import pytest
 
 import kleinkram.api.routes
+import kleinkram.cli._file
+import kleinkram.cli._mission
 import kleinkram.cli._not_found as not_found
+import kleinkram.cli.app
 import kleinkram.core
+from kleinkram.api.pagination import Listing
 from kleinkram.api.query import FileQuery
 from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
@@ -23,9 +29,11 @@ from kleinkram.api.query import mission_not_found
 from kleinkram.api.query import project_not_found
 from kleinkram.cli._not_found import complete_not_found
 from kleinkram.cli._not_found import render_not_found_line
+from kleinkram.cli.app import app
 from kleinkram.cli.error_handling import handle_not_found
 from kleinkram.config import Config
 from kleinkram.config import select_endpoint
+from kleinkram.errors import AccessDenied
 from kleinkram.errors import FileNotFound
 from kleinkram.errors import HostNotFound
 from kleinkram.errors import MissionNotFound
@@ -81,6 +89,7 @@ def server(monkeypatch):
     monkeypatch.setattr(not_found, "get_projects", lister("project"))
     monkeypatch.setattr(not_found, "get_missions", lister("mission"))
     monkeypatch.setattr(not_found, "get_files", lister("file"))
+    monkeypatch.setattr(kleinkram.api.routes, "get_missions", lister("mission"))
     return calls
 
 
@@ -318,3 +327,143 @@ def test_if_no_template_has_the_name_should_suggest_close_ones(monkeypatch):
         kleinkram.core.resolve_template(None, "extrct")
 
     assert info.value.suggestions == ["extract"]
+
+
+@pytest.fixture
+def listing_server(server, monkeypatch, tmp_path):
+    """\
+    `server` behind the listings of `klein mission list` and `klein file list`:
+    the file endpoint answers names or ids matching nothing with a 404, the
+    mission endpoint with an empty list; logged in with an API key, so the project
+    listing answers 401
+    """
+
+    def project_listing_refused(*_args, **_kwargs):
+        raise AccessDenied("Not authenticated. API keys are not valid on this endpoint.")
+
+    def limited_request(_client, endpoint, params=None, limit=None, exact_match=False):
+        if endpoint == kleinkram.api.routes.FILE_ENDPOINT:
+            # the fake server holds no ids, and checks them before the names
+            for kind, ids in [("Project", params.get("projectUuids")), ("Mission", params.get("missionUuids"))]:
+                if ids:
+                    raise NoMatchingResources(
+                        f"The following {kind} UUIDs do not exist or you do not have access: {', '.join(ids)}"
+                    )
+            projects = params.get("projectPatterns", [])
+            missions = params.get("missionPatterns", [])
+            for kind, patterns, names in [
+                ("Project", projects, list(SERVER)),
+                ("Mission", missions, [m for p in SERVER.values() for m in p]),
+            ]:
+                missing = [p for p in patterns if not any(p.lower() in n.lower() for n in names)]
+                if missing:
+                    raise NoMatchingResources(
+                        f"The following {kind} patterns matched no accessible resources: {', '.join(missing)}"
+                    )
+        return Listing(entries=[], total=0)
+
+    monkeypatch.setattr(kleinkram.api.routes, "limited_request", limited_request)
+    monkeypatch.setattr(kleinkram.api.routes, "get_projects", project_listing_refused)
+    for module in (kleinkram.cli._mission, kleinkram.cli._file):
+        monkeypatch.setattr(module, "AuthenticatedClient", MagicMock)
+    monkeypatch.setattr("kleinkram.cli.error_handling.AuthenticatedClient", MagicMock)
+    monkeypatch.setattr(kleinkram.cli.app, "check_version_compatibility", lambda: None)
+    monkeypatch.setattr(kleinkram.cli.app, "check_config_compatibility", lambda: True)
+    monkeypatch.setattr(kleinkram.cli.app, "LOG_DIR", tmp_path)
+    return server
+
+
+@pytest.mark.parametrize(
+    "args, error",
+    [
+        (["mission", "list", "-p", "project_00x"], "Error: No project 'project_00x'. Did you mean: project_000, project_001?"),
+        (
+            ["mission", "list", "-p", "project_000", "rnu_01"],
+            "Error: No mission 'rnu_01' in project 'project_000'. Did you mean: run_01?",
+        ),
+        (["file", "list", "-p", "project_00x"], "Error: No project 'project_00x'. Did you mean: project_000, project_001?"),
+        (
+            ["file", "list", "-p", "project_000", "-m", "rnu_01"],
+            "Error: No mission 'rnu_01' in project 'project_000'. Did you mean: run_01?",
+        ),
+    ],
+)
+def test_if_a_list_command_names_an_unknown_project_or_mission_should_suggest_close_names(listing_server, capsys, args, error):
+    # called like `klein` itself, through the error handlers the test runner skips
+    with pytest.raises(SystemExit) as info:
+        app(["--no-verbose", *args], prog_name="klein", standalone_mode=False)
+
+    assert info.value.code == 1
+    assert capsys.readouterr().err == error + "\n"
+
+
+UNKNOWN_UUID = "0b9e5c1e-7f43-4c56-9d2a-3f8e1b6a4c27"
+
+
+@pytest.mark.parametrize(
+    "args, error",
+    [
+        (["mission", "list", "-p", UNKNOWN_UUID], f"Error: No project with id {UNKNOWN_UUID}."),
+        (["mission", "list", "-p", UNKNOWN_UUID, "run_01"], f"Error: No project with id {UNKNOWN_UUID}."),
+        (["file", "list", "-p", UNKNOWN_UUID], f"Error: No project with id {UNKNOWN_UUID}."),
+        (
+            ["file", "list", "-p", "project_000", "-m", UNKNOWN_UUID],
+            f"Error: No mission with id {UNKNOWN_UUID} in project 'project_000'.",
+        ),
+    ],
+)
+def test_if_a_list_command_names_an_unknown_project_or_mission_id_should_name_the_id(listing_server, capsys, args, error):
+    with pytest.raises(SystemExit) as info:
+        app(["--no-verbose", *args], prog_name="klein", standalone_mode=False)
+
+    assert info.value.code == 1
+    assert capsys.readouterr().err == error + "\n"
+
+
+def test_if_some_ids_of_a_listing_exist_should_name_only_the_missing_ones(monkeypatch):
+    known, unknown = uuid4(), uuid4()
+
+    def answer_404(*_args, **_kwargs):
+        raise NoMatchingResources(f"The following Project UUIDs do not exist or you do not have access: {unknown}")
+        yield  # a generator, like the real one
+
+    monkeypatch.setattr(kleinkram.api.routes, "paginated_request", answer_404)
+    query = FileQuery(mission_query=MissionQuery(project_query=ProjectQuery(ids=[known, unknown])))
+
+    with pytest.raises(ProjectNotFound) as info:
+        list(kleinkram.api.routes.get_files(None, query))
+
+    assert str(info.value) == f"No project with id {unknown}."
+
+
+def test_if_one_of_several_projects_is_unknown_an_empty_mission_listing_should_name_it(monkeypatch):
+    # the known project has missions, all outside the recording time range
+    known, unknown = uuid4(), uuid4()
+
+    def limited_request(_client, endpoint, params=None, limit=None):
+        if endpoint == kleinkram.api.routes.FILE_ENDPOINT:
+            raise NoMatchingResources(f"The following Project UUIDs do not exist or you do not have access: {unknown}")
+        in_range = "startDate" not in params
+        return Listing(entries=[{"uuid": str(uuid4()), "name": "run"}] if in_range else [], total=int(in_range))
+
+    monkeypatch.setattr(kleinkram.api.routes, "limited_request", limited_request)
+    options = kleinkram.api.routes.ListingOptions(recorded_after=datetime(2030, 1, 1, tzinfo=timezone.utc))
+    query = MissionQuery(project_query=ProjectQuery(ids=[known, unknown]))
+
+    with pytest.raises(ProjectNotFound) as info:
+        kleinkram.api.routes.get_mission_listing(None, query, limit=None, options=options)
+
+    assert str(info.value) == f"No project with id {unknown}."
+
+
+@pytest.mark.parametrize("names", [["-p", "calib_project"], ["-p", "project_000", "calib"]])
+def test_if_the_names_exist_an_empty_mission_listing_should_stay_empty(listing_server, names):
+    # an empty project, or missions outside a recording time range
+    SERVER["calib_project"] = {}
+    query = MissionQuery(patterns=names[2:], project_query=ProjectQuery(patterns=[names[1]]))
+    try:
+        listing = kleinkram.api.routes.get_mission_listing(None, query, limit=None)
+    finally:
+        del SERVER["calib_project"]
+
+    assert listing.entries == []

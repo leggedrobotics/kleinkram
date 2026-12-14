@@ -32,6 +32,9 @@ variable "S3_ENDPOINT" {
 variable "STATUS_PAGE_URL" {
   default = ""
 }
+variable "ATTACHMENT_SANDBOX_URL" {
+  default = ""
+}
 variable "GIT_BRANCH" {
   default = ""
 }
@@ -71,11 +74,12 @@ target "frontend" {
   target     = "production"
   tags       = tags("frontend")
   args = {
-    BACKEND_URL          = BACKEND_URL
-    GIT_BRANCH           = GIT_BRANCH
-    GIT_COMMIT           = GIT_COMMIT
-    VITE_S3_ENDPOINT     = S3_ENDPOINT
-    VITE_STATUS_PAGE_URL = STATUS_PAGE_URL
+    BACKEND_URL                 = BACKEND_URL
+    GIT_BRANCH                  = GIT_BRANCH
+    GIT_COMMIT                  = GIT_COMMIT
+    VITE_S3_ENDPOINT            = S3_ENDPOINT
+    VITE_STATUS_PAGE_URL        = STATUS_PAGE_URL
+    VITE_ATTACHMENT_SANDBOX_URL = ATTACHMENT_SANDBOX_URL
   }
 }
 

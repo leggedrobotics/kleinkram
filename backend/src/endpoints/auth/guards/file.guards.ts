@@ -1,8 +1,13 @@
-import { resolveAccessUuid } from '@/endpoints/auth/access-source';
+import {
+    ACCESS_SOURCE_METADATA_KEY,
+    AccessSource,
+    resolveAccessUuid,
+} from '@/endpoints/auth/access-source';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { FileGuardService } from '@/services/file-guard.service';
 import { AccessGroupRights } from '@kleinkram/shared';
 import {
+    BadRequestException,
     ExecutionContext,
     Injectable,
     UnauthorizedException,
@@ -58,12 +63,68 @@ export class FileAccessGuard extends BaseGuard {
     }
 }
 
+/** Metadata key under which a route declares how many files one request may list. */
+export const MAX_FILES_METADATA_KEY = 'maxFiles';
+
+/**
+ * Requires the rights of the route on every file the request body lists under
+ * the key of the route's `fromBody` access source.
+ */
 @Injectable()
-export class MoveFilesGuard extends BaseGuard {
+export class FilesAccessGuard extends BaseGuard {
     constructor(
         private fileGuardService: FileGuardService,
-        private missionGuardService: MissionGuardService,
+        private reflector: Reflector,
     ) {
+        super();
+    }
+
+    async canActivate(context: ExecutionContext): Promise<boolean> {
+        const { user, apiKey, request } = await this.getUser(context);
+
+        const requiredRight =
+            this.reflector.get<AccessGroupRights | undefined>(
+                'accessRight',
+                context.getHandler(),
+            ) ?? AccessGroupRights.READ;
+        const source = this.reflector.get<AccessSource | undefined>(
+            ACCESS_SOURCE_METADATA_KEY,
+            context.getHandler(),
+        );
+        if (source?.from !== 'body') return false;
+
+        const fileUUIDs = readUuidArray(request.body, source.key);
+        if (!fileUUIDs || fileUUIDs.length === 0) return false;
+
+        const maxFiles = this.reflector.get<number | undefined>(
+            MAX_FILES_METADATA_KEY,
+            context.getHandler(),
+        );
+        if (maxFiles === undefined) return false;
+        if (fileUUIDs.length > maxFiles) {
+            throw new BadRequestException(
+                `${source.key} must contain no more than ${String(maxFiles)} elements`,
+            );
+        }
+
+        if (apiKey) {
+            return this.fileGuardService.canKeyAccessFiles(
+                apiKey,
+                fileUUIDs,
+                requiredRight,
+            );
+        }
+        return this.fileGuardService.canAccessFiles(
+            user,
+            fileUUIDs,
+            requiredRight,
+        );
+    }
+}
+
+@Injectable()
+export class MoveFilesGuard extends BaseGuard {
+    constructor(private fileGuardService: FileGuardService) {
         super();
     }
 
@@ -83,20 +144,7 @@ export class MoveFilesGuard extends BaseGuard {
         if (apiKey) {
             throw new UnauthorizedException('CLI Keys cannot move files');
         }
-        const canDeleteFiles = await this.fileGuardService.canAccessFiles(
-            user,
-            fileUUIDs,
-            AccessGroupRights.DELETE,
-        );
-
-        if (!canDeleteFiles) {
-            return false;
-        }
-        return this.missionGuardService.canAccessMission(
-            user,
-            missionUUID,
-            AccessGroupRights.CREATE,
-        );
+        return this.fileGuardService.canMoveFiles(user, fileUUIDs, missionUUID);
     }
 }
 

@@ -6,6 +6,7 @@ import {
     FileEntity,
     FileEventEntity,
     MissionEntity,
+    TemplateAccessService,
 } from '@kleinkram/backend-common';
 import { setKeepForever } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import {
@@ -51,6 +52,7 @@ export class TriggerQueueProcessorProvider {
         @InjectRepository(ActionEntity)
         private actionRepository: Repository<ActionEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
+        private readonly templateAccessService: TemplateAccessService,
     ) {}
 
     @Process('fileEvent')
@@ -147,6 +149,35 @@ export class TriggerQueueProcessorProvider {
         }
     }
 
+    /** Whether the completion of `upstream` starts the trigger `trigger`. */
+    private async startsAfter(
+        trigger: ActionTriggerEntity,
+        upstream: { state: ActionState; template: ActionTemplateEntity },
+    ): Promise<boolean> {
+        const config = trigger.config as Partial<ActionCompletedConfig>;
+        const states: readonly ActionState[] | undefined = config.states;
+        if (!states?.includes(upstream.state)) return false;
+        if (config.upstreamTemplateUuid === undefined) return false;
+        // Any version of the configured template counts, so a trigger keeps
+        // working when the upstream template gets a new version.
+        const configuredTemplate = await this.templateNameOf(
+            config.upstreamTemplateUuid,
+        );
+        if (configuredTemplate !== upstream.template.name) return false;
+        // The trigger runs as its creator, who must still see the template
+        // whose actions start it.
+        const creatorSeesUpstream = await this.templateAccessService.canUse(
+            trigger.creator,
+            upstream.template,
+        );
+        if (!creatorSeesUpstream) {
+            this.logger.warn(
+                `Trigger ${trigger.uuid} skipped: its creator can no longer see template ${upstream.template.name}`,
+            );
+        }
+        return creatorSeesUpstream;
+    }
+
     @Process('actionCompleted')
     @TraceJob()
     async handleActionCompleted(
@@ -173,17 +204,10 @@ export class TriggerQueueProcessorProvider {
         });
         if (triggers.length === 0) return;
 
-        // Any version of the configured template counts, so a trigger keeps
-        // working when the upstream template gets a new version.
         const matching: ActionTriggerEntity[] = [];
         for (const trigger of triggers) {
-            const config = trigger.config as Partial<ActionCompletedConfig>;
-            if (!config.states?.includes(upstream.state)) continue;
-            if (config.upstreamTemplateUuid === undefined) continue;
-            const configuredTemplate = await this.templateNameOf(
-                config.upstreamTemplateUuid,
-            );
-            if (configuredTemplate === upstream.template.name) {
+            const { state, template } = upstream;
+            if (await this.startsAfter(trigger, { state, template })) {
                 matching.push(trigger);
             }
         }
