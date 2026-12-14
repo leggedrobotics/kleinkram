@@ -8,7 +8,6 @@ import {
     DeviceTokenDto,
 } from '@kleinkram/api-dto';
 import { redis as redisConfig } from '@kleinkram/backend-common/consts';
-import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
 import { AuthEventType, CookieNames, SessionKind } from '@kleinkram/shared';
 import {
@@ -20,10 +19,8 @@ import {
     NotFoundException,
     OnModuleDestroy,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
 import { Redis } from 'ioredis';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
-import { Repository } from 'typeorm';
 
 /** How long a device login can wait for approval. */
 export const DEVICE_CODE_TTL_SECONDS = 10 * 60;
@@ -188,8 +185,6 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
     constructor(
         private readonly sessionService: SessionService,
         private readonly authAudit: AuthAuditService,
-        @InjectRepository(UserEntity)
-        private readonly userRepository: Repository<UserEntity>,
     ) {
         this.redis = new Redis({
             ...redisConfig,
@@ -319,33 +314,26 @@ export class DeviceAuthorizationService implements OnModuleDestroy {
         const [status, userUuid, hostname, platform, cliVersion, decidedAt] =
             result;
         if (status === 'approved' && userUuid) {
-            const user = await this.userRepository.findOne({
-                where: { uuid: userUuid },
-            });
-            if (user === null) return { status: 'denied' };
             // an admin who signs the user out everywhere (or changes the
             // email) ends logins approved before as well
             const approvedAt = decidedAt
                 ? new Date(Number(decidedAt))
                 : new Date(Date.now() - DEVICE_CODE_TTL_SECONDS * 1000);
-            if (
-                await this.sessionService.wasRevokedByAdminSince(
-                    userUuid,
-                    approvedAt,
-                )
-            ) {
-                return { status: 'denied' };
-            }
-
             // the CLI gets its own session, named after the machine, which
             // the user can see and end in the profile
-            const { tokens, session } = await this.sessionService.create(user, {
-                kind: SessionKind.CLI,
-                name: nonEmpty(hostname),
-                platform: nonEmpty(platform),
-                clientVersion: nonEmpty(cliVersion),
-                ip: origin.ip,
-            });
+            const created = await this.sessionService.createForApproval(
+                userUuid,
+                approvedAt,
+                {
+                    kind: SessionKind.CLI,
+                    name: nonEmpty(hostname),
+                    platform: nonEmpty(platform),
+                    clientVersion: nonEmpty(cliVersion),
+                    ip: origin.ip,
+                },
+            );
+            if (created === null) return { status: 'denied' };
+            const { user, tokens, session } = created;
             await this.authAudit.recordSignIn(
                 user,
                 {
