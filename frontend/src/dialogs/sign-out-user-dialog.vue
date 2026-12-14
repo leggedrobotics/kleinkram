@@ -9,7 +9,7 @@
         <template #subtitle>{{ user.name }}</template>
         <template #content>
             <p class="q-ma-none">
-                Ends every browser and Kleinkram CLI login of {{ firstName }} at
+                Ends every browser and Kleinkram CLI login of {{ user.name }} at
                 once, for example when they leave. They can sign in again if
                 their account still has access.
             </p>
@@ -19,8 +19,7 @@
                 label="Also revoke personal API keys"
             />
             <p class="sign-out-user__note">
-                Revoked keys stop working at once and cannot be restored. Keys
-                of running actions are not affected.
+                Revoked keys stop working at once and cannot be restored.
             </p>
         </template>
         <template #actions>
@@ -39,7 +38,7 @@ import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 
 const { user, action } = defineProps<{
     user: { uuid: string; name: string };
@@ -51,7 +50,6 @@ const { dialogRef, onDialogOK } = useDialogPluginComponent();
 const { running, errorMessage, run } = useDialogAction(onDialogOK);
 
 const revokeApiKeys = ref(false);
-const firstName = computed(() => user.name.split(' ')[0] ?? user.name);
 
 const confirm = (): Promise<void> => run(() => action(revokeApiKeys.value));
 </script>
