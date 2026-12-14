@@ -41,8 +41,10 @@ A key never acts as an admin, even when you are one: it has the rights of your a
 
 These need a regular login.
 
-A key only works while you could sign in. On an instance that admits only its own organization, your keys are refused
-once your account email no longer belongs to it.
+On an instance that admits only its own organization, a key works only while the email stored for your account is on
+one of the instance's allowed domains (and, for a domain that requires it, your last Google sign-in was with the
+organization's Google Workspace). It is refused while that is not the case, for example after an admin changed your
+email to another domain.
 
 ## Managing Keys
 
