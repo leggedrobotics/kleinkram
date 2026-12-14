@@ -28,7 +28,8 @@ const COLUMNS = [
  * Adds the SBP file type (Swift Binary Protocol GNSS receiver logs).
  *
  * Adding an enum value only touches the catalog: it takes no table lock and
- * runs instantly on any instance size. Rolling back rewrites both tables.
+ * runs instantly on any instance size. Rolling back rewrites both tables and
+ * needs no SBP file left, soft-deleted ones included.
  */
 export class AddSbpFileType1799600000000 implements MigrationInterface {
     name = 'AddSbpFileType1799600000000';
@@ -57,6 +58,16 @@ export class AddSbpFileType1799600000000 implements MigrationInterface {
 
         const previous = PREVIOUS_TYPES.map((type) => `'${type}'`).join(', ');
         for (const column of COLUMNS) {
+            // The legacy sync triggers on file_entity name "type", which
+            // blocks changing its type: they are dropped and created again.
+            const triggers: { name: string; definition: string }[] =
+                await queryRunner.query(
+                    `SELECT tgname AS name, pg_get_triggerdef(oid) AS definition FROM pg_trigger WHERE tgrelid = '"${column.table}"'::regclass AND NOT tgisinternal`,
+                );
+            for (const trigger of triggers)
+                await queryRunner.query(
+                    `DROP TRIGGER "${trigger.name}" ON "${column.table}"`,
+                );
             await queryRunner.query(
                 `CREATE TYPE "public"."${column.enum}_old" AS ENUM(${previous})`,
             );
@@ -67,6 +78,8 @@ export class AddSbpFileType1799600000000 implements MigrationInterface {
             await queryRunner.query(
                 `ALTER TYPE "public"."${column.enum}_old" RENAME TO "${column.enum}"`,
             );
+            for (const trigger of triggers)
+                await queryRunner.query(trigger.definition);
         }
     }
 }
