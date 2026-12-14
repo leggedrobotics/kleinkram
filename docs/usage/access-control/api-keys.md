@@ -41,6 +41,9 @@ A key never acts as an admin, even when you are one: it has the rights of your a
 
 These need a regular login.
 
+A key only works while you could sign in. On an instance that admits only its own organization, your keys are refused
+once your account email no longer belongs to it.
+
 ## Managing Keys
 
 **Profile → API keys** lists your keys with what they reach, their permission, their expiry and when they were last

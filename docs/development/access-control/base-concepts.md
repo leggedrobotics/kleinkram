@@ -211,11 +211,13 @@ The option is optional and defaults to `true` (no restriction). With `false`, `e
 - **Running sessions:** refreshing a session and every request with an access token check the stored email (and the
   stored hosted domain of the last Google login) again, so
   after the backend restarts with the restriction, sessions of external users end at once (the API answers `401`).
+- **Personal API keys** follow the same check on every request: the key of a user who no longer qualifies is refused
+  with `401`, and works again if they qualify again. Action keys are not checked; they end with their action.
 - **Admins are not exempt.** An admin with an external email is locked out like any other user; add their domain or
   give the role to an internal user before switching the restriction on.
 
 A refused login is redirected to the login page of the frontend, which shows the reason. The fake OAuth provider used in
-development and tests counts its email as verified. API keys of actions are not affected.
+development and tests counts its email as verified.
 
 ## How Access is Checked?
 

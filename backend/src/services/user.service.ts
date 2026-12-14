@@ -17,6 +17,7 @@ import {
     pageAfterExactMatch,
 } from '@/services/known-users';
 import { ACTIVE_MEMBERSHIP } from '@/services/membership-filters';
+import { userMaySignIn } from '@/services/sign-in-eligibility';
 import { escapeLike } from '@/services/utilities';
 import {
     ApiKeysDto,
@@ -38,6 +39,7 @@ import {
 } from '@kleinkram/backend-common';
 import { systemUser } from '@kleinkram/backend-common/consts';
 import {
+    AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
     KeyTypes,
@@ -52,6 +54,7 @@ import {
     OnModuleInit,
     UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
     FindOptionsRelations,
@@ -84,6 +87,7 @@ export class UserService implements OnModuleInit {
         @InjectRepository(MissionAccessViewEntity)
         private missionAccessView: Repository<MissionAccessViewEntity>,
         private readonly emailLookupLimiter: EmailLookupLimiter,
+        private readonly configService: ConfigService,
     ) {}
 
     async onModuleInit(): Promise<void> {
@@ -467,9 +471,10 @@ export class UserService implements OnModuleInit {
     /**
      * Resolves an API key to the key and the user it acts for.
      *
-     * Throws 401 for a malformed, unknown, revoked or expired key. Only the
-     * digest reaches the database, so a failed lookup cannot write the key
-     * into a log.
+     * Throws 401 for a malformed, unknown, revoked or expired key, and for a
+     * personal key whose owner may no longer sign in. Only the digest
+     * reaches the database, so a failed lookup cannot write the key into a
+     * log.
      */
     async findUserByAPIKey(
         presentedKey: unknown,
@@ -504,6 +509,24 @@ export class UserService implements OnModuleInit {
             actionKeyRejection(apiKey) ?? personalKeyRejection(apiKey);
         if (rejection !== undefined) {
             throw new UnauthorizedException(rejection);
+        }
+
+        // A personal key acts for its owner as a session does, so it follows
+        // the same sign-in rule. Action keys act for whoever started the
+        // action, which can be the system user, and end with the action.
+        if (
+            apiKey.key_type === KeyTypes.PERSONAL &&
+            !(await userMaySignIn(
+                this.apikeyRepository.manager,
+                this.configService.getOrThrow<AccessGroupConfig>(
+                    'accessConfig',
+                ),
+                apiKey.user.uuid,
+            ))
+        ) {
+            throw new UnauthorizedException(
+                'the owner of this API key may no longer sign in',
+            );
         }
 
         const { user } = apiKey;

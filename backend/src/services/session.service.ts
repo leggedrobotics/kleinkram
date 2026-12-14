@@ -22,6 +22,7 @@ import {
 } from 'typeorm';
 import logger from '../logger';
 import { AuthAuditService } from './auth-audit.service';
+import { userMaySignIn } from './sign-in-eligibility';
 import { signingKey } from './signing-keys';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -188,26 +189,15 @@ export class SessionService {
     }
 
     /**
-     * Whether the user may still sign in: with `allow_external_users: false`
-     * in the access config, only users whose stored email and Google hosted
-     * domain match an entry of `emails`. Checked on refresh, so a user who
-     * no longer qualifies (the config changed) cannot extend a session.
+     * Checked on refresh, so a user who no longer qualifies (the config
+     * changed) cannot extend a session.
      */
     async userMaySignIn(userUuid: string): Promise<boolean> {
-        if (externalUsersAllowed(this.accessConfig)) return true;
-        const user = await this.sessionRepository.manager.findOne(UserEntity, {
-            where: { uuid: userUuid },
-            relations: { account: true },
-            select: {
-                uuid: true,
-                email: true,
-                account: { uuid: true, hostedDomain: true },
-            },
-        });
-        return isInternalLogin(this.accessConfig, {
-            email: user?.email,
-            googleHostedDomain: user?.account?.hostedDomain ?? null,
-        });
+        return userMaySignIn(
+            this.sessionRepository.manager,
+            this.accessConfig,
+            userUuid,
+        );
     }
 
     async create(
