@@ -2,7 +2,10 @@ import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
-import { ATTACHMENT_INDEX_VERSION } from '@kleinkram/backend-common/services/attachment-index-backfill';
+import {
+    ATTACHMENT_INDEX_VERSION,
+    MAX_ATTACHMENT_INDEX_FAILURES,
+} from '@kleinkram/backend-common/services/attachment-index-backfill';
 import { FileType } from '@kleinkram/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -22,8 +25,11 @@ export type AttachmentIndexBackfillOutcome =
     | 'skipped'
     /** The index was read and stored. */
     | 'updated'
-    /** The summary could not be read; the file gets the version anyway. */
-    | 'marked';
+    /**
+     * The summary could not be read; the file keeps its version and counts
+     * one more failure.
+     */
+    | 'failed';
 
 /**
  * Indexes the attachments of MCAP files ingested before attachments were
@@ -60,28 +66,33 @@ export class AttachmentIndexBackfillService {
 
         const index = await this.readIndex(file);
         const versionUuid = file.storageUuid;
+        const unindexed = {
+            uuid: versionUuid,
+            attachmentIndexVersion: LessThan(ATTACHMENT_INDEX_VERSION),
+        };
 
         // Only the columns this job owns are written, and `updatedAt` is left
         // alone: the index describes data the file always had.
+        if (!index) {
+            await this.fileRepo.manager.update(FileVersionEntity, unindexed, {
+                attachmentIndexFailures: () => '"attachmentIndexFailures" + 1',
+                ...KEEP_UPDATED_AT,
+            });
+            return 'failed';
+        }
+
         await this.fileRepo.manager.transaction(async (manager) => {
-            const stamped = await manager.update(
-                FileVersionEntity,
-                {
-                    uuid: versionUuid,
-                    attachmentIndexVersion: LessThan(ATTACHMENT_INDEX_VERSION),
-                },
-                {
-                    attachmentIndexVersion: ATTACHMENT_INDEX_VERSION,
-                    unindexedAttachmentCount: index?.unindexedCount ?? null,
-                    ...KEEP_UPDATED_AT,
-                },
-            );
+            const stamped = await manager.update(FileVersionEntity, unindexed, {
+                attachmentIndexVersion: ATTACHMENT_INDEX_VERSION,
+                unindexedAttachmentCount: index.unindexedCount,
+                ...KEEP_UPDATED_AT,
+            });
             // a run that finished in the meantime already stored the index
-            if (index && stamped.affected)
+            if (stamped.affected)
                 await replaceAttachmentIndex(manager, versionUuid, index);
         });
 
-        return index ? 'updated' : 'marked';
+        return 'updated';
     }
 
     private async readIndex(
@@ -96,7 +107,7 @@ export class AttachmentIndexBackfillService {
             );
         } catch (error: unknown) {
             logger.warn(
-                `[AttachmentIndexBackfill] Could not read the summary of ${file.filename} (${file.uuid}), leaving it without attachments: ${String(error)}`,
+                `[AttachmentIndexBackfill] Could not read the summary of ${file.filename} (${file.uuid}), failed attempt ${String(file.attachmentIndexFailures + 1)} of ${String(MAX_ATTACHMENT_INDEX_FAILURES)}: ${String(error)}`,
             );
             return undefined;
         }
