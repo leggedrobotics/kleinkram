@@ -355,14 +355,17 @@ def _raise_if_names_match_nothing(client: AuthenticatedClient, mission_query: Mi
     an empty list, which an empty project or a recording time range also give;
     asked without the range, the names and ids tell them apart
 
-    the file listing checks the project names and ids because the project listing
-    takes no API keys, which actions log in with
+    a project counts as found if it shows any mission, as one with only a
+    mission shared with the user does; the file listing checks the rest
+    because the project listing takes no API keys, which actions log in with
     """
     project_query = mission_query.project_query
     if project_query.patterns or project_query.ids:
         project_only = MissionQuery(project_query=project_query)
-        with _unmatched_names_as_not_found(project_only, exact_match=False):
-            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(project_only), limit=1)
+        params = _mission_query_to_params(project_only)
+        if not limited_request(client, MISSION_ENDPOINT, params=params, limit=1).entries:
+            with _unmatched_names_as_not_found(project_only, exact_match=False):
+                limited_request(client, FILE_ENDPOINT, params=params, limit=1)
     if mission_query.patterns or mission_query.ids:
         if next(get_missions(client, mission_query, max_entries=1), None) is None:
             raise mission_not_found(mission_query)
