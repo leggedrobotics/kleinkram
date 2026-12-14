@@ -201,9 +201,8 @@ export class ReportActionDiagnosticGuard extends BaseGuard {
     async canActivate(context: ExecutionContext): Promise<boolean> {
         const { apiKey, request } = await this.getUser(context);
 
-        // KeyTypes currently has a single member, so this reads as redundant to
-        // the type checker. It is not: it is what keeps this route closed to
-        // any future key type that is not an action key.
+        // Diagnostics come from the running container, so only its own action
+        // key may report them, never a personal key of the user who started it.
         if (apiKey?.key_type !== KeyTypes.ACTION) {
             return false;
         }
