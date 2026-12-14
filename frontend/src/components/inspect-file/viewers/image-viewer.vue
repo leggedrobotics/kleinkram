@@ -39,7 +39,7 @@
 </template>
 
 <script setup lang="ts">
-import { fetchImageObjectUrl } from 'src/services/image-blob';
+import { fetchImageUrl } from 'src/services/image-blob';
 import { onBeforeUnmount, ref, watch } from 'vue';
 
 const properties = defineProps<{
@@ -74,7 +74,7 @@ watch(
         const controller = new AbortController();
         reading = controller;
         try {
-            const loaded = await fetchImageObjectUrl(
+            const loaded = await fetchImageUrl(
                 url,
                 properties.mimeType,
                 controller.signal,
