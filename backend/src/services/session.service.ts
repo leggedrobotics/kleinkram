@@ -254,7 +254,12 @@ export class SessionService {
         return this.sessionRepository.manager.transaction(async (manager) => {
             const user = await manager.findOne(UserEntity, {
                 where: { uuid: userUuid },
-                select: { uuid: true, name: true, sessionsRevokedAt: true },
+                select: {
+                    uuid: true,
+                    name: true,
+                    email: true,
+                    sessionsRevokedAt: true,
+                },
                 lock: { mode: 'pessimistic_read' },
             });
             if (user === null) return null;
