@@ -443,6 +443,9 @@ klein file copy data.bag -p testProject -m testMission --to-project otherProject
 klein file copy data.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission --no-wait
 ```
 
+`klein mission create` verifies the new mission with a read by its ID. If that check fails after creation, use
+`klein mission info` to check whether the mission exists before retrying.
+
 `klein file move` and `klein file copy` are all-or-nothing: if a file name is already taken in the target mission, the
 command fails with the conflicting names and nothing is changed. The target mission must exist; create it first with
 `klein mission create`. A copy keeps the originals and is made on the server, nothing is downloaded.
