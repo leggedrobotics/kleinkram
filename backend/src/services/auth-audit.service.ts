@@ -215,20 +215,29 @@ export class AuthAuditService {
         );
     }
 
-    /** All sessions of a user ended: all others by the user, or all by an admin. */
+    /**
+     * All sessions of a user ended: all others by the user, or all by an admin.
+     * `apiKeyCount` is set when the personal API keys were revoked as well.
+     */
     async recordSessionsRevoked(
         actorUuid: string,
         userUuid: string,
         reason: 'user' | 'admin',
         count: number,
         origin: RequestOrigin,
+        apiKeyCount?: number,
     ): Promise<void> {
         await this.write(() =>
             this.save({
                 type: AuthEventType.SESSIONS_REVOKED,
                 actorUuid,
                 userUuid,
-                details: { reason, count, ...originDetails(origin) },
+                details: {
+                    reason,
+                    count,
+                    ...(apiKeyCount === undefined ? {} : { apiKeyCount }),
+                    ...originDetails(origin),
+                },
             }),
         );
     }

@@ -104,8 +104,10 @@ organization runs Google Workspace and offboards people by suspending their Work
 account or a GitHub account with the same company address then gets no affiliation groups (and, on an instance
 restricted to internal users, cannot sign in). Sign in with your work Google account to join these groups.
 
-Kleinkram sessions that are already running stay valid until they expire or are signed out. When someone leaves,
-an admin should also sign out all of their Kleinkram sessions (see [Sessions](../python/setup.md#sessions)).
+Kleinkram sessions and personal API keys that are already running stay valid until they expire or are revoked. When
+someone leaves, an admin should sign them out: **Access control → Users**, ⋯ menu of the user, **Sign out all logins**,
+with **Also revoke personal API keys** checked. This ends every browser and CLI session of the user (see
+[Sessions](../python/setup.md#sessions)) and revokes their [personal API keys](api-keys.md).
 
 ### Instances Restricted to Internal Users
 

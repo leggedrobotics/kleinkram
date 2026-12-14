@@ -221,12 +221,23 @@
                                         <menu-item
                                             v-if="
                                                 tab === 'users' &&
-                                                canChangeEmail(props.row)
+                                                canManageUser(props.row)
                                             "
                                             icon="sym_o_alternate_email"
                                             label="Change email"
                                             @click="
                                                 () => openChangeEmail(props.row)
+                                            "
+                                        />
+                                        <menu-item
+                                            v-if="
+                                                tab === 'users' &&
+                                                canManageUser(props.row)
+                                            "
+                                            icon="sym_o_logout"
+                                            label="Sign out all logins"
+                                            @click="
+                                                () => openSignOut(props.row)
                                             "
                                         />
                                         <copy-menu-items
@@ -406,11 +417,19 @@
                             />
                             <menu-item
                                 v-if="
-                                    tab === 'users' && canChangeEmail(props.row)
+                                    tab === 'users' && canManageUser(props.row)
                                 "
                                 icon="sym_o_alternate_email"
                                 label="Change email"
                                 @click="() => openChangeEmail(props.row)"
+                            />
+                            <menu-item
+                                v-if="
+                                    tab === 'users' && canManageUser(props.row)
+                                "
+                                icon="sym_o_logout"
+                                label="Sign out all logins"
+                                @click="() => openSignOut(props.row)"
                             />
                             <copy-menu-items
                                 :name="props.row.name"
@@ -460,6 +479,7 @@ import { useRouteTab } from 'src/composables/use-route-tab';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useUrlPagination } from 'src/composables/use-url-pagination';
 import ChangeUserEmailDialog from 'src/dialogs/change-user-email-dialog.vue';
+import SignOutUserDialog from 'src/dialogs/sign-out-user-dialog.vue';
 import {
     canCreateProject,
     usePermissionsQuery,
@@ -472,7 +492,7 @@ import {
     searchAccessGroups,
 } from 'src/services/queries/access';
 import { getAccessConfig } from 'src/services/queries/system';
-import { changeUserEmail } from 'src/services/queries/user';
+import { changeUserEmail, signOutUser } from 'src/services/queries/user';
 import { useRoute, useRouter } from 'vue-router';
 
 interface AccessGroupColumn {
@@ -510,8 +530,11 @@ const { tab } = useRouteTab(['groups', 'users'], 'groups', {
 });
 const isAdmin = computed(() => permissions.value?.role === UserRole.ADMIN);
 const { data: me } = useUser();
-/** Admins change the email of other users; their own needs another admin. */
-const canChangeEmail = (row: AccessGroupDto): boolean =>
+/**
+ * Admins change the email of other users and sign them out; their own email
+ * needs another admin, and they sign themselves out on their profile.
+ */
+const canManageUser = (row: AccessGroupDto): boolean =>
     isAdmin.value && row.memberships[0]?.user.uuid !== me.value?.uuid;
 
 const { data: accessConfig } = useQuery({
@@ -535,6 +558,29 @@ const openChangeEmail = (row: AccessGroupDto): void => {
     }).onOk(() => {
         notify.success('Email changed');
         void refetch();
+    });
+};
+
+const countOf = (count: number, noun: string): string =>
+    `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+
+const openSignOut = (row: AccessGroupDto): void => {
+    const user = row.memberships[0]?.user;
+    if (!user) return;
+    let summary = '';
+    $q.dialog({
+        component: SignOutUserDialog,
+        componentProps: {
+            user: { uuid: user.uuid, name: user.name },
+            action: async (revokeApiKeys: boolean) => {
+                const result = await signOutUser(user.uuid, revokeApiKeys);
+                summary = revokeApiKeys
+                    ? `Ended ${countOf(result.sessionCount, 'session')} and revoked ${countOf(result.apiKeyCount, 'personal API key')}`
+                    : `Ended ${countOf(result.sessionCount, 'session')}`;
+            },
+        },
+    }).onOk(() => {
+        notify.success(summary);
     });
 };
 const currentUser = useUser();
