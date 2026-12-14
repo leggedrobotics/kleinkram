@@ -85,14 +85,14 @@ export function renderKindOf(
         return 'gpx';
     }
     if (
-        isText(attachment) &&
+        isTextType(attachment) &&
         (/markdown/i.test(attachment.mediaType) ||
             /\.(md|markdown)$/i.test(attachment.name))
     ) {
         return 'markdown';
     }
     if (
-        isText(attachment) &&
+        isTextType(attachment) &&
         (/csv/i.test(attachment.mediaType) || /\.csv$/i.test(attachment.name))
     ) {
         return 'csv';
@@ -113,9 +113,12 @@ export function renderKindOf(
 export const isYaml = (attachment: RecordingAttachment): boolean =>
     /yaml/i.test(attachment.mediaType) || /\.ya?ml$/i.test(attachment.name);
 
+const isTextType = (attachment: RecordingAttachment): boolean =>
+    TEXT_TYPES.test(attachment.mediaType) || TEXT_NAMES.test(attachment.name);
+
+/** Text small enough to show as source. */
 export const isText = (attachment: RecordingAttachment): boolean =>
-    attachment.size <= MAX_INLINE_BYTES &&
-    (TEXT_TYPES.test(attachment.mediaType) || TEXT_NAMES.test(attachment.name));
+    attachment.size <= MAX_INLINE_BYTES && isTextType(attachment);
 
 /** JSON or YAML small enough to parse into fields. */
 export const isStructured = (attachment: RecordingAttachment): boolean =>
