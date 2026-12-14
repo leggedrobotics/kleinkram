@@ -436,25 +436,24 @@ def test_if_some_ids_of_a_listing_exist_should_name_only_the_missing_ones(monkey
     assert str(info.value) == f"No project with id {unknown}."
 
 
-@pytest.mark.parametrize("project_query", [ProjectQuery(ids=[uuid4()]), ProjectQuery(patterns=["shared_project"])])
-def test_if_only_a_mission_of_the_project_is_shared_an_empty_mission_listing_should_stay_empty(monkeypatch, project_query):
-    # the file endpoint asks for access to the whole project, the mission endpoint shows shared missions
-    shared_mission = {"uuid": str(uuid4()), "name": "shared"}
+def test_if_one_of_several_projects_is_unknown_an_empty_mission_listing_should_name_it(monkeypatch):
+    # the known project has missions, all outside the recording time range
+    known, unknown = uuid4(), uuid4()
 
     def limited_request(_client, endpoint, params=None, limit=None):
         if endpoint == kleinkram.api.routes.FILE_ENDPOINT:
-            raise NoMatchingResources("The following Project UUIDs do not exist or you do not have access: …")
+            raise NoMatchingResources(f"The following Project UUIDs do not exist or you do not have access: {unknown}")
         in_range = "startDate" not in params
-        return Listing(entries=[shared_mission] if in_range else [], total=int(in_range))
+        return Listing(entries=[{"uuid": str(uuid4()), "name": "run"}] if in_range else [], total=int(in_range))
 
     monkeypatch.setattr(kleinkram.api.routes, "limited_request", limited_request)
     options = kleinkram.api.routes.ListingOptions(recorded_after=datetime(2030, 1, 1, tzinfo=timezone.utc))
+    query = MissionQuery(project_query=ProjectQuery(ids=[known, unknown]))
 
-    listing = kleinkram.api.routes.get_mission_listing(
-        None, MissionQuery(project_query=project_query), limit=None, options=options
-    )
+    with pytest.raises(ProjectNotFound) as info:
+        kleinkram.api.routes.get_mission_listing(None, query, limit=None, options=options)
 
-    assert listing.entries == []
+    assert str(info.value) == f"No project with id {unknown}."
 
 
 @pytest.mark.parametrize("names", [["-p", "calib_project"], ["-p", "project_000", "calib"]])
