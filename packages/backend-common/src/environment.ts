@@ -25,6 +25,9 @@ const PLACEHOLDER_SECRETS = new Set([
     'password',
 ]);
 
+/** The `JWT_SECRET` of the `.env` in the repository. */
+const DEV_ONLY_JWT_SECRET = 'dev-only-jwt-secret-do-not-use-in-deployments';
+
 function assertNoPlaceholder(key: string, value: string): void {
     if (PLACEHOLDER_SECRETS.has(value.trim().toLowerCase())) {
         throw new Error(
@@ -312,7 +315,17 @@ export default {
      * Foxglove links are derived. Changing it signs every user out.
      */
     get JWT_SECRET(): string {
-        return asSecret('JWT_SECRET');
+        const secret = asSecret('JWT_SECRET');
+        // the tracked .env is public, so its secret only serves local stacks
+        if (
+            secret.trim() === DEV_ONLY_JWT_SECRET &&
+            process.env.DEV !== 'true'
+        ) {
+            throw new Error(
+                'The environment variable "JWT_SECRET" holds the development secret of the repository, which only works with DEV=true. Set it to the output of `openssl rand -hex 32`.',
+            );
+        }
+        return secret;
     },
 
     get FRONTEND_URL(): string {
