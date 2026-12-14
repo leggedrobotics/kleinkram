@@ -30,7 +30,9 @@ import { SortOrder } from '@kleinkram/api-dto/types/pagination';
 import {
     apiKeyDigest,
     ApiKeyEntity,
+    externalUsersAllowed,
     GroupMembershipEntity,
+    isInternalLogin,
     isWellFormedApiKey,
     MissionAccessViewEntity,
     ProjectAccessViewEntity,
@@ -38,6 +40,7 @@ import {
 } from '@kleinkram/backend-common';
 import { systemUser } from '@kleinkram/backend-common/consts';
 import {
+    AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
     KeyTypes,
@@ -52,6 +55,7 @@ import {
     OnModuleInit,
     UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
     FindOptionsRelations,
@@ -84,6 +88,7 @@ export class UserService implements OnModuleInit {
         @InjectRepository(MissionAccessViewEntity)
         private missionAccessView: Repository<MissionAccessViewEntity>,
         private readonly emailLookupLimiter: EmailLookupLimiter,
+        private readonly configService: ConfigService,
     ) {}
 
     async onModuleInit(): Promise<void> {
@@ -506,8 +511,41 @@ export class UserService implements OnModuleInit {
             throw new UnauthorizedException(rejection);
         }
 
+        if (
+            apiKey.key_type === KeyTypes.PERSONAL &&
+            !(await this.mayStillSignIn(apiKey.user.uuid))
+        ) {
+            throw new UnauthorizedException(
+                'API key owner may no longer sign in',
+            );
+        }
+
         const { user } = apiKey;
         return { user, apiKey };
+    }
+
+    /**
+     * With `allow_external_users: false`, a personal key stops working as
+     * soon as its owner no longer qualifies, like the owner's sessions.
+     * Action keys end with their run and are left alone.
+     */
+    private async mayStillSignIn(userUuid: string): Promise<boolean> {
+        const config =
+            this.configService.getOrThrow<AccessGroupConfig>('accessConfig');
+        if (externalUsersAllowed(config)) return true;
+        const owner = await this.userRepository.findOne({
+            where: { uuid: userUuid },
+            relations: { account: true },
+            select: {
+                uuid: true,
+                email: true,
+                account: { uuid: true, hostedDomain: true },
+            },
+        });
+        return isInternalLogin(config, {
+            email: owner?.email,
+            googleHostedDomain: owner?.account?.hostedDomain ?? null,
+        });
     }
 
     /**

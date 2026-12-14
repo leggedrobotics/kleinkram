@@ -66,7 +66,7 @@ export class UserSignOutService {
      * Revokes the personal keys of the user that still work. Expired keys
      * keep their status, and action keys end with their runs.
      */
-    private async revokePersonalApiKeys(
+    async revokePersonalApiKeys(
         manager: EntityManager,
         actor: UserEntity,
         userUuid: string,
