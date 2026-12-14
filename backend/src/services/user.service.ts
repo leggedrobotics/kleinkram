@@ -125,20 +125,29 @@ export class UserService implements OnModuleInit {
         });
     }
 
+    /**
+     * Runs under the role-change lock, so two users claiming at once cannot
+     * both see no admin and both become one.
+     */
     async claimAdmin(auth: AuthHeader): Promise<CurrentAPIUserDto> {
-        const nrAdmins = await this.userRepository.count({
-            where: { role: UserRole.ADMIN },
-        });
-        if (nrAdmins > 0) {
-            throw new ForbiddenException('Admin already exists');
-        }
-        const user = await this.userRepository.findOneOrFail({
-            where: { uuid: auth.user.uuid },
-        });
+        return this.userRepository.manager.transaction(async (manager) => {
+            await manager.query('SELECT pg_advisory_xact_lock($1)', [
+                ROLE_CHANGE_LOCK,
+            ]);
+            const nrAdmins = await manager.count(UserEntity, {
+                where: { role: UserRole.ADMIN },
+            });
+            if (nrAdmins > 0) {
+                throw new ForbiddenException('Admin already exists');
+            }
+            const user = await manager.findOneOrFail(UserEntity, {
+                where: { uuid: auth.user.uuid },
+            });
 
-        user.role = UserRole.ADMIN;
-        await this.userRepository.save(user);
-        return userEntityToCurrentAPIUserDto(user);
+            user.role = UserRole.ADMIN;
+            await manager.save(user);
+            return userEntityToCurrentAPIUserDto(user);
+        });
     }
 
     async me(auth: AuthHeader): Promise<CurrentAPIUserDto> {
