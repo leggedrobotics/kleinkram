@@ -93,6 +93,20 @@ export const maintainedTemplatesSql = (
     `OR ${hasProjectRightsSql(`"${alias}"."ownerProjectUuid"`, `:${userParameter}`, AccessGroupRights.WRITE)}))`;
 
 /**
+ * SQL that is true when user `:<userParameter>` may read the project that
+ * owns the template in `alias`. Admins skip it.
+ */
+export const readableOwnerProjectSql = (
+    alias: string,
+    userParameter: string,
+): string =>
+    hasProjectRightsSql(
+        `"${alias}"."ownerProjectUuid"`,
+        `:${userParameter}`,
+        AccessGroupRights.READ,
+    );
+
+/**
  * Who may see, run and maintain action templates.
  *
  * - Everyone sees and runs a template with visibility `EVERYONE`; one with

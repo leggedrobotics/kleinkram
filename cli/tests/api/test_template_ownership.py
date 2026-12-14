@@ -148,3 +148,9 @@ def test_parse_action_template_accepts_a_backend_without_ownership():
     template = _parse_action_template(_template_object())
     assert template.owner is None
     assert template.visibility is None
+
+
+def test_parse_action_template_labels_a_project_owner_the_user_cannot_read():
+    owner_object = {"kind": "PROJECT", "uuid": None, "name": None}
+    template = _parse_action_template(_template_object(owner=owner_object, visibility="EVERYONE"))
+    assert template.owner == "private project"

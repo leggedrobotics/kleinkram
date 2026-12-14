@@ -443,7 +443,7 @@ def _parse_template_owner(owner_object: Dict[str, Any]) -> TemplateOwner:
     try:
         return TemplateOwner(
             kind=owner_object["kind"],
-            uuid=UUID(owner_object["uuid"]),
+            uuid=UUID(owner_object["uuid"]) if owner_object["uuid"] is not None else None,
             name=owner_object["name"],
             personal=owner_object.get("groupType") == "PRIMARY",
         )

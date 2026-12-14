@@ -509,13 +509,11 @@ function ownerFields(owner: TemplateOwnerDto | null): {
     ownerGroupUuid?: string;
     ownerProjectUuid?: string;
 } {
-    if (owner?.kind === TemplateOwnerKind.PROJECT) {
+    if (!owner?.uuid) return {};
+    if (owner.kind === TemplateOwnerKind.PROJECT) {
         return { ownerProjectUuid: owner.uuid };
     }
-    if (owner?.kind === TemplateOwnerKind.GROUP) {
-        return { ownerGroupUuid: owner.uuid };
-    }
-    return {};
+    return { ownerGroupUuid: owner.uuid };
 }
 
 async function saveTemplate(): Promise<void> {

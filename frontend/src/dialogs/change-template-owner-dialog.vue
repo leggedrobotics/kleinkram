@@ -18,7 +18,7 @@
             <div class="owner-row__label q-mt-md q-mb-xs">To</div>
             <template-owner-select
                 v-model="newOwner"
-                :exclude="template.owner?.uuid"
+                :exclude="template.owner?.uuid ?? undefined"
             />
             <p class="q-mt-lg q-mb-none text-grey-8">
                 Applies to all versions.

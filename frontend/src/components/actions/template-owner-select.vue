@@ -78,14 +78,14 @@ watch(
 
 const optionLabel = (owner: TemplateOwnerDto | null): string => {
     if (!owner) return '';
-    return isPersonalOwner(owner) ? 'Only you' : owner.name;
+    return isPersonalOwner(owner) ? 'Only you' : (owner.name ?? '');
 };
 
 const optionCaption = (owner: TemplateOwnerDto): string => {
     if (owner.kind === TemplateOwnerKind.PROJECT) return 'Project';
     switch (owner.groupType) {
         case AccessGroupType.PRIMARY: {
-            return owner.name;
+            return owner.name ?? '';
         }
         case AccessGroupType.AFFILIATION: {
             return 'Affiliation group';

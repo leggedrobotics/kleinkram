@@ -23,16 +23,25 @@ export class TemplateOwnerDto {
     @IsEnum(TemplateOwnerKind)
     kind!: TemplateOwnerKind;
 
-    @ApiProperty({ description: 'UUID of the owning access group or project.' })
+    @ApiProperty({
+        type: String,
+        nullable: true,
+        description:
+            'UUID of the owning access group or project. `null` for a project the requesting user cannot read.',
+    })
+    @IsOptional()
     @IsUUID()
-    uuid!: string;
+    uuid!: string | null;
 
     @ApiProperty({
+        type: String,
+        nullable: true,
         description:
-            'Name of the access group or project. For a primary group, the name of its user.',
+            'Name of the access group or project. For a primary group, the name of its user. `null` for a project the requesting user cannot read.',
     })
+    @IsOptional()
     @IsString()
-    name!: string;
+    name!: string | null;
 
     @ApiProperty({
         enum: AccessGroupType,
