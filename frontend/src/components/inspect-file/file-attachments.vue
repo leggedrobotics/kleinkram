@@ -32,7 +32,8 @@
                                 : 'attachments are'
                         }}
                         in the recording but not listed, because its attachment
-                        index leaves them out or points to the wrong place.
+                        index leaves them out or points to the wrong place, or
+                        because the recording holds more than 1,000.
                     </span>
                 </div>
             </div>
