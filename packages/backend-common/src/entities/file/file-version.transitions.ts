@@ -393,6 +393,7 @@ export const completeRestore = (
                 recordingTimesCheckedAt: source.recordingTimesCheckedAt ?? null,
                 topicStatsVersion: source.topicStatsVersion,
                 attachmentIndexVersion: source.attachmentIndexVersion,
+                attachmentIndexFailures: source.attachmentIndexFailures,
                 unindexedAttachmentCount:
                     source.unindexedAttachmentCount ?? null,
             },
