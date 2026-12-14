@@ -116,9 +116,9 @@ export class FileVersionEntity extends BaseEntity {
     attachmentIndexFailures!: number;
 
     /**
-     * Attachments the file holds that its attachment index does not list:
-     * the statistics record counts more than the index has. Null when none
-     * are missing or the file has no statistics record.
+     * Attachments the file holds that are not listed: the statistics record
+     * counts more than the attachment index has, or an index entry does not
+     * lead to its record. Null when none are missing.
      */
     @Column({ type: 'int', nullable: true })
     unindexedAttachmentCount?: number | null;

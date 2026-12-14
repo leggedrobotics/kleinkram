@@ -1,5 +1,14 @@
-import { McapIndexedReader, McapWriter, TempBuffer } from '@mcap/core';
-import { readAttachmentIndex } from '../src/file-processor/handlers/mcap-attachments';
+import {
+    IReadable,
+    McapIndexedReader,
+    McapWriter,
+    TempBuffer,
+} from '@mcap/core';
+import {
+    AttachmentIndexSource,
+    readAttachmentIndex,
+    tryReadAttachmentIndex,
+} from '../src/file-processor/handlers/mcap-attachments';
 
 // The queue consumer logger ships to Loki, keep it out of unit tests.
 jest.mock('../src/logger', () => ({
@@ -39,6 +48,41 @@ async function writeMcap(
     }
     await writer.end();
     return buffer;
+}
+
+/** Replaces the attachment index of an opened file. */
+const withIndexes = (
+    reader: McapIndexedReader,
+    attachmentIndexes: McapIndexedReader['attachmentIndexes'],
+): AttachmentIndexSource => ({
+    attachmentIndexes,
+    statistics: reader.statistics,
+    footer: reader.footer,
+});
+
+/**
+ * Answers like S3: a range that starts past the end fails, one that runs past
+ * it comes back short. Records every read.
+ */
+class StorageLike implements IReadable {
+    readonly reads: { offset: bigint; length: bigint }[] = [];
+    failAt: bigint | undefined;
+
+    constructor(private readonly buffer: TempBuffer) {}
+
+    async size(): Promise<bigint> {
+        return this.buffer.size();
+    }
+
+    async read(offset: bigint, length: bigint): Promise<Uint8Array> {
+        this.reads.push({ offset, length });
+        const size = await this.buffer.size();
+        if (offset >= size || offset === this.failAt)
+            throw new Error('Read failed: Requested Range Not Satisfiable');
+        if (offset + length > size)
+            return this.buffer.read(offset, size - offset);
+        return this.buffer.read(offset, length);
+    }
 }
 
 const ATTACHMENTS: Attachment[] = [
@@ -106,6 +150,7 @@ describe('MCAP attachment index', () => {
                 name: '�',
             })),
             statistics: reader.statistics,
+            footer: reader.footer,
         } as unknown as McapIndexedReader;
 
         const { attachments } = await readAttachmentIndex(garbled, buffer);
@@ -127,6 +172,7 @@ describe('MCAP attachment index', () => {
                 offset: index.offset + 8n,
             })),
             statistics: reader.statistics,
+            footer: reader.footer,
         } as unknown as McapIndexedReader;
 
         const { attachments } = await readAttachmentIndex(shifted, buffer);
@@ -160,5 +206,83 @@ describe('MCAP attachment index', () => {
         expect(attachments[0]?.name).toBe('ab');
         expect(attachments[0]?.mediaType).toBe('text/plain');
         expect(attachments[0]?.dataSize).toBe(1n);
+    });
+    it('should skip an index entry that reaches past the data section without reading it', async () => {
+        const buffer = await writeMcap(ATTACHMENTS);
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        const storage = new StorageLike(buffer);
+        const first = reader.attachmentIndexes[0];
+        const rest = reader.attachmentIndexes.slice(1);
+        const size = await buffer.size();
+        const outside = [
+            { ...first, offset: size },
+            { ...first, offset: size + 1000n },
+            { ...first, offset: (1n << 63n) + 5n },
+            { ...first, offset: reader.footer.summaryStart - 20n },
+        ];
+
+        const { attachments, unindexedCount } = await readAttachmentIndex(
+            withIndexes(reader, [...outside, ...rest]),
+            storage,
+        );
+
+        expect(attachments.map((a) => a.name)).toEqual([
+            'notes/résumé.txt',
+            'report.json',
+        ]);
+        expect(unindexedCount).toBe(outside.length);
+        expect(storage.reads).toHaveLength(rest.length);
+    });
+
+    it('should skip an index entry whose record claims more data than the file holds', async () => {
+        const buffer = await writeMcap(ATTACHMENTS);
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        const first = reader.attachmentIndexes[0];
+        const huge = 1n << 40n;
+
+        const { attachments } = await readAttachmentIndex(
+            withIndexes(reader, [
+                {
+                    ...first,
+                    length: first.length + huge,
+                    dataSize: first.dataSize + huge,
+                },
+            ]),
+            buffer,
+        );
+
+        expect(attachments).toEqual([]);
+    });
+
+    it('should skip an index entry whose head comes back shorter than requested', async () => {
+        const buffer = await writeMcap(ATTACHMENTS);
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        const first = reader.attachmentIndexes[0];
+        const short: IReadable = {
+            size: async () => buffer.size(),
+            read: async (offset, length) => buffer.read(offset, length - 1n),
+        };
+
+        const { attachments, unindexedCount } = await readAttachmentIndex(
+            withIndexes(reader, [first]),
+            short,
+        );
+
+        expect(attachments).toEqual([]);
+        expect(unindexedCount).toBe(ATTACHMENTS.length);
+    });
+
+    it('if storage fails while reading a head, should leave the attachment index unread', async () => {
+        const buffer = await writeMcap(ATTACHMENTS);
+        const reader = await McapIndexedReader.Initialize({ readable: buffer });
+        const storage = new StorageLike(buffer);
+        storage.failAt = reader.attachmentIndexes[1]?.offset;
+
+        await expect(readAttachmentIndex(reader, storage)).rejects.toThrow(
+            'Range Not Satisfiable',
+        );
+        await expect(
+            tryReadAttachmentIndex(reader, storage, 'test.mcap'),
+        ).resolves.toBeUndefined();
     });
 });

@@ -10,7 +10,11 @@ import * as fsPromises from 'node:fs/promises';
 import { Repository } from 'typeorm';
 import { AbstractMetadataService } from './abstract-metadata.service';
 import { ExtractedTopicInfo } from './file-handler.interface';
-import { AttachmentIndex, readAttachmentIndex } from './mcap-attachments';
+import {
+    AttachmentIndex,
+    readAttachmentIndex,
+    tryReadAttachmentIndex,
+} from './mcap-attachments';
 import { getDurationSeconds, RecordingTimes, toRecordingTimes } from './time';
 import { mcapTopicStats, TopicStatsByName } from './topic-stats';
 
@@ -192,7 +196,11 @@ export class McapMetadataService extends AbstractMetadataService {
             'mcap_indexed_reader',
             startTime,
             actor,
-            await readAttachmentIndex(reader, readable),
+            await tryReadAttachmentIndex(
+                reader,
+                readable,
+                `${targetEntity.filename} (${targetEntity.uuid})`,
+            ),
         );
     }
 }
