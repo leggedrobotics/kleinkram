@@ -21,7 +21,11 @@ import {
     getAuthHeaders,
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
-import { createActionApiKey, setupDatabaseHooks } from '../utils/test-helpers';
+import {
+    createActionApiKey,
+    runDuringKeyRename,
+    setupDatabaseHooks,
+} from '../utils/test-helpers';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from './utilities';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -127,6 +131,19 @@ describe('Sign out with personal API keys', () => {
 
         expect(await filesStatus(first.key)).toBe(401);
         expect(await filesStatus(second.key)).toBe(401);
+    });
+
+    test('if a rename of a personal key of the user runs at the same time, should finish both', async () => {
+        const created = await createPersonalKey(owner);
+
+        const outcome = await runDuringKeyRename(
+            { uuid: created.apiKey.uuid, ownerUuid: owner.uuid },
+            () => adminSignOut({ revokeApiKeys: true }),
+        );
+
+        expect(outcome).not.toHaveProperty('error');
+        expect('result' in outcome && outcome.result.status).toBe(200);
+        expect(await filesStatus(created.key)).toBe(401);
     });
 
     test('if an admin signs a user out without revokeApiKeys, should keep the personal keys working', async () => {
