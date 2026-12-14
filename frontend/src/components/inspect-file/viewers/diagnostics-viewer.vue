@@ -1437,7 +1437,7 @@ const resetFilters = () => {
     flex-direction: column;
 }
 /* Rows of a column flexbox grow to their unwrapped content, so a long
-   status message would push the level chip into the neighbouring card */
+   status message would push the level chip into the neighboring card */
 .node-grid-card > .q-card__section > * {
     max-width: 100%;
 }

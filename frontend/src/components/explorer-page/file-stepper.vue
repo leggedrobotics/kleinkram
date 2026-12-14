@@ -14,7 +14,7 @@
 
 <script setup lang="ts">
 import CrumbStepper from 'components/common/crumb-stepper.vue';
-import { useFileNeighbours } from 'src/composables/use-file-neighbours';
+import { useFileNeighbors } from 'src/composables/use-file-neighbors';
 
-const { previous, next, position, total } = useFileNeighbours();
+const { previous, next, position, total } = useFileNeighbors();
 </script>

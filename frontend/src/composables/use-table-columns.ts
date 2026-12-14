@@ -44,7 +44,7 @@ interface StoredLayout {
 const STORAGE_PREFIX = 'kleinkram:table-layout:';
 /**
  * Takes up the space that sized columns leave free, so that resizing one
- * column never makes its neighbours grow or shrink.
+ * column never makes its neighbors grow or shrink.
  */
 export const FILL_COLUMN = '__fill';
 const SAVE_DELAY_MS = 250;

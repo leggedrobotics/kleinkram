@@ -119,7 +119,8 @@ of such an entry at the next start until they sign in with Google again.
 
 Suspending or deleting the Workspace user stops new Kleinkram logins through that entry. Kleinkram sessions that are
 already running stay valid until they expire or are revoked, so offboarding should also sign out all of the user's
-Kleinkram sessions with the admin endpoint `POST /users/{uuid}/sessions/revoke`.
+Kleinkram sessions with the admin endpoint `POST /users/{uuid}/sessions/revoke`, with `{"revokeApiKeys": true}` to
+revoke the user's personal API keys in the same transaction.
 
 The fake OAuth provider used in development and tests passes an `hd` field of its users on like Google does.
 
@@ -163,7 +164,7 @@ Only admins change a stored email, with `PUT /users/:uuid/email` (`UserEmailServ
 in `UserEntity`, so no other `save` can change it. The service refuses an admin's own email and checks that no other user has the
 address (case-insensitive), re-syncs the user's affiliation memberships with
 `AffiliationGroupService.syncUserAffiliationGroups` in the same transaction, writes a `USER_EMAIL_CHANGED` system event
-and revokes every session of the user, all in one transaction. Admins see the member emails in `GET /access-groups`,
+and revokes every session and every personal API key of the user, all in one transaction. Admins see the member emails in `GET /access-groups`,
 which the dialog uses for the current address and the group preview.
 
 The change locks the user row. A login reads the stored email with a share lock while it checks it and syncs the
@@ -211,13 +212,13 @@ The option is optional and defaults to `true` (no restriction). With `false`, `e
 - **Running sessions:** refreshing a session and every request with an access token check the stored email (and the
   stored hosted domain of the last Google login) again, so
   after the backend restarts with the restriction, sessions of external users end at once (the API answers `401`).
-- **Personal API keys** follow the same check on every request: the key of a user who no longer qualifies is refused
-  with `401`, and works again if they qualify again. Action keys are not checked; they end with their action.
+- **Personal API keys:** every request with a personal key checks the stored email of its owner the same way
+  (`UserService.findUserByAPIKey`), so the key stops working when its owner no longer qualifies.
 - **Admins are not exempt.** An admin with an external email is locked out like any other user; add their domain or
   give the role to an internal user before switching the restriction on.
 
 A refused login is redirected to the login page of the frontend, which shows the reason. The fake OAuth provider used in
-development and tests counts its email as verified.
+development and tests counts its email as verified. API keys of actions are not affected.
 
 ## How Access is Checked?
 

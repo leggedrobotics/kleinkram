@@ -1,4 +1,8 @@
-import { isAdmin, keyScopeAllowsProject } from '@/endpoints/auth/key-scope';
+import {
+    actionKeyGrantsProject,
+    isAdmin,
+    keyScopeAllowsProject,
+} from '@/endpoints/auth/key-scope';
 import { AccessGroupEntity } from '@kleinkram/backend-common';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -30,6 +34,7 @@ export class ProjectGuardService {
             return false;
         }
         if (!keyScopeAllowsProject(projectUuid, rights)) return false;
+        if (actionKeyGrantsProject(projectUuid, rights)) return true;
         return this.hasOwnProjectRights(user, projectUuid, rights);
     }
 

@@ -31,8 +31,8 @@
                                 ? 'attachment is'
                                 : 'attachments are'
                         }}
-                        in the recording but missing from its attachment index,
-                        so they are not listed.
+                        in the recording but not listed, because its attachment
+                        index leaves them out or points to the wrong place.
                     </span>
                 </div>
             </div>
@@ -443,6 +443,7 @@ import { formatDate } from 'src/services/date-formating';
 import type { RecordingAttachment } from 'src/services/decoding-strategies/recording-insights';
 import { formatSize } from 'src/services/general-formatting';
 import { highlightYaml } from 'src/services/highlight-yaml';
+import { imageUrl } from 'src/services/image-blob';
 import { notify } from 'src/services/notify';
 import {
     type AttachmentSearchData,
@@ -811,16 +812,15 @@ async function loadPreview(index: number): Promise<void> {
     const data = await load(index, 'view');
     if (!data || started !== listing || !open.has(index)) return;
     if (isText(attachment)) texts[index] = new TextDecoder().decode(data);
-    media[index] =
-        kind === 'pdf'
-            ? { data }
-            : {
-                  url: URL.createObjectURL(
-                      new Blob([new Uint8Array(data)], {
-                          type: mediaMimeType(attachment),
-                      }),
-                  ),
-              };
+    if (kind === 'pdf') {
+        media[index] = { data };
+        return;
+    }
+    const url = await imageUrl(
+        new Blob([new Uint8Array(data)], { type: mediaMimeType(attachment) }),
+    );
+    if (started !== listing || !open.has(index)) URL.revokeObjectURL(url);
+    else media[index] = { url };
 }
 
 /*

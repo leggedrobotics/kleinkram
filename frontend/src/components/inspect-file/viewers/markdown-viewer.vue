@@ -65,7 +65,11 @@ import type {
     EmbeddedImages,
     MarkdownImages,
 } from 'src/composables/use-markdown-images';
-import { fetchImageObjectUrl, imageMimeType } from 'src/services/image-blob';
+import {
+    fetchImageUrl,
+    imageMimeType,
+    imageUrl,
+} from 'src/services/image-blob';
 import { notify } from 'src/services/notify';
 import { downloadFile } from 'src/services/queries/file';
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
@@ -274,20 +278,24 @@ async function loadImages(sources: string[]): Promise<void> {
             if (key === undefined) continue;
             await loadImage(key, async () => {
                 const blob = await images.read(key.slice('embedded:'.length));
-                return blob && URL.createObjectURL(blob);
+                return blob && imageUrl(blob);
             });
             continue;
         }
         const pending = images.pending?.get(target.path);
         if (pending) {
-            if (!objectUrls.has(pending))
-                objectUrls.set(pending, URL.createObjectURL(pending));
+            if (!objectUrls.has(pending)) {
+                const url = await imageUrl(pending);
+                if (isUnmounted() || objectUrls.has(pending))
+                    URL.revokeObjectURL(url);
+                else objectUrls.set(pending, url);
+            }
             continue;
         }
         const file = images.files?.get(target.path);
         if (!file || !IMAGE_FILE_TYPES.includes(file.type)) continue;
         await loadImage(`${file.uuid}:${file.versionUuid ?? ''}`, async () =>
-            fetchImageObjectUrl(
+            fetchImageUrl(
                 await downloadFile(file.uuid, false, true, file.versionUuid),
                 imageMimeType(file.type),
                 unmounted.signal,

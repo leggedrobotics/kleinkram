@@ -474,7 +474,7 @@ export class McapStrategy extends DecodingStrategy {
 
         // A chunk read through the ordinary reader is bounded by time rather
         // than by chunk, and adjacent chunks can overlap, so it can yield a
-        // message a neighbour already produced.
+        // message a neighbor already produced.
         const emitted = new Set<string>();
 
         for await (const { item: chunk, result: parsed } of mapInOrder(
@@ -816,7 +816,7 @@ export class McapStrategy extends DecodingStrategy {
 
         // A compressed chunk cannot be read in pieces, so it is fetched whole
         // -- exactly once, by its own offset. Asking the indexed reader for
-        // the chunk's time range instead also loads every neighbour that
+        // the chunk's time range instead also loads every neighbor that
         // overlaps it in time, which on a recording interleaving two topics
         // doubled what a preview downloaded. The index read above already
         // decided that the chunk holds a sample, so no chunk is fetched for

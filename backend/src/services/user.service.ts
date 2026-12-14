@@ -17,7 +17,6 @@ import {
     pageAfterExactMatch,
 } from '@/services/known-users';
 import { ACTIVE_MEMBERSHIP } from '@/services/membership-filters';
-import { userMaySignIn } from '@/services/sign-in-eligibility';
 import { escapeLike } from '@/services/utilities';
 import {
     ApiKeysDto,
@@ -31,7 +30,9 @@ import { SortOrder } from '@kleinkram/api-dto/types/pagination';
 import {
     apiKeyDigest,
     ApiKeyEntity,
+    externalUsersAllowed,
     GroupMembershipEntity,
+    isInternalLogin,
     isWellFormedApiKey,
     MissionAccessViewEntity,
     ProjectAccessViewEntity,
@@ -124,20 +125,29 @@ export class UserService implements OnModuleInit {
         });
     }
 
+    /**
+     * Runs under the role-change lock, so two users claiming at once cannot
+     * both see no admin and both become one.
+     */
     async claimAdmin(auth: AuthHeader): Promise<CurrentAPIUserDto> {
-        const nrAdmins = await this.userRepository.count({
-            where: { role: UserRole.ADMIN },
-        });
-        if (nrAdmins > 0) {
-            throw new ForbiddenException('Admin already exists');
-        }
-        const user = await this.userRepository.findOneOrFail({
-            where: { uuid: auth.user.uuid },
-        });
+        return this.userRepository.manager.transaction(async (manager) => {
+            await manager.query('SELECT pg_advisory_xact_lock($1)', [
+                ROLE_CHANGE_LOCK,
+            ]);
+            const nrAdmins = await manager.count(UserEntity, {
+                where: { role: UserRole.ADMIN },
+            });
+            if (nrAdmins > 0) {
+                throw new ForbiddenException('Admin already exists');
+            }
+            const user = await manager.findOneOrFail(UserEntity, {
+                where: { uuid: auth.user.uuid },
+            });
 
-        user.role = UserRole.ADMIN;
-        await this.userRepository.save(user);
-        return userEntityToCurrentAPIUserDto(user);
+            user.role = UserRole.ADMIN;
+            await manager.save(user);
+            return userEntityToCurrentAPIUserDto(user);
+        });
     }
 
     async me(auth: AuthHeader): Promise<CurrentAPIUserDto> {
@@ -471,10 +481,9 @@ export class UserService implements OnModuleInit {
     /**
      * Resolves an API key to the key and the user it acts for.
      *
-     * Throws 401 for a malformed, unknown, revoked or expired key, and for a
-     * personal key whose owner may no longer sign in. Only the digest
-     * reaches the database, so a failed lookup cannot write the key into a
-     * log.
+     * Throws 401 for a malformed, unknown, revoked or expired key. Only the
+     * digest reaches the database, so a failed lookup cannot write the key
+     * into a log.
      */
     async findUserByAPIKey(
         presentedKey: unknown,
@@ -511,26 +520,41 @@ export class UserService implements OnModuleInit {
             throw new UnauthorizedException(rejection);
         }
 
-        // A personal key acts for its owner as a session does, so it follows
-        // the same sign-in rule. Action keys act for whoever started the
-        // action, which can be the system user, and end with the action.
         if (
             apiKey.key_type === KeyTypes.PERSONAL &&
-            !(await userMaySignIn(
-                this.apikeyRepository.manager,
-                this.configService.getOrThrow<AccessGroupConfig>(
-                    'accessConfig',
-                ),
-                apiKey.user.uuid,
-            ))
+            !(await this.mayStillSignIn(apiKey.user.uuid))
         ) {
             throw new UnauthorizedException(
-                'the owner of this API key may no longer sign in',
+                'API key owner may no longer sign in',
             );
         }
 
         const { user } = apiKey;
         return { user, apiKey };
+    }
+
+    /**
+     * With `allow_external_users: false`, a personal key stops working as
+     * soon as its owner no longer qualifies, like the owner's sessions.
+     * Action keys end with their run and are left alone.
+     */
+    private async mayStillSignIn(userUuid: string): Promise<boolean> {
+        const config =
+            this.configService.getOrThrow<AccessGroupConfig>('accessConfig');
+        if (externalUsersAllowed(config)) return true;
+        const owner = await this.userRepository.findOne({
+            where: { uuid: userUuid },
+            relations: { account: true },
+            select: {
+                uuid: true,
+                email: true,
+                account: { uuid: true, hostedDomain: true },
+            },
+        });
+        return isInternalLogin(config, {
+            email: owner?.email,
+            googleHostedDomain: owner?.account?.hostedDomain ?? null,
+        });
     }
 
     /**

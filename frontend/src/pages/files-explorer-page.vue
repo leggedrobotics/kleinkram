@@ -225,7 +225,7 @@ import SystemAuditLog from 'components/system/system-audit-log.vue';
 import TitleSection from 'components/title-section.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
 import { useFoxglovePreviewEnabled } from 'src/composables/use-foxglove-preview';
-import { visibleMissionTab } from 'src/composables/use-mission-neighbours';
+import { visibleMissionTab } from 'src/composables/use-mission-neighbors';
 import { useMissionReadme } from 'src/composables/use-mission-readme';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import {

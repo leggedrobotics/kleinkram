@@ -1,4 +1,8 @@
-import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
+import {
+    actionKeyGrantsMission,
+    isAdmin,
+    keyScopeAllowsMission,
+} from '@/endpoints/auth/key-scope';
 import { ProjectGuardService } from '@/services/project-guard.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
 import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
@@ -175,6 +179,7 @@ export class MissionGuardService {
         if (!keyScopeAllowsMission(mission.project.uuid, missionUUID, rights)) {
             return false;
         }
+        if (actionKeyGrantsMission(missionUUID, rights)) return true;
         const canAccessProject =
             await this.projectGuardService.hasOwnProjectRights(
                 user,

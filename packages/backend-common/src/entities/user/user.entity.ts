@@ -75,6 +75,13 @@ export class UserEntity extends BaseEntity {
     @Column({ nullable: true })
     avatarUrl?: string;
 
+    /**
+     * When an admin last signed the user out everywhere (or changed the
+     * email). CLI logins approved at or before this time get no session.
+     */
+    @Column({ type: 'timestamptz', nullable: true, select: false })
+    sessionsRevokedAt?: Date | null;
+
     @OneToOne(() => AccountEntity, (account: AccountEntity) => account.user)
     @JoinColumn({ name: 'account_uuid' })
     account?: AccountEntity;

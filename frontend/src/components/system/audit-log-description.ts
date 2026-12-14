@@ -440,10 +440,26 @@ const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
     }
     const apiKeyVerb = API_KEY_VERBS[entry.type as SystemEventType];
     if (apiKeyVerb !== undefined) {
+        // `userUuid` names the owner when an admin revoked the key
+        const owner =
+            details.userUuid === undefined
+                ? []
+                : [
+                      text(' of '),
+                      strong(
+                          entry.references.some(
+                              (reference) =>
+                                  reference.uuid === details.userUuid,
+                          )
+                              ? nameOf(entry, details.userUuid)
+                              : string(details.userName),
+                      ),
+                  ];
         return [
             text(`${apiKeyVerb} the API key `),
             strong(string(details.name)),
             text(` (${string(details.displayHint)})`),
+            ...owner,
         ];
     }
     if (
@@ -466,6 +482,16 @@ const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
 
 const sessionCount = (count: unknown): string =>
     count === 1 ? '1 session' : `${string(count) || 'all'} sessions`;
+
+/** `apiKeyCount` is recorded only when the personal API keys were revoked too. */
+const revokedApiKeys = (count: unknown): DescriptionPart[] =>
+    typeof count === 'number'
+        ? [
+              text(
+                  ` and revoked ${count === 1 ? '1 personal API key' : `${String(count)} personal API keys`}`,
+              ),
+          ]
+        : [];
 
 const describeSignIn = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
     const { details } = entry;
@@ -511,11 +537,13 @@ const describeSignIn = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
                       text('Signed '),
                       account,
                       text(` out of ${sessionCount(details.count)}`),
+                      ...revokedApiKeys(details.apiKeyCount),
                   ]
                 : [
                       text(
                           `Signed out of ${sessionCount(details.count)} on other devices`,
                       ),
+                      ...revokedApiKeys(details.apiKeyCount),
                   ];
         }
         case AuthEventType.DEVICE_AUTHORIZATION_APPROVED: {

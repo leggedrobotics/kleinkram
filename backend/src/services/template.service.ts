@@ -511,9 +511,7 @@ export class TemplateService {
             .leftJoinAndSelect('template.ownerProject', 'ownerProject')
             .setParameter('callerUuid', auth.user.uuid);
 
-        // an API key never reads as admin: an action key acts for one
-        // mission, a personal key with the rights of its owner's groups
-        if (auth.apiKey === undefined && isAdmin(auth.user)) {
+        if (isAdmin(auth.user)) {
             qb.addSelect('NOT "template"."isSystem"', 'canEdit');
         } else {
             qb.andWhere(usableTemplatesSql('template', 'callerUuid'));

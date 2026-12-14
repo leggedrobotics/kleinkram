@@ -116,6 +116,7 @@ export * from '@api-dto/user/personal-api-key.dto';
 export * from '@api-dto/user/resolve-users.dto';
 export * from '@api-dto/user/session.dto';
 export * from '@api-dto/user/sign-in-event.dto';
+export * from '@api-dto/user/sign-out-user.dto';
 export * from '@api-dto/user/user.dto';
 
 export * from '@api-dto/success-response.dto';

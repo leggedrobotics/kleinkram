@@ -305,12 +305,12 @@ async function moveByKey(
     direction: -1 | 1,
 ): Promise<void> {
     const index = shown.value.indexOf(setting);
-    const neighbour = shown.value[index + direction];
-    if (!neighbour) return;
+    const neighbor = shown.value[index + direction];
+    if (!neighbor) return;
 
     properties.layout.move(
         setting.column.name,
-        neighbour.column.name,
+        neighbor.column.name,
         direction === -1 ? 'before' : 'after',
     );
 
