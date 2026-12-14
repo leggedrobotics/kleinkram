@@ -34,7 +34,6 @@ const AUDIT_EVENTS = new Set<unknown>([
 export class AuditCredentialSubscriber implements EntitySubscriberInterface {
     beforeInsert(event: InsertEvent<AuditEvent>): void {
         if (!AUDIT_EVENTS.has(event.metadata.target)) return;
-
         const entity = event.entity as Partial<AuditEvent> | undefined;
         if (!entity || entity.credentialKind) return;
 
