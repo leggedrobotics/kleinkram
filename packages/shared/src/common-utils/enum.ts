@@ -320,6 +320,7 @@ export enum FileType {
     JPEG = 'JPEG',
     WEBP = 'WEBP',
     SVG = 'SVG',
+    SBP = 'SBP',
     ALL = 'ALL',
 }
 

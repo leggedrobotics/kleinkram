@@ -22,6 +22,7 @@ export * from './readme';
 export * from './recording-insights';
 export * from './recording-window';
 export * from './recover-mcap';
+export * from './sbp';
 export * from './state-cause';
 export * from './text-decoding';
 export * from './topic-stats';

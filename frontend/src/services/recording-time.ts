@@ -8,6 +8,7 @@ const RECORDING_TYPES = new Set<FileType>([
     FileType.DB3,
     FileType.TUM,
     FileType.LOG,
+    FileType.SBP,
 ]);
 
 export const NO_MISSION_RECORDING_REASON = 'No files with recording timestamps';

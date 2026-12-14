@@ -251,9 +251,9 @@ klein upload --project testProject --mission testMission *.bag
 ```
 
 To upload files from subdirectories, pass a directory with `--recursive` (`-r`). The CLI collects every file with a
-supported type below it, in any case (`REC.MCAP` too), and ignores everything else (including hidden files and
-directories). A file whose name doesn't follow the naming rules stops the upload, unless you add `--fix-filenames` or
-`--skip` (see below):
+supported type below it, in any case (`REC.MCAP` too), and lists the files of other types it leaves out. Hidden files
+and directories are ignored. A file whose name doesn't follow the naming rules stops the upload, unless you add
+`--fix-filenames` or `--skip` (see below):
 
 ```bash
 klein upload --project testProject --mission testMission --recursive ./recordings

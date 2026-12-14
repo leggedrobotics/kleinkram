@@ -13,6 +13,7 @@ Kleinkram supports a variety of robotics data formats. All other files should be
 | `.md`                                        | Markdown notes, rendered in the file preview                                                                                                            |
 | `.csv`                                       | Comma, semicolon, tab or pipe separated tables, shown as a table preview; lines above the header (an export's date range, account) show above the table |
 | `.log`                                       | Text logs and NovAtel receiver logs, see [Log files](#log-files)                                                                                        |
+| `.sbp`                                       | Swift Navigation GNSS receiver logs (Swift Binary Protocol), see [SBP files](#sbp-files)                                                                |
 | `.pdf`                                       | Reports and documents, shown page by page in the file preview                                                                                           |
 | `.png` / `.jpg` / `.jpeg` / `.webp` / `.svg` | Images such as plots and camera snapshots, shown in the file preview                                                                                    |
 
@@ -67,6 +68,32 @@ log's table shows what the browser found in the first 4 MB, and a text log shows
 NovAtel receivers name their logs with an uppercase extension (`.LOG`). File names are stored with a lowercase
 extension: the upload dialog renames such a file to `.log` for you, and `klein upload` does so with `--fix-filenames`.
 
+## SBP Files
+
+`.sbp` files are logs of Swift Navigation receivers (Piksi, Duro) in the Swift Binary Protocol: a stream of frames, each
+checked by a CRC-16. A file without a valid frame in its first 64 KiB is marked as corrupted. A log may start in the
+middle of a frame, for example when the logger was started while the receiver was already sending.
+
+When an SBP file is uploaded, Kleinkram reads it once in full and stores one topic per message type (`MSG_POS_LLH`,
+`MSG_OBS`, `MSG_GPS_TIME`, …) with its count, coverage and rate. Message types without a name in Kleinkram's table show
+as their number (`0x1234`). The recording time is the GPS time of the messages: `MSG_GPS_TIME` and `MSG_OBS` carry the
+GPS week, navigation messages such as `MSG_POS_LLH` only the time of week, which is placed in the week of the last
+`MSG_GPS_TIME`. Messages before the receiver knows the time, and messages without a time such as `MSG_HEARTBEAT`, are
+counted without one. GPS time is converted to UTC with the 18 leap seconds in effect since 2017.
+
+The file page shows on the **Messages** tab:
+
+- **Solution**: the fix modes of the receiver's `MSG_POS_LLH` solutions (SPP, DGNSS, float RTK, fixed RTK, dead
+  reckoning, SBAS) and their share.
+- **Messages**: the number of messages and message types.
+- **Track**: the length of the `MSG_POS_LLH` track.
+- **Raw observations**: whether the log holds `MSG_OBS` and the broadcast ephemerides (`MSG_EPHEMERIS_GPS`,
+  `MSG_EPHEMERIS_GAL`, …) that a single-point solution can be computed again from offline, without the receiver's
+  corrections. That needs the ephemerides of GPS or Galileo.
+
+The **Track** tab shows the `MSG_POS_LLH` positions on a map, colored by fix mode. The solution shares and the track are
+read in the browser: the first 4 MB in full, and a larger file in windows sampled across its length.
+
 ## TUM Trajectories
 
 A `.tum` file holds one pose per line in the format of the
@@ -103,7 +130,7 @@ Kleinkram keeps two kinds of times apart:
 | **Uploaded** | File                   | When the current version of the file was uploaded.                                       |
 | **Created**  | File, mission, project | When it was added to Kleinkram; for a file, when its first version was uploaded.         |
 
-Nobody can change these times by hand. The recording time comes from `.bag`, `.mcap`, `.db3`, `.tum` and `.log` files
+Nobody can change these times by hand. The recording time comes from `.bag`, `.mcap`, `.db3`, `.tum`, `.log` and `.sbp` files
 with time stamps between the years 2000 and 2100. A recording in simulation time, or with a clock that counts from
 boot, has a duration but no recording time. Other files, such as a `.yaml` or a `.svo2`, have neither; they show `–`.
 A mission's recording time spans the recording times of the current versions of its files, so it changes when files
