@@ -23,7 +23,9 @@ import {
     GroupMembershipEntity,
     issueApiKey,
     MissionAccessViewEntity,
+    MissionEntity,
     ProjectAccessViewEntity,
+    ProjectEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
 import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
@@ -41,7 +43,10 @@ import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { database } from '../../utils/database-utilities';
-import { setupDatabaseHooks } from '../../utils/test-helpers';
+import {
+    createActionApiKey,
+    setupDatabaseHooks,
+} from '../../utils/test-helpers';
 
 const GROUP_UUID = '00000000-aaaa-bbbb-cccc-000000000001';
 
@@ -481,7 +486,7 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
         });
     });
 
-    describe('personal API keys', () => {
+    describe('API keys', () => {
         test('should reject the personal key of a user with an email on another domain', async () => {
             const user = await createExistingUser(
                 'google-key-external',
@@ -515,6 +520,33 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
 
             await expect(
                 userServiceFor(baseConfig).findUserByAPIKey(key),
+            ).resolves.toMatchObject({ user: { uuid: user.uuid } });
+        });
+
+        test('should accept the action key of a user with an email on another domain', async () => {
+            const user = await createExistingUser(
+                'google-key-action',
+                'quinn@gmail.com',
+            );
+            const project = await database.getRepository(ProjectEntity).save({
+                name: 'external_owner_project',
+                description: 'API key owner test project',
+                creator: user,
+            });
+            const mission = await database.getRepository(MissionEntity).save({
+                name: 'external_owner_mission',
+                project,
+                creator: user,
+                date: new Date(),
+            });
+            const key = await createActionApiKey({
+                missionUuid: mission.uuid,
+                userUuid: user.uuid,
+                rights: AccessGroupRights.READ,
+            });
+
+            await expect(
+                userServiceFor(restrictedConfig).findUserByAPIKey(key.apikey),
             ).resolves.toMatchObject({ user: { uuid: user.uuid } });
         });
     });

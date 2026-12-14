@@ -472,7 +472,10 @@ def _print_key_summary() -> None:
     try:
         described = describe_current_key(AuthenticatedClient())
     except NotAuthenticated:
-        console.print("[yellow]The server does not accept this key: it is unknown, revoked or expired.[/yellow]")
+        console.print(
+            "[yellow]The server does not accept this key: it is unknown, revoked or expired, "
+            "or your account may no longer sign in.[/yellow]"
+        )
         return
     except httpx.HTTPError:
         return

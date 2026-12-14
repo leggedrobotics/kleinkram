@@ -41,6 +41,13 @@ A key never acts as an admin, even when you are one: it has the rights of your a
 
 These need a regular login.
 
+On an instance that admits only its own organization, a key works only while the email stored for your account is on
+one of the instance's allowed domains (and, for a domain that requires it, your last Google sign-in was with the
+organization's Google Workspace). It is refused while that is not the case, for example after the instance's list of
+domains changed, and works again once your email qualifies again.
+
+When an admin changes your email, Kleinkram revokes all your personal keys; create new ones after your next sign-in.
+
 ## Managing Keys
 
 **Profile → API keys** lists your keys with what they reach, their permission, their expiry and when they were last
