@@ -18,7 +18,7 @@ import {
     getAuthHeaders,
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
-import { setupDatabaseHooks } from '../utils/test-helpers';
+import { createActionApiKey, setupDatabaseHooks } from '../utils/test-helpers';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from './utilities';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -441,6 +441,33 @@ describe('Personal API keys', () => {
             allProjects: true,
         });
         expect(response.status).toBe(401);
+    });
+
+    test("if a request uses a personal key, should not list the owner's action keys or permissions", async () => {
+        const { key } = await createKey(owner, { missionUuids: [missionA1] });
+
+        expect(await statusOf('/users/me/api-keys', keyHeaders(key))).toBe(401);
+        expect(await statusOf('/users/me/permissions', keyHeaders(key))).toBe(
+            401,
+        );
+    });
+
+    test("if a request uses an action key, should not list the launcher's action keys or permissions", async () => {
+        const actionKey = await createActionApiKey({
+            missionUuid: missionA1,
+            userUuid: owner.uuid,
+            rights: AccessGroupRights.READ,
+        });
+
+        expect(
+            await statusOf('/users/me/api-keys', keyHeaders(actionKey.apikey)),
+        ).toBe(401);
+        expect(
+            await statusOf(
+                '/users/me/permissions',
+                keyHeaders(actionKey.apikey),
+            ),
+        ).toBe(401);
     });
 
     test("if an admin's key covers all projects, should not act as admin", async () => {
