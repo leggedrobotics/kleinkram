@@ -7,6 +7,8 @@ export interface GeoPoint {
      * interpolation and is drawn differently.
      */
     gapBefore?: boolean;
+    /** Color of the track from the previous point to this one. */
+    color?: string;
 }
 
 export const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;

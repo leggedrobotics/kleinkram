@@ -135,7 +135,7 @@ const NOVATEL_SAMPLE_WINDOWS = 24;
 const NOVATEL_SAMPLE_BYTES = 128 * 1024;
 const NOVATEL_SAMPLE_CONCURRENCY = 4;
 /** Track points kept for the map; more adds nothing a preview can show. */
-const MAX_TRACK_POINTS = 4000;
+export const MAX_TRACK_POINTS = 4000;
 
 /** Preferred position source first: INS output beats the GNSS-only fix. */
 const POSITION_SOURCES = [
@@ -234,13 +234,13 @@ async function inBatches<T>(
 }
 
 /** Every n-th point, keeping the mark of a gap that falls between two kept ones. */
-const thin = (
-    points: NovatelTrackPoint[],
+export const thin = <T extends { gapBefore?: boolean | undefined }>(
+    points: T[],
     max: number,
-): NovatelTrackPoint[] => {
+): T[] => {
     if (points.length <= max) return points;
     const stride = points.length / max;
-    const kept: NovatelTrackPoint[] = [];
+    const kept: T[] = [];
     let previous = -1;
     for (let index = 0; index < max; index++) {
         const at = Math.floor(index * stride);
@@ -254,22 +254,29 @@ const thin = (
     return kept;
 };
 
+export interface SampledWindow {
+    bytes: Uint8Array;
+    /** Continues the bytes before it, so nothing was skipped between. */
+    contiguous: boolean;
+}
+
 /**
- * The bytes after the head. Up to `NOVATEL_SAMPLE_WINDOWS + 1` windows' worth
- * they are read whole; beyond that, windows are spread over them without
- * overlapping, the last one ending at the end of the file. Each window starts
- * mid-message and resynchronizes.
+ * The bytes of a receiver log after its head. Up to
+ * `NOVATEL_SAMPLE_WINDOWS + 1` windows' worth they are read whole; beyond
+ * that, windows are spread over them without overlapping, the last one
+ * ending at the end of the file. Each window starts mid-message and
+ * resynchronizes.
  */
-async function sampleWindows(
+export async function fetchSampledWindows(
     url: string,
     from: number,
     size: number,
-): Promise<WindowResult[]> {
+): Promise<SampledWindow[]> {
     const rest = size - from;
     if (rest <= 0) return [];
     if (rest <= (NOVATEL_SAMPLE_WINDOWS + 1) * NOVATEL_SAMPLE_BYTES) {
         const bytes = await fetchByteRange(url, from, rest);
-        return bytes ? [scanWindow(bytes, true)] : [];
+        return bytes ? [{ bytes, contiguous: true }] : [];
     }
     // Consecutive offsets are (rest - W) / N > W apart, so windows never overlap
     // each other or the head.
@@ -291,7 +298,7 @@ async function sampleWindows(
     );
     return sampled
         .filter((bytes): bytes is Uint8Array => bytes !== undefined)
-        .map((bytes) => scanWindow(bytes, false));
+        .map((bytes) => ({ bytes, contiguous: false }));
 }
 
 /**
@@ -372,15 +379,18 @@ export async function loadNovatelSummary(
         if (position) headPositions.push(position);
     }
 
-    const windows = truncated
-        ? // From the end of the last complete frame, so a frame cut by the
-          // head is read whole when the rest is read contiguously.
-          await sampleWindows(
+    // From the end of the last complete frame, so a frame cut by the head is
+    // read whole when the rest is read contiguously.
+    const sampled = truncated
+        ? await fetchSampledWindows(
               url,
               endOffset > 0 ? endOffset : head.length,
               size,
           )
         : [];
+    const windows = sampled.map((window) =>
+        scanWindow(window.bytes, window.contiguous),
+    );
     for (const window of windows) {
         // GPS time may only be acquired after the head.
         if (window.firstTime !== undefined)

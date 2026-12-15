@@ -2,6 +2,7 @@ import {
     FileType,
     LOG_SAMPLE_BYTES,
     detectLogFormat,
+    hasSbpFrame,
     isPlainTextSample,
 } from '@kleinkram/shared';
 import * as fs from 'node:fs/promises';
@@ -126,6 +127,26 @@ const validateLog = async (
     return { valid: true };
 };
 
+/** Bytes searched for a first SBP frame. */
+const SBP_SAMPLE_BYTES = 64 * 1024;
+
+/**
+ * SBP is a stream of frames without a file header, and a log may start
+ * mid-frame, so one frame whose CRC checks near the start makes it SBP.
+ */
+const validateSbp = async (
+    handle: fs.FileHandle,
+): Promise<FileValidationResult> => {
+    const buffer = Buffer.alloc(SBP_SAMPLE_BYTES);
+    const { bytesRead } = await handle.read(buffer, 0, SBP_SAMPLE_BYTES, 0);
+    if (bytesRead === 0) return { valid: false, error: 'File is empty' };
+    if (hasSbpFrame(buffer.subarray(0, bytesRead))) return { valid: true };
+    return {
+        valid: false,
+        error: `SBP validation failed: no valid SBP frame in the first ${String(SBP_SAMPLE_BYTES / 1024)} KiB. See https://github.com/swift-nav/libsbp`,
+    };
+};
+
 /** Formats without a magic number at offset 0, checked by their content. */
 const FORMAT_VALIDATORS: Partial<
     Record<
@@ -141,6 +162,7 @@ const FORMAT_VALIDATORS: Partial<
     [FileType.LOG]: validateLog,
     [FileType.WEBP]: validateWebp,
     [FileType.SVG]: validateSvg,
+    [FileType.SBP]: validateSbp,
 };
 
 export const MagicNumberValidator = {

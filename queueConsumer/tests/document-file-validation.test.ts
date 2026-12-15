@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import path from 'node:path';
 import { MagicNumberValidator } from '../src/file-processor/helper/magic-number.validator';
+import { gpsTimeFrame, heartbeatFrame } from './sbp-fixtures';
 
 // The queue consumer logger ships to Loki, keep it out of unit tests.
 jest.mock('../src/logger', () => ({
@@ -100,6 +101,36 @@ describe('Document and image file validation', () => {
         const result = await validate(PNG_HEADER, FileType.SVG);
         expect(result.error).toBe(
             'SVG validation failed: the file is not plain text',
+        );
+    });
+
+    it('should accept an SBP log that starts mid-frame', async () => {
+        const frame = gpsTimeFrame(2343, 216_743_000);
+        const content = Buffer.concat([
+            frame.subarray(7),
+            heartbeatFrame(),
+            frame,
+        ]);
+        expect(await validate(content, FileType.SBP)).toEqual({ valid: true });
+    });
+
+    it('if an SBP log is empty, should reject it', async () => {
+        expect(await validate(Buffer.alloc(0), FileType.SBP)).toEqual({
+            valid: false,
+            error: 'File is empty',
+        });
+    });
+
+    it('if an SBP log has no frame with a valid CRC, should reject it', async () => {
+        const frame = heartbeatFrame();
+        frame[frame.length - 1] ^= 0xff;
+        const result = await validate(
+            Buffer.concat([frame, Buffer.from('U'.repeat(100))]),
+            FileType.SBP,
+        );
+        expect(result.valid).toBe(false);
+        expect(result.error).toMatch(
+            /^SBP validation failed: no valid SBP frame/,
         );
     });
 });
