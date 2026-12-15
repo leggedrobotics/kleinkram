@@ -153,7 +153,7 @@ export const sbpMessageName = (type: number): string =>
 
 /** Fix mode of a solution, `flags & 7` of MSG_POS_LLH and friends. */
 export const SBP_FIX_MODES: ReadonlyMap<number, string> = new Map([
-    [0, 'Invalid'],
+    [0, 'No fix'],
     [1, 'SPP'],
     [2, 'DGNSS'],
     [3, 'Float RTK'],
@@ -377,13 +377,22 @@ export interface SbpPosition {
     fixMode: number;
 }
 
+const isPosLlh = (frame: SbpFrame): boolean =>
+    frame.type === SBP_MSG_POS_LLH && frame.payloadLength >= 34;
+
+/** The fix mode of a MSG_POS_LLH, 0 included; undefined for another message. */
+export const sbpPosLlhFixMode = (
+    bytes: Uint8Array,
+    frame: SbpFrame,
+): number | undefined =>
+    isPosLlh(frame) ? payloadView(bytes, frame).getUint8(33) & 0x7 : undefined;
+
 /** MSG_POS_LLH, or undefined for another message or one without a fix. */
 export const decodeSbpPosLlh = (
     bytes: Uint8Array,
     frame: SbpFrame,
 ): SbpPosition | undefined => {
-    if (frame.type !== SBP_MSG_POS_LLH || frame.payloadLength < 34)
-        return undefined;
+    if (!isPosLlh(frame)) return undefined;
     // tow u32, lat f64, lon f64, height f64, h_accuracy u16 (mm),
     // v_accuracy u16 (mm), n_sats u8, flags u8
     const view = payloadView(bytes, frame);

@@ -1,6 +1,7 @@
 import {
     decodeSbpPosLlh,
     SBP_FIX_MODES,
+    sbpPosLlhFixMode,
     scanSbpFrames,
 } from '@kleinkram/shared';
 import type { GeoPoint } from 'src/components/inspect-file/viewers/common/geo';
@@ -33,7 +34,7 @@ export interface SbpTrackPoint extends GeoPoint {
 }
 
 export interface SbpSummary {
-    /** MSG_POS_LLH solutions read, by fix mode. */
+    /** MSG_POS_LLH solutions read by fix mode, those without a fix included. */
     fixModes: Map<number, number>;
     positions: number;
     /** Bytes read in full from the start of the file. */
@@ -43,24 +44,39 @@ export interface SbpSummary {
     track: SbpTrackPoint[];
 }
 
+interface SbpPositions {
+    fixModes: Map<number, number>;
+    solutions: number;
+    points: SbpTrackPoint[];
+}
+
 const readPositions = (
     bytes: Uint8Array,
     contiguous: boolean,
     final: boolean,
-): SbpTrackPoint[] => {
-    const points: SbpTrackPoint[] = [];
+    into: SbpPositions,
+): void => {
+    // A solution without a usable position breaks the line on the map.
+    let gap = !contiguous;
     for (const frame of scanSbpFrames(bytes, { final }).frames) {
+        const fixMode = sbpPosLlhFixMode(bytes, frame);
+        if (fixMode === undefined) continue;
+        into.fixModes.set(fixMode, (into.fixModes.get(fixMode) ?? 0) + 1);
+        into.solutions += 1;
         const position = decodeSbpPosLlh(bytes, frame);
-        if (!position) continue;
-        points.push({
+        if (!position) {
+            gap = true;
+            continue;
+        }
+        into.points.push({
             lat: position.lat,
             lon: position.lon,
             fixMode: position.fixMode,
             color: SBP_FIX_MODE_COLORS.get(position.fixMode) ?? '#000000',
-            gapBefore: !contiguous && points.length === 0,
+            gapBefore: gap,
         });
+        gap = false;
     }
-    return points;
 };
 
 /**
@@ -77,20 +93,22 @@ export async function loadSbpSummary(
     const truncated = head.length < size;
     const { endOffset } = scanSbpFrames(head, { final: !truncated });
 
-    const parts: SbpTrackPoint[][] = [readPositions(head, true, !truncated)];
+    const read: SbpPositions = {
+        fixModes: new Map(),
+        solutions: 0,
+        points: [],
+    };
+    readPositions(head, true, !truncated, read);
     if (truncated)
         for (const window of await fetchSampledWindows(url, endOffset, size))
-            parts.push(readPositions(window.bytes, window.contiguous, true));
+            readPositions(window.bytes, window.contiguous, true, read);
 
-    const track = parts.flat();
+    const track = read.points;
     if (track[0]) track[0].gapBefore = false;
-    const fixModes = new Map<number, number>();
-    for (const point of track)
-        fixModes.set(point.fixMode, (fixModes.get(point.fixMode) ?? 0) + 1);
 
     return {
-        fixModes,
-        positions: track.length,
+        fixModes: read.fixModes,
+        positions: read.solutions,
         scannedBytes: head.length,
         truncated,
         track: thin(track, MAX_TRACK_POINTS),

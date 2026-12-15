@@ -216,7 +216,7 @@ const fixModeFact = (summary: SbpSummary | undefined): Fact => {
     );
     const [best, ...others] = modes;
     if (!best)
-        return { label: 'Solution', value: 'No fix', caption: 'MSG_POS_LLH' };
+        return { label: 'Solution', value: 'None', caption: 'No MSG_POS_LLH' };
     const share = ([mode, count]: [number, number]): string =>
         `${sbpFixModeName(mode)} ${percent(count, summary.positions)}`;
     return {

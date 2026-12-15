@@ -6,6 +6,7 @@ import {
     SbpClock,
     sbpCrc16,
     sbpMessageName,
+    sbpPosLlhFixMode,
     scanSbpFrames,
 } from '@kleinkram/shared';
 import {
@@ -131,6 +132,18 @@ describe('SBP frames', () => {
         const { frames } = scanSbpFrames(bytes);
         // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
         expect(decodeSbpPosLlh(bytes, frames[0]!)).toBeUndefined();
+    });
+
+    it('should read the fix mode of a position without a fix', () => {
+        const bytes = Buffer.concat([
+            posLlhFrame(1000, 0, 0, 0),
+            heartbeatFrame(),
+        ]);
+        const { frames } = scanSbpFrames(bytes);
+        expect(frames.map((frame) => sbpPosLlhFixMode(bytes, frame))).toEqual([
+            0,
+            undefined,
+        ]);
     });
 });
 
