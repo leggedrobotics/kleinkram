@@ -39,7 +39,7 @@ export interface SbpSummary {
     positions: number;
     /** Bytes read in full from the start of the file. */
     scannedBytes: number;
-    /** The rest of the file was sampled, not read. */
+    /** Parts of the file were skipped: the solutions are a sample. */
     truncated: boolean;
     track: SbpTrackPoint[];
 }
@@ -92,8 +92,8 @@ export async function loadSbpSummary(
 ): Promise<SbpSummary | undefined> {
     const head = await fetchByteRange(url, 0, SBP_HEAD_BYTES);
     if (!head) return undefined;
-    const truncated = head.length < size;
-    const { endOffset } = scanSbpFrames(head, { final: !truncated });
+    const headOnly = head.length < size;
+    const { endOffset } = scanSbpFrames(head, { final: !headOnly });
 
     const read: SbpPositions = {
         fixModes: new Map(),
@@ -101,10 +101,15 @@ export async function loadSbpSummary(
         points: [],
         gap: false,
     };
-    readPositions(head, true, !truncated, read);
-    if (truncated)
-        for (const window of await fetchSampledWindows(url, endOffset, size))
-            readPositions(window.bytes, window.contiguous, true, read);
+    readPositions(head, true, !headOnly, read);
+    const windows = headOnly
+        ? await fetchSampledWindows(url, endOffset, size)
+        : [];
+    for (const window of windows)
+        readPositions(window.bytes, window.contiguous, true, read);
+    const truncated =
+        headOnly &&
+        (windows.length === 0 || windows.some((window) => !window.contiguous));
 
     const track = read.points;
     if (track[0]) track[0].gapBefore = false;
