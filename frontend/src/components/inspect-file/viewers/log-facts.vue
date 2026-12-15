@@ -219,13 +219,14 @@ const fixModeFact = (summary: SbpSummary | undefined): Fact => {
         return { label: 'Solution', value: 'None', caption: 'No MSG_POS_LLH' };
     const share = ([mode, count]: [number, number]): string =>
         `${sbpFixModeName(mode)} ${percent(count, summary.positions)}`;
+    const caption =
+        others.length > 0
+            ? others.map((entry) => share(entry)).join(' · ')
+            : 'only';
     return {
         label: 'Solution',
         value: share(best),
-        caption:
-            others.length > 0
-                ? others.map((entry) => share(entry)).join(' · ')
-                : 'only',
+        caption: summary.truncated ? `${caption} · sampled` : caption,
     };
 };
 

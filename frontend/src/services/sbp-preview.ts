@@ -39,7 +39,7 @@ export interface SbpSummary {
     positions: number;
     /** Bytes read in full from the start of the file. */
     scannedBytes: number;
-    /** The rest of the file was sampled, not read. */
+    /** Parts of the file were skipped: the solutions are a sample. */
     truncated: boolean;
     track: SbpTrackPoint[];
 }
@@ -48,6 +48,8 @@ interface SbpPositions {
     fixModes: Map<number, number>;
     solutions: number;
     points: SbpTrackPoint[];
+    /** The last solution read had no usable position. */
+    gap: boolean;
 }
 
 const readPositions = (
@@ -57,7 +59,7 @@ const readPositions = (
     into: SbpPositions,
 ): void => {
     // A solution without a usable position breaks the line on the map.
-    let gap = !contiguous;
+    if (!contiguous) into.gap = true;
     for (const frame of scanSbpFrames(bytes, { final }).frames) {
         const fixMode = sbpPosLlhFixMode(bytes, frame);
         if (fixMode === undefined) continue;
@@ -65,7 +67,7 @@ const readPositions = (
         into.solutions += 1;
         const position = decodeSbpPosLlh(bytes, frame);
         if (!position) {
-            gap = true;
+            into.gap = true;
             continue;
         }
         into.points.push({
@@ -73,9 +75,9 @@ const readPositions = (
             lon: position.lon,
             fixMode: position.fixMode,
             color: SBP_FIX_MODE_COLORS.get(position.fixMode) ?? '#000000',
-            gapBefore: gap,
+            gapBefore: into.gap,
         });
-        gap = false;
+        into.gap = false;
     }
 };
 
@@ -90,18 +92,24 @@ export async function loadSbpSummary(
 ): Promise<SbpSummary | undefined> {
     const head = await fetchByteRange(url, 0, SBP_HEAD_BYTES);
     if (!head) return undefined;
-    const truncated = head.length < size;
-    const { endOffset } = scanSbpFrames(head, { final: !truncated });
+    const headOnly = head.length < size;
+    const { endOffset } = scanSbpFrames(head, { final: !headOnly });
 
     const read: SbpPositions = {
         fixModes: new Map(),
         solutions: 0,
         points: [],
+        gap: false,
     };
-    readPositions(head, true, !truncated, read);
-    if (truncated)
-        for (const window of await fetchSampledWindows(url, endOffset, size))
-            readPositions(window.bytes, window.contiguous, true, read);
+    readPositions(head, true, !headOnly, read);
+    const windows = headOnly
+        ? await fetchSampledWindows(url, endOffset, size)
+        : [];
+    for (const window of windows)
+        readPositions(window.bytes, window.contiguous, true, read);
+    const truncated =
+        headOnly &&
+        (windows.length === 0 || windows.some((window) => !window.contiguous));
 
     const track = read.points;
     if (track[0]) track[0].gapBefore = false;
