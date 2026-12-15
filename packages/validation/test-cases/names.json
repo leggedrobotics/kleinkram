@@ -143,6 +143,10 @@
                 "error": null
             },
             {
+                "value": "swiftnav-20261214-101500.sbp",
+                "error": null
+            },
+            {
                 "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bag",
                 "error": null
             },
@@ -156,7 +160,7 @@
             },
             {
                 "value": ".bag",
-                "error": "File name must end with one of .bag, .mcap, .yaml, .yml, .svo2, .tum, .db3, .md, .csv, .log, .pdf, .png, .jpg, .jpeg, .webp, .svg"
+                "error": "File name must end with one of .bag, .mcap, .yaml, .yml, .svo2, .tum, .db3, .md, .csv, .log, .pdf, .png, .jpg, .jpeg, .webp, .svg, .sbp"
             },
             {
                 "value": ".hidden.bag",
@@ -176,11 +180,11 @@
             },
             {
                 "value": "notes.txt",
-                "error": "File name must end with one of .bag, .mcap, .yaml, .yml, .svo2, .tum, .db3, .md, .csv, .log, .pdf, .png, .jpg, .jpeg, .webp, .svg"
+                "error": "File name must end with one of .bag, .mcap, .yaml, .yml, .svo2, .tum, .db3, .md, .csv, .log, .pdf, .png, .jpg, .jpeg, .webp, .svg, .sbp"
             },
             {
                 "value": "noext",
-                "error": "File name must end with one of .bag, .mcap, .yaml, .yml, .svo2, .tum, .db3, .md, .csv, .log, .pdf, .png, .jpg, .jpeg, .webp, .svg"
+                "error": "File name must end with one of .bag, .mcap, .yaml, .yml, .svo2, .tum, .db3, .md, .csv, .log, .pdf, .png, .jpg, .jpeg, .webp, .svg, .sbp"
             },
             {
                 "value": "",
