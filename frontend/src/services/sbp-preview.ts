@@ -48,6 +48,8 @@ interface SbpPositions {
     fixModes: Map<number, number>;
     solutions: number;
     points: SbpTrackPoint[];
+    /** The last solution read had no usable position. */
+    gap: boolean;
 }
 
 const readPositions = (
@@ -57,7 +59,7 @@ const readPositions = (
     into: SbpPositions,
 ): void => {
     // A solution without a usable position breaks the line on the map.
-    let gap = !contiguous;
+    if (!contiguous) into.gap = true;
     for (const frame of scanSbpFrames(bytes, { final }).frames) {
         const fixMode = sbpPosLlhFixMode(bytes, frame);
         if (fixMode === undefined) continue;
@@ -65,7 +67,7 @@ const readPositions = (
         into.solutions += 1;
         const position = decodeSbpPosLlh(bytes, frame);
         if (!position) {
-            gap = true;
+            into.gap = true;
             continue;
         }
         into.points.push({
@@ -73,9 +75,9 @@ const readPositions = (
             lon: position.lon,
             fixMode: position.fixMode,
             color: SBP_FIX_MODE_COLORS.get(position.fixMode) ?? '#000000',
-            gapBefore: gap,
+            gapBefore: into.gap,
         });
-        gap = false;
+        into.gap = false;
     }
 };
 
@@ -97,6 +99,7 @@ export async function loadSbpSummary(
         fixModes: new Map(),
         solutions: 0,
         points: [],
+        gap: false,
     };
     readPositions(head, true, !truncated, read);
     if (truncated)
