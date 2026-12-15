@@ -936,6 +936,7 @@ watch(
             } else if (isLog.value) {
                 await loadLogPreview(url, currentFile.size, isStale);
             } else if (isSbp.value) {
+                sbpUrlFailed.value = false;
                 sbpUrl.value = url;
             } else if (isPdf.value || isImage.value) {
                 documentUrl.value = url;
