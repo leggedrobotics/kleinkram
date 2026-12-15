@@ -308,7 +308,7 @@
                 :topics="sbpTopics"
                 :indexed="true"
                 :sbp-summary="sbp.summary.value"
-                :summary-failed="sbp.failed.value"
+                :summary-failed="sbpFailed"
             />
             <FileTopicTable
                 :topics="sbpTopics"
@@ -451,7 +451,7 @@
 
     <div v-if="file && isSbp && activeTab === 'track'" class="q-my-lg">
         <PreviewFullscreen>
-            <SbpTrack :summary="sbp.summary.value" :failed="sbp.failed.value" />
+            <SbpTrack :summary="sbp.summary.value" :failed="sbpFailed" />
         </PreviewFullscreen>
     </div>
 
@@ -674,6 +674,7 @@ const textTruncated = ref(false);
 const svo2Url = ref<string | undefined>(undefined);
 const logUrl = ref<string | undefined>(undefined);
 const sbpUrl = ref<string | undefined>(undefined);
+const sbpUrlFailed = ref(false);
 /** Where a PDF or an image is read from. */
 const documentUrl = ref<string | undefined>(undefined);
 // `failed`: the first bytes could not be read, so the format is not known.
@@ -822,6 +823,7 @@ const sbp = useSbpSummary(
     sbpUrl,
     computed(() => file.value?.size ?? 0),
 );
+const sbpFailed = computed(() => sbpUrlFailed.value || sbp.failed.value);
 
 /** Message types by count. */
 const sbpTopics = computed<TopicDto[]>(() =>
@@ -900,6 +902,7 @@ watch(
             svo2Url.value = undefined;
             logUrl.value = undefined;
             sbpUrl.value = undefined;
+            sbpUrlFailed.value = false;
             logFormat.value = undefined;
             documentUrl.value = undefined;
             preview.reset();
@@ -952,6 +955,7 @@ watch(
             console.error(error_);
             // The download link itself failed: say so instead of spinning.
             if (isLog.value && !isStale()) logFormat.value = 'failed';
+            if (isSbp.value && !isStale()) sbpUrlFailed.value = true;
             // Topics expanded meanwhile wait for a file that will not open
             if (isSupportedBinary.value && !isStale()) preview.reset();
         }
