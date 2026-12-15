@@ -5,8 +5,10 @@ RUN apt-get update && apt-get install -y curl && \
     curl -sL "https://github.com/google/go-containerregistry/releases/download/v0.19.1/go-containerregistry_Linux_x86_64.tar.gz" > crane.tar.gz && \
     tar -zxvf crane.tar.gz -C /usr/local/bin/ crane && \
     rm crane.tar.gz && \
-    curl -sL "https://github.com/foxglove/mcap/releases/latest/download/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    curl -fsSL "https://github.com/foxglove/mcap/releases/download/releases/mcap-cli/v0.4.0/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    echo "3ace13bc8f0273c69742f25695f7f2df84aed57ddd7c36d5f9a59561dc719fb1  /usr/local/bin/mcap" | sha256sum -c - && \
     chmod +x /usr/local/bin/mcap && \
+    /usr/local/bin/mcap --version && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 USER node
 
@@ -42,8 +44,10 @@ RUN apt-get update && apt-get install -y curl ca-certificates && \
     tar -zxvf crane.tar.gz -C /usr/local/bin/ crane && \
     rm crane.tar.gz && \
     # Install Mcap \
-    curl -sL "https://github.com/foxglove/mcap/releases/latest/download/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    curl -fsSL "https://github.com/foxglove/mcap/releases/download/releases/mcap-cli/v0.4.0/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    echo "3ace13bc8f0273c69742f25695f7f2df84aed57ddd7c36d5f9a59561dc719fb1  /usr/local/bin/mcap" | sha256sum -c - && \
     chmod +x /usr/local/bin/mcap && \
+    /usr/local/bin/mcap --version && \
     # Cleanup \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
