@@ -158,6 +158,7 @@ Editing the README of a mission in the web interface also creates a version.
 - With more than one version, the file page shows a **Versions** tab to download, restore, keep or delete them. They are
   downloaded as `name.v1.mcap`.
 - **Restore** copies an older version and makes the copy the current one. No other version is removed.
+  The open file page reloads the preview when a restored or uploaded version becomes current.
 - **Versions that are not current are deleted after 30 days**, unless you select **Keep forever**. The tab shows how many
   days are left. Deselecting it starts another 30 days.
 - The current version is never deleted automatically, and cannot be deleted on its own. Deleting a file deletes all of its
