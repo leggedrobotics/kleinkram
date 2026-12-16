@@ -677,6 +677,9 @@ export const useFile = (
     return useQuery({
         queryKey: ['file', uuid],
         queryFn: async () => fetchFile(unref(uuid) ?? ''),
+        // Upload confirmation can return before ingestion promotes the new version.
+        refetchInterval: (query) =>
+            query.state.data?.pendingVersion ? 5000 : false,
         enabled: computed(() => unref(uuid) !== undefined),
     });
 };
