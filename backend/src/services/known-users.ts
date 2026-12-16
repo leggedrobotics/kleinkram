@@ -135,6 +135,9 @@ export const pageAfterExactMatch = async <T extends ObjectLiteral>(
     skip: number,
     take: number,
 ): Promise<[T[], number]> => {
+    if (take === 0) {
+        return [[], (await byName.getCount()) + (exactMatch ? 1 : 0)];
+    }
     if (!exactMatch) return byName.skip(skip).take(take).getManyAndCount();
     if (skip > 0) {
         const [rows, count] = await byName
@@ -143,7 +146,7 @@ export const pageAfterExactMatch = async <T extends ObjectLiteral>(
             .getManyAndCount();
         return [rows, count + 1];
     }
-    if (take <= 1) return [[exactMatch], (await byName.getCount()) + 1];
+    if (take === 1) return [[exactMatch], (await byName.getCount()) + 1];
     const [rows, count] = await byName.take(take - 1).getManyAndCount();
     return [[exactMatch, ...rows], count + 1];
 };
