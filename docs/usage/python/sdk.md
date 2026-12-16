@@ -255,7 +255,7 @@ kleinkram.upload(project_name="testProject", mission_name="testMission", files=[
 
 ### Verifying Files
 
-Check the verification status of your uploaded files.
+Pass a sequence of file names to `verify`. You can mix strings and `pathlib.Path` objects in the same list.
 
 ```python
 # Verify if files were successfully uploaded and processed

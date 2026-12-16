@@ -582,13 +582,15 @@ def verify(
         project_ids=singleton_list(project_id),
     )
 
-    _verify_string_sequence("files", files)
+    if not isinstance(files, Sequence) or isinstance(files, (str, bytes)):
+        raise TypeError("files must be a sequence of paths.")
+    file_paths = [parse_path_like(f) for f in files]
 
     client = client or AuthenticatedClient()
     return kleinkram.core.verify(
         client=client,
         query=query,
-        file_paths=[parse_path_like(f) for f in files],
+        file_paths=file_paths,
         skip_hash=skip_hash,
         check_file_hash=check_file_hash,
         check_file_size=check_file_size,
