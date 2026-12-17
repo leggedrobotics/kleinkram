@@ -30,6 +30,7 @@ class FakeS3:
     # seconds every upload request waits before it answers
     latency: float = 0.0
     part_attempts: Dict[int, int] = field(default_factory=dict)
+    connections: int = 0
     _parts: Dict[str, Dict[int, bytes]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -72,6 +73,11 @@ def _handler(s3: FakeS3):
 
         def log_message(self, *args) -> None:
             pass
+
+        def setup(self) -> None:
+            super().setup()
+            with s3._lock:
+                s3.connections += 1
 
         def _reply(self, status: int, body: bytes = b"", headers: Dict[str, str] = {}) -> None:
             self.send_response(status)
