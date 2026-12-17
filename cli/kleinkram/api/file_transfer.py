@@ -80,8 +80,10 @@ DOWNLOAD_PART_SIZE = 1024 * 1024 * 8
 # Bytes per read from a connection, and so per write to disk.
 DOWNLOAD_READ_SIZE = 1024 * 1024
 DOWNLOAD_URL = "/files/{}/download"
-# files uploaded at once; each one opens up to boto3's `max_concurrency` connections
+# files uploaded at once; each one sends up to `UPLOAD_CONNECTIONS_PER_FILE` parts at once
 UPLOAD_WORKERS = 4
+UPLOAD_CONNECTIONS_PER_FILE = 10
+UPLOAD_PART_SIZE = 1024 * 1024 * 8
 ATTACHMENTS_URL = "/files/{}/attachments"
 
 S3_MAX_RETRIES = 60  # same as frontend
@@ -201,31 +203,71 @@ def _get_upload_creditials(
     )
 
 
+class S3Uploads:
+    """boto3 clients for the uploads of one run, sharing one session and one connection pool.
+
+    The upload credentials only allow writing one object, so every file needs a
+    client of its own. They share the pool so that a file starts on the open
+    connections of the files before it. boto3 sessions are not thread-safe, so
+    the clients are created under a lock.
+    """
+
+    def __init__(self, *, workers: int = 1) -> None:
+        self._session = boto3.session.Session()
+        self._lock = threading.Lock()
+        self._config = botocore.config.Config(
+            retries={"max_attempts": S3_MAX_RETRIES},
+            read_timeout=S3_READ_TIMEOUT,
+            max_pool_connections=workers * UPLOAD_CONNECTIONS_PER_FILE,
+        )
+        self._http_session: Any = None
+
+    def client(self, endpoint: str, credentials: UploadCredentials) -> Any:
+        with self._lock:
+            client = self._session.client(
+                "s3",
+                endpoint_url=endpoint,
+                aws_access_key_id=credentials.access_key,
+                aws_secret_access_key=credentials.secret_key,
+                aws_session_token=credentials.session_token,
+                config=self._config,
+            )
+            # botocore has no public way to share a pool between clients
+            botocore_endpoint = getattr(client, "_endpoint", None)
+            if botocore_endpoint is not None and hasattr(botocore_endpoint, "http_session"):
+                if self._http_session is None:
+                    self._http_session = botocore_endpoint.http_session
+                else:
+                    botocore_endpoint.http_session = self._http_session
+            return client
+
+    def close(self) -> None:
+        if self._http_session is not None:
+            self._http_session.close()
+
+
+UPLOAD_TRANSFER_CONFIG = boto3.s3.transfer.TransferConfig(
+    multipart_chunksize=UPLOAD_PART_SIZE,
+    max_concurrency=UPLOAD_CONNECTIONS_PER_FILE,
+)
+
+
 def _s3_upload(
     local_path: Path,
     *,
     endpoint: str,
     credentials: UploadCredentials,
     callback: Optional[Callable[[int], None]] = None,
+    s3: Optional[S3Uploads] = None,
 ) -> None:
-    # configure boto3
-    config = botocore.config.Config(
-        retries={"max_attempts": S3_MAX_RETRIES},
-        read_timeout=S3_READ_TIMEOUT,
-    )
-    client = boto3.client(
-        "s3",
-        endpoint_url=endpoint,
-        aws_access_key_id=credentials.access_key,
-        aws_secret_access_key=credentials.secret_key,
-        aws_session_token=credentials.session_token,
-        config=config,
-    )
-    client.upload_file(
+    if s3 is None:
+        s3 = S3Uploads()
+    s3.client(endpoint, credentials).upload_file(
         str(local_path),
         credentials.bucket,
         str(credentials.file_id),
         Callback=callback,
+        Config=UPLOAD_TRANSFER_CONFIG,
     )
 
 
@@ -328,6 +370,7 @@ def upload_file(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
+    s3: Optional[S3Uploads] = None,
 ) -> Tuple[UploadState, int]:
     """
     returns UploadState and bytes uploaded (0 if not uploaded)
@@ -378,7 +421,7 @@ def upload_file(
                 boto3_cb = None
 
             try:
-                _s3_upload(path, endpoint=s3_endpoint, credentials=creds, callback=boto3_cb)
+                _s3_upload(path, endpoint=s3_endpoint, credentials=creds, callback=boto3_cb, s3=s3)
             except Exception as e:
                 # Check cancellation first — TransferCanceledError or any other
                 # exception raised while cancel_event is set means user-requested abort.
@@ -1266,6 +1309,7 @@ def upload_files(
 
     if n_workers < 1:
         raise ValueError("n_workers must be at least 1")
+    s3 = S3Uploads(workers=n_workers)
     executor = ThreadPoolExecutor(max_workers=n_workers)
     try:
         for name, path in files.items():
@@ -1289,6 +1333,7 @@ def upload_files(
                 on_file_start_cb=on_file_start_cb,
                 on_file_progress_cb=on_file_progress_cb,
                 cancel_event=cancel_event,
+                s3=s3,
             )
             futures[future] = path
 
@@ -1319,6 +1364,7 @@ def upload_files(
         raise
     else:
         executor.shutdown(wait=True)
+        s3.close()
 
     if interrupted:
         for future, path in futures.items():
