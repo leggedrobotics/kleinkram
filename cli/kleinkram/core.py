@@ -346,6 +346,7 @@ def upload(
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     new_version: bool = False,
+    workers: int = kleinkram.api.file_transfer.UPLOAD_WORKERS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -362,7 +363,11 @@ def upload(
 
     set `new_version` to upload files that already exist with other content as
     a new version instead of skipping them
+
+    `workers` is how many files are uploaded at once
     """
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     # check that file paths are for valid files and have valid suffixes
     check_file_paths(file_paths, check_filename=not fix_filenames)
     # fail on clashing upload names before touching the server
@@ -407,6 +412,7 @@ def upload(
         client,
         filename_map,
         mission.id,
+        n_workers=workers,
         new_versions=new_versions,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,

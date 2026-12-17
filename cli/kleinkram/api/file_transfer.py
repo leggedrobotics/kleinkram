@@ -80,6 +80,8 @@ DOWNLOAD_PART_SIZE = 1024 * 1024 * 8
 # Bytes per read from a connection, and so per write to disk.
 DOWNLOAD_READ_SIZE = 1024 * 1024
 DOWNLOAD_URL = "/files/{}/download"
+# files uploaded at once; each one opens up to boto3's `max_concurrency` connections
+UPLOAD_WORKERS = 4
 ATTACHMENTS_URL = "/files/{}/attachments"
 
 S3_MAX_RETRIES = 60  # same as frontend
@@ -1193,7 +1195,7 @@ def upload_files(
     files: Dict[str, Path],
     mission_id: UUID,
     *,
-    n_workers: int = 2,
+    n_workers: int = UPLOAD_WORKERS,
     new_versions: Collection[str] = (),
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
@@ -1208,6 +1210,8 @@ def upload_files(
     interrupted = False
     recorded: Set[Future] = set()
 
+    if n_workers < 1:
+        raise ValueError("n_workers must be at least 1")
     executor = ThreadPoolExecutor(max_workers=n_workers)
     try:
         for name, path in files.items():
