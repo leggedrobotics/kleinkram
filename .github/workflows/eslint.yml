@@ -75,3 +75,8 @@ jobs:
                   sh ./frontend/scripts/check-backend-url.sh frontend/dist/spa
               env:
                   BACKEND_URL: 'https://api.ci-build-check.invalid'
+
+            # Runs after the build, which also builds the workspace packages
+            # the tests import.
+            - name: Frontend unit tests
+              run: pnpm --filter ./frontend test
