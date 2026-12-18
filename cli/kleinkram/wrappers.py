@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import logging
 import warnings
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from typing import Collection
 from typing import Dict
+from typing import Iterator
 from typing import List
 from typing import Literal
 from typing import Mapping
@@ -31,6 +33,7 @@ import kleinkram.core
 import kleinkram.naming
 import kleinkram.utils
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.client import _owned_client
 from kleinkram.api.file_transfer import DOWNLOAD_CONNECTIONS
 from kleinkram.api.file_transfer import DownloadResult
 from kleinkram.api.file_transfer import McapSlice
@@ -64,6 +67,15 @@ from kleinkram.utils import parse_uuid_like
 from kleinkram.utils import singleton_list
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def _managed_client(client: Optional[AuthenticatedClient]) -> Iterator[AuthenticatedClient]:
+    if client is not None:
+        yield client
+    else:
+        with _owned_client(AuthenticatedClient()) as owned:
+            yield owned
 
 
 def _args_to_project_query(
@@ -223,23 +235,23 @@ def download(
         project_names=project_names,
         project_ids=project_ids,
     )
-    client = client or AuthenticatedClient()
-    return kleinkram.core.download(
-        client=client,
-        query=query,
-        base_dir=parse_path_like(dest),
-        nested=nested,
-        overwrite=overwrite,
-        allow_corrupt_files=allow_corrupt_files,
-        mcap_slice=mcap_slice if mcap_slice else None,
-        attachments=attachments,
-        attachments_only=attachments_only,
-        concurrency=concurrency,
-        on_overall_progress_cb=on_overall_progress_cb,
-        on_file_start_cb=on_file_start_cb,
-        on_file_progress_cb=on_file_progress_cb,
-        on_message_cb=on_message_cb,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.download(
+            client=client,
+            query=query,
+            base_dir=parse_path_like(dest),
+            nested=nested,
+            overwrite=overwrite,
+            allow_corrupt_files=allow_corrupt_files,
+            mcap_slice=mcap_slice if mcap_slice else None,
+            attachments=attachments,
+            attachments_only=attachments_only,
+            concurrency=concurrency,
+            on_overall_progress_cb=on_overall_progress_cb,
+            on_file_start_cb=on_file_start_cb,
+            on_file_progress_cb=on_file_progress_cb,
+            on_message_cb=on_message_cb,
+        )
 
 
 def inspect_file(
@@ -260,9 +272,9 @@ def inspect_file(
     Times in the result are nanoseconds since the epoch, so `start_time` and
     `end_time` can be passed straight on to `download`.
     """
-    client = client or AuthenticatedClient()
-    file = kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
-    return kleinkram.core.inspect_file(client=client, file=file, metadata=metadata)
+    with _managed_client(client) as client:
+        file = kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
+        return kleinkram.core.inspect_file(client=client, file=file, metadata=metadata)
 
 
 def download_artifact(
@@ -289,16 +301,16 @@ def download_artifact(
     Returns:
         The path where the artifact was saved (or extracted).
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.core.download_artifact(
-        client=client,
-        execution_id=parse_uuid_like(execution_id),
-        output_dir=str(output_dir) if output_dir else None,
-        filename=filename,
-        extract=extract,
-        overwrite=overwrite,
-        verbose=verbose,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.download_artifact(
+            client=client,
+            execution_id=parse_uuid_like(execution_id),
+            output_dir=str(output_dir) if output_dir else None,
+            filename=filename,
+            extract=extract,
+            overwrite=overwrite,
+            verbose=verbose,
+        )
 
 
 def list_files(
@@ -319,8 +331,8 @@ def list_files(
         project_names=project_names,
         project_ids=project_ids,
     )
-    client = client or AuthenticatedClient()
-    return list(kleinkram.api.routes.get_files(client, query))
+    with _managed_client(client) as client:
+        return list(kleinkram.api.routes.get_files(client, query))
 
 
 def list_missions(
@@ -337,8 +349,8 @@ def list_missions(
         project_names=project_names,
         project_ids=project_ids,
     )
-    client = client or AuthenticatedClient()
-    return list(kleinkram.api.routes.get_missions(client, query))
+    with _managed_client(client) as client:
+        return list(kleinkram.api.routes.get_missions(client, query))
 
 
 def list_projects(
@@ -351,13 +363,13 @@ def list_projects(
         project_names=project_names,
         project_ids=project_ids,
     )
-    client = client or AuthenticatedClient()
-    return list(kleinkram.api.routes.get_projects(client, query))
+    with _managed_client(client) as client:
+        return list(kleinkram.api.routes.get_projects(client, query))
 
 
 def list_templates(*, latest_only: bool = True, client: Optional[AuthenticatedClient] = None) -> List[ActionTemplate]:
-    client = client or AuthenticatedClient()
-    return kleinkram.core.list_templates(client, latest_only=latest_only)
+    with _managed_client(client) as client:
+        return kleinkram.core.list_templates(client, latest_only=latest_only)
 
 
 def list_executions(
@@ -374,8 +386,8 @@ def list_executions(
         template_name=template_name,
     )
 
-    client = client or AuthenticatedClient()
-    return list(kleinkram.api.routes.get_executions(client, query=query))
+    with _managed_client(client) as client:
+        return list(kleinkram.api.routes.get_executions(client, query=query))
 
 
 def list_triggers(
@@ -386,8 +398,8 @@ def list_triggers(
     query = TriggerQuery(
         mission_uuid=parse_uuid_like(mission_uuid) if mission_uuid else None,
     )
-    client = client or AuthenticatedClient()
-    return list(kleinkram.api.routes.get_triggers(client, query=query))
+    with _managed_client(client) as client:
+        return list(kleinkram.api.routes.get_triggers(client, query=query))
 
 
 def get_trigger(
@@ -398,8 +410,8 @@ def get_trigger(
     """\
     get detailed information for a specific trigger by its uuid
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api.routes.get_trigger(client, parse_uuid_like(trigger_uuid))
+    with _managed_client(client) as client:
+        return kleinkram.api.routes.get_trigger(client, parse_uuid_like(trigger_uuid))
 
 
 @overload
@@ -502,21 +514,21 @@ def upload(
         project_names=singleton_list(project_name),
         project_ids=singleton_list(project_id),
     )
-    client = client or AuthenticatedClient()
-    return kleinkram.core.upload(
-        client=client,
-        query=query,
-        file_paths=parsed_file_paths,
-        create=create,
-        fix_filenames=fix_filenames,
-        new_version=new_version,
-        metadata=metadata,
-        ignore_missing_metadata=ignore_missing_metadata,
-        on_overall_progress_cb=on_overall_progress_cb,
-        on_file_start_cb=on_file_start_cb,
-        on_file_progress_cb=on_file_progress_cb,
-        on_message_cb=on_message_cb,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.upload(
+            client=client,
+            query=query,
+            file_paths=parsed_file_paths,
+            create=create,
+            fix_filenames=fix_filenames,
+            new_version=new_version,
+            metadata=metadata,
+            ignore_missing_metadata=ignore_missing_metadata,
+            on_overall_progress_cb=on_overall_progress_cb,
+            on_file_start_cb=on_file_start_cb,
+            on_file_progress_cb=on_file_progress_cb,
+            on_message_cb=on_message_cb,
+        )
 
 
 @overload
@@ -584,16 +596,16 @@ def verify(
 
     _verify_string_sequence("files", files)
 
-    client = client or AuthenticatedClient()
-    return kleinkram.core.verify(
-        client=client,
-        query=query,
-        file_paths=[parse_path_like(f) for f in files],
-        skip_hash=skip_hash,
-        check_file_hash=check_file_hash,
-        check_file_size=check_file_size,
-        verbose=verbose,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.verify(
+            client=client,
+            query=query,
+            file_paths=[parse_path_like(f) for f in files],
+            skip_hash=skip_hash,
+            check_file_hash=check_file_hash,
+            check_file_size=check_file_size,
+            verbose=verbose,
+        )
 
 
 def create_mission(
@@ -604,22 +616,22 @@ def create_mission(
     *,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
-    client = client or AuthenticatedClient()
-    kleinkram.core.create_mission(
-        client,
-        parse_uuid_like(project_id),
-        mission_name,
-        metadata=metadata,
-        ignore_missing_metadata=ignore_missing_metadata,
-    )
+    with _managed_client(client) as client:
+        kleinkram.core.create_mission(
+            client,
+            parse_uuid_like(project_id),
+            mission_name,
+            metadata=metadata,
+            ignore_missing_metadata=ignore_missing_metadata,
+        )
 
 
 def get_template_revisions(template_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> List[ActionTemplate]:
     """\
     get history/revisions for a specific template by its id
     """
-    client = client or AuthenticatedClient()
-    return list(kleinkram.api.routes.get_template_revisions(client, parse_uuid_like(template_id)))
+    with _managed_client(client) as client:
+        return list(kleinkram.api.routes.get_template_revisions(client, parse_uuid_like(template_id)))
 
 
 def create_template_version(
@@ -636,20 +648,20 @@ def create_template_version(
     entrypoint: Optional[str] = None,
     client: Optional[AuthenticatedClient] = None,
 ) -> UUID:
-    client = client or AuthenticatedClient()
-    return kleinkram.core.create_template_version(
-        client,
-        template_id=parse_uuid_like(template_id),
-        description=description,
-        docker_image=docker_image,
-        cpu_cores=cpu_cores,
-        cpu_memory_gb=cpu_memory_gb,
-        gpu_memory_gb=gpu_memory_gb,
-        max_runtime_minutes=max_runtime_minutes,
-        access_rights=access_rights,
-        command=command,
-        entrypoint=entrypoint,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.create_template_version(
+            client,
+            template_id=parse_uuid_like(template_id),
+            description=description,
+            docker_image=docker_image,
+            cpu_cores=cpu_cores,
+            cpu_memory_gb=cpu_memory_gb,
+            gpu_memory_gb=gpu_memory_gb,
+            max_runtime_minutes=max_runtime_minutes,
+            access_rights=access_rights,
+            command=command,
+            entrypoint=entrypoint,
+        )
 
 
 def create_template(
@@ -666,20 +678,20 @@ def create_template(
     *,
     client: Optional[AuthenticatedClient] = None,
 ) -> UUID:
-    client = client or AuthenticatedClient()
-    return kleinkram.core.create_template(
-        client,
-        name=name,
-        description=description,
-        docker_image=docker_image,
-        cpu_cores=cpu_cores,
-        cpu_memory_gb=cpu_memory_gb,
-        gpu_memory_gb=gpu_memory_gb,
-        max_runtime_minutes=max_runtime_minutes,
-        access_rights=access_rights,
-        command=command,
-        entrypoint=entrypoint,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.create_template(
+            client,
+            name=name,
+            description=description,
+            docker_image=docker_image,
+            cpu_cores=cpu_cores,
+            cpu_memory_gb=cpu_memory_gb,
+            gpu_memory_gb=gpu_memory_gb,
+            max_runtime_minutes=max_runtime_minutes,
+            access_rights=access_rights,
+            command=command,
+            entrypoint=entrypoint,
+        )
 
 
 def create_project(
@@ -691,8 +703,8 @@ def create_project(
     """\
     create a project, returns its id
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.core.create_project(client, project_name, description)
+    with _managed_client(client) as client:
+        return kleinkram.core.create_project(client, project_name, description)
 
 
 def create_trigger(
@@ -704,16 +716,16 @@ def create_trigger(
     description: str = "",
     client: Optional[AuthenticatedClient] = None,
 ) -> UUID:
-    client = client or AuthenticatedClient()
-    return kleinkram.core.create_trigger(
-        client=client,
-        trigger_name=trigger_name,
-        description=description,
-        template_uuid=parse_uuid_like(template_uuid),
-        mission_uuid=parse_uuid_like(mission_uuid),
-        type_=type_,
-        config=config,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.create_trigger(
+            client=client,
+            trigger_name=trigger_name,
+            description=description,
+            template_uuid=parse_uuid_like(template_uuid),
+            mission_uuid=parse_uuid_like(mission_uuid),
+            type_=type_,
+            config=config,
+        )
 
 
 def update_file(
@@ -737,13 +749,13 @@ def update_file(
             DeprecationWarning,
             stacklevel=2,
         )
-    client = client or AuthenticatedClient()
-    kleinkram.core.update_file(
-        client=client,
-        file_id=parse_uuid_like(file_id),
-        new_name=new_name,
-        date=date,
-    )
+    with _managed_client(client) as client:
+        kleinkram.core.update_file(
+            client=client,
+            file_id=parse_uuid_like(file_id),
+            new_name=new_name,
+            date=date,
+        )
 
 
 def update_mission(
@@ -758,12 +770,12 @@ def update_mission(
     `metadata` is merged over the mission's existing metadata: fields that are
     not mentioned keep their current value.
     """
-    client = client or AuthenticatedClient()
-    kleinkram.core.update_mission(
-        client=client,
-        mission_id=parse_uuid_like(mission_id),
-        metadata=metadata,
-    )
+    with _managed_client(client) as client:
+        kleinkram.core.update_mission(
+            client=client,
+            mission_id=parse_uuid_like(mission_id),
+            metadata=metadata,
+        )
 
 
 def update_project(
@@ -773,37 +785,37 @@ def update_project(
     new_name: Optional[str] = None,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
-    client = client or AuthenticatedClient()
-    kleinkram.core.update_project(
-        client=client,
-        project_id=parse_uuid_like(project_id),
-        description=description,
-        new_name=new_name,
-    )
+    with _managed_client(client) as client:
+        kleinkram.core.update_project(
+            client=client,
+            project_id=parse_uuid_like(project_id),
+            description=description,
+            new_name=new_name,
+        )
 
 
 def get_project_readme(project_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> Optional[str]:
     """\
     get the README of a project in Markdown, `None` if it has none
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api.routes.get_project_readme(client, parse_uuid_like(project_id))
+    with _managed_client(client) as client:
+        return kleinkram.api.routes.get_project_readme(client, parse_uuid_like(project_id))
 
 
 def update_project_readme(project_id: IdLike, content: str, *, client: Optional[AuthenticatedClient] = None) -> None:
     """\
     set the README of a project (Markdown), replacing the current one
     """
-    client = client or AuthenticatedClient()
-    kleinkram.core.update_project_readme(client=client, project_id=parse_uuid_like(project_id), content=content)
+    with _managed_client(client) as client:
+        kleinkram.core.update_project_readme(client=client, project_id=parse_uuid_like(project_id), content=content)
 
 
 def delete_project_readme(project_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> None:
     """\
     delete the README of a project
     """
-    client = client or AuthenticatedClient()
-    kleinkram.api.routes._delete_project_readme(client, parse_uuid_like(project_id))
+    with _managed_client(client) as client:
+        kleinkram.api.routes._delete_project_readme(client, parse_uuid_like(project_id))
 
 
 def set_mission_readme_file(
@@ -813,12 +825,12 @@ def set_mission_readme_file(
     show a Markdown file or PDF of the mission as its README; with `None`,
     its README.md is the README again
     """
-    client = client or AuthenticatedClient()
-    kleinkram.api.routes._set_mission_readme_file(
-        client,
-        parse_uuid_like(mission_id),
-        parse_uuid_like(file_id) if file_id is not None else None,
-    )
+    with _managed_client(client) as client:
+        kleinkram.api.routes._set_mission_readme_file(
+            client,
+            parse_uuid_like(mission_id),
+            parse_uuid_like(file_id) if file_id is not None else None,
+        )
 
 
 def update_trigger(
@@ -832,17 +844,17 @@ def update_trigger(
     config: Optional[TriggerConfig] = None,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
-    client = client or AuthenticatedClient()
-    kleinkram.core.update_trigger(
-        client=client,
-        trigger_uuid=parse_uuid_like(trigger_uuid),
-        trigger_name=trigger_name,
-        description=description,
-        template_uuid=parse_uuid_like(template_uuid) if template_uuid else None,
-        mission_uuid=parse_uuid_like(mission_uuid) if mission_uuid else None,
-        type_=type_,
-        config=config,
-    )
+    with _managed_client(client) as client:
+        kleinkram.core.update_trigger(
+            client=client,
+            trigger_uuid=parse_uuid_like(trigger_uuid),
+            trigger_name=trigger_name,
+            description=description,
+            template_uuid=parse_uuid_like(template_uuid) if template_uuid else None,
+            mission_uuid=parse_uuid_like(mission_uuid) if mission_uuid else None,
+            type_=type_,
+            config=config,
+        )
 
 
 def delete_files(
@@ -853,11 +865,11 @@ def delete_files(
     """\
     delete multiple files by their ids
     """
-    client = client or AuthenticatedClient()
-    kleinkram.core.delete_files(
-        client=client,
-        file_ids=[parse_uuid_like(_id) for _id in file_ids],
-    )
+    with _managed_client(client) as client:
+        kleinkram.core.delete_files(
+            client=client,
+            file_ids=[parse_uuid_like(_id) for _id in file_ids],
+        )
 
 
 def move_files(
@@ -873,13 +885,13 @@ def move_files(
     `renames` maps file ids to a new name in the target mission. on a name
     conflict nothing is moved
     """
-    client = client or AuthenticatedClient()
-    kleinkram.core.move_files(
-        client=client,
-        file_ids=[parse_uuid_like(_id) for _id in file_ids],
-        mission_id=parse_uuid_like(mission_id),
-        renames={parse_uuid_like(_id): name for _id, name in (renames or {}).items()},
-    )
+    with _managed_client(client) as client:
+        kleinkram.core.move_files(
+            client=client,
+            file_ids=[parse_uuid_like(_id) for _id in file_ids],
+            mission_id=parse_uuid_like(mission_id),
+            renames={parse_uuid_like(_id): name for _id, name in (renames or {}).items()},
+        )
 
 
 def copy_files(
@@ -903,14 +915,14 @@ def copy_files(
     returns. Ctrl+C only stops the waiting, the ids are then available via
     `kleinkram.errors.get_transfer_result(exc)`
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.core.copy_files(
-        client=client,
-        file_ids=[parse_uuid_like(_id) for _id in file_ids],
-        mission_id=parse_uuid_like(mission_id),
-        renames={parse_uuid_like(_id): name for _id, name in (renames or {}).items()},
-        wait=wait,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.copy_files(
+            client=client,
+            file_ids=[parse_uuid_like(_id) for _id in file_ids],
+            mission_id=parse_uuid_like(mission_id),
+            renames={parse_uuid_like(_id): name for _id, name in (renames or {}).items()},
+            wait=wait,
+        )
 
 
 def delete_file(
@@ -921,9 +933,9 @@ def delete_file(
     """\
     delete a single file by id
     """
-    client = client or AuthenticatedClient()
-    file = kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
-    kleinkram.api.routes._delete_files(client, file_ids=[file.id], mission_id=file.mission_id)
+    with _managed_client(client) as client:
+        file = kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
+        kleinkram.api.routes._delete_files(client, file_ids=[file.id], mission_id=file.mission_id)
 
 
 def delete_template(
@@ -934,8 +946,8 @@ def delete_template(
     """
     returns True if the template was archived due to existing executions, False otherwise.
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.core.delete_template(client=client, template_id=parse_uuid_like(template_id))
+    with _managed_client(client) as client:
+        return kleinkram.core.delete_template(client=client, template_id=parse_uuid_like(template_id))
 
 
 def _report(
@@ -959,16 +971,16 @@ def _report(
     # NotInsideAction above escapes, because that is a programming error the
     # caller can fix rather than a transport failure they cannot.
     try:
-        client = client or AuthenticatedClient()
-        kleinkram.core.report_diagnostic(
-            client=client,
-            execution_id=parse_uuid_like(resolved),
-            severity=severity,
-            message=message,
-            code=code,
-            file=file,
-            details=details,
-        )
+        with _managed_client(client) as client:
+            kleinkram.core.report_diagnostic(
+                client=client,
+                execution_id=parse_uuid_like(resolved),
+                severity=severity,
+                message=message,
+                code=code,
+                file=file,
+                details=details,
+            )
     except Exception:
         logger.warning("could not report %s: %s", severity.lower(), message, exc_info=True)
 
@@ -1055,9 +1067,9 @@ def list_diagnostics(
     """\
     the diagnostics an execution reported while it ran
     """
-    client = client or AuthenticatedClient()
-    diagnostics, _ = kleinkram.core.get_diagnostics(client=client, execution_id=parse_uuid_like(execution_id))
-    return diagnostics
+    with _managed_client(client) as client:
+        diagnostics, _ = kleinkram.core.get_diagnostics(client=client, execution_id=parse_uuid_like(execution_id))
+        return diagnostics
 
 
 def delete_execution(
@@ -1065,8 +1077,8 @@ def delete_execution(
     *,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
-    client = client or AuthenticatedClient()
-    kleinkram.core.delete_execution(client=client, execution_id=parse_uuid_like(execution_id))
+    with _managed_client(client) as client:
+        kleinkram.core.delete_execution(client=client, execution_id=parse_uuid_like(execution_id))
 
 
 def delete_mission(
@@ -1074,8 +1086,8 @@ def delete_mission(
     *,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
-    client = client or AuthenticatedClient()
-    kleinkram.core.delete_mission(client=client, mission_id=parse_uuid_like(mission_id))
+    with _managed_client(client) as client:
+        kleinkram.core.delete_mission(client=client, mission_id=parse_uuid_like(mission_id))
 
 
 def delete_project(
@@ -1083,8 +1095,8 @@ def delete_project(
     *,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
-    client = client or AuthenticatedClient()
-    kleinkram.core.delete_project(client=client, project_id=parse_uuid_like(project_id))
+    with _managed_client(client) as client:
+        kleinkram.core.delete_project(client=client, project_id=parse_uuid_like(project_id))
 
 
 def delete_trigger(
@@ -1092,48 +1104,48 @@ def delete_trigger(
     *,
     client: Optional[AuthenticatedClient] = None,
 ) -> None:
-    client = client or AuthenticatedClient()
-    kleinkram.core.delete_trigger(client=client, trigger_uuid=parse_uuid_like(trigger_uuid))
+    with _managed_client(client) as client:
+        kleinkram.core.delete_trigger(client=client, trigger_uuid=parse_uuid_like(trigger_uuid))
 
 
 def get_file(file_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> File:
     """\
     get a file by its id
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
+    with _managed_client(client) as client:
+        return kleinkram.api.routes.get_file(client, FileQuery(ids=[parse_uuid_like(file_id)]))
 
 
 def get_template(template_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> ActionTemplate:
     """\
     get detailed information for a specific template by its id
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api.routes.get_template(client, parse_uuid_like(template_id))
+    with _managed_client(client) as client:
+        return kleinkram.api.routes.get_template(client, parse_uuid_like(template_id))
 
 
 def get_execution(execution_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> Execution:
     """\
     get detailed information and logs for a specific execution by its id
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api.routes.get_execution(client, parse_uuid_like(execution_id))
+    with _managed_client(client) as client:
+        return kleinkram.api.routes.get_execution(client, parse_uuid_like(execution_id))
 
 
 def get_mission(mission_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> Mission:
     """\
     get a mission by its id
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api.routes.get_mission(client, MissionQuery(ids=[parse_uuid_like(mission_id)]))
+    with _managed_client(client) as client:
+        return kleinkram.api.routes.get_mission(client, MissionQuery(ids=[parse_uuid_like(mission_id)]))
 
 
 def get_project(project_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> Project:
     """\
     get a project by its id
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api.routes.get_project(client, ProjectQuery(ids=[parse_uuid_like(project_id)]))
+    with _managed_client(client) as client:
+        return kleinkram.api.routes.get_project(client, ProjectQuery(ids=[parse_uuid_like(project_id)]))
 
 
 @overload
@@ -1184,12 +1196,12 @@ def launch_execution(
         project_ids=singleton_list(project_id),
     )
 
-    client = client or AuthenticatedClient()
-    return kleinkram.core.launch_execution(
-        client=client,
-        mission_query=query,
-        template=template,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.launch_execution(
+            client=client,
+            mission_query=query,
+            template=template,
+        )
 
 
 @overload
@@ -1248,13 +1260,13 @@ def run_script(
         project_ids=singleton_list(project_id),
     )
 
-    client = client or AuthenticatedClient()
-    return kleinkram.core.run_script(
-        client=client,
-        mission_query=query,
-        script_path=Path(script),
-        max_runtime_hours=max_runtime_hours,
-    )
+    with _managed_client(client) as client:
+        return kleinkram.core.run_script(
+            client=client,
+            mission_query=query,
+            script_path=Path(script),
+            max_runtime_hours=max_runtime_hours,
+        )
 
 
 def list_api_keys(*, client: Optional[AuthenticatedClient] = None) -> List[kleinkram.api_keys.ApiKey]:
@@ -1262,8 +1274,8 @@ def list_api_keys(*, client: Optional[AuthenticatedClient] = None) -> List[klein
     your personal API keys: the active ones, then those revoked or expired in
     the last 30 days
     """
-    client = client or AuthenticatedClient()
-    return kleinkram.api_keys.list_api_keys(client)
+    with _managed_client(client) as client:
+        return kleinkram.api_keys.list_api_keys(client)
 
 
 def create_api_key(
@@ -1289,21 +1301,21 @@ def create_api_key(
         if isinstance(permission, kleinkram.api_keys.Permission)
         else kleinkram.api_keys.Permission[permission.upper()]
     )
-    client = client or AuthenticatedClient()
-    return kleinkram.api_keys.create_api_key(
-        client,
-        name=name,
-        expires_at=kleinkram.api_keys.expiry_in_days(expires_in_days),
-        permission=level,
-        all_projects=all_projects,
-        project_ids=[parse_uuid_like(i) for i in project_ids or []],
-        mission_ids=[parse_uuid_like(i) for i in mission_ids or []],
-    )
+    with _managed_client(client) as client:
+        return kleinkram.api_keys.create_api_key(
+            client,
+            name=name,
+            expires_at=kleinkram.api_keys.expiry_in_days(expires_in_days),
+            permission=level,
+            all_projects=all_projects,
+            project_ids=[parse_uuid_like(i) for i in project_ids or []],
+            mission_ids=[parse_uuid_like(i) for i in mission_ids or []],
+        )
 
 
 def revoke_api_key(api_key_id: IdLike, *, client: Optional[AuthenticatedClient] = None) -> None:
     """\
     revoke a personal API key; scripts that use it stop working at once
     """
-    client = client or AuthenticatedClient()
-    kleinkram.api_keys.revoke_api_key(client, parse_uuid_like(api_key_id))
+    with _managed_client(client) as client:
+        kleinkram.api_keys.revoke_api_key(client, parse_uuid_like(api_key_id))

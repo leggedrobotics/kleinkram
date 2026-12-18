@@ -54,17 +54,21 @@ raises `ProjectNotFound` or `MissionNotFound` for that part.
 
 ### Reusing a Client
 
-Each call creates its own HTTP client unless you pass one. To make many calls, create one client and pass it as
-`client=`, so the connection and the login are reused:
+Each call creates and closes its own HTTP client unless you pass one. Clients supplied through `client=` stay open
+for the caller to reuse and close. To make many calls, use one client as a context manager so the connection and
+the login are reused:
 
 ```python
 import kleinkram
 from kleinkram.api.client import AuthenticatedClient
 
-client = AuthenticatedClient()
-for mission in kleinkram.list_missions(project_names=["testProject"], client=client):
-    files = kleinkram.list_files(mission_ids=[mission.id], client=client)
+with AuthenticatedClient() as client:
+    for mission in kleinkram.list_missions(project_names=["testProject"], client=client):
+        files = kleinkram.list_files(mission_ids=[mission.id], client=client)
 ```
+
+If a second Ctrl+C stops waiting for transfer cleanup, the SDK keeps its own client open until the background
+workers finish, then closes it.
 
 `AuthenticatedClient(config_path=...)` reads the endpoint and credentials from another file than `~/.kleinkram.json`.
 

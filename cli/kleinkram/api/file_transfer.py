@@ -35,6 +35,7 @@ import httpx
 from botocore.exceptions import ClientError
 
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.client import _retain_client_for_workers
 from kleinkram.api.mcap_attachments import AttachmentRecord
 from kleinkram.api.mcap_attachments import local_attachment_path
 from kleinkram.api.mcap_attachments import local_copy_matches
@@ -1262,6 +1263,9 @@ def upload_files(
     else:
         executor.shutdown(wait=True)
 
+    finally:
+        _retain_client_for_workers(client, futures)
+
     if interrupted:
         for future, path in futures.items():
             if future in recorded:
@@ -1633,6 +1637,7 @@ def download_files(
         executor.shutdown(wait=True)
         finished = True
     finally:
+        _retain_client_for_workers(client, futures)
         if finished:
             connections.close()
         else:
