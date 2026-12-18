@@ -12,8 +12,11 @@ The valid operations that can be performed on a mission are:
 | delete        | Delete a Mission                 | <Delete/>                                                                                               |
 | audit log     | See who changed the Mission      | <Write />                                                                                               |
 
-- **Delete**: Can delete the mission. Only a mission without files can be deleted, and not while one of its actions is
-  still running. Its triggers are deleted with it; its past action executions are hidden together with the mission.
+- **Delete**: Can delete the mission together with its files. Select several missions in the mission table to delete
+  them at once: this needs Delete rights on each of them and deletes all of them or none. A mission cannot be deleted
+  while one of its actions is still running. Its triggers are deleted with it; its past action executions are hidden
+  together with the mission. In the API, `DELETE /missions` deletes missions with their files, while
+  `DELETE /missions/{uuid}` only deletes a mission without files.
 
 The access levels are those on the mission's project: access cannot be granted on a single mission.
 

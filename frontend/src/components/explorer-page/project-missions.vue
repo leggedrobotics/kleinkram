@@ -78,25 +78,13 @@
                 padding="6px"
                 icon="sym_o_delete"
                 color="white"
-                :disable="
-                    selectedMissions.length !== 1 ||
-                    (selectedMissions.length === 1 &&
-                        (selectedMissions[0]?.filesCount ?? 0) > 0)
-                "
-                @click="deleteMission"
+                :disable="tooManyToDelete"
+                @click="deleteMissions"
             >
                 Delete
-                <q-tooltip v-if="selectedMissions.length !== 1">
-                    You can only delete one mission at a time
-                </q-tooltip>
-
-                <q-tooltip
-                    v-if="
-                        selectedMissions.length === 1 &&
-                        (selectedMissions[0]?.filesCount ?? 0) > 0
-                    "
-                >
-                    You cannot delete missions with files
+                <q-tooltip v-if="tooManyToDelete">
+                    You can delete up to {{ MAX_MISSIONS_PER_DELETE }} missions
+                    at a time
                 </q-tooltip>
             </q-btn>
         </table-selection-bar>
@@ -129,6 +117,7 @@
 
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
+import { MAX_MISSIONS_PER_DELETE } from '@kleinkram/shared';
 import { useQueryClient } from '@tanstack/vue-query';
 import ActionConfiguration from 'components/actions/action-configuration.vue';
 import CreateMissionDialogOpener from 'components/button-wrapper/dialog-opener-create-mission.vue';
@@ -149,7 +138,6 @@ import {
     usePermissionsQuery,
 } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
-import { notify } from 'src/services/notify';
 import { computed, ref, Ref } from 'vue';
 
 const queryClient = useQueryClient();
@@ -160,7 +148,7 @@ const createAction = ref(false);
 
 const { data: permissions } = usePermissionsQuery();
 
-// Deleting a mission needs DELETE rights (CanDeleteMission in the backend).
+// Deleting missions needs DELETE rights on each (CanDeleteMissions in the backend).
 const canDeleteSelectedMissions = computed(() =>
     selectedMissions.value.every((m) =>
         canDeleteMission(m.uuid, projectUuid.value, permissions.value),
@@ -172,18 +160,16 @@ const onClose = (): void => {
     createAction.value = false;
 };
 
-const deleteMission = (): void => {
-    const mission = selectedMissions.value[0];
+const tooManyToDelete = computed(
+    () => selectedMissions.value.length > MAX_MISSIONS_PER_DELETE,
+);
 
-    if (mission === undefined) {
-        notify.error('Please select a mission to delete');
-        return;
-    }
-
+const deleteMissions = (): void => {
+    if (selectedMissions.value.length === 0 || tooManyToDelete.value) return;
     $q.dialog({
         component: DeleteMissionDialog,
         componentProps: {
-            missionUuid: mission.uuid,
+            missions: [...selectedMissions.value],
         },
     }).onOk(() => {
         deselect();
