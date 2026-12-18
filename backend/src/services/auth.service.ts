@@ -354,10 +354,12 @@ export class AuthService implements OnModuleInit {
                 );
             }
             const groupEmail = stored?.email ?? selectedEmail;
-            await this.affiliationGroupService.addToAffiliationGroups(
+            // the account holds the hosted domain of this login by now, so
+            // the memberships end up as the next start-up sync leaves them
+            await this.affiliationGroupService.syncUserAffiliationGroups(
                 this.config,
-                user,
-                { email: groupEmail, googleHostedDomain: profile.hostedDomain },
+                user.uuid,
+                groupEmail,
                 manager,
             );
             // the session created next checks that this is still the email

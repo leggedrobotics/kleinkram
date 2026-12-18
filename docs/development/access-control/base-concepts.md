@@ -153,8 +153,9 @@ their `primary` and `verified` flags (`GET /user/emails`), Google reports one ad
 verified address wins, otherwise the first verified one. Without a verified address the login is refused.
 
 On a first login, the selected email links the login to an existing user with that email and no linked account, or
-becomes the email of a new user, and is matched against `emails` for the affiliation groups. On every later login the
-affiliation groups follow the stored email of the user, as they do on every start.
+becomes the email of a new user, and is matched against `emails` for the affiliation groups. Every later login syncs
+the user's affiliation memberships with the stored email and the hosted domain of that login, as the sync on every start
+does: the user joins the groups whose entries match and leaves the other affiliation groups of the config.
 
 The email stored for a user does not follow the provider, and the affiliation sync on every start reads it. A login of
 an existing user is therefore refused unless the provider still reports the stored email (case-insensitive) as
