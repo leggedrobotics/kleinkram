@@ -1,4 +1,6 @@
-import { normalizeDockerNamespace } from '@kleinkram/validation';
+// The subpath keeps the decorators of the package root (and @nestjs/swagger)
+// out of every module that only reads the environment.
+import { normalizeDockerNamespace } from '@kleinkram/validation/docker-image.validation';
 
 /**
  * Ensures extracted environment variable is a string
@@ -97,6 +99,28 @@ function asOptionalString(key: string): string | undefined {
     return value;
 }
 
+/**
+ * The Express `trust proxy` setting for `TRUST_PROXY`: `false` when unset, the
+ * number of proxies for a number, otherwise the addresses or subnets of the
+ * proxies (e.g. `10.0.0.0/8, loopback`). `true` is refused: it would take the
+ * client address from the first `X-Forwarded-For` entry, which any client
+ * can write.
+ *
+ * @param value - the raw value of `TRUST_PROXY`
+ * @returns the value for `app.set('trust proxy', …)`
+ */
+export function trustProxy(value: string | undefined): false | number | string {
+    if (value === undefined || value.trim() === 'false') return false;
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) return Number(trimmed);
+    if (trimmed === 'true') {
+        throw new Error(
+            'TRUST_PROXY=true would let any client set its own address; give the number of proxies or their addresses instead',
+        );
+    }
+    return trimmed;
+}
+
 export default {
     /**
      * @returns database name
@@ -163,6 +187,10 @@ export default {
      *
      * @returns whether response compression is enabled
      */
+    get TRUST_PROXY(): false | number | string {
+        return trustProxy(asOptionalString('TRUST_PROXY'));
+    },
+
     get API_COMPRESSION_ENABLED(): boolean {
         if (asOptionalString('API_COMPRESSION_ENABLED') === undefined) {
             return true;
@@ -183,6 +211,46 @@ export default {
             return false;
         }
         return asBoolean('TOPIC_STATS_BACKFILL');
+    },
+
+    /**
+     * Whether the queue consumer runs the hourly backfill that indexes the
+     * attachments of MCAP files ingested before attachments were indexed.
+     * Off unless set to `true`, so it can be rolled out one deployment at a
+     * time.
+     *
+     * @returns whether the attachment index backfill cron is enabled
+     */
+    get ATTACHMENT_INDEX_BACKFILL(): boolean {
+        if (asOptionalString('ATTACHMENT_INDEX_BACKFILL') === undefined) {
+            return false;
+        }
+        return asBoolean('ATTACHMENT_INDEX_BACKFILL');
+    },
+
+    /**
+     * How long the queue consumer may take to read the summary section of an
+     * MCAP, including the heads of its attachment records. The summary is a
+     * small part of even the largest recording, so the limit does not grow
+     * with the file.
+     *
+     * @returns the limit in milliseconds
+     */
+    get MCAP_SUMMARY_READ_TIMEOUT_MS(): number {
+        if (
+            asOptionalString('MCAP_SUMMARY_READ_TIMEOUT_SECONDS') === undefined
+        ) {
+            return 5 * 60 * 1000;
+        }
+        const seconds = asNumber('MCAP_SUMMARY_READ_TIMEOUT_SECONDS');
+        // Node fires timers above 2^31 - 1 ms after 1 ms instead.
+        const maxSeconds = Math.floor((2 ** 31 - 1) / 1000);
+        if (!(seconds > 0 && seconds <= maxSeconds)) {
+            throw new Error(
+                `The environment variable "MCAP_SUMMARY_READ_TIMEOUT_SECONDS" has to be a number of seconds above 0 and at most ${String(maxSeconds)} - not ${String(seconds)}`,
+            );
+        }
+        return seconds * 1000;
     },
 
     /**

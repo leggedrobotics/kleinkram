@@ -8,7 +8,12 @@ import {
 } from '@kleinkram/backend-common';
 import { AccountEntity } from '@kleinkram/backend-common/entities/auth/account.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { AccessGroupConfig, Providers, UserRole } from '@kleinkram/shared';
+import {
+    AccessGroupConfig,
+    Providers,
+    SignInFailureReason,
+    UserRole,
+} from '@kleinkram/shared';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -36,6 +41,13 @@ const hostedDomainOf = (json: any): string | null => {
     const hd: unknown = json?.hd;
     return typeof hd === 'string' && hd !== '' ? hd : null;
 };
+
+/** Users whose OAuth account was created by the sign-in of this request. */
+const newAccounts = new WeakSet<UserEntity>();
+
+/** Whether the sign-in that returned this user created its OAuth account. */
+export const isNewAccount = (user: UserEntity): boolean =>
+    newAccounts.has(user);
 
 /** An email address as an OAuth provider reports it. */
 export interface ProviderEmail {
@@ -207,6 +219,7 @@ export class AuthService implements OnModuleInit {
             logger.error('Account exists but has no linked user!');
             throw new AuthFlowException(
                 'Account exists but has no linked user!',
+                { reason: SignInFailureReason.OTHER, subject: profile.oauthID },
             );
         }
 
@@ -229,21 +242,33 @@ export class AuthService implements OnModuleInit {
             profile.hostedDomain,
         );
         if (email === undefined) {
+            const attempt = {
+                email: profile.emails[0]?.value,
+                subject: profile.oauthID,
+                userUuid: account?.user?.uuid,
+            };
             if (externalUsersAllowed(this.config)) {
                 if (profile.emails.length === 0) {
                     throw new AuthFlowException(
                         'The login provider did not share an email address.',
+                        { reason: SignInFailureReason.NO_EMAIL, ...attempt },
                     );
                 }
                 logger.info(
                     `Refused ${provider} login of account ${profile.oauthID}: no verified email`,
                 );
-                throw new AuthFlowException(UNVERIFIED_EMAIL_MESSAGE);
+                throw new AuthFlowException(UNVERIFIED_EMAIL_MESSAGE, {
+                    reason: SignInFailureReason.EMAIL_NOT_VERIFIED,
+                    ...attempt,
+                });
             }
             logger.info(
                 `Refused ${provider} login of account ${profile.oauthID}: no verified email on an allowed domain`,
             );
-            throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+            throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE, {
+                reason: SignInFailureReason.DOMAIN_NOT_ALLOWED,
+                ...attempt,
+            });
         }
 
         if (account?.user !== undefined) {
@@ -298,7 +323,12 @@ export class AuthService implements OnModuleInit {
                 logger.info(
                     `Refused ${provider} login of user ${user.uuid}: email not on an allowed domain`,
                 );
-                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE, {
+                    reason: SignInFailureReason.DOMAIN_NOT_ALLOWED,
+                    email: stored?.email,
+                    subject: account.oauthID,
+                    userUuid: user.uuid,
+                });
             }
             // the stored email keeps deciding the affiliation groups (also
             // on every start), so the provider must still vouch for it
@@ -309,7 +339,12 @@ export class AuthService implements OnModuleInit {
                 logger.info(
                     `Refused ${provider} login of user ${user.uuid}: stored email not verified by the provider`,
                 );
-                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
+                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE, {
+                    reason: SignInFailureReason.STORED_EMAIL_NOT_VERIFIED,
+                    email: stored.email,
+                    subject: account.oauthID,
+                    userUuid: user.uuid,
+                });
             }
             if (hostedDomainChanged && profile.hostedDomain !== null) {
                 await manager.update(
@@ -398,7 +433,11 @@ export const createNewUser = async (
         googleHostedDomain: options.hostedDomain ?? null,
     };
     if (!isLoginAllowedToSignIn(config, login)) {
-        throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+        throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE, {
+            reason: SignInFailureReason.DOMAIN_NOT_ALLOWED,
+            email: options.email,
+            subject: options.oauthID,
+        });
     }
 
     const existingUser = await userRepository.findOne({
@@ -412,6 +451,12 @@ export const createNewUser = async (
     if (!!existingUser && existingUser.account) {
         throw new AuthFlowException(
             'User already exists and has a linked account! Please use a different OAuth provider.',
+            {
+                reason: SignInFailureReason.ACCOUNT_LINKED_ELSEWHERE,
+                email: options.email,
+                subject: options.oauthID,
+                userUuid: existingUser.uuid,
+            },
         );
     }
 
@@ -435,6 +480,7 @@ export const createNewUser = async (
             existingUser,
             login,
         );
+        newAccounts.add(existingUser);
         return existingUser;
     }
 
@@ -475,7 +521,7 @@ export const createNewUser = async (
 
     await affiliationGroupService.addToAffiliationGroups(config, user, login);
 
-    return await userRepository.findOneOrFail({
+    const created = await userRepository.findOneOrFail({
         where: { uuid: user.uuid },
         relations: {
             memberships: true,
@@ -488,4 +534,6 @@ export const createNewUser = async (
             avatarUrl: true,
         },
     });
+    newAccounts.add(created);
+    return created;
 };

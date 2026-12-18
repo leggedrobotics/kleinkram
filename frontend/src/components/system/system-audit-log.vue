@@ -2,11 +2,13 @@
     <div class="audit-log">
         <div class="audit-log__filters row items-center">
             <app-search-bar
+                v-if="!scope"
                 v-model="search"
-                placeholder="File, group, mission or project"
+                placeholder="File, group, mission, project or account"
                 class="audit-log__search"
             />
             <q-btn-toggle
+                v-if="!scope"
                 v-model="area"
                 :options="areaOptions"
                 no-caps
@@ -51,6 +53,16 @@
                     </q-item>
                 </template>
             </q-select>
+            <q-chip
+                v-if="apiKey"
+                removable
+                dense
+                icon="sym_o_key"
+                class="audit-log__key"
+                @remove="clearApiKey"
+            >
+                Personal API key “{{ apiKey.name }}”
+            </q-chip>
             <q-select
                 v-model="period"
                 :options="periodOptions"
@@ -109,7 +121,7 @@
         </div>
         <app-table
             v-else
-            table-id="system-audit-log"
+            :table-id="scope ? `${scope.kind}-audit-log` : 'system-audit-log'"
             flat
             bordered
             :rows="rows"
@@ -142,6 +154,23 @@
                     >
                         via {{ props.row.action.name }}
                     </div>
+                    <div
+                        v-else-if="props.row.credential"
+                        class="text-caption text-grey-7 ellipsis"
+                    >
+                        <a
+                            v-if="props.row.credential.apiKey?.uuid"
+                            href="#"
+                            class="audit-log__credential-link"
+                            @click.prevent="() => filterByKey(props.row)"
+                        >
+                            {{ credentialLabel(props.row.credential) }}
+                            <q-tooltip>Show only events of this key</q-tooltip>
+                        </a>
+                        <template v-else>
+                            {{ credentialLabel(props.row.credential) }}
+                        </template>
+                    </div>
                 </q-td>
             </template>
             <template #body-cell-event="props">
@@ -163,6 +192,21 @@
                         {{ AREA_LABELS[props.row.area as AuditArea] }} ·
                         {{ props.row.type }}
                         <q-menu class="audit-log__details">
+                            <dl
+                                v-if="
+                                    props.row.ipAddress || props.row.userAgent
+                                "
+                                class="audit-log__origin"
+                            >
+                                <template v-if="props.row.ipAddress">
+                                    <dt>IP address</dt>
+                                    <dd>{{ props.row.ipAddress }}</dd>
+                                </template>
+                                <template v-if="props.row.userAgent">
+                                    <dt>User agent</dt>
+                                    <dd>{{ props.row.userAgent }}</dd>
+                                </template>
+                            </dl>
                             <pre>{{
                                 JSON.stringify(props.row.details, null, 2)
                             }}</pre>
@@ -173,6 +217,17 @@
                         class="text-caption text-grey-7 q-mt-xs"
                     >
                         {{ props.row.actor?.name ?? 'Kleinkram' }}
+                        <a
+                            v-if="props.row.credential?.apiKey?.uuid"
+                            href="#"
+                            class="audit-log__credential-link"
+                            @click.prevent="() => filterByKey(props.row)"
+                        >
+                            {{ credentialLabel(props.row.credential) }}
+                        </a>
+                        <span v-else-if="props.row.credential">
+                            {{ credentialLabel(props.row.credential) }}
+                        </span>
                         <span v-if="props.row.target.mission">
                             · {{ props.row.target.mission.name }}
                         </span>
@@ -235,9 +290,14 @@ import {
     EVENT_TYPES,
 } from 'components/system/audit-log-description';
 import { exportFile, type QTableColumn, useQuasar } from 'quasar';
+import { credentialLabel } from 'src/services/audit-credential-labels';
 import { getErrorMessage } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
-import { getSystemAuditLog } from 'src/services/queries/system';
+import {
+    type AuditLogScope,
+    getScopedAuditLog,
+    getSystemAuditLog,
+} from 'src/services/queries/system';
 import { searchUsers } from 'src/services/queries/user';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
@@ -246,6 +306,11 @@ const POLL_INTERVAL_MS = 10_000;
 const PAGE_SIZE = 50;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const { scope } = defineProps<{
+    /** The project or mission whose log to show; the whole instance without */
+    scope?: AuditLogScope;
+}>();
+
 const $q = useQuasar();
 
 const search = ref('');
@@ -253,6 +318,7 @@ const area = ref<AuditArea | 'all'>('all');
 const type = ref<string | null>(null);
 const actor = ref<UserSearchResultDto | null>(null);
 const period = ref<number>(0);
+const apiKey = ref<{ uuid: string; name: string } | null>(null);
 const live = ref(true);
 
 const areaOptions = [
@@ -270,13 +336,23 @@ const periodOptions = [
     { label: 'Last 30 days', value: 30 },
 ];
 
+/** The areas a project's or mission's log holds */
+const SCOPE_AREAS: Record<AuditLogScope['kind'], AuditArea[]> = {
+    project: [AuditArea.PROJECT, AuditArea.ACCESS],
+    mission: [AuditArea.PROJECT],
+};
+
 const typeOptions = computed(() =>
-    (area.value === 'all' ? Object.values(AuditArea) : [area.value]).flatMap(
-        (value) =>
-            EVENT_TYPES[value].map((eventType) => ({
-                label: eventType,
-                value: eventType,
-            })),
+    (scope
+        ? SCOPE_AREAS[scope.kind]
+        : area.value === 'all'
+          ? Object.values(AuditArea)
+          : [area.value]
+    ).flatMap((value) =>
+        EVENT_TYPES[value].map((eventType) => ({
+            label: eventType,
+            value: eventType,
+        })),
     ),
 );
 
@@ -302,14 +378,19 @@ function filterActors(value: string, update: (callback: () => void) => void) {
 
 type AuditLogFilters = Pick<
     SystemAuditLogQueryDto,
-    'search' | 'area' | 'type' | 'actorUuid' | 'from'
+    'search' | 'area' | 'type' | 'actorUuid' | 'apiKeyUuid' | 'from'
 >;
 
 const filters = computed<AuditLogFilters>(() => ({
-    search: search.value || undefined,
-    area: area.value === 'all' ? undefined : area.value,
+    ...(scope
+        ? {}
+        : {
+              search: search.value || undefined,
+              area: area.value === 'all' ? undefined : area.value,
+          }),
     type: type.value ?? undefined,
     actorUuid: actor.value?.uuid,
+    apiKeyUuid: apiKey.value?.uuid,
     from:
         period.value > 0
             ? new Date(Date.now() - period.value * DAY_MS)
@@ -322,6 +403,7 @@ const hasFilters = computed(
         area.value !== 'all' ||
         type.value !== null ||
         actor.value !== null ||
+        apiKey.value !== null ||
         period.value > 0,
 );
 
@@ -336,9 +418,9 @@ const {
     fetchNextPage,
     refetch,
 } = useInfiniteQuery({
-    queryKey: computed(() => ['systemAuditLog', filters.value]),
+    queryKey: computed(() => ['systemAuditLog', scope, filters.value]),
     queryFn: ({ pageParam }) =>
-        getSystemAuditLog({
+        fetchPage({
             ...filters.value,
             take: PAGE_SIZE,
             cursor: pageParam,
@@ -347,6 +429,20 @@ const {
     getNextPageParam: (lastPage: SystemAuditLogDto) =>
         lastPage.nextCursor ?? undefined,
 });
+
+function fetchPage(query: SystemAuditLogQueryDto): Promise<SystemAuditLogDto> {
+    if (!scope) return getSystemAuditLog(query);
+    return getScopedAuditLog(scope, {
+        take: query.take,
+        cursor: query.cursor,
+        newerThan: query.newerThan,
+        from: query.from,
+        to: query.to,
+        type: query.type,
+        actorUuid: query.actorUuid,
+        apiKeyUuid: query.apiKeyUuid,
+    });
+}
 
 /** Entries the live poll found after the first page was loaded */
 const fresh = ref<SystemAuditLogEntryDto[]>([]);
@@ -397,7 +493,7 @@ async function poll(): Promise<void> {
     const newer: SystemAuditLogEntryDto[] = [];
     let cursor: string | undefined;
     do {
-        const page = await getSystemAuditLog({
+        const page = await fetchPage({
             ...query,
             take: PAGE_SIZE,
             cursor,
@@ -435,6 +531,15 @@ onBeforeUnmount(() => {
     window.removeEventListener('scroll', onScroll);
 });
 
+function clearApiKey(): void {
+    apiKey.value = null;
+}
+
+function filterByKey(entry: SystemAuditLogEntryDto): void {
+    const key = entry.credential?.apiKey;
+    if (key?.uuid) apiKey.value = { uuid: key.uuid, name: key.name };
+}
+
 async function loadMore(): Promise<void> {
     await fetchNextPage();
 }
@@ -444,6 +549,18 @@ function targetRoute(entry: SystemAuditLogEntryDto): RouteLocationRaw | null {
     if (target.uuid === null) return null;
     if (target.kind === 'group') {
         return { name: 'AccessGroupDetailPage', params: { uuid: target.uuid } };
+    }
+    if (target.kind === 'project') {
+        return { name: 'MissionsPage', params: { projectUuid: target.uuid } };
+    }
+    if (target.kind === 'mission' && target.project?.uuid) {
+        return {
+            name: 'FilesPage',
+            params: {
+                projectUuid: target.project.uuid,
+                missionUuid: target.uuid,
+            },
+        };
     }
     if (
         target.kind === 'file' &&
@@ -483,7 +600,7 @@ const columns = computed<QTableColumn<SystemAuditLogEntryDto>[]>(() => [
               },
           ]),
     { name: 'event', label: 'Event', field: 'type', align: 'left' },
-    ...($q.screen.xs
+    ...($q.screen.xs || scope?.kind === 'mission'
         ? []
         : [
               {
@@ -507,6 +624,9 @@ function exportCsv(): void {
         'time',
         'actor',
         'action',
+        'credential',
+        'api_key',
+        'api_key_uuid',
         'area',
         'type',
         'event',
@@ -514,12 +634,17 @@ function exportCsv(): void {
         'project',
         'mission',
         'details',
+        'ip_address',
+        'user_agent',
     ];
     const lines = rows.value.map((entry) =>
         [
             new Date(entry.createdAt).toISOString(),
             entry.actor?.name ?? '',
             entry.action?.name ?? '',
+            entry.credential?.kind ?? '',
+            entry.credential?.apiKey?.name ?? '',
+            entry.credential?.apiKey?.uuid ?? '',
             entry.area,
             entry.type,
             describeEntry(entry)
@@ -529,6 +654,8 @@ function exportCsv(): void {
             entry.target.project?.name ?? '',
             entry.target.mission?.name ?? '',
             JSON.stringify(entry.details),
+            entry.ipAddress ?? '',
+            entry.userAgent ?? '',
         ]
             .map((value) => csvCell(value))
             .join(','),
@@ -544,6 +671,10 @@ function exportCsv(): void {
 </script>
 
 <style scoped>
+.audit-log__credential-link {
+    color: inherit;
+}
+
 .audit-log__filters {
     gap: 8px;
     margin-bottom: 12px;
@@ -599,6 +730,25 @@ function exportCsv(): void {
     margin-top: 2px;
     font-size: 0.75rem;
     color: #6f6f6f;
+}
+
+.audit-log__origin {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 4px 12px;
+    max-width: 480px;
+    margin: 0;
+    padding: 12px 12px 0;
+    font-size: 0.75rem;
+}
+
+.audit-log__origin dt {
+    color: #6f6f6f;
+}
+
+.audit-log__origin dd {
+    margin: 0;
+    overflow-wrap: anywhere;
 }
 
 .audit-log__details pre {

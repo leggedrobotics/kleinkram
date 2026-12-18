@@ -16,11 +16,13 @@ import {
 } from './access-source';
 import {
     AdminOnlyGuard,
+    API_KEYS_FORBIDDEN,
     CancelActionGuard,
     CanDeleteTriggerGuard,
     CanEditGroupByGroupUuid,
     CanModifyTriggerGuard,
     CanReadTriggerGuard,
+    CanRunTriggerTemplateGuard,
     CopyFilesGuard,
     CreateActionGuard,
     CreateActionsGuard,
@@ -40,6 +42,7 @@ import {
     ReadActionGuard,
     ReportActionDiagnosticGuard,
     UserGuard,
+    UserOrPersonalKeyGuard,
 } from './guards';
 
 export {
@@ -63,6 +66,38 @@ export function LoggedIn() {
 }
 
 // Logged-in user route decorator (not API key)
+/**
+ * Rejects personal API keys on a route whose other guards would let them
+ * through, for what a key must not do even within its scope, such as
+ * granting access to others.
+ */
+export function NoApiKeys() {
+    return applyDecorators(
+        SetMetadata(API_KEYS_FORBIDDEN, true),
+        ApiResponse({
+            status: 403,
+            description: 'API keys are not valid on this endpoint.',
+        }),
+    );
+}
+
+/**
+ * For signed-in users and personal API keys, whose scope the service limits
+ * the result to; action keys are rejected.
+ */
+export function UserOrPersonalKey() {
+    return applyDecorators(
+        SetMetadata('isLoggedIn', true),
+        UseGuards(UserOrPersonalKeyGuard),
+        ApiResponse({
+            status: 401,
+            type: UnauthorizedExceptionDto,
+            description:
+                'Not authenticated. Action keys are not valid on this endpoint.',
+        }),
+    );
+}
+
 export function UserOnly() {
     return applyDecorators(
         SetMetadata('isLoggedIn', true),
@@ -575,6 +610,19 @@ export function CanModifyTrigger() {
             type: ForbiddenException,
             description:
                 'User does not have permission to modify this trigger.',
+        }),
+    );
+}
+
+/** Requires the rights to run the trigger's template on its mission. */
+export function CanRunTriggerTemplate() {
+    return applyDecorators(
+        UseGuards(CanRunTriggerTemplateGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                "User does not have the rights to run the trigger's template on the mission.",
         }),
     );
 }

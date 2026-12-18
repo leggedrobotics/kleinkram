@@ -39,6 +39,17 @@ DELETE_HELP = (
     "it will be archived instead of being deleted."
 )
 CREATE_VERSION_HELP = "Creates a new version of an existing template."
+CHANGE_OWNER_HELP = (
+    "Moves every version of a template to another owner: a project you have Write access to, an access group you are"
+    " a member of, or yourself. Needs maintainer rights on the template."
+)
+CHANGE_VISIBILITY_HELP = (
+    "Sets who sees and runs every version of a template: only its owner (members of the owning group, users with access"
+    " to the owning project) or everyone. Needs maintainer rights on the template."
+)
+OWNER_PROJECT_HELP = "Owning project (id or name); users with Write on it maintain the template"
+OWNER_GROUP_HELP = "Owning access group (id or name); its members maintain the template"
+VISIBILITY_HELP = "Who sees and runs the template: owner or everyone"
 
 
 @template_typer.command(help=LIST_HELP, name="list")
@@ -155,6 +166,9 @@ def create(
     access_rights: int = typer.Option(0, "--access-rights", "-a", help="Access rights (0=READ, 10=CREATE, etc.)"),
     command: Optional[str] = typer.Option(None, "--command", help="Optional command to run"),
     entrypoint: Optional[str] = typer.Option(None, "--entrypoint", help="Optional docker entrypoint"),
+    owner_project: Optional[str] = typer.Option(None, "--owner-project", help=f"{OWNER_PROJECT_HELP} (default: only you)"),
+    owner_group: Optional[str] = typer.Option(None, "--owner-group", help=f"{OWNER_GROUP_HELP} (default: only you)"),
+    visibility: Optional[str] = typer.Option(None, "--visibility", help=f"{VISIBILITY_HELP} (default: owner)"),
     name_flag: Optional[str] = typer.Option(None, "--name", "-n", hidden=True),
     cpu_memory_flag: Optional[int] = typer.Option(None, "-m", hidden=True),
 ) -> None:
@@ -162,6 +176,9 @@ def create(
     cpu_memory_gb = prefer_new(cpu_memory_gb, cpu_memory_flag, old=DEPRECATED_CPU_MEMORY_FLAG, new="--cpu-memory")
 
     client = AuthenticatedClient()
+    owner = None
+    if owner_project is not None or owner_group is not None:
+        owner = kleinkram.core.resolve_template_owner(client, project=owner_project, group=owner_group)
     template_id = kleinkram.core.create_template(
         client=client,
         name=name,
@@ -174,9 +191,39 @@ def create(
         access_rights=access_rights,
         command=command,
         entrypoint=entrypoint,
+        owner=owner,
+        visibility=visibility,
     )
 
     typer.secho("Template successfully created", fg=typer.colors.GREEN)
 
     template_parsed = kleinkram.api.routes.get_template(client=client, template_id=template_id)
     print_templates_table([template_parsed], pprint=get_shared_state().verbose)
+
+
+@template_typer.command(help=CHANGE_OWNER_HELP, name="change-owner")
+def change_owner(
+    template: str = typer.Argument(..., metavar="TEMPLATE", help=TEMPLATE_ARG_HELP),
+    project: Optional[str] = typer.Option(None, "--project", help=OWNER_PROJECT_HELP),
+    group: Optional[str] = typer.Option(None, "--group", help=OWNER_GROUP_HELP),
+    personal: bool = typer.Option(False, "--personal", help="Make the template yours alone"),
+) -> None:
+    if sum((project is not None, group is not None, personal)) != 1:
+        raise typer.BadParameter("give exactly one of --project, --group or --personal")
+
+    client = AuthenticatedClient()
+    template_id = kleinkram.core.resolve_template(client, template)
+    owner = kleinkram.core.resolve_template_owner(client, project=project, group=group)
+    kleinkram.core.change_template_owner(client, template_id, owner)
+    typer.secho(f"Template {template} is now owned by {owner.label}", fg=typer.colors.GREEN)
+
+
+@template_typer.command(help=CHANGE_VISIBILITY_HELP, name="change-visibility")
+def change_visibility(
+    template: str = typer.Argument(..., metavar="TEMPLATE", help=TEMPLATE_ARG_HELP),
+    visibility: str = typer.Argument(..., metavar="VISIBILITY", help=VISIBILITY_HELP),
+) -> None:
+    client = AuthenticatedClient()
+    template_id = kleinkram.core.resolve_template(client, template)
+    kleinkram.core.change_template_visibility(client, template_id, visibility)
+    typer.secho(f"Template {template} is now visible to {visibility.lower()}", fg=typer.colors.GREEN)

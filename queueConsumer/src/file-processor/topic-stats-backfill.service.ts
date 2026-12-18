@@ -12,6 +12,7 @@ import logger from '../logger';
 import { LogMetadataService } from './handlers/log-metadata.service';
 import { McapMetadataService } from './handlers/mcap-metadata.service';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
+import { SbpMetadataService } from './handlers/sbp-metadata.service';
 import { TopicStatsByName, topicStatsColumns } from './handlers/topic-stats';
 
 const PRESIGNED_URL_TTL_SECONDS = 60 * 60;
@@ -46,6 +47,7 @@ export class TopicStatsBackfillService {
         private readonly mcapMetadataService: McapMetadataService,
         private readonly rosBagMetadataService: RosBagMetadataService,
         private readonly logMetadataService: LogMetadataService,
+        private readonly sbpMetadataService: SbpMetadataService,
     ) {}
 
     /**
@@ -64,7 +66,10 @@ export class TopicStatsBackfillService {
             },
         });
         if (!file) return 'skipped';
-        if (file.type === FileType.LOG) return this.backfillLog(file);
+        if (file.type === FileType.LOG)
+            return this.backfillLog(file, this.logMetadataService);
+        if (file.type === FileType.SBP)
+            return this.backfillLog(file, this.sbpMetadataService);
 
         const topics = await this.topicRepo.find({
             select: { uuid: true, name: true },
@@ -114,19 +119,21 @@ export class TopicStatsBackfillService {
     }
 
     /**
-     * A log has no index: its topics, statistics and recording window are
-     * all read from the whole file, the way ingestion reads them now. A log
-     * that cannot be read is stamped anyway, so it leaves the selection.
+     * A log (`.log`, `.sbp`) has no index: its topics, statistics and
+     * recording window are all read from the whole file, the way ingestion
+     * reads them now. A log that cannot be read is stamped anyway, so it
+     * leaves the selection.
      */
     private async backfillLog(
         file: FileEntity,
+        reader: LogMetadataService | SbpMetadataService,
     ): Promise<TopicStatsBackfillOutcome> {
         const existing = await this.topicRepo.count({
             where: { fileVersionUuid: file.storageUuid },
         });
         if (existing === 0) {
             try {
-                await this.logMetadataService.extractFromUrl(
+                await reader.extractFromUrl(
                     await this.presignedUrl(file),
                     file,
                 );

@@ -125,7 +125,7 @@ const ROUTES = {
         ],
         // not `tab`: the router hands optional parameters of the same name on
         // to the mission page, whose tabs are different ones
-        path: '/project/:projectUuid/:projectTab(info|missions)?',
+        path: '/project/:projectUuid/:projectTab(info|missions|audit-log)?',
         component: () => import('pages/missions-explorer-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),
@@ -140,7 +140,7 @@ const ROUTES = {
             },
             { displayName: ':mission_name', to: undefined },
         ],
-        path: '/project/:projectUuid/mission/:missionUuid/:tab(info|files|actions|preview)?',
+        path: '/project/:projectUuid/mission/:missionUuid/:tab(info|files|actions|preview|audit-log)?',
         component: () => import('pages/files-explorer-page.vue'),
         layout: () => import('layouts/main-layout/main-layout.vue'),
     }),

@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+    Renders an HTML attachment for the web app, served from a host of its own
+    (VITE_ATTACHMENT_SANDBOX_URL). The web app frames this page without
+    `allow-same-origin` and sends it the attachment. On a host that holds no
+    cookies and no data, the attachment may load scripts, styles, images and
+    fonts from the internet: there is nothing for it to reach.
+
+    The policy below stays in force for the attachment, which replaces this
+    document with `document.write` and so keeps its policy.
+-->
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            http-equiv="Content-Security-Policy"
+            content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: data: blob:; style-src 'unsafe-inline' https: data:; img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; connect-src https: data: blob:; worker-src https: blob:; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
+        />
+        <meta name="referrer" content="no-referrer" />
+        <title>Attachment</title>
+        <script>
+            (() => {
+                // Opened as a page of its own, or framed with this host's
+                // origin, an attachment would run with this host's storage.
+                if (self.origin !== 'null' || window.parent === window) return;
+                const handshake = location.hash.slice(1);
+                if (handshake === '') return;
+                const parent = window.parent;
+                window.addEventListener('message', (event) => {
+                    const data = event.data;
+                    if (
+                        event.source !== parent ||
+                        data?.kleinkramSandbox !== handshake ||
+                        typeof data.html !== 'string'
+                    ) {
+                        return;
+                    }
+                    document.open();
+                    document.write(data.html);
+                    document.close();
+                });
+                parent.postMessage(
+                    { kleinkramSandbox: handshake, state: 'ready' },
+                    '*',
+                );
+            })();
+        </script>
+    </head>
+    <body></body>
+</html>

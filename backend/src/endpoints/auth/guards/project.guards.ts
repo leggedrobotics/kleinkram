@@ -39,8 +39,6 @@ export class ProjectAccessGuard extends BaseGuard {
 
         if (apiKey) {
             if (requiredRight === AccessGroupRights.READ) {
-                // Check if this is an action API key
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Runtime type safety for apiKey.key_type
                 if (apiKey.key_type === KeyTypes.ACTION) {
                     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Runtime null check: mission and project may not be loaded
                     const missionProject = apiKey.mission?.project;
@@ -80,10 +78,10 @@ export class CreateGuard extends BaseGuard {
     }
 
     async canActivate(context: ExecutionContext): Promise<boolean> {
-        const { user, apiKey } = await this.getUser(context);
-        if (apiKey) {
-            throw new UnauthorizedException('CLI Keys cannot create projects');
-        }
+        const { user } = await this.getSignedInUser(
+            context,
+            'API keys cannot create projects',
+        );
         return this.projectGuardService.canCreate(user);
     }
 }

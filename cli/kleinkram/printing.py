@@ -100,7 +100,7 @@ MISSIONS_HIDE_ORDER = ("size", "files", "project", "recorded")
 FILES_HIDE_ORDER = ("categories", "size", "project", "recorded", "mission")
 EXECUTIONS_HIDE_ORDER = ("created", "project", "template", "mission")
 TRIGGERS_HIDE_ORDER = ("type", "template name")
-TEMPLATES_HIDE_ORDER = ("Command", "Image Name", "Version")
+TEMPLATES_HIDE_ORDER = ("Command", "Image Name", "Visibility", "Version")
 
 
 def _cell_width(cell: object) -> int:
@@ -285,6 +285,8 @@ MetadataValueInternalType = Union[str, float, bool, date]
 
 
 def parse_metadata_value(value: MetadataValue) -> MetadataValueInternalType:
+    if value.value == "" and value.type_ in (MetadataValueType.NUMBER, MetadataValueType.DATE):
+        return value.value
     if value.type_ in [
         MetadataValueType.STRING,
         MetadataValueType.LINK,
@@ -660,6 +662,10 @@ def mission_info_table(mission: Mission, print_metadata: bool = True) -> Tuple[T
     table.add_row("updated", format_timestamp(mission.updated_at))
     table.add_row("size", format_bytes(mission.size))
     table.add_row("files", str(mission.number_of_files))
+    table.add_row(
+        "README file",
+        Text(str(mission.readme_file_id), style="green") if mission.readme_file_id else "README.md",
+    )
 
     if not print_metadata:
         return (table,)
@@ -1144,6 +1150,15 @@ def print_execution_logs(logs: Sequence[LogEntry], *, pprint: bool) -> None:
             typer.echo(f"[{log_entry.timestamp}] {log_entry.message}")
 
 
+def _template_owner_text(template: ActionTemplate) -> str:
+    if template.is_system:
+        return "Kleinkram"
+    if template.owner is None:
+        # against backends without template ownership nothing is known
+        return "admins" if template.visibility is not None else ""
+    return template.owner
+
+
 def action_templates_to_table(templates: Sequence[ActionTemplate]) -> Table:
     """Creates a rich Table for a list of ActionTemplates."""
     table = Table(title="Available Action Templates")
@@ -1151,12 +1166,22 @@ def action_templates_to_table(templates: Sequence[ActionTemplate]) -> Table:
     table.add_column("Name", style="cyan", no_wrap=True)
     table.add_column("Version", style="blue")
     table.add_column("ID (UUID)", style="magenta", no_wrap=True)
+    table.add_column("Owner")
+    table.add_column("Visibility")
     table.add_column("Image Name", style="green")
     table.add_column("Command", style="cyan")
 
     for template in templates:
         uuid_text = Text(str(template.uuid), style="magenta")
-        table.add_row(template.name, str(template.version), uuid_text, template.image_name, template.command)
+        table.add_row(
+            template.name,
+            str(template.version),
+            uuid_text,
+            _template_owner_text(template),
+            (template.visibility or "").lower(),
+            template.image_name,
+            template.command,
+        )
 
     return table
 

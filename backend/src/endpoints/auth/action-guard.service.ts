@@ -1,8 +1,9 @@
+import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
 import { ProjectGuardService } from '@/services/project-guard.service';
 import { ApiKeyEntity } from '@kleinkram/backend-common';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { AccessGroupRights, UserRole } from '@kleinkram/shared';
+import { AccessGroupRights } from '@kleinkram/shared';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -41,14 +42,23 @@ export class ActionGuardService {
         });
 
         // admins pass for an unknown action as before, the handler answers
-        if (!action) return user.role === UserRole.ADMIN;
+        if (!action) return isAdmin(user);
         // the action's mission was deleted: the action is hidden with it, for
         // every route (logs, script, ...) and administrators as well
         if (!action.mission?.project) {
             throw new NotFoundException('Action not found');
         }
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
+        }
+        if (
+            !keyScopeAllowsMission(
+                action.mission.project.uuid,
+                action.mission.uuid,
+                rights,
+            )
+        ) {
+            return false;
         }
 
         const canAccessProject =

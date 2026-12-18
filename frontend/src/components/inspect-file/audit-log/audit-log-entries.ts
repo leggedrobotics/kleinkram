@@ -1,5 +1,6 @@
 import type { FileEventDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import { FileEventType, VERSION_RETENTION_DAYS } from '@kleinkram/shared';
+import { credentialLabel } from 'src/services/audit-credential-labels';
 import { formatDate } from 'src/services/date-formating';
 
 export type AuditLogFilter = 'all' | 'changes' | 'downloads';
@@ -8,6 +9,8 @@ export type AuditLogFilter = 'all' | 'changes' | 'downloads';
 export interface AuditLogEntry {
     event: FileEventDto;
     events: FileEventDto[];
+    /** The creation of a link whose uses are not among the events */
+    linkUsesUnknown?: boolean;
 }
 
 export interface AuditLogDay {
@@ -26,6 +29,9 @@ export interface AuditLogDescription {
 
 const DOWNLOADS = new Set<FileEventType>([
     FileEventType.DOWNLOADED,
+    FileEventType.DOWNLOAD_LINK_CREATED,
+    FileEventType.DOWNLOAD_LINK_USED,
+    FileEventType.DOWNLOAD_LINK_REVOKED,
     FileEventType.FOXGLOVE_URL_GENERATED,
 ]);
 
@@ -44,10 +50,15 @@ const REPEATABLE = new Set<FileEventType>([
 
 interface Details {
     copiedFrom?: string;
+    /** uses of a download link from one address that the event stands for */
+    count?: number;
     error?: string;
+    expiresAt?: string;
     expiresIn?: string;
+    linkId?: string;
     fromMission?: string;
     generatedFilename?: string;
+    lastUsedAt?: string;
     newFilename?: string;
     oldFilename?: string;
     reason?: string;
@@ -67,14 +78,40 @@ export const isUpload = (event: FileEventDto): boolean =>
     event.type === FileEventType.UPLOAD_COMPLETED ||
     event.type === FileEventType.VERSION_UPLOADED;
 
+/** Downloaded by whoever had a download link, so by nobody Kleinkram knows. */
+export const isLinkUse = (event: FileEventDto): boolean =>
+    event.type === FileEventType.DOWNLOAD_LINK_USED;
+
+/** How often the events used a download link; one event can stand for several uses. */
+export const linkUsesOf = (events: FileEventDto[]): number =>
+    events
+        .filter((event) => isLinkUse(event))
+        .reduce((sum, event) => sum + (detailsOf(event).count ?? 1), 0);
+
 export const isAutomatic = (event: FileEventDto): boolean =>
-    AUTOMATIC.has(event.type) || (!event.actor && !event.action);
+    AUTOMATIC.has(event.type) ||
+    (!event.actor && !event.action && !isLinkUse(event));
 
 export const isDownload = (event: FileEventDto): boolean =>
     DOWNLOADS.has(event.type);
 
 const dayOf = (event: FileEventDto): string =>
     formatDate(event.createdAt).split(' ')[0] ?? '';
+
+/** IP address and user agent, where the reader may see them and they were recorded */
+export const originOf = (
+    event: FileEventDto,
+): { label: string; value: string }[] => [
+    ...(event.credential
+        ? [{ label: 'Made', value: credentialLabel(event.credential) }]
+        : []),
+    ...(event.ipAddress
+        ? [{ label: 'IP address', value: event.ipAddress }]
+        : []),
+    ...(event.userAgent
+        ? [{ label: 'User agent', value: event.userAgent }]
+        : []),
+];
 
 export const timeOf = (event: FileEventDto): string =>
     formatDate(event.createdAt).split(' ')[1] ?? '';
@@ -88,8 +125,17 @@ const uploadKey = (event: FileEventDto): string =>
         detailsOf(event).versionNumber ?? 1,
     ].join('|');
 
+/**
+ * A deleted action run has no uuid left that tells it apart from other
+ * deleted runs, so each of its events stays a row of its own.
+ */
+const runKey = (event: FileEventDto): string | undefined => {
+    if (!event.action) return undefined;
+    return event.action.uuid ?? `deleted:${event.uuid}`;
+};
+
 const repeatKey = (event: FileEventDto): string =>
-    [event.type, dayOf(event), event.action?.uuid, uploadKey(event)].join('|');
+    [event.type, dayOf(event), runKey(event), uploadKey(event)].join('|');
 
 /**
  * An upload is logged up to three times: when it starts, when it completes and
@@ -98,11 +144,60 @@ const repeatKey = (event: FileEventDto): string =>
  *
  * @param events newest first
  */
-export const toEntries = (events: FileEventDto[]): AuditLogEntry[] => {
+const LINK_FOLLOW_UPS = new Set<FileEventType>([
+    FileEventType.DOWNLOAD_LINK_USED,
+    FileEventType.DOWNLOAD_LINK_REVOKED,
+]);
+
+/**
+ * The uses and the revocation of each download link whose creation is among
+ * the events.
+ */
+const linkEventsOf = (
+    events: FileEventDto[],
+): Map<string | undefined, FileEventDto[]> => {
+    const created = new Set(
+        events
+            .filter(({ type }) => type === FileEventType.DOWNLOAD_LINK_CREATED)
+            .map((event) => detailsOf(event).linkId),
+    );
+    const uses = new Map<string | undefined, FileEventDto[]>();
+    for (const event of events) {
+        const { linkId } = detailsOf(event);
+        if (!LINK_FOLLOW_UPS.has(event.type) || !created.has(linkId)) continue;
+        const ofLink = uses.get(linkId);
+        if (ofLink) ofLink.push(event);
+        else uses.set(linkId, [event]);
+    }
+    return uses;
+};
+
+/**
+ * Groups the events into rows. `withLinkUses` says whether the events contain
+ * the uses of the download links among them; those of an action do not, as a
+ * use belongs to no action.
+ */
+export const toEntries = (
+    events: FileEventDto[],
+    withLinkUses = true,
+): AuditLogEntry[] => {
     const entries: AuditLogEntry[] = [];
     const uploads = new Map<string, AuditLogEntry>();
+    // a link is one row, with its uses and its revocation under it
+    const linkEvents = linkEventsOf(events);
 
     for (const event of events) {
+        const { linkId } = detailsOf(event);
+        if (LINK_FOLLOW_UPS.has(event.type) && linkEvents.has(linkId)) continue;
+        if (event.type === FileEventType.DOWNLOAD_LINK_CREATED) {
+            entries.push({
+                event,
+                events: [...(linkEvents.get(linkId) ?? []), event],
+                ...(withLinkUses ? {} : { linkUsesUnknown: true }),
+            });
+            continue;
+        }
+
         const uploaded = isUpload(event);
         if (uploaded || event.type === FileEventType.UPLOAD_STARTED) {
             const upload = uploads.get(uploadKey(event));
@@ -249,6 +344,32 @@ const describeType = (
                         : [`link valid ${details.expiresIn}`],
             };
         }
+        case FileEventType.DOWNLOAD_LINK_CREATED: {
+            return {
+                label: 'Created download link',
+                icon: 'sym_o_link',
+                color: 'grey-7',
+                notes: [
+                    isExpired(event)
+                        ? 'expired'
+                        : `valid ${details.expiresIn ?? '7 days'}`,
+                ],
+            };
+        }
+        case FileEventType.DOWNLOAD_LINK_REVOKED: {
+            return {
+                label: 'Revoked download link',
+                icon: 'sym_o_link_off',
+                color: 'grey-7',
+            };
+        }
+        case FileEventType.DOWNLOAD_LINK_USED: {
+            return {
+                label: `Downloaded with a link${times}`,
+                icon: 'sym_o_download',
+                color: 'grey-7',
+            };
+        }
         case FileEventType.FOXGLOVE_URL_GENERATED: {
             return {
                 label: `Created Foxglove link${times}`,
@@ -341,6 +462,50 @@ const describeType = (
             };
         }
     }
+};
+
+const isExpired = (created: FileEventDto): boolean => {
+    const { expiresAt } = detailsOf(created);
+    return (
+        expiresAt !== undefined && new Date(expiresAt).getTime() <= Date.now()
+    );
+};
+
+const isRevoked = (entry: AuditLogEntry): boolean =>
+    entry.events.some(
+        ({ type }) => type === FileEventType.DOWNLOAD_LINK_REVOKED,
+    );
+
+/** A download link that still works, if the entry is the row of one. */
+export const isActiveLink = (entry: AuditLogEntry): boolean =>
+    entry.event.type === FileEventType.DOWNLOAD_LINK_CREATED &&
+    !isExpired(entry.event) &&
+    !isRevoked(entry);
+
+/** The description of a row, which may stand for several events. */
+export const describeEntry = (entry: AuditLogEntry): AuditLogDescription => {
+    if (isLinkUse(entry.event))
+        return describe(entry.event, linkUsesOf(entry.events));
+    if (entry.event.type !== FileEventType.DOWNLOAD_LINK_CREATED)
+        return describe(entry.event, entry.events.length);
+
+    const description = describe(entry.event);
+    const uses = linkUsesOf(entry.events);
+    const [validity = '', ...rest] = description.notes;
+    return {
+        ...description,
+        notes: [
+            isRevoked(entry) ? 'revoked' : validity,
+            ...(entry.linkUsesUnknown
+                ? []
+                : [
+                      uses === 0
+                          ? 'not used'
+                          : `used ${uses === 1 ? 'once' : `${uses.toString()} times`}`,
+                  ]),
+            ...rest,
+        ],
+    };
 };
 
 export const describe = (

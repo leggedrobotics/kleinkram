@@ -57,7 +57,7 @@ export class RosBagHandler implements FileHandler {
     async process(context: FileProcessingContext): Promise<void> {
         const { primaryFile, filePath, workDirectory, queueItem } = context;
         const job = queueItem;
-        const autoConvert = job.mission?.project?.autoConvert !== false;
+        const autoConvert = job.mission?.project?.autoConvert === true;
 
         logger.debug(
             `Starting ROS Bag pipeline for ${primaryFile.filename} (AutoConvert: ${String(autoConvert)})`,

@@ -1,21 +1,16 @@
 <template>
-    <div class="project-filter-options">
-        <div class="project-filter-options__scope">
-            <project-scope-selector
-                v-if="scope !== undefined"
-                v-model="scope"
-                class="self-stretch"
-            />
-        </div>
+    <search-panel>
+        <template v-if="scope !== undefined" #start>
+            <project-scope-selector v-model="scope" class="bg-white" />
+        </template>
 
-        <div class="project-filter-options__search">
-            <app-search-bar
-                v-model="search"
-                placeholder="Search by project name"
-            />
-        </div>
+        <app-search-bar
+            v-model="search"
+            panel
+            placeholder="Search by project name"
+        />
 
-        <div class="project-filter-options__actions">
+        <template #actions>
             <app-refresh-button @click="resetCache" />
 
             <dialog-opener-create-project>
@@ -24,8 +19,8 @@
                     aria-label="Create project"
                 />
             </dialog-opener-create-project>
-        </div>
-    </div>
+        </template>
+    </search-panel>
 </template>
 
 <script setup lang="ts">
@@ -34,6 +29,7 @@ import DialogOpenerCreateProject from 'components/button-wrapper/dialog-opener-c
 import AppCreateButton from 'components/common/app-create-button.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import ProjectScopeSelector from 'components/explorer-page/project-scope-selector.vue';
 import { useHandler } from 'src/hooks/query-hooks';
 import type { ProjectScope } from 'src/types/project-scope';
@@ -62,63 +58,3 @@ watch([scope, search], () => {
     });
 });
 </script>
-
-<style scoped>
-/*
- * Desktop keeps the original layout: the scope selector on the left, the
- * search field and the action buttons pushed to the right.
- */
-.project-filter-options {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.project-filter-options__scope {
-    margin-right: auto;
-}
-
-.project-filter-options__actions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-/*
- * Below 1024px the search field claims a full row of its own and the
- * remaining controls wrap onto a second row with comfortable touch targets.
- */
-@media (max-width: 1023px) {
-    .project-filter-options {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .project-filter-options__search {
-        order: -1;
-        flex: 1 0 100%;
-        min-width: 0;
-    }
-
-    .project-filter-options__scope {
-        margin-right: 0;
-    }
-
-    .project-filter-options__actions {
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .project-filter-options__scope :deep(.q-btn),
-    .project-filter-options__actions :deep(.q-btn) {
-        min-height: 40px;
-        min-width: 40px;
-    }
-
-    .project-filter-options__search :deep(.q-field .q-field__control),
-    .project-filter-options__search :deep(.q-field .q-field__marginal) {
-        height: 40px;
-        min-height: 40px;
-    }
-}
-</style>

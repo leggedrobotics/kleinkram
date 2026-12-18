@@ -185,6 +185,7 @@
                                         )
                                     "
                                     :sample-stride="sampleStrideOf(props.row)"
+                                    :timeline="timelines[props.row.name]"
                                     :can-refine="canRefineImage(props.row)"
                                     :messages="previews[props.row.name] || []"
                                     :is-loading="
@@ -195,7 +196,15 @@
                                     :topic-size="props.row.size"
                                     :protocol="props.row.protocol"
                                     @load-required="() => loadSmart(props.row)"
-                                    @load-more="() => loadMore(props.row.name)"
+                                    @load-more="() => refineImage(props.row)"
+                                    @load-range="
+                                        (request: RangeRequest) =>
+                                            emit(
+                                                'load-range',
+                                                props.row.name,
+                                                request,
+                                            )
+                                    "
                                     @load-window="
                                         (
                                             from: bigint,
@@ -235,9 +244,13 @@ import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppTable from 'components/common/app-table.vue';
 import type { QTableColumn } from 'quasar';
 import { useQuasar } from 'quasar';
-import type { OpenProgressState } from 'src/composables/use-rosmsg-preview';
+import type {
+    OpenProgressState,
+    RangeRequest,
+} from 'src/composables/use-rosmsg-preview';
 import type { RecordingInsights } from 'src/services/decoding-strategies/recording-insights';
 import { clockTime } from 'src/services/decoding-strategies/recording-insights';
+import type { TopicIndex } from 'src/services/decoding-strategies/utilities';
 import {
     escapeDefinition,
     highlightRosMessage,
@@ -251,6 +264,7 @@ import {
 } from '../../services/message-factory';
 import MessageViewer from './message-viewer.vue';
 import TopicCoverageStrip from './topic-coverage-strip.vue';
+import type { TopicTimeline } from './viewers/timeline/topic-timeline';
 
 export interface TopicRow {
     name: string;
@@ -287,6 +301,8 @@ const properties = defineProps<{
     perMinute?: boolean;
     /** Download progress while a file that is read whole opens. */
     openProgress?: OpenProgressState | null;
+    /** Per topic, which messages each chunk of the file holds. */
+    topicIndexes?: Record<string, TopicIndex>;
 }>();
 
 const emit = defineEmits([
@@ -294,6 +310,7 @@ const emit = defineEmits([
     'pause-preview',
     'resume-preview',
     'load-window',
+    'load-range',
 ]);
 const $q = useQuasar();
 const slots = useSlots();
@@ -310,6 +327,32 @@ const filteredTopics = computed(() => {
 });
 
 const stats = computed(() => properties.stats);
+
+/** Per topic, what its preview knows before loading any of it. */
+const timelines = computed<Record<string, TopicTimeline>>(() => {
+    const recording = stats.value;
+    const end =
+        recording === undefined
+            ? undefined
+            : recording.startTime +
+              BigInt(Math.round(recording.durationSeconds * 1e9));
+    return Object.fromEntries(
+        properties.topics.map((row) => {
+            const topicStats = recording?.topics[row.name];
+            return [
+                row.name,
+                {
+                    total: row.nrMessages,
+                    start: recording?.startTime,
+                    end,
+                    covered: topicStats?.covered ?? [],
+                    gaps: topicStats?.gaps ?? [],
+                    index: properties.topicIndexes?.[row.name],
+                },
+            ];
+        }),
+    );
+});
 
 // Opening a topic must not wait for its viewer's chunk, and must not be the
 // first to find out that a deployment replaced it. A preview passed in as a
@@ -512,7 +555,7 @@ const MAX_PLOT_MESSAGES = 5000;
 /**
  * Upper bound of log messages loaded in one go. Log payloads are small, so
  * this is about keeping the rendered list and the decode time bounded rather
- * than about memory; beyond it the viewer offers "Load more".
+ * than about memory; scrolling to the end loads the next part.
  */
 const MAX_LOG_MESSAGES = 20_000;
 
@@ -523,18 +566,28 @@ const MAX_LOG_MESSAGES = 20_000;
  */
 const MAX_DIAGNOSTICS_MESSAGES = 2000;
 
-/** Messages added per "Load more" click, per viewer kind. */
-const LOAD_MORE_STEP = 20;
-const LOAD_MORE_STEPS: Partial<Record<PreviewType, number>> = {
-    [PreviewType.ROS_LOG]: 2000,
-    [PreviewType.DIAGNOSTICS]: 1000,
+/**
+ * Previews that show a part of the topic and load the rest as the user
+ * scrubs or scrolls to it, with the messages each starts with: one at a time
+ * (point clouds, maps) or a first screen of a list.
+ */
+const LAZY_START: Partial<Record<PreviewType, number>> = {
+    [PreviewType.POINT_CLOUD]: 4,
+    [PreviewType.GRID_MAP]: 4,
+    [PreviewType.ANYMAL_STATE]: 4,
+    [PreviewType.PATH]: 4,
+    [PreviewType.CAMERA_INFO]: 30,
+    [PreviewType.TF]: 30,
+    [PreviewType.STRING]: 60,
+    [PreviewType.TIME_REFERENCE]: 30,
+    [PreviewType.JSON]: 30,
 };
 
 /**
  * Image streams are shown as a sampled sequence covering the whole
  * recording. The initial sample is bounded by a frame count and by a byte
- * budget (raw images can be several MB each); "Load more frames" halves
- * the sampling step, up to a hard frame cap.
+ * budget (raw images can be several MB each); each refinement halves the
+ * sampling step, up to a hard frame cap.
  */
 const INITIAL_IMAGE_FRAMES = 120;
 const MAX_IMAGE_FRAMES = 2000;
@@ -557,7 +610,6 @@ const PLOT_TYPES = new Set<PreviewType>([
     PreviewType.STATISTICS,
     PreviewType.ODOMETRY,
     PreviewType.POSE_STAMPED,
-    PreviewType.PATH,
     PreviewType.TRANSFORM_STAMPED,
     PreviewType.NAV_SAT_FIX,
     PreviewType.POINT_STAMPED,
@@ -683,10 +735,6 @@ const sampleStrideOf = (row: TopicRow): number =>
 const getSmartLoad = (row: TopicRow): LoadPlan => {
     const type = detectPreviewType(row.type);
 
-    if (type === PreviewType.CAMERA_INFO) {
-        return { limit: 1, stride: 1, full: false };
-    }
-
     // 0. Sampled sequence covering the whole recording (video)
     if (type === PreviewType.IMAGE) {
         return getImageLoad(row);
@@ -708,7 +756,7 @@ const getSmartLoad = (row: TopicRow): LoadPlan => {
     // 2. Whole topic, unsampled (ROS logs)
     // The log viewer filters client-side, so a partial load would silently
     // hide matches. Log messages are small, so the whole topic fits; very
-    // long streams stop at the cap and are extended with "Load more".
+    // long streams stop at the cap and load on as the user scrolls.
     if (type === PreviewType.ROS_LOG) {
         const limit = Math.min(row.nrMessages, MAX_LOG_MESSAGES);
         return {
@@ -732,23 +780,8 @@ const getSmartLoad = (row: TopicRow): LoadPlan => {
         };
     }
 
-    // 3. Medium Load (Strings)
-    if (type === PreviewType.STRING) {
-        return { limit: 100, stride: 1, full: false };
-    }
-
-    // 3. Light Load (TimeReference)
-    if (type === PreviewType.TIME_REFERENCE) {
-        return { limit: 20, stride: 1, full: false };
-    }
-
-    // 3. Strict Load (Heavy Binary)
-    if (type === PreviewType.POINT_CLOUD || type === PreviewType.GRID_MAP) {
-        return { limit: 1, stride: 1, full: false };
-    }
-
-    // 4. Default
-    return { limit: 5, stride: 1, full: false };
+    // 3. Previews that load the parts on screen as they go (see LAZY_START)
+    return { limit: row.nrMessages, stride: 1, full: false };
 };
 
 /**
@@ -803,6 +836,13 @@ const loadData = (
 };
 
 const loadSmart = (row: TopicRow): void => {
+    const start = LAZY_START[detectPreviewType(row.type)];
+    if (start !== undefined) {
+        emit('load-range', row.name, {
+            indexRange: { start: 0, end: Math.min(start, row.nrMessages) },
+        } satisfies RangeRequest);
+        return;
+    }
     const plan = getSmartLoad(row);
     if (detectPreviewType(row.type) === PreviewType.IMAGE) {
         loadedImageStride.value[row.name] = plan.stride;
@@ -819,14 +859,10 @@ const loadSmart = (row: TopicRow): void => {
     );
 };
 
-// Incremental Load (Load More button)
-const loadMore = (topicName: string): void => {
-    const row = properties.topics.find((x) => x.name === topicName);
-    const type = row ? detectPreviewType(row.type) : PreviewType.STRING;
-
-    // Image streams: refine the sampled sequence with a smaller stride,
-    // keeping the frames already loaded.
-    if (row && type === PreviewType.IMAGE) {
+// Image streams: refine the sampled sequence with a smaller stride, keeping
+// the frames already loaded.
+const refineImage = (row: TopicRow): void => {
+    if (detectPreviewType(row.type) === PreviewType.IMAGE) {
         if (!canRefineImage(row)) return;
         imageRefinement.value[row.name] =
             (imageRefinement.value[row.name] ?? 0) + 1;
@@ -840,10 +876,7 @@ const loadMore = (topicName: string): void => {
             merge: true,
             totalMessages: row.nrMessages,
         });
-        return;
     }
-
-    loadData(topicName, LOAD_MORE_STEPS[type] ?? LOAD_MORE_STEP, true);
 };
 </script>
 

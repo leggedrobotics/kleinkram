@@ -1,6 +1,13 @@
-import type { FileEventDto, FileEventsDto } from '@kleinkram/api-dto';
+import { appVersion } from '@/app-version';
+import type {
+    CreatedPersonalApiKeyDto,
+    FileEventDto,
+    FileEventsDto,
+} from '@kleinkram/api-dto';
 import {
+    FileAuditService,
     FileEntity,
+    FileEventEntity,
     MissionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
@@ -14,6 +21,7 @@ import {
     FileState,
     FileType,
 } from '@kleinkram/shared';
+import { isIP } from 'node:net';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -22,9 +30,12 @@ import {
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
 import {
+    createActionApiKey,
     setupDatabaseHooks,
     setupTestEnvironment,
 } from '../utils/test-helpers';
+
+const USER_AGENT = 'file-events-test/1.0';
 
 const send = (
     user: UserEntity,
@@ -38,16 +49,26 @@ const send = (
             ...getAuthHeaders(user),
             // eslint-disable-next-line @typescript-eslint/naming-convention
             'Content-Type': 'application/json',
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'User-Agent': USER_AGENT,
         },
         body: JSON.stringify(body),
     });
 
+const keyHeaders = (key: string): Record<string, string> => ({
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'x-api-key': key,
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'kleinkram-client-version': appVersion,
+});
+
 const getEvents = async (
     user: UserEntity,
     fileUuid: string,
+    headers: Record<string, string> = getAuthHeaders(user),
 ): Promise<FileEventDto[]> => {
     const response = await fetch(`${DEFAULT_URL}/files/${fileUuid}/events`, {
-        headers: getAuthHeaders(user),
+        headers,
     });
     expect(response.status).toBe(200);
     const { data } = (await response.json()) as FileEventsDto;
@@ -57,8 +78,9 @@ const getEvents = async (
 const getMove = async (
     user: UserEntity,
     fileUuid: string,
+    headers?: Record<string, string>,
 ): Promise<FileEventDto | undefined> => {
-    const events = await getEvents(user, fileUuid);
+    const events = await getEvents(user, fileUuid, headers);
     return events.find(({ type }) => type === FileEventType.MOVED);
 };
 
@@ -68,6 +90,7 @@ const setupMovedFile = async (): Promise<{
     reader: UserEntity;
     file: FileEntity;
     sourceUuid: string;
+    projectUuid: string;
 }> => {
     const { user: owner, missionUuid: sourceUuid } = await setupTestEnvironment(
         'file-events@kleinkram.dev',
@@ -115,7 +138,7 @@ const setupMovedFile = async (): Promise<{
         { userUuid: reader.uuid, rights: AccessGroupRights.READ },
     );
     expect(granted.status).toBeLessThan(300);
-    return { owner, reader, file, sourceUuid };
+    return { owner, reader, file, sourceUuid, projectUuid };
 };
 
 describe('File events', () => {
@@ -151,6 +174,106 @@ describe('File events', () => {
             missionName: null,
             projectName: null,
         });
+    });
+
+    test('should record the IP address and user agent of the request that caused an event', async () => {
+        const { owner, file } = await setupMovedFile();
+        const move = await getMove(owner, file.uuid);
+        expect(move?.userAgent).toBe(USER_AGENT);
+        expect(isIP(move?.ipAddress ?? '')).not.toBe(0);
+    });
+
+    test('should show an admin the IP address and user agent of every event', async () => {
+        const { file } = await setupMovedFile();
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const move = await getMove(admin, file.uuid);
+        expect(move?.userAgent).toBe(USER_AGENT);
+        expect(isIP(move?.ipAddress ?? '')).not.toBe(0);
+    });
+
+    test("if the reader is neither an admin nor the actor, should hide the event's IP address and user agent", async () => {
+        const { reader, file } = await setupMovedFile();
+        const move = await getMove(reader, file.uuid);
+        expect(move).toBeDefined();
+        expect(move).not.toHaveProperty('ipAddress');
+        expect(move).not.toHaveProperty('userAgent');
+    });
+
+    test("if an action launched by an admin reads the log, should hide every event's IP address and user agent", async () => {
+        const { file } = await setupMovedFile();
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const { mission } = await database
+            .getRepository(FileEntity)
+            .findOneOrFail({
+                where: { uuid: file.uuid },
+                relations: { mission: true },
+            });
+        const key = await createActionApiKey({
+            missionUuid: mission?.uuid ?? '',
+            userUuid: admin.uuid,
+            rights: AccessGroupRights.READ,
+        });
+
+        const move = await getMove(admin, file.uuid, keyHeaders(key.apikey));
+        expect(move).toBeDefined();
+        expect(move).not.toHaveProperty('ipAddress');
+        expect(move).not.toHaveProperty('userAgent');
+    });
+
+    test("if an admin reads with a personal API key, should hide other users' IP addresses and user agents", async () => {
+        const { owner, file, projectUuid } = await setupMovedFile();
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        // a personal key leaves out admin rights, so the admin needs a grant
+        const granted = await send(
+            owner,
+            'POST',
+            `/projects/${projectUuid}/users`,
+            { userUuid: admin.uuid, rights: AccessGroupRights.READ },
+        );
+        expect(granted.status).toBeLessThan(300);
+        const created = await send(admin, 'POST', '/api-keys', {
+            name: 'audit key',
+            expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+            rights: AccessGroupRights.READ,
+            allProjects: true,
+        });
+        expect(created.status).toBe(201);
+        const { key } = (await created.json()) as CreatedPersonalApiKeyDto;
+
+        const move = await getMove(admin, file.uuid, keyHeaders(key));
+        expect(move).toBeDefined();
+        expect(move).not.toHaveProperty('ipAddress');
+        expect(move).not.toHaveProperty('userAgent');
+    });
+
+    test('if an event is logged outside a request, as in the worker, should leave the IP address and user agent null', async () => {
+        const { owner, file } = await setupMovedFile();
+        const audit = new FileAuditService(
+            database.getRepository(FileEventEntity),
+        );
+        await audit.log(
+            FileEventType.TOPICS_EXTRACTED,
+            { fileUuid: file.uuid, actor: owner },
+            true,
+        );
+
+        const event = await database
+            .getRepository(FileEventEntity)
+            .findOneByOrFail({
+                file: { uuid: file.uuid },
+                type: FileEventType.TOPICS_EXTRACTED,
+            });
+        expect(event.ipAddress).toBeNull();
+        expect(event.userAgent).toBeNull();
     });
 
     test('should log the start of an upload of a new file before it is confirmed', async () => {

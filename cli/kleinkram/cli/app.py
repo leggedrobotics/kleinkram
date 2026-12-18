@@ -29,6 +29,7 @@ from kleinkram.cli._endpoint import endpoint_typer
 from kleinkram.cli._executions import execution_typer
 from kleinkram.cli._file import file_typer
 from kleinkram.cli._host import host_typer
+from kleinkram.cli._keys import key_typer
 from kleinkram.cli._list import list_typer
 from kleinkram.cli._mission import mission_typer
 from kleinkram.cli._project import project_typer
@@ -133,6 +134,7 @@ register_error_handlers(app)
 
 app.add_typer(host_typer, name="host", rich_help_panel=CommandTypes.AUTH)
 app.add_typer(endpoint_typer, name="endpoint", hidden=True)
+app.add_typer(key_typer, name="key", rich_help_panel=CommandTypes.AUTH)
 
 app.add_typer(download_typer, name="download", rich_help_panel=CommandTypes.CORE)
 app.add_typer(upload_typer, name="upload", rich_help_panel=CommandTypes.CORE)

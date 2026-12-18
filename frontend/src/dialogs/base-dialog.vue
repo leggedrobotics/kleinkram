@@ -114,6 +114,7 @@ const {
     cancelLabel = 'Cancel',
     hideCancel,
     dirty,
+    closeQuestion,
     busy,
     error = '',
     submitDisabled,
@@ -126,6 +127,13 @@ const {
     hideCancel?: boolean;
     /** The form has unsaved changes: ask before closing */
     dirty?: boolean;
+    /** What to ask before closing while `dirty`, instead of "Discard changes?" */
+    closeQuestion?: {
+        title: string;
+        message?: string;
+        okLabel: string;
+        cancelLabel: string;
+    };
     /** The dialog's request is running: it cannot be closed until it ends */
     busy?: boolean;
     /** An error to show under the content, e.g. from a failed save */
@@ -163,12 +171,14 @@ function requestClose(): void {
     }
     Dialog.create({
         component: ConfirmDialog,
-        componentProps: {
-            title: 'Discard changes?',
-            okLabel: 'Discard',
-            cancelLabel: 'Keep editing',
-            danger: true,
-        },
+        componentProps: closeQuestion
+            ? { ...closeQuestion, danger: true }
+            : {
+                  title: 'Discard changes?',
+                  okLabel: 'Discard',
+                  cancelLabel: 'Keep editing',
+                  danger: true,
+              },
     }).onOk(onDialogCancel);
 }
 

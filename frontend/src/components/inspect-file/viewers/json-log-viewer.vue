@@ -1,119 +1,86 @@
 <template>
     <div class="json-log-viewer">
-        <q-list separator class="bg-white rounded-borders border-color">
-            <q-item
-                v-for="(msg, idx) in messages"
-                :key="idx"
-                class="q-py-md items-start"
+        <div class="bg-white rounded-borders border-color overflow-hidden">
+            <LazyMessageList
+                :timeline="timeline"
+                :messages="messages"
+                :is-loading="isLoading"
+                :item-size="300"
+                unit="Message"
+                @load-range="loadRange"
             >
-                <q-item-section
-                    side
-                    :style="{ minWidth: $q.screen.xs ? '0' : '150px' }"
-                >
-                    <div class="text-caption text-weight-bold text-primary">
-                        {{ formatTime(msg.logTime) }}
-                    </div>
-                    <div class="text-caption text-grey-6">
-                        {{ getByteSize(msg.data) }} bytes
-                    </div>
-                </q-item-section>
-
-                <q-item-section>
-                    <div class="relative-position group">
-                        <div
-                            class="code-container bg-grey-1 q-pa-sm rounded-borders"
+                <template #default="{ message: msg }">
+                    <q-item class="q-py-md items-start lazy-row">
+                        <q-item-section
+                            side
+                            :style="{ minWidth: $q.screen.xs ? '0' : '150px' }"
                         >
-                            <pre class="code-content">{{
-                                formatContent(msg.data)
-                            }}</pre>
-                        </div>
-                        <div
-                            class="absolute-top-right q-pa-xs opacity-0 group-hover:opacity-100 transition-opacity"
-                        >
-                            <q-btn
-                                icon="sym_o_content_copy"
-                                flat
-                                round
-                                dense
-                                size="sm"
-                                color="grey-7"
-                                @click="() => copyToClipboard(msg.data)"
+                            <div
+                                class="text-caption text-weight-bold text-primary"
                             >
-                                <q-tooltip>Copy raw JSON</q-tooltip>
-                            </q-btn>
-                        </div>
-                    </div>
-                </q-item-section>
-            </q-item>
+                                {{ clockWithMillis(msg.logTime) }}
+                            </div>
+                            <div class="text-caption text-grey-6">
+                                {{ getByteSize(msg.data) }} bytes
+                            </div>
+                        </q-item-section>
 
-            <q-item
-                v-if="messages.length < totalCount"
-                class="q-py-md bg-grey-1 text-center"
-            >
-                <q-item-section>
-                    <div class="row justify-center items-center q-gutter-sm">
-                        <div class="text-caption text-grey-7">
-                            <q-icon
-                                name="sym_o_info"
-                                size="xs"
-                                class="q-mr-xs"
-                            />
-                            Showing first {{ messages.length }} messages.
-                            <span class="text-weight-bold">
-                                {{ totalCount - messages.length }} additional
-                                messages
-                            </span>
-                            are available.
-                        </div>
-                        <q-btn
-                            label="Load more"
-                            icon="sym_o_download"
-                            size="sm"
-                            flat
-                            color="primary"
-                            dense
-                            @click="loadMore"
-                        />
-                    </div>
-                </q-item-section>
-            </q-item>
-        </q-list>
+                        <q-item-section>
+                            <div class="relative-position group">
+                                <div
+                                    class="code-container bg-grey-1 q-pa-sm rounded-borders"
+                                >
+                                    <pre class="code-content">{{
+                                        formatContent(msg.data)
+                                    }}</pre>
+                                </div>
+                                <div
+                                    class="absolute-top-right q-pa-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                                >
+                                    <q-btn
+                                        icon="sym_o_content_copy"
+                                        flat
+                                        round
+                                        dense
+                                        size="sm"
+                                        color="grey-7"
+                                        @click="() => copyToClipboard(msg.data)"
+                                    >
+                                        <q-tooltip>Copy raw JSON</q-tooltip>
+                                    </q-btn>
+                                </div>
+                            </div>
+                        </q-item-section>
+                    </q-item>
+                </template>
+            </LazyMessageList>
+        </div>
     </div>
 </template>
 
 <script setup lang="ts">
 import { copyToClipboard as quasarCopy, useQuasar } from 'quasar';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { notify } from 'src/services/notify';
-import { onMounted } from 'vue';
+import LazyMessageList from './timeline/lazy-message-list.vue';
+import { clockWithMillis, type TopicTimeline } from './timeline/topic-timeline';
 
 const $q = useQuasar();
 
-const properties = defineProps<{
+defineProps<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     messages: any[];
     totalCount: number;
+    timeline: TopicTimeline;
+    isLoading: boolean;
     topicName: string;
 }>();
-const emit = defineEmits(['load-required', 'load-more']);
-
-onMounted(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (!properties.messages || properties.messages.length === 0)
-        emit('load-required');
-});
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+const loadRange = (request: RangeRequest): void => {
+    emit('load-range', request);
+};
 
 // --- Formatters ---
-const formatTime = (nano: bigint): string => {
-    const ms = Number(nano / 1_000_000n);
-    const date = new Date(ms);
-
-    if (Number.isNaN(date.getTime())) {
-        return 'Invalid time';
-    }
-
-    const timePart = date.toISOString().split('T')[1];
-    return timePart?.replace('Z', '') ?? 'Invalid time';
-};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const getByteSize = (data: any): number => {
@@ -156,13 +123,12 @@ async function copyToClipboard(data: any): Promise<void> {
     await quasarCopy(JSON.stringify(data, replacer, 2));
     notify.success('Payload copied');
 }
-
-const loadMore = (): void => {
-    emit('load-more');
-};
 </script>
 
 <style scoped>
+.lazy-row {
+    border-bottom: 1px solid #e0e0e0;
+}
 .border-color {
     border: 1px solid #e0e0e0;
 }

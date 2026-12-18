@@ -6,7 +6,6 @@ import { createHash, randomInt } from 'node:crypto';
  */
 export enum ApiKeyPrefix {
     ACTION = 'kka',
-    /** Reserved for personal keys; nothing issues them yet. */
     PERSONAL = 'kkp',
 }
 

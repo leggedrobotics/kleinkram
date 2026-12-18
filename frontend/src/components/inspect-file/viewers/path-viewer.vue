@@ -11,22 +11,22 @@
                             size="xs"
                             class="q-mr-xs"
                         />
-                        {{ messages.length }} Paths
+                        {{ timeline.total }} paths
                     </q-badge>
                     <q-badge color="blue-1" text-color="blue-9">
-                        {{ currentPathPointCount }} Points
+                        {{ currentPathPointCount }} points
                     </q-badge>
                 </div>
                 <div class="row items-center q-gutter-x-sm">
                     <q-toggle
                         v-model="showMap"
-                        label="Show background map"
+                        label="Background map"
                         color="primary"
                         dense
                         left-label
                     />
                     <q-badge outline color="grey-7">
-                        Frame: {{ frameId }}
+                        Frame {{ frameId }}
                     </q-badge>
                     <q-btn
                         aria-label="Copy JSON"
@@ -43,137 +43,100 @@
                 </div>
             </div>
 
-            <!-- Playback / Slider -->
-            <div
-                v-if="messages.length > 1"
-                class="row items-center q-mb-md q-gutter-x-md"
-            >
-                <q-btn
-                    :aria-label="isPlaying ? 'Pause' : 'Play'"
-                    :icon="isPlaying ? 'sym_o_pause' : 'sym_o_play_arrow'"
-                    flat
-                    round
-                    dense
-                    color="primary"
-                    @click="togglePlayback"
-                />
-                <q-slider
-                    v-model="currentIndex"
-                    :min="0"
-                    :max="messages.length - 1"
-                    label
-                    color="primary"
-                    class="col"
-                />
-                <div
-                    class="text-caption text-grey-7"
-                    style="min-width: 40px; text-align: right"
-                >
-                    {{ currentIndex + 1 }} / {{ messages.length }}
-                </div>
-            </div>
-
             <!-- Canvas Container -->
             <div
                 ref="containerReference"
                 class="canvas-container bg-grey-1 rounded-borders relative-position"
             >
                 <canvas ref="canvasReference" class="path-canvas"></canvas>
+                <PendingOverlay :show="cursor.isPending.value" unit="Path" />
 
                 <div
-                    v-if="isLoading && messages.length === 0"
+                    v-if="!currentMessage && timeline.total > 0"
                     class="absolute-full flex flex-center"
                 >
                     <q-spinner-dots color="primary" size="2em" />
                 </div>
                 <div
-                    v-else-if="messages.length === 0"
+                    v-else-if="!currentMessage"
                     class="absolute-full flex flex-center text-grey-5"
                 >
                     No path data
                 </div>
             </div>
+
+            <TopicScrubber
+                class="q-mt-sm"
+                :timeline="timeline"
+                :messages="messages"
+                :position="cursor.position.value"
+                :current="currentMessage"
+                :is-pending="cursor.isPending.value"
+                unit="Path"
+                playable
+                :is-playing="cursor.isPlaying.value"
+                @seek="cursor.seek"
+                @toggle-play="cursor.togglePlay"
+            />
         </div>
     </div>
 </template>
 
 <script setup lang="ts">
 import { copyToClipboard as quasarCopy } from 'quasar';
+import type { RangeRequest } from 'src/composables/use-rosmsg-preview';
 import { notify } from 'src/services/notify';
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import PendingOverlay from './timeline/pending-overlay.vue';
+import TopicScrubber from './timeline/topic-scrubber.vue';
+import type { TimedMessage, TopicTimeline } from './timeline/topic-timeline';
+import { useFrameCursor } from './timeline/use-frame-cursor';
 
 const properties = defineProps<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     messages: any[];
     totalCount: number;
     topicName: string;
+    timeline: TopicTimeline;
+    isLoading?: boolean;
 }>();
 
-const emit = defineEmits(['load-required']);
+const emit = defineEmits<{ 'load-range': [request: RangeRequest] }>();
+
+/** Paths kept in memory around the playhead; long plans hold many poses. */
+const RETAINED_PATHS = 200;
+
+const cursor = useFrameCursor({
+    messages: () => properties.messages as TimedMessage[],
+    timeline: () => properties.timeline,
+    isLoading: () => properties.isLoading,
+    load: (request) => {
+        emit('load-range', request);
+    },
+    retain: RETAINED_PATHS,
+    ahead: 10,
+    playInterval: 100,
+});
 
 const containerReference = ref<HTMLElement | null>(null);
 const canvasReference = ref<HTMLCanvasElement | null>(null);
-const currentIndex = ref(0);
-const isPlaying = ref(false);
 const showMap = ref(false);
-let playbackInterval: number | null = null;
-
-// Render as soon as there is something to draw, then keep filling in.
-// Waiting for the last message means watching a skeleton while the data is
-// already on screen-worthy scale: the loaded count in the header shows
-// progress, so there is nothing to gain by withholding the plot.
-const MIN_RENDERABLE_MESSAGES = 2;
-
-// Capped at what the topic actually holds: a topic of a single message would
-// otherwise never reach the floor, and sit on its skeleton after loading has
-// finished.
-const isLoading = computed(
-    () =>
-        properties.messages.length <
-        Math.min(MIN_RENDERABLE_MESSAGES, properties.totalCount),
-);
 
 onMounted(() => {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-    if (!properties.messages || properties.messages.length === 0)
-        emit('load-required');
-
-    // Init resize observer
     if (containerReference.value) {
         const observer = new ResizeObserver(() => {
             void renderPath();
         });
         observer.observe(containerReference.value);
     }
-
-    // checkWgs84Default(); // Disabled as per request
 });
 
-onUnmounted(() => {
-    stopPlayback();
-});
-
-// Auto-update index to latest if we were at the end
-watch(
-    () => properties.messages.length,
-    (newLength, oldLength) => {
-        if (newLength > oldLength && currentIndex.value === oldLength - 1) {
-            currentIndex.value = newLength - 1;
-        }
-        // checkWgs84Default(); // Disabled
-    },
-);
-
-watch(currentIndex, () => {
+watch([() => cursor.current.value, showMap], () => {
     void renderPath();
 });
 
-watch(showMap, () => {
-    void renderPath();
-});
-
-// eslint-disable-next-line @typescript-eslint/no-unsafe-return
-const currentMessage = computed(() => properties.messages[currentIndex.value]);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const currentMessage = computed<any>(() => cursor.current.value);
 const currentPathPointCount = computed(
     // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
     () => currentMessage.value?.data?.poses?.length ?? 0,
@@ -193,36 +156,6 @@ function checkWgs84Default() {
     }
 }
 */
-
-function togglePlayback() {
-    if (isPlaying.value) {
-        stopPlayback();
-    } else {
-        startPlayback();
-    }
-}
-
-function startPlayback() {
-    if (currentIndex.value >= properties.messages.length - 1) {
-        currentIndex.value = 0;
-    }
-    isPlaying.value = true;
-    playbackInterval = globalThis.setInterval(() => {
-        if (currentIndex.value < properties.messages.length - 1) {
-            currentIndex.value++;
-        } else {
-            stopPlayback();
-        }
-    }, 100) as unknown as number; // 10fps
-}
-
-function stopPlayback() {
-    isPlaying.value = false;
-    if (playbackInterval) {
-        clearInterval(playbackInterval);
-        playbackInterval = null;
-    }
-}
 
 // --- OSM Logic ---
 
@@ -548,7 +481,7 @@ async function copyRaw(): Promise<void> {
     border: 1px solid #e0e0e0;
 }
 .canvas-container {
-    height: 400px;
+    height: var(--preview-stage-height, 400px);
     width: 100%;
     border: 1px solid #ddd;
 }

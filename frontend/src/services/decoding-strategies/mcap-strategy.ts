@@ -30,6 +30,8 @@ import {
     ReadOptions,
     SampleCostModel,
     sampleCostModel,
+    TopicIndex,
+    topicIndexOf,
     YieldBudget,
 } from './utilities';
 
@@ -43,6 +45,14 @@ const messageIdentity = (message: {
     `${String(message.channelId)}:${String(message.logTime)}:${String(message.publishTime)}:${String(message.sequence)}`;
 
 /** The subset of `@mcap/core`'s ChunkIndex this strategy relies on. */
+/** Which of a chunk's messages a read keeps, by position in the topic. */
+interface ChunkSampling {
+    /** Position of the chunk's first message of the topic. */
+    chunkOffset: number;
+    keepEvery: number;
+    indexRange?: { start: number; end: number } | undefined;
+}
+
 interface McapChunkIndex {
     chunkStartOffset: bigint;
     chunkLength: bigint;
@@ -125,6 +135,8 @@ interface ParsedChunkMessage {
 const MESSAGE_INDEX_HEADER_LEN = 15;
 /** Length of one Message Index entry (log time and offset). */
 const MESSAGE_INDEX_ENTRY_LEN = 16;
+/** Room for an attachment record's name and media type around its data. */
+const MAX_ATTACHMENT_HEADER_BYTES = 1n << 20n;
 
 /** Chunk decompressors for `@mcap/core`, which passes the size as bigint. */
 const DECOMPRESS_HANDLERS = Object.fromEntries(
@@ -212,6 +224,7 @@ export class McapStrategy extends DecodingStrategy {
                 mediaType: attachment.mediaType,
                 size: Number(attachment.dataSize),
                 logTime: attachment.logTime,
+                createTime: attachment.createTime,
             })),
             metadataNames: reader.metadataIndexes.map((index) => index.name),
         };
@@ -226,6 +239,13 @@ export class McapStrategy extends DecodingStrategy {
         // Read the record the index entry points at. Neither the name nor the
         // log time has to be unique, so looking the attachment up by them can
         // return a different one.
+        // The record holds the data plus its name, media type and fixed
+        // fields; a length far beyond that is an index pointing elsewhere.
+        if (wanted.length > wanted.dataSize + MAX_ATTACHMENT_HEADER_BYTES) {
+            throw new Error(
+                `Attachment record at offset ${wanted.offset.toString()} is larger than its data`,
+            );
+        }
         const bytes = await this.httpReader.read(wanted.offset, wanted.length);
         const record = parseRecord(
             new McapByteReader(
@@ -236,6 +256,11 @@ export class McapStrategy extends DecodingStrategy {
         if (record?.type !== 'Attachment') {
             throw new Error(
                 `No attachment record at offset ${wanted.offset.toString()}`,
+            );
+        }
+        if (BigInt(record.data.byteLength) !== wanted.dataSize) {
+            throw new Error(
+                `Attachment at offset ${wanted.offset.toString()} does not have the size its index names`,
             );
         }
         return record.data;
@@ -266,6 +291,7 @@ export class McapStrategy extends DecodingStrategy {
 
         if (
             options.window ||
+            options.indexRange ||
             (options.progressive && startTime === undefined)
         ) {
             return this.getMessagesProgressive(
@@ -277,6 +303,7 @@ export class McapStrategy extends DecodingStrategy {
                 options.skip,
                 options.totalMessages,
                 options.window,
+                options.indexRange,
             );
         }
 
@@ -447,7 +474,7 @@ export class McapStrategy extends DecodingStrategy {
 
         // A chunk read through the ordinary reader is bounded by time rather
         // than by chunk, and adjacent chunks can overlap, so it can yield a
-        // message a neighbour already produced.
+        // message a neighbor already produced.
         const emitted = new Set<string>();
 
         for await (const { item: chunk, result: parsed } of mapInOrder(
@@ -513,9 +540,10 @@ export class McapStrategy extends DecodingStrategy {
         limit: number,
         onMessage?: (message: LogMessage) => void,
         signal?: AbortSignal,
-        skip?: (logTime: bigint) => boolean,
+        skip?: (logTime: bigint, index?: number) => boolean,
         totalMessages?: number,
         window?: { start: bigint; end: bigint },
+        indexRange?: { start: number; end: number },
     ): Promise<LogMessage[]> {
         if (!this.reader || !this.httpReader) return [];
         const reader = this.reader;
@@ -531,16 +559,6 @@ export class McapStrategy extends DecodingStrategy {
                 .map((channel) => channel.id),
         );
         const chunks = this.topicChunks(channelIds);
-        const order = window
-            ? chunks
-                  .map((chunk, index) => ({ chunk, index }))
-                  .filter(
-                      ({ chunk }) =>
-                          chunk.messageEndTime >= window.start &&
-                          chunk.messageStartTime < window.end,
-                  )
-                  .map(({ index }) => index)
-            : coarseToFineOrder(chunks.length);
 
         // The chunk index does not store per-chunk message counts, so the
         // global position of a message is estimated from the average number
@@ -556,6 +574,26 @@ export class McapStrategy extends DecodingStrategy {
         const chunkOffsetOf = (chunkIndex: number): number =>
             exactOffsets?.[chunkIndex] ??
             Math.round(chunkIndex * averagePerChunk);
+        const inRange = (position: number): boolean =>
+            !indexRange ||
+            (position >= indexRange.start && position < indexRange.end);
+
+        const order =
+            window || indexRange
+                ? chunks
+                      .map((chunk, index) => ({ chunk, index }))
+                      .filter(
+                          ({ chunk, index }) =>
+                              (!window ||
+                                  (chunk.messageEndTime >= window.start &&
+                                      chunk.messageStartTime < window.end)) &&
+                              (!indexRange ||
+                                  (chunkOffsetOf(index + 1) >
+                                      indexRange.start &&
+                                      chunkOffsetOf(index) < indexRange.end)),
+                      )
+                      .map(({ index }) => index)
+                : coarseToFineOrder(chunks.length);
 
         // Adjacent chunks can overlap in time, so the same message may be
         // yielded twice. Log time, publish time and sequence number
@@ -590,6 +628,7 @@ export class McapStrategy extends DecodingStrategy {
                           {
                               chunkOffset: chunkOffsetOf(chunkIndex),
                               keepEvery,
+                              indexRange,
                           },
                           window?.start,
                           window?.end,
@@ -619,17 +658,33 @@ export class McapStrategy extends DecodingStrategy {
             // The indexed reader already applied the stride from the index,
             // so re-applying it here would sample the samples.
             const preSampled = indexed !== undefined;
+            // The ordinary reader yields no position and is bounded by time,
+            // so its count is the position only where no neighboring chunk
+            // shares that time.
+            const countIsPosition =
+                !preSampled &&
+                exactOffsets !== undefined &&
+                !(window && window.start > chunk.messageStartTime) &&
+                !this.overlapsNeighbor(chunks, chunkIndex);
 
             for await (const message of source) {
                 if (signal?.aborted) break;
                 if (msgs.length >= hardLimit) break;
-                if (!preSampled && (chunkOffset + seen++) % keepEvery !== 0) {
-                    continue;
-                }
+                const position = chunkOffset + seen++;
+                if (!preSampled && position % keepEvery !== 0) continue;
+                if (!preSampled && !inRange(position)) continue;
                 const key = messageIdentity(message);
                 if (emitted.has(key)) continue;
                 emitted.add(key);
-                if (skip?.(message.logTime)) continue;
+                const positionInChunk =
+                    'position' in message ? message.position : undefined;
+                let index: number | undefined;
+                if (exactOffsets && positionInChunk !== undefined) {
+                    index = chunkOffset + positionInChunk;
+                } else if (countIsPosition) {
+                    index = position;
+                }
+                if (skip?.(message.logTime, index)) continue;
 
                 let data = message.data;
                 const channel = reader.channelsById.get(message.channelId);
@@ -641,16 +696,7 @@ export class McapStrategy extends DecodingStrategy {
                             message.data,
                         )) ?? message.data;
                 }
-                const position =
-                    'position' in message ? message.position : undefined;
-                const messageObject = {
-                    logTime: message.logTime,
-                    index:
-                        exactOffsets && position !== undefined
-                            ? chunkOffset + position
-                            : undefined,
-                    data,
-                };
+                const messageObject = { logTime: message.logTime, index, data };
                 msgs.push(messageObject);
                 await budget.yieldIfNeeded();
             }
@@ -670,7 +716,7 @@ export class McapStrategy extends DecodingStrategy {
     private async readChunkByMessageIndex(
         chunk: McapChunkIndex,
         channelIds: Set<number>,
-        sampling?: { chunkOffset: number; keepEvery: number },
+        sampling?: ChunkSampling,
         startTime?: bigint,
         endTime?: bigint,
     ): Promise<ParsedChunkMessage[] | undefined> {
@@ -695,7 +741,7 @@ export class McapStrategy extends DecodingStrategy {
     private async readChunkByMessageIndexUnsafe(
         chunk: McapChunkIndex,
         channelIds: Set<number>,
-        sampling?: { chunkOffset: number; keepEvery: number },
+        sampling?: ChunkSampling,
         startTime?: bigint,
         endTime?: bigint,
     ): Promise<ParsedChunkMessage[] | undefined> {
@@ -754,11 +800,15 @@ export class McapStrategy extends DecodingStrategy {
         // costs eighteen times the bytes and requests.
         const chunkOffset = sampling?.chunkOffset ?? 0;
         const keepEvery = sampling?.keepEvery ?? 1;
+        const range = sampling?.indexRange;
         const extents = ordered.filter(
             (extent, position) =>
                 (startTime === undefined || extent.logTime >= startTime) &&
                 (endTime === undefined || extent.logTime < endTime) &&
-                (chunkOffset + position) % keepEvery === 0,
+                (chunkOffset + position) % keepEvery === 0 &&
+                (!range ||
+                    (chunkOffset + position >= range.start &&
+                        chunkOffset + position < range.end)),
         );
         if (extents.length === 0) return [];
 
@@ -766,7 +816,7 @@ export class McapStrategy extends DecodingStrategy {
 
         // A compressed chunk cannot be read in pieces, so it is fetched whole
         // -- exactly once, by its own offset. Asking the indexed reader for
-        // the chunk's time range instead also loads every neighbour that
+        // the chunk's time range instead also loads every neighbor that
         // overlaps it in time, which on a recording interleaving two topics
         // doubled what a preview downloaded. The index read above already
         // decided that the chunk holds a sample, so no chunk is fetched for
@@ -840,6 +890,20 @@ export class McapStrategy extends DecodingStrategy {
      * the next record (or to the end of the chunk's index section) gives the
      * count without reading anything.
      */
+    private overlapsNeighbor(
+        chunks: McapChunkIndex[],
+        chunkIndex: number,
+    ): boolean {
+        const chunk = chunks[chunkIndex];
+        if (!chunk) return true;
+        return chunks.some(
+            (other, index) =>
+                index !== chunkIndex &&
+                other.messageStartTime <= chunk.messageEndTime &&
+                other.messageEndTime >= chunk.messageStartTime,
+        );
+    }
+
     private chunkOffsets(
         chunks: McapChunkIndex[],
         channelIds: Set<number>,
@@ -867,6 +931,49 @@ export class McapStrategy extends DecodingStrategy {
         }
         offsets.push(cumulative);
         return offsets;
+    }
+
+    override topicIndexes(): Record<string, TopicIndex> {
+        const reader = this.reader;
+        if (!reader) return {};
+        const indexes: Record<string, TopicIndex> = {};
+        for (const [topic, channelIds] of this.channelsByTopic()) {
+            const chunks = this.topicChunks(channelIds);
+            if (chunks.length === 0) continue;
+            const exact = this.chunkOffsets(chunks, channelIds);
+            let total = exact?.at(-1) ?? 0;
+            if (!exact) {
+                for (const id of channelIds) {
+                    total += Number(
+                        reader.statistics?.channelMessageCounts.get(id) ?? 0,
+                    );
+                }
+            }
+            // Spread evenly, as the progressive read estimates positions
+            const perChunk = total / chunks.length;
+            indexes[topic] = topicIndexOf(
+                chunks.map((chunk, index) => ({
+                    start: chunk.messageStartTime,
+                    end: chunk.messageEndTime,
+                    first: exact?.[index] ?? Math.round(index * perChunk),
+                    next:
+                        exact?.[index + 1] ??
+                        Math.round((index + 1) * perChunk),
+                })),
+                exact !== undefined,
+            );
+        }
+        return indexes;
+    }
+
+    private channelsByTopic(): Map<string, Set<number>> {
+        const channelsByTopic = new Map<string, Set<number>>();
+        for (const [id, channel] of this.reader?.channelsById ?? []) {
+            const ids = channelsByTopic.get(channel.topic) ?? new Set();
+            ids.add(id);
+            channelsByTopic.set(channel.topic, ids);
+        }
+        return channelsByTopic;
     }
 
     override sampleCostModels(): Record<string, SampleCostModel | null> {

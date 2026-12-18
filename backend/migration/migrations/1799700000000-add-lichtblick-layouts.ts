@@ -3,9 +3,13 @@ import { MigrationInterface, QueryRunner } from 'typeorm';
 /**
  * Adds the layouts the embedded Lichtblick shares with a project, and the
  * users' stars on them.
+ *
+ * Only creates tables, so it runs in milliseconds on any instance; the
+ * foreign keys briefly lock `project` and `user`, which hold no rows of the
+ * new tables to check.
  */
-export class AddLichtblickLayouts1798300000000 implements MigrationInterface {
-    name = 'AddLichtblickLayouts1798300000000';
+export class AddLichtblickLayouts1799700000000 implements MigrationInterface {
+    name = 'AddLichtblickLayouts1799700000000';
 
     public async up(queryRunner: QueryRunner): Promise<void> {
         await queryRunner.query(

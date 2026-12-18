@@ -15,7 +15,10 @@ export interface RecordingAttachment {
     name: string;
     mediaType: string;
     size: number;
+    /** Nanoseconds since the epoch, like message log times. */
     logTime: bigint;
+    /** When the attachment was created, in nanoseconds since the epoch. */
+    createTime: bigint;
 }
 
 export interface RecordingMetadata {

@@ -80,8 +80,9 @@
             </div>
 
             <p class="change-email__note">
-                Signs {{ firstName }} out everywhere. The next sign-in needs a
-                GitHub or Google account where the new address is verified.
+                Signs {{ firstName }} out everywhere and revokes their personal
+                API keys. The next sign-in needs a GitHub or Google account
+                where the new address is verified.
             </p>
         </template>
         <template #actions>

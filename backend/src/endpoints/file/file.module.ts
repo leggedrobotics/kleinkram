@@ -1,3 +1,4 @@
+import { DownloadLinkService } from '@/services/download-link.service';
 import { FileGuardService } from '@/services/file-guard.service';
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
 import { FileQueryService } from '@/services/file-query.service';
@@ -12,6 +13,7 @@ import { AccessGroupEntity } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { AccountEntity } from '@kleinkram/backend-common/entities/auth/account.entity';
 import { CategoryEntity } from '@kleinkram/backend-common/entities/category/category.entity';
+import { DownloadLinkEntity } from '@kleinkram/backend-common/entities/file/download-link.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
@@ -29,6 +31,7 @@ import { FoxgloveModule } from '../integrations/foxglove.module';
 import { QueueModule } from '../queue/queue.module';
 import { SystemSettingsModule } from '../system/system-settings.module';
 import { TriggerModule } from '../trigger/trigger.module';
+import { DownloadLinkController } from './download-link.controller';
 import { FileController } from './file.controller';
 import { MissionReadmeController } from './mission-readme.controller';
 
@@ -47,6 +50,7 @@ import { MissionReadmeController } from './mission-readme.controller';
             CategoryEntity,
             FileEventEntity,
             ActionTemplateEntity,
+            DownloadLinkEntity,
         ]),
         StorageModule,
         FoxgloveModule,
@@ -58,6 +62,7 @@ import { MissionReadmeController } from './mission-readme.controller';
     providers: [
         FileQueryService,
         FileStorageService,
+        DownloadLinkService,
         StorageInsightsService,
         FileLifecycleService,
         FileVersionService,
@@ -71,7 +76,11 @@ import { MissionReadmeController } from './mission-readme.controller';
             help: 'Uploads whose storage check was skipped because the storage figures could not be read',
         }),
     ],
-    controllers: [FileController, MissionReadmeController],
+    controllers: [
+        FileController,
+        MissionReadmeController,
+        DownloadLinkController,
+    ],
     exports: [FileQueryService, FileStorageService, FileLifecycleService],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class

@@ -120,6 +120,13 @@
                 >
                     {{ props.row.filename }}
                 </router-link>
+                <q-badge
+                    v-if="props.row.uuid === readme?.uuid"
+                    outline
+                    color="grey-8"
+                    label="README"
+                    class="q-ml-sm"
+                />
             </q-td>
         </template>
         <template #body-cell-recordingStartDate="props">
@@ -228,6 +235,12 @@
                         <edit-file-dialog-opener :file="props.row">
                             <menu-item icon="sym_o_edit" label="Edit" />
                         </edit-file-dialog-opener>
+                        <readme-mark-menu-item
+                            v-if="canEditReadme"
+                            :file="props.row"
+                            :readme-uuid="readme?.uuid"
+                            :marked-uuid="missionData?.readmeFileUuid"
+                        />
                         <menu-item
                             icon="sym_o_download"
                             label="Download"
@@ -298,6 +311,13 @@
                             </q-icon>
                             <div class="col file-card__name">
                                 {{ props.row.filename }}
+                                <q-badge
+                                    v-if="props.row.uuid === readme?.uuid"
+                                    outline
+                                    color="grey-8"
+                                    label="README"
+                                    class="q-ml-xs"
+                                />
                             </div>
                             <q-btn
                                 flat
@@ -326,6 +346,14 @@
                                             label="Edit"
                                         />
                                     </edit-file-dialog-opener>
+                                    <readme-mark-menu-item
+                                        v-if="canEditReadme"
+                                        :file="props.row"
+                                        :readme-uuid="readme?.uuid"
+                                        :marked-uuid="
+                                            missionData?.readmeFileUuid
+                                        "
+                                    />
                                     <menu-item
                                         icon="sym_o_download"
                                         label="Download"
@@ -411,12 +439,7 @@
 import type { CategoryDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import type { FilesDto } from '@kleinkram/api-dto/types/file/files.dto';
-import {
-    DateField,
-    FileState,
-    FileType,
-    HealthStatus,
-} from '@kleinkram/shared';
+import { FileState, FileType } from '@kleinkram/shared';
 import {
     keepPreviousData,
     useQuery,
@@ -436,13 +459,24 @@ import SelectAllMatchingBanner from 'components/common/select-all-matching-banne
 import TableColumnSettings from 'components/common/table-columns/table-column-settings.vue';
 import TableHeaderCell from 'components/common/table-columns/table-header-cell.vue';
 import { fileColumns } from 'components/explorer-page/explorer-page-table-columns';
+import ReadmeMarkMenuItem from 'components/readme/readme-mark-menu-item.vue';
 import { useQuasar } from 'quasar';
+import {
+    type MissionFileList,
+    missionFilesQuery,
+    rememberMissionFileList,
+} from 'src/composables/use-file-neighbors';
+import { useMissionReadme } from 'src/composables/use-mission-readme';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
-import { useHandler, useMission } from 'src/hooks/query-hooks';
+import {
+    canModifyMission,
+    useHandler,
+    useMission,
+    usePermissionsQuery,
+} from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
-import { parseFilterDay } from 'src/services/date-formating';
 import { formatSize } from 'src/services/general-formatting';
 import {
     _downloadFile,
@@ -452,16 +486,17 @@ import {
     getTooltip,
 } from 'src/services/generic';
 import { notify } from 'src/services/notify';
-import { filesOfMission } from 'src/services/queries/file';
+import { fetchFilteredFiles } from 'src/services/queries/file';
 import { TableRequest } from 'src/services/query-handler';
 import { missingRecordingReason } from 'src/services/recording-time';
 import { computed, Ref, ref, watch } from 'vue';
-import { RouteLocationRaw, useRouter } from 'vue-router';
+import { RouteLocationRaw, useRoute, useRouter } from 'vue-router';
 
 const selected = defineModel('selected', { required: true, type: Array });
 
 const $emit = defineEmits(['update:selected', 'reset-filter']);
 const $router = useRouter();
+const $route = useRoute();
 const $q = useQuasar();
 
 /**
@@ -492,6 +527,15 @@ const sortOptions = [
 const projectUuid = useProjectUUID();
 const missionUuid = useMissionUUID();
 const { data: missionData } = useMission(missionUuid);
+const { readme } = useMissionReadme(missionUuid);
+const { data: permissions } = usePermissionsQuery();
+const canEditReadme = computed(() =>
+    canModifyMission(
+        missionUuid.value,
+        missionData.value?.project.uuid,
+        permissions.value,
+    ),
+);
 
 const isMissionEmpty = computed(() => {
     return missionData.value?.filesCount === 0;
@@ -573,36 +617,31 @@ const queryKey = computed(() => [
  * instead of restating the twenty-odd arguments.
  */
 function fetchFilesPage(take: number, skip: number): Promise<FilesDto> {
-    const h = queryHandler.value;
-    return filesOfMission(
-        missionUuid.value ?? '',
-        take,
-        skip,
-        h.fileTypes,
-        h.searchParams.name,
-        h.categories,
-        h.sortBy,
-        h.descending,
-
-        h.searchParams.health as HealthStatus,
-        parseFilterDay(h.searchParams.startDate),
-        parseFilterDay(h.searchParams.endDate, true),
-        // Topics and Datatypes
-        h.searchParams.topics && h.searchParams.topics.length > 0
-            ? h.searchParams.topics.split(',')
-            : undefined,
-        h.searchParams.messageDatatypes &&
-            h.searchParams.messageDatatypes.length > 0
-            ? h.searchParams.messageDatatypes.split(',')
-            : undefined,
-        h.searchParams.matchAllTopics === 'true',
-        undefined,
-        [FileState.CANCELED],
-        h.searchParams.dateField === DateField.UPLOADED
-            ? DateField.UPLOADED
-            : undefined,
+    return fetchFilteredFiles(
+        missionFilesQuery(missionUuid.value ?? '', listState.value, take, skip),
     );
 }
+
+const listState = computed<MissionFileList>(() => ({
+    sortBy: queryHandler.value.sortBy,
+    descending: queryHandler.value.descending,
+    searchParams: { ...queryHandler.value.searchParams },
+    fileTypes: [...queryHandler.value.fileTypes],
+    categories: [...queryHandler.value.categories],
+}));
+
+// lets the file page step through files in the order and with the filters
+// shown here
+watch(
+    () => [missionUuid.value, JSON.stringify(listState.value)],
+    () => {
+        // the handler follows the URL, so while leaving for a file page it
+        // briefly holds that page's query
+        if ($route.name !== ROUTES.FILES.routeName) return;
+        rememberMissionFileList(missionUuid.value, listState.value);
+    },
+    { immediate: true },
+);
 
 const {
     data: rawData,

@@ -14,14 +14,11 @@
                         : 'auto 0 auto 8px',
                 }"
             >
-                <q-btn
-                    round
-                    flat
-                    color="grey-8"
+                <header-icon-button
                     icon="sym_o_export_notes"
-                    aria-label="Uploads"
+                    label="Uploads"
+                    tooltip="Processing uploads"
                 >
-                    <q-tooltip>Processing uploads</q-tooltip>
                     <q-linear-progress
                         v-if="isUploading"
                         indeterminate
@@ -167,10 +164,14 @@
                             </div>
                         </div>
                     </q-menu>
-                </q-btn>
+                </header-icon-button>
             </div>
 
-            <documentation-icon />
+            <header-icon-button
+                icon="sym_o_help"
+                label="Documentation"
+                href="https://kleinkram.dev/usage/getting-started"
+            />
 
             <header-cli-menu
                 :style="{ marginRight: $q.screen.gt.xs ? '10px' : '0' }"
@@ -183,7 +184,7 @@
 
 <script setup lang="ts">
 import { useQueryClient } from '@tanstack/vue-query';
-import DocumentationIcon from 'components/documentation-icon.vue';
+import HeaderIconButton from 'layouts/main-layout/header/header-icon-button.vue';
 import { useQuasar } from 'quasar';
 import { useIsUploading, useUser } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';

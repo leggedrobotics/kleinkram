@@ -1,5 +1,7 @@
 import { ActionGuardService } from '@/endpoints/auth/action-guard.service';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
+import { TemplateAccessService } from '@kleinkram/backend-common';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
@@ -9,7 +11,6 @@ import {
     KeyTypes,
     rightsRequiredToRunAction,
     SCRIPT_RUNNER_TEMPLATE_NAME,
-    UserRole,
 } from '@kleinkram/shared';
 import { normalizeUuid } from '@kleinkram/validation';
 import {
@@ -114,6 +115,62 @@ export class CanModifyTriggerGuard extends BaseGuard {
 }
 
 /**
+ * Guards creating and changing a trigger: the caller needs the rights to run
+ * the trigger's template on its mission, as when starting the action by hand
+ * ({@link CreateActionGuard}). The trigger later runs the template as its
+ * creator, so a key's or a user's lower right must not reach further through it.
+ */
+@Injectable()
+export class CanRunTriggerTemplateGuard extends BaseGuard {
+    constructor(
+        @InjectRepository(ActionTriggerEntity)
+        private actionTriggerRepository: Repository<ActionTriggerEntity>,
+        @InjectRepository(ActionTemplateEntity)
+        private actionTemplateRepository: Repository<ActionTemplateEntity>,
+        private missionGuardService: MissionGuardService,
+    ) {
+        super();
+    }
+
+    async canActivate(context: ExecutionContext): Promise<boolean> {
+        const { user, apiKey, request } = await this.getUser(context);
+        const body = request.body as
+            { missionUuid?: unknown; templateUuid?: unknown } | undefined;
+        const triggerUuid = (request.params as { uuid?: string } | undefined)
+            ?.uuid;
+        const trigger = triggerUuid
+            ? await this.actionTriggerRepository.findOneBy({
+                  uuid: triggerUuid,
+              })
+            : null;
+
+        const missionUuid = body?.missionUuid ?? trigger?.missionUuid;
+        const templateUuid = body?.templateUuid ?? trigger?.templateUuid;
+        if (typeof missionUuid !== 'string' || typeof templateUuid !== 'string')
+            return false;
+
+        // an unknown template is answered with 404 by the service
+        const template = await this.actionTemplateRepository.findOneBy({
+            uuid: normalizeUuid(templateUuid),
+        });
+        if (!template) return true;
+
+        const required = rightsRequiredToRunAction(template.accessRights);
+        return apiKey
+            ? this.missionGuardService.canKeyAccessMission(
+                  apiKey,
+                  normalizeUuid(missionUuid),
+                  required,
+              )
+            : this.missionGuardService.canAccessMission(
+                  user,
+                  normalizeUuid(missionUuid),
+                  required,
+              );
+    }
+}
+
+/**
  * Guards deleting a trigger: its creator as for changing it, and anyone with
  * Delete on the mission, so the triggers of users who left can be removed.
  */
@@ -143,9 +200,8 @@ export class ReportActionDiagnosticGuard extends BaseGuard {
     async canActivate(context: ExecutionContext): Promise<boolean> {
         const { apiKey, request } = await this.getUser(context);
 
-        // KeyTypes currently has a single member, so this reads as redundant to
-        // the type checker. It is not: it is what keeps this route closed to
-        // any future key type that is not an action key.
+        // Diagnostics come from the running container, so only its own action
+        // key may report them, never a personal key of the user who started it.
         if (apiKey?.key_type !== KeyTypes.ACTION) {
             return false;
         }
@@ -216,7 +272,7 @@ export class CanReadTriggerGuard extends BaseGuard {
             return true;
         }
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 
@@ -267,13 +323,15 @@ export class ReadActionGuard extends BaseGuard {
  *
  * Running an action is a write operation on the mission, so the caller needs at
  * least Write there, or the template's own level if that is higher. See
- * {@link rightsRequiredToRunAction}. The queue consumer checks the creator for
- * Write again when the action starts, so access lost in between still stops it.
+ * {@link rightsRequiredToRunAction}. The caller must also be allowed to use
+ * the template (its visibility). The queue consumer checks both again when the
+ * action starts, so access lost in between still stops it.
  */
 @Injectable()
 export class CreateActionGuard extends BaseGuard {
     constructor(
         private missionGuardService: MissionGuardService,
+        private templateAccessService: TemplateAccessService,
         @InjectRepository(ActionTemplateEntity)
         private actionTemplateRepository: Repository<ActionTemplateEntity>,
     ) {
@@ -295,6 +353,10 @@ export class CreateActionGuard extends BaseGuard {
             await this.actionTemplateRepository.findOneOrFail({
                 where: { uuid: actionTemplateUUID },
             });
+
+        if (!(await this.templateAccessService.canUse(user, actionTemplate))) {
+            return false;
+        }
 
         if (apiKey) {
             return this.missionGuardService.canKeyAccessMission(
@@ -495,7 +557,7 @@ export class CancelActionGuard extends BaseActionModificationGuard {
         if (action.template === undefined)
             throw new BadRequestException('Action does not have a template');
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             return true;
         }
 
@@ -517,6 +579,7 @@ export class CancelActionGuard extends BaseActionModificationGuard {
 export class CreateActionsGuard extends BaseGuard {
     constructor(
         private missionGuardService: MissionGuardService,
+        private templateAccessService: TemplateAccessService,
         @InjectRepository(ActionTemplateEntity)
         private actionTemplateRepository: Repository<ActionTemplateEntity>,
     ) {
@@ -538,6 +601,10 @@ export class CreateActionsGuard extends BaseGuard {
             await this.actionTemplateRepository.findOneOrFail({
                 where: { uuid: actionTemplateUUID },
             });
+
+        if (!(await this.templateAccessService.canUse(user, actionTemplate))) {
+            return false;
+        }
 
         if (apiKey) {
             // canKeyAccessMission is synchronous, use .every() directly

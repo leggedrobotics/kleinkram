@@ -1,5 +1,6 @@
 import { ApiOkResponse } from '@/decorators';
 import { MIN_CLIENT_VERSION } from '@/routing/middlewares/version-checker-middleware.service';
+import { originOf } from '@/services/auth-audit.service';
 import {
     DEVICE_LOGINS_PER_MINUTE,
     DeviceAuthorizationService,
@@ -22,8 +23,10 @@ import {
     HttpCode,
     Param,
     Post,
+    Req,
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
+import { Request } from 'express';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import { UserOnly } from '../auth/roles.decorator';
 
@@ -93,8 +96,12 @@ export class CliController {
     @ApiOkResponse({ description: 'Login state', type: DeviceTokenDto })
     async pollDeviceAuthorization(
         @Body() body: DeviceTokenRequestDto,
+        @Req() request: Request,
     ): Promise<DeviceTokenDto> {
-        return this.deviceAuthorizationService.poll(body.deviceCode);
+        return this.deviceAuthorizationService.poll(
+            body.deviceCode,
+            originOf(request),
+        );
     }
 
     @Get('device/:userCode')
@@ -121,10 +128,12 @@ export class CliController {
     async approveDeviceAuthorization(
         @Param('userCode') userCode: string,
         @AddUser() auth: AuthHeader,
+        @Req() request: Request,
     ): Promise<DeviceAuthorizationInfoDto> {
         return this.deviceAuthorizationService.approve(
             userCode,
             auth.user.uuid,
+            originOf(request),
         );
     }
 
@@ -138,7 +147,13 @@ export class CliController {
     })
     async denyDeviceAuthorization(
         @Param('userCode') userCode: string,
+        @AddUser() auth: AuthHeader,
+        @Req() request: Request,
     ): Promise<DeviceAuthorizationInfoDto> {
-        return this.deviceAuthorizationService.deny(userCode);
+        return this.deviceAuthorizationService.deny(
+            userCode,
+            auth.user.uuid,
+            originOf(request),
+        );
     }
 }

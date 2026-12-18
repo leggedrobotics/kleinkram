@@ -3,7 +3,9 @@
         ref="container"
         class="track-map bg-grey-2 rounded-borders relative-position overflow-hidden non-selectable"
         :class="{ dragging: isDragging }"
-        :style="{ height: `${String(height)}px` }"
+        :style="{
+            height: `var(--preview-stage-height, ${String(height)}px)`,
+        }"
         @mousedown="onDragStart"
         @mousemove="onMouseMove"
         @mouseup="onDragEnd"
@@ -51,7 +53,7 @@
                     :key="`run-${index}`"
                 >
                     <polyline
-                        :points="run"
+                        :points="run.points"
                         fill="none"
                         stroke="#ffffff"
                         stroke-width="5"
@@ -60,9 +62,9 @@
                         opacity="0.9"
                     />
                     <polyline
-                        :points="run"
+                        :points="run.points"
                         fill="none"
-                        stroke="#1976d2"
+                        :stroke="run.color"
                         stroke-width="2.5"
                         stroke-linejoin="round"
                         stroke-linecap="round"
@@ -165,6 +167,13 @@
             </div>
 
             <div class="map-legend row items-center q-gutter-x-sm text-caption">
+                <template v-for="entry in legend" :key="entry.label">
+                    <span
+                        class="legend-line"
+                        :style="{ background: entry.color }"
+                    ></span>
+                    {{ entry.label }}
+                </template>
                 <span class="legend-dot" style="background: #4caf50"></span>
                 Start
                 <span class="legend-dot" style="background: #f44336"></span>
@@ -208,8 +217,10 @@ const properties = withDefaults(
         /** Index into `points` of a sample highlighted from outside the map */
         // eslint-disable-next-line vue/require-default-prop
         highlightIndex?: number | null;
+        /** Track colors to explain, for points that set their own. */
+        legend?: { label: string; color: string }[];
     }>(),
-    { height: 320 },
+    { height: 320, legend: () => [] },
 );
 
 const emit = defineEmits<{
@@ -486,22 +497,29 @@ const screenPoints = computed(() =>
 const formatPoint = (p: { x: number; y: number }): string =>
     `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
 
-// Runs of consecutive fixed positions (drawn as the track) and the
-// segments that bridge dropped samples (drawn gray and dashed).
+const TRACK_COLOR = '#1976d2';
+
+// Runs of consecutive fixed positions of one color (drawn as the track) and
+// the segments that bridge dropped samples (drawn gray and dashed). A run of
+// a new color starts at the last point of the previous one, so they join.
 const trackRuns = computed(() => {
-    const runs: string[] = [];
+    const runs: { points: string; color: string }[] = [];
     let current: string[] = [];
+    let color = TRACK_COLOR;
     for (const [position, p] of screenPoints.value.entries()) {
-        if (
-            validEntries.value[position]?.point.gapBefore &&
-            current.length > 0
-        ) {
-            runs.push(current.join(' '));
+        const point = validEntries.value[position]?.point;
+        const pointColor = point?.color ?? TRACK_COLOR;
+        if (point?.gapBefore && current.length > 0) {
+            runs.push({ points: current.join(' '), color });
             current = [];
+        } else if (pointColor !== color && current.length > 0) {
+            runs.push({ points: current.join(' '), color });
+            current = current.slice(-1);
         }
+        color = pointColor;
         current.push(formatPoint(p));
     }
-    if (current.length > 0) runs.push(current.join(' '));
+    if (current.length > 0) runs.push({ points: current.join(' '), color });
     return runs;
 });
 
@@ -621,6 +639,13 @@ watch(
     display: inline-block;
     width: 14px;
     border-top: 2px dashed #9e9e9e;
+}
+
+.legend-line {
+    display: inline-block;
+    width: 14px;
+    height: 3px;
+    border-radius: 2px;
 }
 
 .legend-dot {

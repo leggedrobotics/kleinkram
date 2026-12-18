@@ -63,7 +63,7 @@
                 v-else-if="tab === 'maintenance'"
                 class="q-my-lg"
             />
-            <system-audit-log v-else-if="tab === 'audit'" class="q-my-lg" />
+            <system-audit-log v-else-if="tab === 'audit-log'" class="q-my-lg" />
         </template>
     </div>
 </template>
@@ -77,13 +77,13 @@ import SystemRunningActions from 'components/system/system-running-actions.vue';
 import SystemSettingsPanel from 'components/system/system-settings-panel.vue';
 import SystemWorkerList from 'components/system/system-worker-list.vue';
 import TitleSection from 'components/title-section.vue';
+import { useRouteTab } from 'src/composables/use-route-tab';
 import { canCreateProject, usePermissionsQuery } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { computed, watch } from 'vue';
-import { useRoute, useRouter } from 'vue-router';
+import { useRouter } from 'vue-router';
 
 const router = useRouter();
-const route = useRoute();
 const {
     data: permissions,
     isSuccess,
@@ -103,25 +103,16 @@ const isAdmin = computed(() => permissions.value?.role === UserRole.ADMIN);
 const ADMIN_TABS = [
     { name: 'settings', label: 'Settings' },
     { name: 'maintenance', label: 'Maintenance' },
-    { name: 'audit', label: 'Audit log' },
-];
+    { name: 'audit-log', label: 'Audit log' },
+] as const;
 
-// The tab lives in the URL, so a link can open the audit log directly.
-const tab = computed({
-    get: () =>
-        isAdmin.value &&
-        ADMIN_TABS.some((adminTab) => adminTab.name === route.query.tab)
-            ? (route.query.tab as string)
-            : 'overview',
-    set: (name: string) => {
-        void router.replace({
-            query: {
-                ...route.query,
-                tab: name === 'overview' ? undefined : name,
-            },
-        });
+const { tab } = useRouteTab(
+    ['overview', ...ADMIN_TABS.map((adminTab) => adminTab.name)],
+    'overview',
+    {
+        isAvailable: (name) => name === 'overview' || isAdmin.value,
     },
-});
+);
 
 const retry = async (): Promise<void> => {
     await refetch();

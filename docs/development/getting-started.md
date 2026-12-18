@@ -81,7 +81,9 @@ In principle the setup works similar to running the project locally, however, th
   :::
 
 3. You can now open the projects:
-    - frontend at `http://localhost:8003`.
+    - frontend at `http://localhost:8003`. Open it at `localhost`, not `127.0.0.1`: HTML attachments render from
+      `http://127.0.0.1:8003/attachment-sandbox.html` (`VITE_ATTACHMENT_SANDBOX_URL` in `.env`), which must be another
+      origin than the web app.
     - seaweedfs console at `http://localhost:9333`.
     - documentation at `http://localhost:4000`.
 
@@ -122,22 +124,22 @@ machine. This is necessary for code completion and linting in your IDE.
 
 `docker compose up` (with `docker-compose.yml`) publishes these ports on your machine:
 
-| Port | Service                                                                       |
-| ---- | ----------------------------------------------------------------------------- |
-| 3000 | API server (`SERVER_PORT` in `.env`; only on `127.0.0.1`)                     |
-| 4000 | Documentation                                                                 |
-| 5432 | PostgreSQL                                                                    |
-| 6379 | Redis                                                                         |
-| 8003 | Frontend                                                                      |
-| 8004 | Fake OAuth provider (see [Fake OAuth Provider](#fake-oauth-provider))         |
-| 8005 | Lichtblick for the mission preview, built from `docker/lichtblick.Dockerfile` |
-| 9000 | SeaweedFS S3 API (only on `127.0.0.1`)                                        |
-| 9333 | SeaweedFS management console (only on `127.0.0.1`)                            |
-| 3100 | Loki (logs)                                                                   |
-| 3200 | Tempo (traces)                                                                |
-| 9050 | Grafana, without login                                                        |
-| 9099 | Prometheus (port 9090 in the container)                                       |
-| 9187 | PostgreSQL exporter for Prometheus                                            |
+| Port | Service                                                                                             |
+| ---- | --------------------------------------------------------------------------------------------------- |
+| 3000 | API server (`SERVER_PORT` in `.env`; only on `127.0.0.1`)                                           |
+| 4000 | Documentation (only on `127.0.0.1`)                                                                 |
+| 5432 | PostgreSQL                                                                                          |
+| 6379 | Redis                                                                                               |
+| 8003 | Frontend (only on `127.0.0.1`)                                                                      |
+| 8004 | Fake OAuth provider (see [Fake OAuth Provider](#fake-oauth-provider))                               |
+| 8005 | Lichtblick for the mission preview, built from `docker/lichtblick.Dockerfile` (only on `127.0.0.1`) |
+| 9000 | SeaweedFS S3 API (only on `127.0.0.1`)                                                              |
+| 9333 | SeaweedFS management console (only on `127.0.0.1`)                                                  |
+| 3100 | Loki (logs)                                                                                         |
+| 3200 | Tempo (traces)                                                                                      |
+| 9050 | Grafana, without login                                                                              |
+| 9099 | Prometheus (port 9090 in the container)                                                             |
+| 9187 | PostgreSQL exporter for Prometheus                                                                  |
 
 To run another stack next to this one, for example the testing stack, stop this one first: most of the ports are the
 same.

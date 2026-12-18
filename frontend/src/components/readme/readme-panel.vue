@@ -6,10 +6,12 @@
             :saving="saving"
             :conflict="conflict"
             :error="saveError"
+            :images="images"
             @save="save"
             @overwrite="overwrite"
             @view-theirs="viewTheirs"
             @cancel="cancel"
+            @add-images="addImages"
         />
 
         <div
@@ -61,6 +63,7 @@
             <MarkdownViewer
                 :content="readme.content"
                 :truncated="readme.truncated"
+                :images="images"
             />
         </template>
 
@@ -79,6 +82,7 @@ import { README_MAX_LENGTH } from '@kleinkram/shared';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import MarkdownViewer from 'components/inspect-file/viewers/markdown-viewer.vue';
 import { Dialog, useQuasar } from 'quasar';
+import type { MarkdownImages } from 'src/composables/use-markdown-images';
 import { useUnsavedChanges } from 'src/composables/use-unsaved-changes';
 import ReadmeVersionDialog from 'src/dialogs/readme-version-dialog.vue';
 import { formatDate } from 'src/services/date-formating';
@@ -113,12 +117,20 @@ const properties = defineProps<{
     ) => Promise<void>;
     /** Loads what is saved right now. */
     loadLatest: () => Promise<Readme | undefined>;
+    /** The images the README can show, see `markdown-viewer.vue`. */
+    images?: MarkdownImages;
 }>();
 
 const emit = defineEmits<{
     /** Whether the editor is open, so the page can keep it on screen. */
     editing: [editing: boolean];
+    /** Images pasted or dropped into the editor, to be uploaded. */
+    addImages: [files: File[]];
 }>();
+
+function addImages(files: File[]): void {
+    emit('addImages', files);
+}
 
 const $q = useQuasar();
 

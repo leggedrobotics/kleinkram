@@ -142,3 +142,17 @@ export const parseMetadataValue = (
         }
     }
 };
+
+/**
+ * The value a metadata row holds, whichever column it is in; null for an
+ * empty row.
+ */
+export const storedMetadataValue = (
+    columns: Partial<MetadataValueColumns>,
+): string | number | boolean | null =>
+    columns.value_string ??
+    columns.value_number ??
+    columns.value_boolean ??
+    columns.value_date ??
+    columns.value_location ??
+    null;

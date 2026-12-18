@@ -245,6 +245,8 @@ def download(
     nested: bool = False,
     overwrite: bool = False,
     mcap_slice: Optional[kleinkram.api.file_transfer.McapSlice] = None,
+    attachments: bool = False,
+    attachments_only: bool = False,
     concurrency: int = kleinkram.api.file_transfer.DOWNLOAD_CONNECTIONS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
@@ -258,7 +260,13 @@ def download(
     if `mcap_slice` is given, `.mcap` files are fetched partially, using their
     index to transfer only the chunks holding the selected messages; files of
     any other type are skipped
+
+    `attachments` also saves the attachments embedded in each `.mcap` into a
+    folder `<name>_attachments` next to it; `attachments_only` saves only
+    those folders and not the files themselves
     """
+    if attachments_only and mcap_slice:
+        raise ValueError("attachments_only downloads no messages, so it cannot be combined with a slice")
 
     if not base_dir.exists():
         raise ValueError(f"Destination {base_dir.absolute()} does not exist")
@@ -274,19 +282,42 @@ def download(
         )
     paths = file_paths_from_files(files, dest=base_dir, allow_nested=nested)
 
-    return kleinkram.api.file_transfer.download_files(
-        client,
-        paths,
-        allow_corrupt_files=allow_corrupt_files,
-        overwrite=overwrite,
-        create_parents=nested,
-        mcap_slice=mcap_slice,
-        concurrency=concurrency,
-        on_overall_progress_cb=on_overall_progress_cb,
-        on_file_start_cb=on_file_start_cb,
-        on_file_progress_cb=on_file_progress_cb,
-        on_message_cb=on_message_cb,
-    )
+    if attachments_only:
+        result = kleinkram.api.file_transfer.DownloadResult()
+    else:
+        result = kleinkram.api.file_transfer.download_files(
+            client,
+            paths,
+            allow_corrupt_files=allow_corrupt_files,
+            overwrite=overwrite,
+            create_parents=nested,
+            mcap_slice=mcap_slice,
+            concurrency=concurrency,
+            on_overall_progress_cb=on_overall_progress_cb,
+            on_file_start_cb=on_file_start_cb,
+            on_file_progress_cb=on_file_progress_cb,
+            on_message_cb=on_message_cb,
+        )
+
+    if attachments or attachments_only:
+        started = time.monotonic()
+        try:
+            for path, file in paths.items():
+                kleinkram.api.file_transfer.download_mcap_attachments(
+                    client,
+                    file=file,
+                    folder=kleinkram.api.file_transfer.attachments_folder(path),
+                    result=result,
+                    overwrite=overwrite,
+                    allow_corrupt_files=allow_corrupt_files,
+                    on_message_cb=on_message_cb,
+                )
+        except KeyboardInterrupt:
+            result.elapsed_seconds += time.monotonic() - started
+            raise transfer_interrupted(result)
+        result.elapsed_seconds += time.monotonic() - started
+
+    return result
 
 
 def inspect_file(
@@ -1201,7 +1232,13 @@ def create_template(
     access_rights: int = 0,
     command: Optional[str] = None,
     entrypoint: Optional[str] = None,
+    owner: Optional[kleinkram.models.TemplateOwner] = None,
+    visibility: Optional[str] = None,
 ) -> UUID:
+    """
+    Without `owner` the template is personal; without `visibility` only its
+    owner sees it.
+    """
     _validate_template_name(client, name, description)
     _validate_docker_namespace(docker_image)
     _validate_docker_image(docker_image)
@@ -1224,7 +1261,71 @@ def create_template(
         access_rights,
         command,
         entrypoint,
+        owner=owner,
+        visibility=_template_visibility(visibility) if visibility is not None else None,
     )
+
+
+TEMPLATE_VISIBILITIES = ("owner", "everyone")
+
+
+def _template_visibility(visibility: str) -> str:
+    if visibility.lower() not in TEMPLATE_VISIBILITIES:
+        raise kleinkram.errors.TemplateValidationError(
+            f"Visibility must be one of {', '.join(TEMPLATE_VISIBILITIES)}, got '{visibility}'"
+        )
+    return visibility.upper()
+
+
+def resolve_template_owner(
+    client: AuthenticatedClient,
+    *,
+    project: Optional[str] = None,
+    group: Optional[str] = None,
+) -> kleinkram.models.TemplateOwner:
+    """
+    Resolve a project or an access group, by id or name, to an owner the
+    logged-in user may give a template. With neither, the owner is the user
+    themself (their personal group).
+    """
+    if project is not None and group is not None:
+        raise kleinkram.errors.TemplateValidationError("Give either a project or a group as owner, not both")
+
+    options = kleinkram.api.routes.get_template_owner_options(client)
+    if project is None and group is None:
+        for option in options:
+            if option.personal:
+                return option
+        raise kleinkram.errors.TemplateValidationError("Your account has no personal group to own templates")
+
+    kind, wanted = ("PROJECT", project) if project is not None else ("GROUP", group)
+    candidates = [option for option in options if option.kind == kind and not option.personal]
+    for option in candidates:
+        if str(option.uuid) == wanted or option.name == wanted:
+            return option
+
+    noun = "project" if kind == "PROJECT" else "group"
+    needed = "Write access to" if kind == "PROJECT" else "membership of"
+    names = [option.name for option in candidates]
+    suggestions = close_matches(str(wanted), names)
+    hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
+    raise kleinkram.errors.TemplateValidationError(
+        f"No {noun} '{wanted}' you can give templates to; owning a template needs {needed} the {noun}.{hint}"
+    )
+
+
+def change_template_owner(
+    client: AuthenticatedClient,
+    template_id: UUID,
+    owner: kleinkram.models.TemplateOwner,
+) -> None:
+    """Move every version of the template to `owner`."""
+    kleinkram.api.routes._change_template_owner(client, template_id, owner)
+
+
+def change_template_visibility(client: AuthenticatedClient, template_id: UUID, visibility: str) -> None:
+    """Set who sees and runs every version of the template: "owner" or "everyone"."""
+    kleinkram.api.routes._change_template_visibility(client, template_id, _template_visibility(visibility))
 
 
 def create_template_version(

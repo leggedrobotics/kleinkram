@@ -2,6 +2,7 @@ import {
     AccessControlModule,
     AccessGroupEntity,
     ApiKeyEntity,
+    AuditCredentialSubscriber,
     StorageModule,
 } from '@kleinkram/backend-common';
 import { redis } from '@kleinkram/backend-common/consts';
@@ -20,6 +21,7 @@ import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-ev
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
+import { McapAttachmentEntity } from '@kleinkram/backend-common/entities/file/mcap-attachment.entity';
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MetadataEntity } from '@kleinkram/backend-common/entities/metadata/metadata.entity';
@@ -87,6 +89,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
                     MissionEntity,
                     FileEntity,
                     FileVersionEntity,
+                    McapAttachmentEntity,
                     ProjectEntity,
                     // Not used here, but `ProjectEntity.stars` points at it:
                     // TypeORM refuses to build the metadata of a relation
@@ -115,6 +118,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
                     GroupMembershipEntity,
                 ],
                 synchronize: env.DEV,
+                subscribers: [AuditCredentialSubscriber],
                 logging: ['warn', 'error'],
             }),
             inject: [ConfigService],

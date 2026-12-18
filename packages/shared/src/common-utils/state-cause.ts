@@ -31,6 +31,7 @@ export enum ActionStateCause {
     OUT_OF_MEMORY = 'OUT_OF_MEMORY',
     TIME_LIMIT_EXCEEDED = 'TIME_LIMIT_EXCEEDED',
     MISSION_ACCESS_LOST = 'MISSION_ACCESS_LOST',
+    TEMPLATE_ACCESS_LOST = 'TEMPLATE_ACCESS_LOST',
 
     RUNNER_REPLACED = 'RUNNER_REPLACED',
     ORPHANED_CONTAINER_KILLED = 'ORPHANED_CONTAINER_KILLED',
@@ -176,6 +177,13 @@ export const STATE_CAUSES: Record<ActionStateCause, StateCauseDefinition> = {
             creatorName && missionName
                 ? `User ${creatorName} lost access to mission ${missionName}`
                 : 'The creator of this action lost write access to its mission',
+    },
+    [ActionStateCause.TEMPLATE_ACCESS_LOST]: {
+        failureOrigin: ActionFailureOrigin.USER,
+        describe: (_cause, { creatorName }) =>
+            creatorName
+                ? `User ${creatorName} can no longer see the action template`
+                : 'The creator of this action can no longer see its template',
     },
 
     [ActionStateCause.RUNNER_REPLACED]: {

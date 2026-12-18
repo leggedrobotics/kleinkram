@@ -5,7 +5,7 @@ import {
 } from '@/services/oauth-login-state.service';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import env from '@kleinkram/backend-common/environment';
-import { Providers } from '@kleinkram/shared';
+import { Providers, SignInFailureReason } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import e from 'express';
@@ -51,7 +51,11 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
         // currently only google is supported
         if (provider !== Providers.GOOGLE) {
             logger.error('Invalid provider, expected google but got', provider);
-            callback(new AuthFlowException('Invalid provider!'));
+            callback(
+                new AuthFlowException('Invalid provider!', {
+                    reason: SignInFailureReason.PROVIDER_ERROR,
+                }),
+            );
             return;
         }
 

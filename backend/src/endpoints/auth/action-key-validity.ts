@@ -28,9 +28,6 @@ export const actionKeyRejection = (
     apiKey: Readonly<ApiKeyEntity>,
     now: Date = new Date(),
 ): string | undefined => {
-    // KeyTypes has a single member today; this keeps the check scoped to
-    // action keys once another type exists.
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     if (apiKey.key_type !== KeyTypes.ACTION) return undefined;
 
     const action = apiKey.action;
@@ -57,5 +54,20 @@ export const actionKeyRejection = (
         ACTION_KEY_GRACE_MS;
     if (now.getTime() > expiresAt) return 'action key has expired';
 
+    return undefined;
+};
+
+/**
+ * Why a personal key must be rejected, or `undefined` if it may be used.
+ * A revoked key is soft-deleted and not found in the first place.
+ */
+export const personalKeyRejection = (
+    apiKey: Readonly<ApiKeyEntity>,
+    now: Date = new Date(),
+): string | undefined => {
+    if (apiKey.key_type !== KeyTypes.PERSONAL) return undefined;
+    if (!apiKey.expiresAt || apiKey.expiresAt.getTime() <= now.getTime()) {
+        return 'API key has expired';
+    }
     return undefined;
 };

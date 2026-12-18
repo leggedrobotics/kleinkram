@@ -13,14 +13,9 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import {
-    EntityManager,
-    IsNull,
-    MoreThanOrEqual,
-    Not,
-    Repository,
-} from 'typeorm';
+import { EntityManager, IsNull, Not, Repository } from 'typeorm';
 import logger from '../logger';
+import { AuthAuditService } from './auth-audit.service';
 import { signingKey } from './signing-keys';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -59,6 +54,7 @@ export interface SessionClient {
     name?: string | undefined;
     platform?: string | undefined;
     clientVersion?: string | undefined;
+    ip?: string | null | undefined;
 }
 
 export interface SessionTokens {
@@ -178,6 +174,7 @@ export class SessionService {
         private readonly sessionRepository: Repository<SessionEntity>,
         private readonly jwtService: JwtService,
         private readonly configService: ConfigService,
+        private readonly authAudit: AuthAuditService,
     ) {}
 
     private get accessConfig(): AccessGroupConfig {
@@ -210,17 +207,20 @@ export class SessionService {
     async create(
         user: Pick<UserEntity, 'uuid'>,
         client: SessionClient,
+        manager: EntityManager = this.sessionRepository.manager,
     ): Promise<{ session: SessionEntity; tokens: SessionTokens }> {
+        const sessions = manager.getRepository(SessionEntity);
         const now = new Date();
         const secret = randomBytes(32).toString('base64url');
-        const session = await this.sessionRepository.save(
-            this.sessionRepository.create({
+        const session = await sessions.save(
+            sessions.create({
                 userUuid: user.uuid,
                 kind: client.kind,
                 name: client.name?.slice(0, 255) ?? null,
                 platform: client.platform?.slice(0, 255) ?? null,
                 clientVersion: client.clientVersion?.slice(0, 64) ?? null,
                 lastUsedAt: now,
+                lastUsedIp: client.ip ?? null,
                 expiresAt: new Date(
                     now.getTime() + SESSION_LIFETIMES[client.kind].absoluteMs,
                 ),
@@ -230,6 +230,42 @@ export class SessionService {
             }),
         );
         return { session, tokens: this.issueTokens(session, secret) };
+    }
+
+    /**
+     * Starts a session for a login the user approved at `approvedAt`, unless
+     * an admin signed the user out at or after that time.
+     *
+     * The share lock on the user waits for an admin sign-out in progress,
+     * which holds the row lock while it ends the user's sessions; so either
+     * this sees its time or the sign-out ends the session started here.
+     *
+     * @returns null if the user no longer exists or was signed out since
+     */
+    async createForApproval(
+        userUuid: string,
+        approvedAt: Date,
+        client: SessionClient,
+    ): Promise<{
+        user: UserEntity;
+        session: SessionEntity;
+        tokens: SessionTokens;
+    } | null> {
+        return this.sessionRepository.manager.transaction(async (manager) => {
+            const user = await manager.findOne(UserEntity, {
+                where: { uuid: userUuid },
+                select: { uuid: true, name: true, sessionsRevokedAt: true },
+                lock: { mode: 'pessimistic_read' },
+            });
+            if (user === null) return null;
+            if (
+                user.sessionsRevokedAt &&
+                approvedAt <= user.sessionsRevokedAt
+            ) {
+                return null;
+            }
+            return { user, ...(await this.create(user, client, manager)) };
+        });
     }
 
     /**
@@ -266,11 +302,13 @@ export class SessionService {
      *
      * @param refreshToken - the presented refresh token
      * @param clientVersion - the `kleinkram-client-version` header, if any
+     * @param ip - the client address, if known
      * @throws InvalidSessionError when the token is invalid or the session ended
      */
     async refresh(
         refreshToken: string,
         clientVersion: string | undefined,
+        ip: string | null = null,
     ): Promise<RefreshResult> {
         const parsed = this.parseRefreshToken(refreshToken);
         if (!parsed) throw new InvalidSessionError('Malformed refresh token');
@@ -311,7 +349,7 @@ export class SessionService {
             // stale. Claiming an old version gains a thief nothing beyond
             // what the current token already allows.
             if (!session.rotating || !clientRotates) {
-                await this.touch(session, now);
+                await this.touch(session, now, ip);
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -323,7 +361,7 @@ export class SessionService {
             // grace period would turn a still delayed request with the
             // previous token into "reuse" and end a legitimate session
             if (this.rotatedRecently(session, now)) {
-                await this.touch(session, now);
+                await this.touch(session, now, ip);
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -334,12 +372,18 @@ export class SessionService {
             // others continue below as "previous token within grace"
             const result = await this.sessionRepository.update(
                 { uuid: session.uuid, generation: current },
-                { generation: current + 1, rotatedAt: now, lastUsedAt: now },
+                {
+                    generation: current + 1,
+                    rotatedAt: now,
+                    lastUsedAt: now,
+                    lastUsedIp: ip,
+                },
             );
             if (result.affected === 1) {
                 session.generation = current + 1;
                 session.rotatedAt = now;
                 session.lastUsedAt = now;
+                session.lastUsedIp = ip;
                 return {
                     session,
                     tokens: this.issueTokens(session, session.secret),
@@ -348,22 +392,28 @@ export class SessionService {
             }
             const reloaded = await this.findWithSecret(session.uuid);
             if (!reloaded) throw new InvalidSessionError('Unknown session');
-            return this.withinGrace(reloaded, parsed.generation, now);
+            return this.withinGrace(reloaded, parsed.generation, now, ip);
         }
 
-        return this.withinGrace(session, parsed.generation, now);
+        return this.withinGrace(session, parsed.generation, now, ip);
     }
 
-    /** Ends the session a refresh token belongs to (logout). */
-    async revokeByRefreshToken(refreshToken: string): Promise<boolean> {
+    /**
+     * Ends the session a refresh token belongs to (logout).
+     *
+     * @returns the session that ended, or null if the token named no active one
+     */
+    async revokeByRefreshToken(
+        refreshToken: string,
+    ): Promise<Pick<SessionEntity, 'uuid' | 'userUuid'> | null> {
         const parsed = this.parseRefreshToken(refreshToken);
-        if (!parsed) return false;
+        if (!parsed) return null;
         const session = await this.findWithSecret(parsed.sessionUuid);
-        if (!session) return false;
+        if (!session) return null;
         if (!this.macMatches(session, parsed.generation, parsed.mac)) {
-            return false;
+            return null;
         }
-        return this.revoke(session.uuid, 'logout');
+        return (await this.revoke(session.uuid, 'logout')) ? session : null;
     }
 
     async revoke(
@@ -382,27 +432,26 @@ export class SessionService {
         return (result.affected ?? 0) > 0;
     }
 
-    /** Whether an admin ended a session of the user at or after `since`. */
-    async wasRevokedByAdminSince(
-        userUuid: string,
-        since: Date,
-    ): Promise<boolean> {
-        return this.sessionRepository.exists({
-            where: {
-                userUuid,
-                revokedReason: 'admin',
-                revokedAt: MoreThanOrEqual(since),
-            },
-        });
-    }
-
-    /** Ends all sessions of a user, except `keepSessionUuid` if given. */
+    /**
+     * Ends all sessions of a user, except `keepSessionUuid` if given.
+     *
+     * An admin sign-out also stores its time on the user, which keeps CLI
+     * logins approved before it from starting a session later (see
+     * `createForApproval`). Run it in a transaction, so the row lock taken
+     * by that update covers the session update too.
+     */
     async revokeAllOfUser(
         userUuid: string,
         reason: SessionRevokeReason,
         keepSessionUuid?: string,
         manager: EntityManager = this.sessionRepository.manager,
     ): Promise<number> {
+        const now = new Date();
+        if (reason === 'admin') {
+            await manager
+                .getRepository(UserEntity)
+                .update({ uuid: userUuid }, { sessionsRevokedAt: now });
+        }
         const result = await manager.getRepository(SessionEntity).update(
             {
                 userUuid,
@@ -411,7 +460,7 @@ export class SessionService {
                     ? {}
                     : { uuid: Not(keepSessionUuid) }),
             },
-            { revokedAt: new Date(), revokedReason: reason },
+            { revokedAt: now, revokedReason: reason },
         );
         return result.affected ?? 0;
     }
@@ -435,6 +484,7 @@ export class SessionService {
                 clientVersion: session.clientVersion ?? undefined,
                 createdAt: session.createdAt,
                 lastUsedAt: session.lastUsedAt,
+                lastUsedIp: session.lastUsedIp ?? undefined,
                 expiresAt: sessionEndsAt(session),
                 current: session.uuid === currentSessionUuid,
             }));
@@ -519,20 +569,29 @@ export class SessionService {
         session: SessionEntity,
         presented: number,
         now: Date,
+        ip: string | null,
     ): Promise<RefreshResult> {
         const inGrace =
             presented === session.generation - 1 &&
             this.rotatedRecently(session, now);
 
         if (!inGrace) {
-            await this.revoke(session.uuid, 'reuse');
+            if (await this.revoke(session.uuid, 'reuse')) {
+                await this.authAudit.recordSessionRevoked(
+                    null,
+                    session.userUuid,
+                    session.uuid,
+                    'reuse',
+                    { ip },
+                );
+            }
             logger.warn(
                 `Refresh token reuse for session ${session.uuid}: session revoked`,
             );
             throw new InvalidSessionError('Refresh token was already used');
         }
 
-        await this.touch(session, now);
+        await this.touch(session, now, ip);
         return {
             session,
             tokens: this.issueTokens(session, session.secret),
@@ -548,11 +607,16 @@ export class SessionService {
         );
     }
 
-    private async touch(session: SessionEntity, now: Date): Promise<void> {
+    private async touch(
+        session: SessionEntity,
+        now: Date,
+        ip: string | null,
+    ): Promise<void> {
         session.lastUsedAt = now;
+        session.lastUsedIp = ip;
         await this.sessionRepository.update(
             { uuid: session.uuid },
-            { lastUsedAt: now },
+            { lastUsedAt: now, lastUsedIp: ip },
         );
     }
 

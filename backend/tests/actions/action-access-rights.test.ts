@@ -3,7 +3,11 @@ import {
     ActionEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
-import { AccessGroupRights, ActionState } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    ActionState,
+    TemplateVisibility,
+} from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -196,6 +200,8 @@ describe('Action Access Rights', () => {
                 gpuMemory: 0,
                 maxRuntime: 60,
                 accessRights: AccessGroupRights.READ,
+                // launched by the other users below
+                visibility: TemplateVisibility.EVERYONE,
             }),
         });
         expect(templateResponse.status).toBe(201);

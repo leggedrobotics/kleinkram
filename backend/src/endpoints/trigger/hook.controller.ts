@@ -40,7 +40,8 @@ export class HookController {
     }
 
     @Get(':uuid')
-    @UseGuards(PublicGuard)
+    @UseGuards(PublicGuard, ThrottlerLoggerGuard)
+    @Throttle({ default: { limit: 10, ttl: 60_000 } })
     @OutputDto(WebhookTriggerResponseDto)
     @ApiOkResponse({ type: WebhookTriggerResponseDto })
     async triggerGet(

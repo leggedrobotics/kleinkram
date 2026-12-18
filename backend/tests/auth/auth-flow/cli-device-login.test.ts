@@ -4,10 +4,13 @@ import type {
     DeviceAuthorizationInfoDto,
     DeviceTokenDto,
 } from '@kleinkram/api-dto';
+import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserRole } from '@kleinkram/shared';
 import jwt from 'jsonwebtoken';
+import { IsNull } from 'typeorm';
 import { getAuthHeaders } from '../../utils/api-calls';
 import {
+    database,
     getUserFromDatabase,
     mockDatabaseUser,
 } from '../../utils/database-utilities';
@@ -39,6 +42,31 @@ const poll = async (deviceCode: string): Promise<DeviceTokenDto> => {
     });
     expect(response.status).toBe(200);
     return (await response.json()) as DeviceTokenDto;
+};
+
+/**
+ * A user who approved a login, then signed out of the browser: no session
+ * is left for an admin sign-out to end.
+ */
+const approveThenSignOut = async (
+    email: string,
+): Promise<{ userUuid: string; deviceCode: string }> => {
+    const user = await getUserFromDatabase(
+        await mockDatabaseUser(email, 'Device Signed Out User', UserRole.USER),
+    );
+    const authorization = await startLogin();
+    const approve = await fetch(
+        `${DEFAULT_URL}/cli/device/${authorization.userCode}/approve`,
+        { method: 'POST', headers: getAuthHeaders(user) },
+    );
+    expect(approve.status).toBe(200);
+    await database
+        .getRepository(SessionEntity)
+        .update(
+            { userUuid: user.uuid, revokedAt: IsNull() },
+            { revokedAt: new Date(), revokedReason: 'logout' },
+        );
+    return { userUuid: user.uuid, deviceCode: authorization.deviceCode };
 };
 
 const pollStatus = async (deviceCode: string): Promise<string> => {
@@ -191,6 +219,59 @@ describe('CLI Device Login', () => {
 
         expect(await pollStatus(authorization.deviceCode)).toBe('denied');
     });
+    test('if an admin signs out a user without sessions after the approval, should deny the login', async () => {
+        const { userUuid, deviceCode } = await approveThenSignOut(
+            'device-no-session@leggedrobotics.com',
+        );
+        const admin = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'device-admin-2@leggedrobotics.com',
+                'Device Admin',
+                UserRole.ADMIN,
+            ),
+        );
+
+        const revoke = await fetch(
+            `${DEFAULT_URL}/users/${userUuid}/sessions/revoke`,
+            { method: 'POST', headers: getAuthHeaders(admin) },
+        );
+        expect(revoke.status).toBe(200);
+
+        expect(await pollStatus(deviceCode)).toBe('denied');
+    });
+
+    test('if an admin changes the email of a user without sessions after the approval, should deny the login', async () => {
+        const { userUuid, deviceCode } = await approveThenSignOut(
+            'device-email-change@leggedrobotics.com',
+        );
+        const admin = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'device-admin-3@leggedrobotics.com',
+                'Device Admin',
+                UserRole.ADMIN,
+            ),
+        );
+
+        const change = await fetch(`${DEFAULT_URL}/users/${userUuid}/email`, {
+            method: 'PUT',
+            headers: { ...getAuthHeaders(admin), ...JSON_HEADERS },
+            body: JSON.stringify({
+                email: 'device-email-changed@leggedrobotics.com',
+            }),
+        });
+        expect(change.status).toBe(200);
+
+        expect(await pollStatus(deviceCode)).toBe('denied');
+    });
+
+    test('if the user signs out before polling, should still hand out the approved login', async () => {
+        const { deviceCode } = await approveThenSignOut(
+            'device-own-sign-out@leggedrobotics.com',
+        );
+
+        expect(await pollStatus(deviceCode)).toBe('approved');
+    });
+
     test('should return 404 for an unknown code', async () => {
         const userId = await mockDatabaseUser(
             'device-unknown@leggedrobotics.com',

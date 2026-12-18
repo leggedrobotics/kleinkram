@@ -1,20 +1,28 @@
+import { AuthAuditService } from '@/services/auth-audit.service';
 import { AuthService, createNewUser } from '@/services/auth.service';
 import { SessionService } from '@/services/session.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
 import { UserEmailService } from '@/services/user-email.service';
+import { UserSignOutService } from '@/services/user-sign-out.service';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import {
     AccessGroupEntity,
     AccountEntity,
     AffiliationGroupService,
+    ApiKeyEntity,
+    ApiKeyPrefix,
     GroupMembershipEntity,
+    issueApiKey,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
 import env from '@kleinkram/backend-common/environment';
 import {
     AccessGroupConfig,
+    AccessGroupRights,
+    KeyTypes,
     Providers,
     SessionKind,
     SystemEventType,
@@ -85,6 +93,7 @@ const sessionServiceFor = (config: AccessGroupConfig): SessionService =>
         database.getRepository(SessionEntity),
         jwtService,
         configServiceFor(config),
+        new AuthAuditService(database.getRepository(AuthEventEntity)),
     );
 
 const groupsOf = async (userUuid: string): Promise<string[]> => {
@@ -126,17 +135,26 @@ describe('Change user email (admin)', () => {
     let affiliationGroupService: AffiliationGroupService;
     let admin: UserEntity;
 
-    const serviceFor = (config: AccessGroupConfig): UserEmailService =>
-        new UserEmailService(
+    const serviceFor = (config: AccessGroupConfig): UserEmailService => {
+        const systemAuditLogService = new SystemAuditLogService(
+            database,
+            database.getRepository(SystemEventEntity),
+        );
+        const sessionService = sessionServiceFor(config);
+        return new UserEmailService(
             database,
             affiliationGroupService,
-            new SystemAuditLogService(
-                database,
-                database.getRepository(SystemEventEntity),
-            ),
-            sessionServiceFor(config),
+            systemAuditLogService,
+            sessionService,
             configServiceFor(config),
+            new UserSignOutService(
+                database,
+                sessionService,
+                systemAuditLogService,
+                new AuthAuditService(database.getRepository(AuthEventEntity)),
+            ),
         );
+    };
 
     const createUser = (oauthID: string, email: string): Promise<UserEntity> =>
         createNewUser(
@@ -276,6 +294,40 @@ describe('Change user email (admin)', () => {
             where: { userUuid: user.uuid, revokedAt: IsNull() },
         });
         expect(active).toBe(0);
+    });
+
+    test('should revoke the personal API keys of the user', async () => {
+        const user = await createUser('gh-keys', 'keys@leggedrobotics.com');
+        const keys = database.getRepository(ApiKeyEntity);
+        const issued = issueApiKey(ApiKeyPrefix.PERSONAL);
+        const key = await keys.save(
+            keys.create({
+                keyDigest: issued.keyDigest,
+                displayHint: issued.displayHint,
+                key_type: KeyTypes.PERSONAL,
+                user,
+                name: 'laptop',
+                rights: AccessGroupRights.READ,
+                allProjects: true,
+                expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            }),
+        );
+
+        await serviceFor(baseConfig).changeEmail(
+            admin,
+            user.uuid,
+            'keys@gmail.com',
+        );
+
+        // revoked keys are soft-deleted
+        expect(await keys.count({ where: { uuid: key.uuid } })).toBe(0);
+        expect(
+            await keys.count({ where: { uuid: key.uuid }, withDeleted: true }),
+        ).toBe(1);
+        const revoked = await database.getRepository(SystemEventEntity).count({
+            where: { type: SystemEventType.API_KEY_REVOKED },
+        });
+        expect(revoked).toBe(1);
     });
 
     test('should record the change in the audit log', async () => {

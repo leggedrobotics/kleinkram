@@ -2,11 +2,14 @@ FROM kleinkram-base AS development
 
 USER root
 RUN apt-get update && apt-get install -y curl && \
-    curl -sL "https://github.com/google/go-containerregistry/releases/download/v0.19.1/go-containerregistry_Linux_x86_64.tar.gz" > crane.tar.gz && \
+    curl -fsSL "https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz" > crane.tar.gz && \
+    echo "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0  crane.tar.gz" | sha256sum -c - && \
     tar -zxvf crane.tar.gz -C /usr/local/bin/ crane && \
     rm crane.tar.gz && \
-    curl -sL "https://github.com/foxglove/mcap/releases/latest/download/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    curl -fsSL "https://github.com/foxglove/mcap/releases/download/releases/mcap-cli/v0.4.0/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    echo "3ace13bc8f0273c69742f25695f7f2df84aed57ddd7c36d5f9a59561dc719fb1  /usr/local/bin/mcap" | sha256sum -c - && \
     chmod +x /usr/local/bin/mcap && \
+    /usr/local/bin/mcap --version && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 USER node
 
@@ -36,14 +39,21 @@ RUN pnpm deploy --filter=kleinkram-queue-consumer --prod --legacy /prod/queueCon
 
 FROM node:22-slim AS production
 
-RUN apt-get update && apt-get install -y curl ca-certificates && \
+# The worker never runs npm or corepack, so they only add packages to patch.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+    /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
+
+RUN apt-get update && apt-get upgrade -y && apt-get install -y curl ca-certificates && \
     # Install Crane \
-    curl -sL "https://github.com/google/go-containerregistry/releases/download/v0.19.1/go-containerregistry_Linux_x86_64.tar.gz" > crane.tar.gz && \
+    curl -fsSL "https://github.com/google/go-containerregistry/releases/download/v0.22.1/go-containerregistry_Linux_x86_64.tar.gz" > crane.tar.gz && \
+    echo "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0  crane.tar.gz" | sha256sum -c - && \
     tar -zxvf crane.tar.gz -C /usr/local/bin/ crane && \
     rm crane.tar.gz && \
     # Install Mcap \
-    curl -sL "https://github.com/foxglove/mcap/releases/latest/download/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    curl -fsSL "https://github.com/foxglove/mcap/releases/download/releases/mcap-cli/v0.4.0/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    echo "3ace13bc8f0273c69742f25695f7f2df84aed57ddd7c36d5f9a59561dc719fb1  /usr/local/bin/mcap" | sha256sum -c - && \
     chmod +x /usr/local/bin/mcap && \
+    /usr/local/bin/mcap --version && \
     # Cleanup \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 

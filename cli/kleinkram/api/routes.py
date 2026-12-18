@@ -39,6 +39,7 @@ from kleinkram.api.deser import _parse_execution
 from kleinkram.api.deser import _parse_file
 from kleinkram.api.deser import _parse_mission
 from kleinkram.api.deser import _parse_project
+from kleinkram.api.deser import _parse_template_owner
 from kleinkram.api.pagination import Listing
 from kleinkram.api.pagination import limited_request
 from kleinkram.api.pagination import paginated_request
@@ -83,6 +84,7 @@ from kleinkram.models import File
 from kleinkram.models import MetadataPayloadValue
 from kleinkram.models import Mission
 from kleinkram.models import Project
+from kleinkram.models import TemplateOwner
 from kleinkram.models import TriggerConfig
 from kleinkram.models import TriggerType
 from kleinkram.utils import is_valid_uuid4
@@ -194,8 +196,9 @@ def _execution_query_to_params(query: ExecutionQuery) -> Dict[str, Any]:
 @contextmanager
 def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool) -> Iterator[None]:
     """\
-    the server answers a listing whose project or mission names match nothing
-    with a 404 naming the kind; raise the `NotFound` for that part of the query
+    the server answers a listing whose project or mission names or ids match
+    nothing with a 404 naming the kind; raise the `NotFound` for that part of
+    the query
     """
     try:
         yield
@@ -205,11 +208,17 @@ def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool
         if message.startswith("The following Project patterns"):
             missing = _patterns_named_in(message, project_query.patterns)
             raise project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match) from e
+        if message.startswith("The following Project UUIDs"):
+            missing_ids = _ids_named_in(message, project_query.ids)
+            raise project_not_found(ProjectQuery(ids=missing_ids), exact_match=exact_match) from e
         if message.startswith("The following Mission patterns"):
             missing = _patterns_named_in(message, mission_query.patterns)
             raise mission_not_found(
                 MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match
             ) from e
+        if message.startswith("The following Mission UUIDs"):
+            missing_ids = _ids_named_in(message, mission_query.ids)
+            raise mission_not_found(MissionQuery(ids=missing_ids, project_query=project_query), exact_match=exact_match) from e
         raise
 
 
@@ -220,6 +229,15 @@ def _patterns_named_in(message: str, patterns: List[str]) -> List[str]:
     """
     named = message.partition(": ")[2].split(", ")
     return [pattern for pattern in patterns if pattern in named] or patterns
+
+
+def _ids_named_in(message: str, ids: List[UUID]) -> List[UUID]:
+    """\
+    the ids the server lists as missing, out of those sent; an id the query
+    did not hold (an API key's own mission) falls back to all
+    """
+    named = message.partition(": ")[2].split(", ")
+    return [id_ for id_ in ids if str(id_) in named] or ids
 
 
 def get_files(
@@ -333,18 +351,19 @@ def get_mission_listing(
 
 def _raise_if_names_match_nothing(client: AuthenticatedClient, mission_query: MissionQuery) -> None:
     """\
-    the server answers a mission listing whose names match nothing with an empty
-    list, which an empty project or a recording time range also give; asked
-    without the range, the names tell them apart
+    the server answers a mission listing whose names or ids match nothing with
+    an empty list, which an empty project or a recording time range also give;
+    asked without the range, the names and ids tell them apart
 
-    the file listing checks the project names because the project listing
-    takes no API keys, which actions log in with
+    the file listing checks every project named, also one the user sees only
+    through a shared mission; the project listing would not do, as it takes
+    no API keys, which actions log in with
     """
     project_query = mission_query.project_query
-    if project_query.patterns:
-        names_only = MissionQuery(project_query=ProjectQuery(patterns=project_query.patterns))
-        with _unmatched_names_as_not_found(names_only, exact_match=False):
-            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(names_only), limit=1)
+    if project_query.patterns or project_query.ids:
+        project_only = MissionQuery(project_query=project_query)
+        with _unmatched_names_as_not_found(project_only, exact_match=False):
+            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(project_only), limit=1)
     if mission_query.patterns or mission_query.ids:
         if next(get_missions(client, mission_query, max_entries=1), None) is None:
             raise mission_not_found(mission_query)
@@ -736,6 +755,8 @@ def _create_template(
     access_rights: int = 0,
     command: Optional[str] = None,
     entrypoint: Optional[str] = None,
+    owner: Optional[TemplateOwner] = None,
+    visibility: Optional[str] = None,
 ) -> UUID:
     payload = {
         "name": name,
@@ -753,11 +774,37 @@ def _create_template(
         payload["command"] = command
     if entrypoint is not None:
         payload["entrypoint"] = entrypoint
+    if owner is not None:
+        payload.update(_owner_payload(owner))
+    if visibility is not None:
+        payload["visibility"] = visibility
 
     resp = client.post("/templates", json=payload)
     resp.raise_for_status()
 
     return UUID(resp.json()["uuid"], version=4)
+
+
+def _owner_payload(owner: TemplateOwner) -> Dict[str, str]:
+    key = "ownerProjectUuid" if owner.kind == "PROJECT" else "ownerGroupUuid"
+    return {key: str(owner.uuid)}
+
+
+def get_template_owner_options(client: AuthenticatedClient) -> List[TemplateOwner]:
+    """The owners the logged-in user may give a template, their personal group first."""
+    resp = client.get("/templates/owner-options")
+    resp.raise_for_status()
+    return [_parse_template_owner(owner) for owner in resp.json()["owners"]]
+
+
+def _change_template_owner(client: AuthenticatedClient, template_id: UUID, owner: TemplateOwner) -> None:
+    resp = client.put(f"/templates/{template_id}/owner", json=_owner_payload(owner))
+    resp.raise_for_status()
+
+
+def _change_template_visibility(client: AuthenticatedClient, template_id: UUID, visibility: str) -> None:
+    resp = client.put(f"/templates/{template_id}/visibility", json={"visibility": visibility})
+    resp.raise_for_status()
 
 
 def _create_mission(
@@ -1016,6 +1063,30 @@ def _update_project_readme(client: AuthenticatedClient, project_id: UUID, *, con
 def _delete_project_readme(client: AuthenticatedClient, project_id: UUID) -> None:
     resp = client.delete(PROJECT_README.format(project_id))
     _check_readme_response(resp, project_id)
+
+
+MISSION_README_FILE = "/missions/{}/readme-file"
+
+
+def _set_mission_readme_file(client: AuthenticatedClient, mission_id: UUID, file_id: Optional[UUID]) -> None:
+    resp = client.put(
+        MISSION_README_FILE.format(mission_id),
+        json={"fileUuid": str(file_id) if file_id else None},
+    )
+    if resp.status_code == 404:
+        # an unknown route is also a 404, with a message of its own
+        if resp.text and "Cannot " in resp.text:
+            raise NotSupportedByServer("the server does not support README files, it has to be updated first")
+        raise kleinkram.errors.FileNotFound(name=f"with id {file_id} in mission {mission_id}")
+    if resp.status_code == 403:
+        raise AccessDenied(f"cannot change the README of mission: {mission_id}")
+    if resp.status_code == 400:
+        try:
+            message = resp.json().get("message")
+        except ValueError:
+            message = None
+        raise MissionValidationError(message or "only a Markdown file or a PDF can be the README")
+    resp.raise_for_status()
 
 
 TEMPLATE_DELETE_ONE = "/templates/{}"

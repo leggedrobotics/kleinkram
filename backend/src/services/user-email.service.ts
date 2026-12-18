@@ -1,5 +1,6 @@
 import { SessionService } from '@/services/session.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
+import { UserSignOutService } from '@/services/user-sign-out.service';
 import {
     AccountEntity,
     AffiliationGroupService,
@@ -35,6 +36,7 @@ export class UserEmailService {
         private readonly systemAuditLogService: SystemAuditLogService,
         private readonly sessionService: SessionService,
         private readonly configService: ConfigService,
+        private readonly userSignOutService: UserSignOutService,
     ) {}
 
     private get accessConfig(): AccessGroupConfig {
@@ -44,7 +46,8 @@ export class UserEmailService {
     /**
      * Sets the email of a user, moves the user into the affiliation groups of
      * the new address (and out of the others), records the change in the
-     * audit log and signs the user out everywhere.
+     * audit log, signs the user out everywhere and revokes the personal API
+     * keys: they were made by the person behind the old address.
      */
     async changeEmail(
         admin: UserEntity,
@@ -127,6 +130,11 @@ export class UserEmailService {
                     'admin',
                     undefined,
                     manager,
+                );
+                await this.userSignOutService.revokePersonalApiKeys(
+                    manager,
+                    admin,
+                    userUuid,
                 );
             });
         } catch (error: unknown) {

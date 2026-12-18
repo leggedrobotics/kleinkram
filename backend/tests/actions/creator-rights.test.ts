@@ -10,6 +10,7 @@ import {
     AccessGroupRights,
     AccessGroupType,
     ActionState,
+    TemplateVisibility,
     TriggerEvent,
     TriggerType,
 } from '@kleinkram/shared';
@@ -47,9 +48,9 @@ interface Setup {
 
 /**
  * A mission on which `creator`, an external user, has Write, and a template
- * that needs `templateRights`. Every internal user is a member of the
- * affiliation group, which new projects grant Create to, so the creator is
- * external.
+ * of the admin `owner` that everyone sees and that needs `templateRights`.
+ * Every internal user is a member of the affiliation group, which new
+ * projects grant Create to, so the creator is external.
  */
 async function setup(
     templateRights: AccessGroupRights = AccessGroupRights.READ,
@@ -87,6 +88,7 @@ async function setup(
             name: unique('creator-rights-template'),
             description: 'desc',
             accessRights: templateRights,
+            visibility: TemplateVisibility.EVERYONE,
             dockerImage: 'hello-world',
             maxRuntime: 10,
             cpuCores: 1,

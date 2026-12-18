@@ -31,7 +31,8 @@ pnpm verify        # what CI's eslint workflow runs: pre-commit (black, flake8, 
 pytest cli/tests   # when you touched cli/
 ```
 
-plus the tests for the area you changed: backend (see Testing) or `pnpm --filter ./queueConsumer test`. Format with `pnpm run prettier` and `black .`, and fix
+plus the tests for the area you changed: backend (see Testing), `pnpm --filter ./queueConsumer test` or
+`pnpm --filter ./frontend test`. Format with `pnpm run prettier` and `black .`, and fix
 lint with `pnpm run eslint`. Do not call a task done on a narrower check.
 
 `pnpm verify` checks `docs/usage/python/cli.md` against the CLI only when `kleinkram` can be imported (from
@@ -89,7 +90,9 @@ its dev instance) are only two of them.
   must also ship as a migration, written to work both where the fix was applied and where it was not (e.g.
   `CREATE INDEX IF NOT EXISTS` under the same name).
 - Say "the RSL instance" or name the host instead of "production" in comments, migrations, docs and Pull Requests.
-- Note in the migration docs what a migration costs on a large instance (locks, run time).
+- Note non-trivial migration caveats (locks, long backfills, incompatibility with the previous backend, manual steps) in
+  the Pull Request description and release notes for operators, and put non-obvious implementation or rollback details in
+  a short comment in the migration file itself rather than in `docs/development/migrations/migrations.md`.
 
 ## Migrations
 
@@ -109,17 +112,17 @@ Read every generated migration: an index missing from the entity shows up as a `
 The docs are part of every change. When you change something a user, action author, operator or contributor can
 observe, update the matching page in the same Pull Request:
 
-| You changed                                                           | Update                                                                     |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| A CLI command, option or default (`cli/kleinkram/cli/`)               | `docs/usage/python/cli.md` (and `setup.md` for login or endpoints)         |
-| A function exported from `cli/kleinkram/__init__.py`                  | `docs/usage/python/sdk.md`                                                 |
-| Action runtime, artifacts, diagnostics, states, environment variables | `docs/usage/actions/`                                                      |
-| Triggers or webhooks                                                  | `docs/usage/actions/triggers.md`                                           |
-| Access rights, access groups                                          | `docs/usage/access-control/` (and `docs/development/access-control/`)      |
-| File types, upload or download behavior                               | `docs/usage/files/`                                                        |
-| Ports, compose files, environment variables, required tool versions   | `docs/development/getting-started.md`, `environment-variables.md`          |
-| CI workflows, versioning, releases                                    | `docs/development/contributing.md`, `github-actions.md`                    |
-| Database schema or migrations                                         | `docs/development/migrations/`, `application-structure/database-schema.md` |
+| You changed                                                           | Update                                                                |
+| --------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| A CLI command, option or default (`cli/kleinkram/cli/`)               | `docs/usage/python/cli.md` (and `setup.md` for login or endpoints)    |
+| A function exported from `cli/kleinkram/__init__.py`                  | `docs/usage/python/sdk.md`                                            |
+| Action runtime, artifacts, diagnostics, states, environment variables | `docs/usage/actions/`                                                 |
+| Triggers or webhooks                                                  | `docs/usage/actions/triggers.md`                                      |
+| Access rights, access groups                                          | `docs/usage/access-control/` (and `docs/development/access-control/`) |
+| File types, upload or download behavior                               | `docs/usage/files/`                                                   |
+| Ports, compose files, environment variables, required tool versions   | `docs/development/getting-started.md`, `environment-variables.md`     |
+| CI workflows, versioning, releases                                    | `docs/development/contributing.md`, `github-actions.md`               |
+| Database schema                                                       | `docs/development/application-structure/database-schema.md`           |
 
 - Check every name you added, renamed or removed with `grep -rn <name> docs/`; leave no stale examples.
 - A new page goes into the sidebar in `docs/.vitepress/config.mts`. `pnpm verify` checks this and that `cli.md` names

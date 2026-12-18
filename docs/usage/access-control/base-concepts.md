@@ -89,7 +89,7 @@ Admins change the email of another user in **Access control → Users**: open th
 
 - moves the user into the affiliation groups of the new address and out of all others; for domains that require Google
   Workspace, the Google account of the user's last sign-in decides, and the dialog leaves those groups out,
-- signs the user out of every browser and CLI login,
+- signs the user out of every browser and CLI login and revokes their [personal API keys](api-keys.md),
 - records the old and the new address in the audit log on the System page.
 
 The user signs in again with a GitHub or Google account where the new address is verified. On an instance restricted
@@ -104,8 +104,10 @@ organization runs Google Workspace and offboards people by suspending their Work
 account or a GitHub account with the same company address then gets no affiliation groups (and, on an instance
 restricted to internal users, cannot sign in). Sign in with your work Google account to join these groups.
 
-Kleinkram sessions that are already running stay valid until they expire or are signed out. When someone leaves,
-an admin should also sign out all of their Kleinkram sessions (see [Sessions](../python/setup.md#sessions)).
+Kleinkram sessions and personal API keys that are already running stay valid until they expire or are revoked. When
+someone leaves, an admin should sign them out: **Access control → Users**, ⋯ menu of the user, **Sign out all logins**,
+with **Also revoke personal API keys** checked. This ends every browser and CLI session of the user (see
+[Sessions](../python/setup.md#sessions)) and revokes their [personal API keys](api-keys.md).
 
 ### Instances Restricted to Internal Users
 
@@ -114,7 +116,8 @@ An instance can be limited to its own organization (`allow_external_users: false
 instance, only users with a **verified** email address on one of the affiliation domains can sign in. Anyone else sees
 the message _"This Kleinkram instance only accepts accounts with a verified email address of an allowed domain"_ on the
 login page, and no account is created for them. This also applies to admins and to users who already have an account:
-if their email is not (or no longer) on an allowed domain, they are signed out and cannot sign in again.
+if their email is not (or no longer) on an allowed domain, they are signed out, their personal API keys stop working,
+and they cannot sign in again.
 
 When signing in with GitHub, any verified address of your GitHub account counts, so add and verify your work address on
 GitHub if your primary address is a private one.
@@ -154,12 +157,49 @@ Admins see three more tabs on the System page, each marked _Admin_:
   the API read it.
 - **Maintenance**: jobs that repair the database from the files in storage, such as recomputing file sizes or reading
   missing topics again. Jobs that read or rewrite many files ask for confirmation first.
-- **Audit log**: one stream of the file events, the access group events and the admin changes of the whole instance
-  (changed settings, started maintenance jobs, changed user emails), newest first. Filter it by area, event type, actor, time and the name
-  of the file, group, mission or project; _Load older entries_ pages back. While _Live_ is on and the list is scrolled
-  to the top, new entries appear every 10 seconds. _Export CSV_ saves the loaded entries.
+- **Audit log**: one stream of the file events, the access group events, the
+  [project and mission changes](../files/audit-log.md), the admin changes of the whole instance
+  (changed settings, started maintenance jobs, changed user emails, created, renamed, regenerated and revoked API keys)
+  and the sign-ins, newest first (see [Sign-ins in the audit log](#sign-ins-in-the-audit-log)). Under the actor, each
+  entry shows how the request signed in, e.g. "via CLI sign-in" or "via personal API key “laptop”"; click a key to see
+  only its entries. Filter it by area, event type, actor, time and the name of the file, group, mission or project, or
+  the name or email of an account; _Load older entries_ pages back. While _Live_ is on and the list is scrolled to the
+  top, new entries appear every 10 seconds. Clicking an entry's event type shows its details, with the IP address and
+  user agent of the request behind it. _Export CSV_ saves the loaded entries, with all three.
 
 The API equivalents are `GET /system/audit-log` and `GET /system/access-config`; only admins may call them.
+
+### Sign-ins in the Audit Log
+
+The _Sign-ins_ area of the audit log records:
+
+| Event                           | When                                                                                                                                               |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SIGN_IN_SUCCEEDED`             | Someone signed in with Google, GitHub or a CLI login code. Marks the first sign-in of an account and a device the account has not used in 90 days. |
+| `SIGN_IN_FAILED`                | Kleinkram or the provider refused a sign-in. The entry names the reason and the email (or provider account) the sign-in was for.                   |
+| `SIGNED_OUT`                    | Someone signed out.                                                                                                                                |
+| `SESSION_REVOKED`               | A user signed out one of their other sessions, or Kleinkram ended a session because its refresh token was used twice.                              |
+| `SESSIONS_REVOKED`              | A user signed out all other sessions, or an admin signed a user out everywhere.                                                                    |
+| `DEVICE_AUTHORIZATION_APPROVED` | A user approved a `klein login` code on the activation page.                                                                                       |
+| `DEVICE_AUTHORIZATION_DENIED`   | A user denied a `klein login` code.                                                                                                                |
+
+The reasons of a refused sign-in are `LOGIN_NOT_STARTED` (the sign-in was not started in this browser or took longer
+than 10 minutes), `PROVIDER_DENIED` (canceled at the provider), `PROVIDER_ERROR`, `NO_EMAIL`, `EMAIL_NOT_VERIFIED`,
+`DOMAIN_NOT_ALLOWED`, `STORED_EMAIL_NOT_VERIFIED`, `ACCOUNT_LINKED_ELSEWHERE` (the email belongs to an account that signs
+in with another provider), `EMAIL_CHANGED_DURING_SIGN_IN` and `OTHER`.
+
+The audit log only lists a refused sign-in when the provider named an account or an email. A refusal that names neither
+(a callback this browser did not start, a sign-in canceled at the provider, a provider error before the account is
+known) goes to the API log (`Refused anonymous … sign-in`, with reason and client address): anyone can cause these with
+a single request, and they would crowd out the real entries.
+
+Each entry also holds the client address and the
+browser's user agent. Tokens, authorization codes and CLI login codes are never recorded. Token refreshes are not
+recorded either; the last use of each session is shown under **Profile → Sessions**.
+
+Every user sees the sign-ins of their own account from the last 30 days under **Profile → Sessions → Recent sign-ins**
+(`GET /users/me/sign-ins`), including refused ones. Each entry shows the client address it came from, except an entry of
+another user, such as an admin who signed the account out: that address stays in the audit log.
 
 ## Primary Group
 

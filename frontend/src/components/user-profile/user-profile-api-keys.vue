@@ -99,7 +99,7 @@
                     class="q-pa-md flex flex-center column q-gutter-md"
                     style="min-height: 200px"
                 >
-                    <span class="text-subtitle1"> No API Tokens Found </span>
+                    <span class="text-subtitle1">No action keys</span>
                 </div>
             </div>
         </template>

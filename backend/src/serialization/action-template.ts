@@ -1,11 +1,18 @@
-import type { ActionTemplateDto } from '@kleinkram/api-dto';
+import type { ActionTemplateDto, TemplateOwnerDto } from '@kleinkram/api-dto';
 import type { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { userEntityToDto } from './index';
 
+/** What a template DTO needs beyond the entity: counts and the caller's view. */
+export interface ActionTemplateDtoExtras {
+    executionCount: number;
+    triggerCount: number;
+    canEdit: boolean;
+    owner: TemplateOwnerDto | null;
+}
+
 export const actionTemplateEntityToDto = (
     actionTemplate: ActionTemplateEntity,
-    executionCount = 0,
-    triggerCount = 0,
+    { executionCount, triggerCount, canEdit, owner }: ActionTemplateDtoExtras,
 ): ActionTemplateDto => {
     return {
         uuid: actionTemplate.uuid,
@@ -30,7 +37,10 @@ export const actionTemplateEntityToDto = (
             ? userEntityToDto(actionTemplate.creator)
             : undefined,
 
-        executionCount: executionCount,
-        triggerCount: triggerCount,
+        owner,
+        visibility: actionTemplate.visibility,
+        canEdit,
+        executionCount,
+        triggerCount,
     };
 };

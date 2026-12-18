@@ -89,15 +89,47 @@ footer with Cancel and the main button.
   last.
 - Every item has an icon.
 
+### Page tabs
+
+The open tab of a page is part of its URL, so reloading, sharing the link or going Back opens the same tab.
+
+- Tabs inside a page use `?tab=<name>` through `useRouteTab(tabs, defaultTab, options)`
+  (`src/composables/use-route-tab.ts`). Names are lowercase and kebab-case: `?tab=audit-log`.
+- The sections of the project, mission and actions pages are path segments (`/project/:uuid/missions`,
+  `/project/:uuid/mission/:uuid/files`, `/actions/runs`).
+- A click on a tab adds a history entry, so Back returns to the previous tab. Code that corrects the URL by itself
+  uses `router.replace`.
+- The default tab stays out of the URL. Other query parameters are kept; those that belong to one tab's content, such
+  as a table's page, go into `dropOnSwitch`.
+- An unknown value opens the default tab. A tab that is not available (its data is still loading, or the item has
+  none) shows the default tab through `isAvailable`, and the URL keeps the requested tab, which opens once it is
+  available.
+- Dialogs keep their tabs out of the URL.
+
 ### Drawers
 
 Side drawers start with `<drawer-header>` (`components/common/drawer-header.vue`): the title, an optional subtitle or
 `caption` slot, an `actions` slot for buttons, and the close button.
 
+- A drawer with a form or a task (create a template, run an action, edit a trigger) lies over the page (`overlay`), so
+  the page behind it keeps its layout.
+- A drawer that shows more about the page (metadata, diagnostics) takes its layout from `useSidePanelLayout(width)`
+  (`composables/use-side-panel-layout.ts`): beside the page while the page keeps at least 1200px, over it on narrower
+  windows.
+- A drawer that lies over the page is `persistent`: Quasar closes an overlay drawer on every route change, and
+  pages write filters, scopes and the current item to the URL.
+- On small windows a drawer fills the screen: below 1024px (`lt.md`) for task drawers, below 600px (`xs`) for side
+  panels.
+
 ### Copyable values
 
 A value people paste elsewhere, such as a UUID, is a `<copy-value :value="uuid" />`
 (`components/common/copy-value.vue`): a click on the text copies it, and the icon next to it confirms the copy.
+
+A command, API key or URL people paste into a terminal is a `<copy-command :command="command" />`
+(`components/common/copy-command.vue`): a gray monospace box with a copy button that turns into a check for a moment.
+Long text stays on one line and scrolls; add `wrap` to show all of it, and `inverse` on a dark background such as the
+table selection bar. The check is the confirmation, so no toast follows.
 
 ### Toasts
 

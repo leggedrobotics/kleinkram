@@ -21,12 +21,15 @@ from typing import Collection
 from typing import List
 from typing import Sequence
 from typing import Set
+from typing import Tuple
 
 import typer
 
 from kleinkram.utils import file_extension
 
 GLOB_CHARS = frozenset("*?[")
+# names listed of the files a recursive walk leaves out; the rest are counted
+MAX_LISTED_SKIPPED = 10
 
 
 def _has_glob_chars(arg: str) -> bool:
@@ -37,10 +40,11 @@ def _raise(error: OSError) -> None:
     raise error
 
 
-def _walk_directory(directory: Path, suffixes: Collection[str]) -> List[Path]:
+def _walk_directory(directory: Path, suffixes: Collection[str]) -> Tuple[List[Path], List[Path]]:
     """\
     all files below `directory` with one of `suffixes`, sorted, skipping
-    hidden files; hidden directories (`.git`, `.venv`, ...) are not entered
+    hidden files; hidden directories (`.git`, `.venv`, ...) are not entered.
+    Also returns the other (not hidden) files, sorted, to be reported.
 
     the suffix match ignores case, so `REC.MCAP` is picked up as well: the
     `FileValidator` then decides about it (`--fix-filenames` uploads it as
@@ -52,13 +56,28 @@ def _walk_directory(directory: Path, suffixes: Collection[str]) -> List[Path]:
     """
     wanted = {suffix.lower() for suffix in suffixes}
     found = []
+    skipped = []
     for root, dirs, files in os.walk(directory, onerror=_raise):
         dirs[:] = [name for name in dirs if not name.startswith(".")]
         for name in files:
             path = Path(root) / name
-            if not name.startswith(".") and file_extension(path) in wanted and path.is_file():
-                found.append(path)
-    return sorted(found)
+            if name.startswith(".") or not path.is_file():
+                continue
+            (found if file_extension(path) in wanted else skipped).append(path)
+    return sorted(found), sorted(skipped)
+
+
+def _warn_skipped(directory: Path, skipped: List[Path]) -> None:
+    names = [path.relative_to(directory).as_posix() for path in skipped[:MAX_LISTED_SKIPPED]]
+    more = len(skipped) - len(names)
+    listing = ", ".join(names) + (f" and {more} more" if more else "")
+    typer.echo(
+        typer.style(
+            f"Skipping {len(skipped)} file(s) of an unsupported type in {directory}: {listing}",
+            fg=typer.colors.YELLOW,
+        ),
+        err=True,
+    )
 
 
 def expand_file_args(args: Sequence[str], *, recursive: bool, suffixes: Collection[str]) -> List[Path]:
@@ -86,7 +105,9 @@ def expand_file_args(args: Sequence[str], *, recursive: bool, suffixes: Collecti
     seen: Set[Path] = set()
     for candidate in candidates:
         if recursive and candidate.is_dir():
-            files = _walk_directory(candidate, suffixes)
+            files, skipped = _walk_directory(candidate, suffixes)
+            if skipped:
+                _warn_skipped(candidate, skipped)
             if not files:
                 typer.echo(
                     typer.style(f"No supported files found in directory {candidate}", fg=typer.colors.YELLOW),

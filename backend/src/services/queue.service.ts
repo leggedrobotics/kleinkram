@@ -1,4 +1,5 @@
 import { addAccessConstraints } from '@/endpoints/auth/auth-helper';
+import { isAdmin } from '@/endpoints/auth/key-scope';
 import {
     CancelProcessingResponseDto,
     DeleteMissionResponseDto,
@@ -39,7 +40,6 @@ import {
     FileState,
     QueueState,
     TriggerEvent,
-    UserRole,
 } from '@kleinkram/shared';
 import { getGoogleDriveInfo } from '@kleinkram/validation';
 import {
@@ -589,7 +589,7 @@ export class QueueService implements OnModuleInit {
 
         const states = parseQueueStateFilter(stateFilter);
 
-        if (user.role === UserRole.ADMIN) {
+        if (isAdmin(user)) {
             if (states) where.state = In(states);
             return await this.queueRepository.findAndCount({
                 where,

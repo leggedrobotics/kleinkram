@@ -51,6 +51,10 @@ Everyone who can read a mission of the project sees them; changing them needs `W
 
 Layouts under **Personal** stay in your browser. Kleinkram does not see them until you share them.
 
+To import a layout file, drag the `.json` file onto Lichtblick and choose **Personal** or **Organization**. The
+**Import from file…** entry of the sidebar does not work in the preview: browsers refuse its file picker in an embedded
+page.
+
 ## Choose the viewers and turn the preview off
 
 The Preview tab is on by default. Two switches hide it, and the tab is shown only when both are on:

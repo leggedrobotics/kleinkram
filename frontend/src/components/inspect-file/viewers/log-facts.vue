@@ -21,19 +21,29 @@
 
 <script setup lang="ts">
 import type { TopicDto } from '@kleinkram/api-dto/types/topic.dto';
+import {
+    SBP_EPHEMERIS_TYPES,
+    SBP_MSG_OBS,
+    sbpMessageName,
+} from '@kleinkram/shared';
 import { formatSize } from 'src/services/general-formatting';
 import type { NovatelSummary } from 'src/services/log-preview';
+import type { SbpSummary } from 'src/services/sbp-preview';
+import { sbpFixModeName } from 'src/services/sbp-preview';
 import { computed } from 'vue';
+import type { GeoPoint } from './common/geo';
 import { trackLengthMeters } from './common/geo';
 
 const properties = defineProps<{
-    format: 'novatel' | 'text';
+    format: 'novatel' | 'text' | 'sbp';
     /** Topics as stored, or derived from the summary for an unindexed log. */
     topics: Pick<TopicDto, 'name' | 'nrMessages' | 'firstSeen' | 'lastSeen'>[];
     /** Whether the topics count the whole file. */
     indexed: boolean;
     /** NovAtel only: what the browser read from the file itself. */
     summary?: NovatelSummary | undefined;
+    /** SBP only: what the browser read from the file itself. */
+    sbpSummary?: SbpSummary | undefined;
     summaryFailed?: boolean;
 }>();
 
@@ -96,7 +106,10 @@ const solutionFact = (summary: NovatelSummary | undefined): Fact => {
     };
 };
 
-const trackFact = (summary: NovatelSummary | undefined): Fact => {
+const trackFact = (
+    summary:
+        { track: GeoPoint[]; trackSource?: string | undefined } | undefined,
+): Fact => {
     if (!summary) return { label: 'Track', value: pending(), caption: '' };
     return {
         label: 'Track',
@@ -185,9 +198,102 @@ const textFacts = computed<Fact[]>(() => {
     ];
 });
 
-const facts = computed(() =>
-    properties.format === 'novatel' ? novatelFacts.value : textFacts.value,
-);
+const percent = (count: number, total: number): string =>
+    `${String(Math.round((100 * count) / total))} %`;
+
+/** Messages of one SBP type in the whole file. */
+const countOfSbpType = (type: number): number =>
+    countOf(
+        properties.topics.find(
+            (topic) => topic.name === sbpMessageName(type),
+        ) ?? {},
+    );
+
+const fixModeFact = (summary: SbpSummary | undefined): Fact => {
+    if (!summary) return { label: 'Solution', value: pending(), caption: '' };
+    const modes = [...summary.fixModes.entries()].toSorted(
+        (a, b) => b[1] - a[1],
+    );
+    const [best, ...others] = modes;
+    if (!best)
+        return { label: 'Solution', value: 'None', caption: 'No MSG_POS_LLH' };
+    const share = ([mode, count]: [number, number]): string =>
+        `${sbpFixModeName(mode)} ${percent(count, summary.positions)}`;
+    const caption =
+        others.length > 0
+            ? others.map((entry) => share(entry)).join(' · ')
+            : 'only';
+    return {
+        label: 'Solution',
+        value: share(best),
+        caption: summary.truncated ? `${caption} · sampled` : caption,
+    };
+};
+
+/**
+ * Whether the uncorrected single-point solution can be computed again
+ * offline: that takes the raw observations and broadcast ephemerides of
+ * GPS or Galileo.
+ */
+const rawObservationsFact = computed<Fact>(() => {
+    const observations = countOfSbpType(SBP_MSG_OBS);
+    const constellations = [...SBP_EPHEMERIS_TYPES]
+        .filter(([type]) => countOfSbpType(type) > 0)
+        .map(([, name]) => name);
+    const recomputable =
+        observations > 0 &&
+        (constellations.includes('GPS') || constellations.includes('Galileo'));
+    const caption = [
+        observations > 0
+            ? `${formatCount(observations)} MSG_OBS`
+            : 'no MSG_OBS',
+        constellations.length > 0
+            ? `${constellations.join(', ')} ephemerides`
+            : 'no ephemerides',
+    ].join(' · ');
+    let value = 'None';
+    if (recomputable) value = 'SPP can be recomputed';
+    else if (observations > 0) value = 'No GPS or Galileo ephemerides';
+    return {
+        label: 'Raw observations',
+        value,
+        caption,
+        alert: !recomputable,
+    };
+});
+
+const sbpFacts = computed<Fact[]>(() => {
+    const summary = properties.sbpSummary;
+    return [
+        fixModeFact(summary),
+        {
+            label: 'Messages',
+            value: `${formatCount(total.value)} · ${plural(properties.topics.length, 'type')}`,
+            caption: 'whole file',
+        },
+        {
+            ...trackFact(summary),
+            caption: summary?.truncated
+                ? 'MSG_POS_LLH, sampled across the file'
+                : 'MSG_POS_LLH',
+        },
+        rawObservationsFact.value,
+    ];
+});
+
+const facts = computed(() => {
+    switch (properties.format) {
+        case 'novatel': {
+            return novatelFacts.value;
+        }
+        case 'sbp': {
+            return sbpFacts.value;
+        }
+        default: {
+            return textFacts.value;
+        }
+    }
+});
 </script>
 
 <style scoped>

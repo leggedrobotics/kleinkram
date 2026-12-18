@@ -109,6 +109,13 @@ const refreshStatus = async (
     return result.status;
 };
 
+/** The address stored on the session an access token belongs to. */
+const currentSessionIp = async (authToken: string): Promise<string> => {
+    const { sessions } = await listSessions(authToken);
+    const current = sessions.find((session) => session.current);
+    return current?.lastUsedIp ?? '';
+};
+
 const sessionUuidOf = (authToken: string): string =>
     (jwt.decode(authToken) as { sid: string }).sid;
 
@@ -133,6 +140,54 @@ describe('User Sessions', () => {
                 current: true,
             }),
         );
+    });
+
+    test('should store the client address of a login and of its refreshes', async () => {
+        const user = await newUser('session-ip@leggedrobotics.com');
+        const tokens = await cliLogin(user);
+
+        const loginIp = await currentSessionIp(tokens.authToken);
+        expect(loginIp).toMatch(/^[\d.]+$|:/);
+        expect(loginIp.startsWith('::ffff:')).toBe(false);
+
+        const sessionUuid = sessionUuidOf(tokens.authToken);
+        const storeStaleIp = async (): Promise<void> => {
+            await database
+                .getRepository(SessionEntity)
+                .update({ uuid: sessionUuid }, { lastUsedIp: '198.51.100.1' });
+        };
+
+        await storeStaleIp();
+        const rotated = await refresh(tokens.refreshToken);
+        expect(rotated.status).toBe(200);
+        expect(await currentSessionIp(rotated.authToken ?? '')).toBe(loginIp);
+
+        // a parallel refresh with the previous token, within the grace period
+        await storeStaleIp();
+        const parallel = await refresh(tokens.refreshToken);
+        expect(parallel.status).toBe(200);
+        expect(await currentSessionIp(parallel.authToken ?? '')).toBe(loginIp);
+    });
+
+    test('if no proxy is trusted, should ignore X-Forwarded-For', async () => {
+        const user = await newUser('session-spoof@leggedrobotics.com');
+        const tokens = await cliLogin(user);
+        const response = await fetch(`${DEFAULT_URL}/auth/refresh-token`, {
+            method: 'POST',
+            headers: {
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'kleinkram-client-version': CLI_VERSION,
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'X-Forwarded-For': '203.0.113.9',
+                cookie: `refreshtoken=${tokens.refreshToken}`,
+            },
+        });
+        expect(response.status).toBe(200);
+
+        const { sessions } = await listSessions(tokens.authToken);
+        const current = sessions.find((session) => session.current);
+        expect(current?.lastUsedIp).toBeDefined();
+        expect(current?.lastUsedIp).not.toBe('203.0.113.9');
     });
 
     test('should rotate the refresh token and accept the previous one only briefly', async () => {

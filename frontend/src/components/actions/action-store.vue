@@ -1,7 +1,7 @@
 <template>
     <div class="h-full column">
-        <div class="flex justify-between items-center q-mb-lg store-toolbar">
-            <ButtonGroup>
+        <search-panel class="q-mb-lg">
+            <template #start>
                 <q-toggle
                     v-model="showArchived"
                     label="Show archived"
@@ -10,26 +10,19 @@
                     dense
                     class="text-grey-7 q-px-sm"
                 />
-            </ButtonGroup>
+            </template>
 
-            <ButtonGroup class="store-toolbar__actions">
-                <app-search-bar
-                    ref="searchInput"
-                    v-model="searchTerm"
-                    placeholder="Search action templates..."
-                >
-                    <template #append-start>
-                        <div class="row items-center"></div>
-                    </template>
-                </app-search-bar>
+            <app-search-bar
+                ref="searchInput"
+                v-model="searchTerm"
+                panel
+                placeholder="Search action templates"
+            />
 
-                <app-create-button
-                    v-if="canCreateTemplate"
-                    label="New action"
-                    @click="handleCreate"
-                />
-            </ButtonGroup>
-        </div>
+            <template v-if="canCreateTemplate" #actions>
+                <app-create-button label="New action" @click="handleCreate" />
+            </template>
+        </search-panel>
 
         <div v-if="isLoading" class="flex flex-center col-grow">
             <q-spinner color="primary" size="3em" />
@@ -67,9 +60,40 @@
                                 class="q-ml-sm"
                             />
                         </div>
-                        <div class="text-caption text-grey-8">
+                        <div
+                            class="template-row__meta text-caption text-grey-8"
+                        >
                             v{{ props.row.version }} ·
-                            {{ props.row.creator?.name ?? 'System' }}
+                            <q-icon
+                                :name="templateOwnerIcon(props.row)"
+                                size="14px"
+                            />
+                            {{ ownerLabel(props.row) }}
+                            <q-icon
+                                v-if="
+                                    props.row.visibility ===
+                                        TemplateVisibility.OWNER &&
+                                    !props.row.isSystem
+                                "
+                                name="sym_o_lock"
+                                size="14px"
+                                :aria-label="
+                                    visibilityLabel(
+                                        props.row.visibility,
+                                        props.row.owner,
+                                    )
+                                "
+                            >
+                                <q-tooltip>
+                                    Visible to:
+                                    {{
+                                        visibilityLabel(
+                                            props.row.visibility,
+                                            props.row.owner,
+                                        )
+                                    }}
+                                </q-tooltip>
+                            </q-icon>
                         </div>
                     </q-td>
                     <q-td key="resources" :props="props">
@@ -112,18 +136,33 @@
                                             () => handleRevisions(props.row)
                                         "
                                     />
-                                    <template v-if="canCreateTemplate">
+                                    <template v-if="props.row.canEdit">
                                         <q-separator />
                                         <menu-item
                                             icon="sym_o_edit"
                                             label="Edit"
                                             @click="() => handleEdit(props.row)"
                                         />
+                                        <menu-item
+                                            icon="sym_o_swap_horiz"
+                                            label="Change owner"
+                                            @click="
+                                                () => changeOwner(props.row)
+                                            "
+                                        />
+                                        <menu-item
+                                            icon="sym_o_visibility"
+                                            label="Change visibility"
+                                            @click="
+                                                () =>
+                                                    changeVisibility(props.row)
+                                            "
+                                        />
                                     </template>
                                     <template
                                         v-if="
                                             !props.row.archived &&
-                                            canCreateTemplate
+                                            props.row.canEdit
                                         "
                                     >
                                         <q-separator />
@@ -172,17 +211,25 @@
 
 <script setup lang="ts">
 import type { ActionTemplateDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
-import ButtonGroup from 'components/buttons/button-group.vue';
 import ActionMenu from 'components/common/action-menu.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
 import MenuItem from 'components/common/menu-item.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppTable from 'components/common/app-table.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import { Dialog } from 'quasar';
 import { notify } from 'src/services/notify';
 import { useDeleteTemplate } from 'src/composables/use-action-mutations';
 import { useTemplateList } from 'src/composables/use-actions-queries';
+import ChangeTemplateOwnerDialog from 'src/dialogs/change-template-owner-dialog.vue';
+import ChangeTemplateVisibilityDialog from 'src/dialogs/change-template-visibility-dialog.vue';
 import DeleteActionTemplateDialog from 'src/dialogs/delete-action-template-dialog.vue';
+import {
+    ownerLabel,
+    templateOwnerIcon,
+    visibilityLabel,
+} from 'src/services/template-owner';
+import { TemplateVisibility } from '@kleinkram/shared';
 import {
     canCreateActionTemplate,
     usePermissionsQuery,
@@ -336,6 +383,20 @@ const handleRevisions = (template: ActionTemplateDto): void => {
     emits('revisions', template);
 };
 
+const changeOwner = (template: ActionTemplateDto): void => {
+    Dialog.create({
+        component: ChangeTemplateOwnerDialog,
+        componentProps: { template },
+    });
+};
+
+const changeVisibility = (template: ActionTemplateDto): void => {
+    Dialog.create({
+        component: ChangeTemplateVisibilityDialog,
+        componentProps: { template },
+    });
+};
+
 // --- Smart Empty State Logic ---
 const emptyState = computed(() => {
     if (searchTerm.value) {
@@ -370,7 +431,6 @@ const emptyState = computed(() => {
 });
 
 // --- Delete Handler ---
-// --- Delete Handler ---
 const confirmDelete = (template: ActionTemplateDto): void => {
     Dialog.create({
         component: DeleteActionTemplateDialog,
@@ -400,17 +460,6 @@ const confirmDelete = (template: ActionTemplateDto): void => {
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
-    }
-
-    .store-toolbar {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 12px;
-    }
-
-    .store-toolbar__actions .app-search-bar {
-        flex: 1 1 auto;
-        min-width: 0;
     }
 }
 </style>

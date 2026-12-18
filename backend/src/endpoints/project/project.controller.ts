@@ -11,10 +11,12 @@ import { MetadataService } from '@/services/metadata.service';
 import { ProjectGuardService } from '@/services/project-guard.service';
 import { ProjectReadmeService } from '@/services/project-readme.service';
 import { ProjectService } from '@/services/project.service';
+import { SystemAuditLogService } from '@/services/system-audit-log.service';
 import { ParameterUuid } from '@/validation/parameter-decorators';
 import { QueryTake } from '@/validation/query-decorators';
 import {
     AddUserToProjectDto,
+    AuditLogPageQueryDto,
     CopyMetadataTypesDto,
     CreateMetadataTypeDto,
     CreateProject,
@@ -31,6 +33,7 @@ import {
     ProjectWithRequiredMetadataTypesDto,
     RecentProjectsDto,
     RemoveMetadataTypeDto,
+    SystemAuditLogDto,
     UpdateMetadataTypeDto,
     UpdateMetadataTypesBodyDto,
     UpdateMetadataTypesDto,
@@ -51,14 +54,16 @@ import {
     Query,
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
-import { AddUser, AuthHeader } from '../auth/parameter-decorator';
+import { actionKeyOf, AddUser, AuthHeader } from '../auth/parameter-decorator';
 import {
     CanCreate,
     CanDeleteProject,
     CanReadProject,
     CanWriteProject,
     LoggedIn,
+    NoApiKeys,
     UserOnly,
+    UserOrPersonalKey,
 } from '../auth/roles.decorator';
 
 @Controller(['projects'])
@@ -70,6 +75,7 @@ export class ProjectController {
         private readonly accessModificationService: AccessModificationService,
         private readonly metadataService: MetadataService,
         private readonly projectGuardService: ProjectGuardService,
+        private readonly auditLogService: SystemAuditLogService,
     ) {}
 
     @Post()
@@ -165,12 +171,39 @@ export class ProjectController {
         type: DeleteProjectResponseDto,
     })
     @OutputDto(null) // TODO: add proper output dto
-    async deleteProject(@ParameterUuid('uuid') uuid: string): Promise<void> {
-        return this.projectService.deleteProject(uuid);
+    async deleteProject(
+        @ParameterUuid('uuid') uuid: string,
+        @AddUser() user: AuthHeader,
+    ): Promise<void> {
+        return this.projectService.deleteProject(uuid, user.user);
+    }
+
+    @Get(':uuid/audit-log')
+    @CanWriteProject()
+    @ApiOperation({
+        summary: "Read a project's audit log",
+        description:
+            'Changes to the project, its missions, their metadata and the access to the project, newest first. Needs WRITE rights on the project. Page with `cursor`.',
+    })
+    @ApiOkResponse({
+        description: 'One page of entries',
+        type: SystemAuditLogDto,
+    })
+    async auditLog(
+        @ParameterUuid('uuid') uuid: string,
+        @Query() query: AuditLogPageQueryDto,
+        @AddUser() auth: AuthHeader,
+    ): Promise<SystemAuditLogDto> {
+        return this.auditLogService.listScoped(
+            { projectUuid: uuid },
+            query,
+            auth.user,
+            actionKeyOf(auth),
+        );
     }
 
     @Get()
-    @UserOnly()
+    @UserOrPersonalKey()
     @ApiOkResponse({
         description: 'Returns projects',
         type: ProjectsDto,
@@ -281,8 +314,9 @@ export class ProjectController {
     })
     async deleteProjectReadme(
         @ParameterUuid('uuid') uuid: string,
+        @AddUser() user: AuthHeader,
     ): Promise<ProjectReadmeDto> {
-        await this.projectReadmeService.remove(uuid);
+        await this.projectReadmeService.remove(uuid, user.user);
         return this.projectReadmeService.get(uuid);
     }
 
@@ -296,6 +330,7 @@ export class ProjectController {
     })
     @Post(':uuid/users')
     @CanWriteProject()
+    @NoApiKeys()
     @OutputDto(ProjectDto)
     async addUserToProject(
         @ParameterUuid('uuid', 'UUID of Project') uuid: string,
@@ -334,8 +369,9 @@ export class ProjectController {
     async createMetadataType(
         @ParameterUuid('uuid') uuid: string,
         @Body() body: CreateMetadataTypeDto,
+        @AddUser() auth: AuthHeader,
     ): Promise<MetadataTypeDto> {
-        return this.metadataService.createMetadataType(uuid, body);
+        return this.metadataService.createMetadataType(uuid, body, auth.user);
     }
 
     @Post(':uuid/metadata-types/copy')
@@ -364,6 +400,7 @@ export class ProjectController {
         return this.metadataService.copyMetadataTypes(
             uuid,
             body.sourceProjectUUID,
+            auth.user,
         );
     }
 
@@ -380,8 +417,14 @@ export class ProjectController {
         @ParameterUuid('uuid') uuid: string,
         @ParameterUuid('typeUuid') typeUuid: string,
         @Body() body: UpdateMetadataTypeDto,
+        @AddUser() auth: AuthHeader,
     ): Promise<MetadataTypeDto> {
-        return this.metadataService.updateMetadataType(uuid, typeUuid, body);
+        return this.metadataService.updateMetadataType(
+            uuid,
+            typeUuid,
+            body,
+            auth.user,
+        );
     }
 
     @Delete(':uuid/metadata-types/:typeUuid')
@@ -396,12 +439,14 @@ export class ProjectController {
     async removeMetadataType(
         @ParameterUuid('uuid') uuid: string,
         @ParameterUuid('typeUuid') typeUuid: string,
+        @AddUser() auth: AuthHeader,
         @Query('force') force?: string,
     ): Promise<RemoveMetadataTypeDto> {
         await this.metadataService.deleteMetadataType(
             uuid,
             typeUuid,
             force === 'true',
+            auth.user,
         );
         return {};
     }
@@ -424,6 +469,7 @@ export class ProjectController {
     async updateMetadataTypes(
         @ParameterUuid('uuid') uuid: string,
         @Body() body: UpdateMetadataTypesBodyDto,
+        @AddUser() auth: AuthHeader,
     ): Promise<UpdateMetadataTypesDto> {
         const uuids = body.metadataTypeUUIDs ?? body.tagTypeUUIDs;
 
@@ -436,7 +482,11 @@ export class ProjectController {
             );
         }
 
-        await this.metadataService.setRequiredMetadataTypes(uuid, uuids);
+        await this.metadataService.setRequiredMetadataTypes(
+            uuid,
+            uuids,
+            auth.user,
+        );
         return {
             success: true,
         };
@@ -457,6 +507,7 @@ export class ProjectController {
 
     @Post(':uuid/access')
     @CanWriteProject()
+    @NoApiKeys()
     @ApiCreatedResponse({
         description: 'Returns the project access',
         type: ProjectAccessListDto,

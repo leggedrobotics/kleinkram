@@ -9,6 +9,7 @@ import type { ActionWorkersDto } from '@kleinkram/api-dto/types/action-workers.d
 import type { CategoriesDto } from '@kleinkram/api-dto/types/category.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
+import type { McapAttachmentsDto } from '@kleinkram/api-dto/types/file/mcap-attachment.dto';
 import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata.dto';
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import type {
@@ -34,6 +35,7 @@ import {
     UseQueryReturnType,
 } from '@tanstack/vue-query';
 import { isAxiosError } from 'axios';
+import { awaitsNewVersion } from 'src/composables/awaits-new-version';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
@@ -45,6 +47,7 @@ import {
 import { getCategories } from 'src/services/queries/categories';
 import {
     fetchFile,
+    fetchMcapAttachments,
     getFileEvents,
     getIsUploading,
     getStorage,
@@ -675,9 +678,27 @@ export const useFile = (
     return useQuery({
         queryKey: ['file', uuid],
         queryFn: async () => fetchFile(unref(uuid) ?? ''),
+        // A new version becomes current only after the worker has read it.
+        refetchInterval: (query) =>
+            awaitsNewVersion(query.state.data) ? 5000 : false,
         enabled: computed(() => unref(uuid) !== undefined),
     });
 };
+
+/**
+ * Stored per file version, so it changes only when `versionUuid`, the
+ * current version of the file, does.
+ */
+export const useMcapAttachments = (
+    uuid: Ref<string | undefined>,
+    versionUuid: Ref<string | undefined>,
+    enabled: Ref<boolean>,
+): UseQueryReturnType<McapAttachmentsDto | undefined, Error> =>
+    useQuery({
+        queryKey: ['mcap-attachments', uuid, versionUuid],
+        queryFn: async () => fetchMcapAttachments(unref(uuid) ?? ''),
+        enabled: computed(() => unref(uuid) !== undefined && enabled.value),
+    });
 
 export const useAccessGroup = (
     uuid: Ref<string | undefined> | ComputedRef<string | undefined> | string,
