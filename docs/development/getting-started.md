@@ -127,10 +127,10 @@ machine. This is necessary for code completion and linting in your IDE.
 | Port | Service                                                               |
 | ---- | --------------------------------------------------------------------- |
 | 3000 | API server (`SERVER_PORT` in `.env`; only on `127.0.0.1`)             |
-| 4000 | Documentation                                                         |
+| 4000 | Documentation (only on `127.0.0.1`)                                   |
 | 5432 | PostgreSQL                                                            |
 | 6379 | Redis                                                                 |
-| 8003 | Frontend                                                              |
+| 8003 | Frontend (only on `127.0.0.1`)                                        |
 | 8004 | Fake OAuth provider (see [Fake OAuth Provider](#fake-oauth-provider)) |
 | 9000 | SeaweedFS S3 API (only on `127.0.0.1`)                                |
 | 9333 | SeaweedFS management console (only on `127.0.0.1`)                    |
