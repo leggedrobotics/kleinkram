@@ -94,7 +94,8 @@ export class LichtblickService {
 
     /**
      * The caller behind an `Authorization: Bearer` header, if the token is
-     * valid and the user can still read the mission it was issued for.
+     * valid, the user can still read the mission it was issued for, and the
+     * mission is still in the project whose layouts the token opens.
      */
     async authenticate(
         authorization: string | undefined,
@@ -120,6 +121,13 @@ export class LichtblickService {
                 AccessGroupRights.READ,
             ))
         ) {
+            throw new UnauthorizedException();
+        }
+        const mission = await this.missionRepository.findOne({
+            where: { uuid: claims.mission },
+            relations: { project: true },
+        });
+        if (mission?.project?.uuid !== claims.project) {
             throw new UnauthorizedException();
         }
         return {

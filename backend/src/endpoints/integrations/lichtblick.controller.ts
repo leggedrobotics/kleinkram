@@ -20,6 +20,7 @@ import {
     Body,
     Controller,
     Delete,
+    ForbiddenException,
     Get,
     HttpCode,
     Post,
@@ -31,7 +32,7 @@ import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Request } from 'express';
 import { fromBody } from '../auth/access-source';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
-import { CanReadMission } from '../auth/roles.decorator';
+import { CanReadMission, NoApiKeys } from '../auth/roles.decorator';
 import {
     AddLichtblickCaller,
     LichtblickTokenGuard,
@@ -43,16 +44,23 @@ export class LichtblickTokenController {
 
     @Post('token')
     @CanReadMission(fromBody('missionUuid'))
+    @NoApiKeys()
     @ApiOperation({
         summary: 'Get a token for the Lichtblick layout API',
         description:
-            "The Kleinkram frontend hands this token to the embedded Lichtblick, which sends it with every request to `/integrations/lichtblick/`. It is valid for the layouts of the mission's project.",
+            "The Kleinkram frontend hands this token to the embedded Lichtblick, which sends it with every request to `/integrations/lichtblick/`. It is valid for the layouts of the mission's project. Only a signed-in user gets one; API keys are refused.",
     })
     @ApiOkResponse({ description: 'The token', type: LichtblickTokenDto })
     async createToken(
         @Body() body: LichtblickTokenRequestDto,
         @AddUser() auth: AuthHeader,
     ): Promise<LichtblickTokenDto> {
+        // The token acts with the user's own rights, which a key's scope,
+        // rights and revocation would not limit. `NoApiKeys` refuses personal
+        // keys; this refuses action keys.
+        if (auth.apiKey !== undefined) {
+            throw new ForbiddenException('API keys cannot do this');
+        }
         return this.lichtblickService.createToken(auth.user, body.missionUuid);
     }
 }

@@ -44,6 +44,7 @@ let tokenValidUntil = 0;
 const frameUrl = ref<string | undefined>();
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 let pendingToken: Promise<void> | undefined;
+let isUnmounted = false;
 
 const lichtblickOrigin = computed(() => new URL(props.lichtblickUrl).origin);
 
@@ -78,10 +79,12 @@ function scheduleRefresh(): void {
 async function fetchToken(): Promise<void> {
     try {
         const next = await getLichtblickToken(props.missionUuid);
+        if (isUnmounted) return;
         token.value = next;
         tokenValidUntil = Date.now() + next.expiresIn * 1000;
         scheduleRefresh();
     } catch (error: unknown) {
+        if (isUnmounted) return;
         emit('error', `No access to shared layouts: ${getErrorMessage(error)}`);
     }
 }
@@ -130,6 +133,7 @@ onMounted(() => {
     void load();
 });
 onBeforeUnmount(() => {
+    isUnmounted = true;
     window.removeEventListener('message', onMessage);
     clearTimeout(refreshTimer);
 });

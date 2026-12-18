@@ -86,7 +86,8 @@ then opens its file list. The signed Foxglove links of single files keep working
   session.
 - **Layout API:** Lichtblick calls `/integrations/lichtblick/` with `Authorization: Bearer <token>`. These routes answer
   CORS requests from the Lichtblick origin only. A token is valid for 15 minutes and for the layouts of one project;
-  rights are checked on every request.
+  rights are checked on every request, and the token stops working when its mission moves to another project. Only a
+  signed-in user gets a token, not an API key.
 - **Signed links in Lichtblick:** Lichtblick shows the signed file links as the name of the data source and lists them
   under **Recent data sources** in the user's browser. They expire after 4 hours. Reloading the Lichtblick frame on its
   own fails to reopen them; reloading the Kleinkram page works.

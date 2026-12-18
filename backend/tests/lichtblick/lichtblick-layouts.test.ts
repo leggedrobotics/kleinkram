@@ -1,3 +1,5 @@
+import { appVersion } from '@/app-version';
+import type { CreatedPersonalApiKeyDto } from '@kleinkram/api-dto';
 import { UserEntity } from '@kleinkram/backend-common';
 import { AccessGroupRights } from '@kleinkram/shared';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +9,7 @@ import {
     createProjectUsingPost,
     getAuthHeaders,
 } from '../utils/api-calls';
-import { setupDatabaseHooks } from '../utils/test-helpers';
+import { createActionApiKey, setupDatabaseHooks } from '../utils/test-helpers';
 
 const API = `${DEFAULT_URL}/integrations/lichtblick`;
 // the API reads the same .env as the tests
@@ -98,6 +100,24 @@ async function requestToken(
     });
 }
 
+async function requestTokenWithKey(
+    key: string,
+    missionUuid: string,
+): Promise<Response> {
+    return fetch(`${DEFAULT_URL}/lichtblick/token`, {
+        method: 'POST',
+        headers: {
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'x-api-key': key,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'kleinkram-client-version': appVersion,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ missionUuid }),
+    });
+}
+
 async function tokenOf(user: UserEntity, missionUuid: string): Promise<string> {
     const response = await requestToken(user, missionUuid);
     expect(response.ok).toBe(true);
@@ -180,6 +200,43 @@ describe('Lichtblick token', () => {
         const { stranger, missionUuid } = await setup('token_stranger');
 
         const response = await requestToken(stranger, missionUuid);
+
+        expect(response.status).toBe(403);
+    });
+
+    test('should return 403 Forbidden for a personal API key of a user who can read the mission', async () => {
+        const { writer, missionUuid } = await setup('token_personal_key');
+        const created = await fetch(`${DEFAULT_URL}/api-keys`, {
+            method: 'POST',
+            headers: {
+                ...getAuthHeaders(writer),
+                // eslint-disable-next-line @typescript-eslint/naming-convention
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+                name: 'read-only key',
+                expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+                rights: AccessGroupRights.READ,
+                allProjects: true,
+            }),
+        });
+        expect(created.status).toBe(201);
+        const { key } = (await created.json()) as CreatedPersonalApiKeyDto;
+
+        const response = await requestTokenWithKey(key, missionUuid);
+
+        expect(response.status).toBe(403);
+    });
+
+    test('should return 403 Forbidden for an action API key of the mission', async () => {
+        const { writer, missionUuid } = await setup('token_action_key');
+        const { apikey } = await createActionApiKey({
+            missionUuid,
+            userUuid: writer.uuid,
+            rights: AccessGroupRights.READ,
+        });
+
+        const response = await requestTokenWithKey(apikey, missionUuid);
 
         expect(response.status).toBe(403);
     });
@@ -340,6 +397,25 @@ describe('Lichtblick layout API', () => {
         );
 
         expect(response.status).toBe(403);
+    });
+
+    test('should return 401 Unauthorized once the mission of the token moved to another project', async () => {
+        const first = await setup('moved_from');
+        const second = await setup('moved_to');
+        const token = await tokenOf(first.owner, first.missionUuid);
+        const moved = await fetch(
+            `${DEFAULT_URL}/missions/${first.missionUuid}/move?projectUUID=${second.projectUuid}`,
+            { method: 'POST', headers: getAuthHeaders(first.owner) },
+        );
+        expect(moved.status).toBeLessThan(300);
+
+        const response = await lichtblick(
+            token,
+            'GET',
+            `workspaces/${first.projectUuid}/layouts?`,
+        );
+
+        expect(response.status).toBe(401);
     });
 
     test('should return 404 Not Found when changing a layout of another project', async () => {

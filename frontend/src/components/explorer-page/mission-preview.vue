@@ -562,7 +562,7 @@ watch(
 // Each viewer needs the files handed over its own way.
 watch(viewer, () => {
     viewerError.value = undefined;
-    if (loaded.value.length > 0) void load();
+    if (loaded.value.length > 0 || isLoadingLinks.value) void load();
 });
 
 function onFormatChange(value: PreviewFormat): void {
