@@ -329,8 +329,9 @@ Select files in the file table of a mission and click **Download**.
 - Other browsers, such as Firefox and Safari, start one download per file into their download folder. For more than 10
   files, Kleinkram asks first and offers the equivalent `klein download` command.
 
-For large selections or whole missions, use `klein download`: run again, it skips files already downloaded with the
-right hash (see the [CLI reference](../python/cli.md#downloading-resources)).
+For large selections or whole missions, use [`klein download`](../python/cli.md#downloading-resources). It skips files
+already downloaded with the right hash. If a download fails the hash check, the CLI discards the incoming file and
+keeps any previous copy.
 
 ## Moving and Copying Files
 
