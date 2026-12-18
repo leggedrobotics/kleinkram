@@ -6,8 +6,10 @@ RUN apt-get update && apt-get install -y curl && \
     echo "0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0  crane.tar.gz" | sha256sum -c - && \
     tar -zxvf crane.tar.gz -C /usr/local/bin/ crane && \
     rm crane.tar.gz && \
-    curl -sL "https://github.com/foxglove/mcap/releases/latest/download/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    curl -fsSL "https://github.com/foxglove/mcap/releases/download/releases/mcap-cli/v0.4.0/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    echo "3ace13bc8f0273c69742f25695f7f2df84aed57ddd7c36d5f9a59561dc719fb1  /usr/local/bin/mcap" | sha256sum -c - && \
     chmod +x /usr/local/bin/mcap && \
+    /usr/local/bin/mcap --version && \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 USER node
 
@@ -48,8 +50,10 @@ RUN apt-get update && apt-get upgrade -y && apt-get install -y curl ca-certifica
     tar -zxvf crane.tar.gz -C /usr/local/bin/ crane && \
     rm crane.tar.gz && \
     # Install Mcap \
-    curl -sL "https://github.com/foxglove/mcap/releases/latest/download/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    curl -fsSL "https://github.com/foxglove/mcap/releases/download/releases/mcap-cli/v0.4.0/mcap-linux-amd64" -o /usr/local/bin/mcap && \
+    echo "3ace13bc8f0273c69742f25695f7f2df84aed57ddd7c36d5f9a59561dc719fb1  /usr/local/bin/mcap" | sha256sum -c - && \
     chmod +x /usr/local/bin/mcap && \
+    /usr/local/bin/mcap --version && \
     # Cleanup \
     apt-get clean && rm -rf /var/lib/apt/lists/*
 
