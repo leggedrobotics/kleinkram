@@ -636,6 +636,7 @@ const hasMultipleVersions = computed(
 const insights = computed(() => preview.insights.value);
 const attachmentSource = useStoredAttachments(
     fileUuid,
+    computed(() => file.value?.versionUuid),
     computed(() => file.value?.type === FileType.MCAP),
     {
         attachments: computed(() => insights.value?.attachments ?? []),

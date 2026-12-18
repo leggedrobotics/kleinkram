@@ -30,7 +30,8 @@ pnpm verify        # what CI's eslint workflow runs: pre-commit (black, flake8, 
 pytest cli/tests   # when you touched cli/
 ```
 
-plus the tests for the area you changed: backend (see Testing) or `pnpm --filter ./queueConsumer test`. Format with `pnpm run prettier` and `black .`, and fix
+plus the tests for the area you changed: backend (see Testing), `pnpm --filter ./queueConsumer test` or
+`pnpm --filter ./frontend test`. Format with `pnpm run prettier` and `black .`, and fix
 lint with `pnpm run eslint`. Do not call a task done on a narrower check.
 
 `pnpm verify` checks `docs/usage/python/cli.md` against the CLI only when `kleinkram` can be imported (from

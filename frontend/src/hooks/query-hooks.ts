@@ -685,13 +685,17 @@ export const useFile = (
     });
 };
 
-/** Stored per file version, so it changes only with a new version. */
+/**
+ * Stored per file version, so it changes only when `versionUuid`, the
+ * current version of the file, does.
+ */
 export const useMcapAttachments = (
     uuid: Ref<string | undefined>,
+    versionUuid: Ref<string | undefined>,
     enabled: Ref<boolean>,
 ): UseQueryReturnType<McapAttachmentsDto | undefined, Error> =>
     useQuery({
-        queryKey: ['mcap-attachments', uuid],
+        queryKey: ['mcap-attachments', uuid, versionUuid],
         queryFn: async () => fetchMcapAttachments(unref(uuid) ?? ''),
         enabled: computed(() => unref(uuid) !== undefined && enabled.value),
     });
