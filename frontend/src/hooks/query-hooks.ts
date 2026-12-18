@@ -26,6 +26,7 @@ import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-ap
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
 import {
     AccessGroupRights,
+    PersonalApiKeyStatus,
     rightsRequiredToRunAction,
     UserRole,
 } from '@kleinkram/shared';
@@ -43,6 +44,7 @@ import {
     getProjectAccess,
     searchAccessCandidates,
 } from 'src/services/queries/access';
+import { getPersonalApiKeys } from 'src/services/queries/api-key';
 import { getCategories } from 'src/services/queries/categories';
 import {
     fetchFile,
@@ -734,5 +736,31 @@ export const useAccessGroupAuditLogs = (
         enabled: computed(
             () => !!unref(uuid) && (unref(options?.enabled) ?? true),
         ),
+    });
+};
+
+/** Personal API keys read to count the active ones. */
+const KEYS_COUNTED = 100;
+
+/**
+ * How many of your personal API keys are active. The list puts active keys
+ * first, so `more` is set when all keys read are active and others follow.
+ */
+export const useActivePersonalKeyCount = (): ComputedRef<
+    { count: number; more: boolean } | undefined
+> => {
+    const { data } = useQuery({
+        queryKey: ['personal-api-keys', 0, KEYS_COUNTED],
+        queryFn: () => getPersonalApiKeys(KEYS_COUNTED, 0),
+    });
+    return computed(() => {
+        if (!data.value) return;
+        const count = data.value.data.filter(
+            (key) => key.status === PersonalApiKeyStatus.ACTIVE,
+        ).length;
+        return {
+            count,
+            more: count === data.value.data.length && data.value.count > count,
+        };
     });
 };

@@ -43,6 +43,8 @@ export interface FrameCursor {
     current: ComputedRef<TimedMessage | undefined>;
     /** Whether `current` is not yet the picked message. */
     isPending: ComputedRef<boolean>;
+    /** Whether a load ended without the picked message. */
+    isUnavailable: Ref<boolean>;
     total: ComputedRef<number>;
     isPlaying: Ref<boolean>;
     seek: (position: number) => void;
@@ -136,6 +138,7 @@ export function useFrameCursor(options: FrameCursorOptions): FrameCursor {
     });
 
     const isPending = computed(() => !isLoaded(position.value));
+    const isUnavailable = ref(false);
 
     let lastRequest = '';
     const requestAround = (): void => {
@@ -162,7 +165,13 @@ export function useFrameCursor(options: FrameCursorOptions): FrameCursor {
         // made during a read is not remembered, because a reader without an
         // index drops it and it has to be asked again when that read ends.
         const key = `${String(start)}:${String(end)}`;
-        if (key === lastRequest) return;
+        if (key === lastRequest) {
+            if (!options.isLoading() && isPending.value) {
+                isUnavailable.value = true;
+                stopPlaying();
+            }
+            return;
+        }
         lastRequest = options.isLoading() ? '' : key;
 
         const request: RangeRequest = { indexRange: { start, end } };
@@ -191,6 +200,7 @@ export function useFrameCursor(options: FrameCursorOptions): FrameCursor {
         position,
         () => {
             lastRequest = '';
+            isUnavailable.value = false;
             scheduleLoad();
         },
         { immediate: true },
@@ -227,6 +237,8 @@ export function useFrameCursor(options: FrameCursorOptions): FrameCursor {
             return;
         }
         if (position.value >= total.value - 1) seek(0);
+        // Playing on from a message that cannot be loaded starts at the next
+        else if (isUnavailable.value) step(1);
         isPlaying.value = true;
         playTimer = setInterval(() => {
             // Waits for the message instead of skipping it
@@ -248,6 +260,7 @@ export function useFrameCursor(options: FrameCursorOptions): FrameCursor {
         position,
         current,
         isPending,
+        isUnavailable,
         total,
         isPlaying,
         seek,

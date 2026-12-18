@@ -87,7 +87,11 @@
                 @dblclick="resetView"
             >
                 <canvas ref="canvasReference" class="pc-canvas" />
-                <PendingOverlay :show="cursor.isPending.value" unit="Scan" />
+                <PendingOverlay
+                    :show="cursor.isPending.value"
+                    :failed="cursor.isUnavailable.value"
+                    unit="Scan"
+                />
 
                 <div
                     v-if="renderError"
@@ -149,6 +153,7 @@
                 :position="cursor.position.value"
                 :current="currentMessage"
                 :is-pending="cursor.isPending.value"
+                :is-unavailable="cursor.isUnavailable.value"
                 unit="Scan"
                 @seek="cursor.seek"
             />

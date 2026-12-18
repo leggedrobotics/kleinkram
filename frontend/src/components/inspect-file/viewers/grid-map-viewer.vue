@@ -27,6 +27,7 @@
                 <div class="grid-map-viewer__map relative-position">
                     <PendingOverlay
                         :show="cursor.isPending.value && image !== null"
+                        :failed="cursor.isUnavailable.value"
                         unit="Map"
                     />
                     <canvas
@@ -103,6 +104,7 @@
             :position="cursor.position.value"
             :current="cursor.current.value"
             :is-pending="cursor.isPending.value"
+            :is-unavailable="cursor.isUnavailable.value"
             unit="Map"
             playable
             :is-playing="cursor.isPlaying.value"

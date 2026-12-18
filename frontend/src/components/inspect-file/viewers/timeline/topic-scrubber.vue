@@ -118,8 +118,20 @@
             class="topic-scrubber__label text-caption text-no-wrap"
             :style="{ minWidth: labelWidth }"
         >
+            <q-icon
+                v-if="isUnavailable"
+                name="sym_o_error"
+                size="14px"
+                color="negative"
+                class="q-mr-xs"
+            >
+                <q-tooltip>
+                    This {{ unit.toLowerCase() }} could not be loaded. Pick it
+                    again to retry.
+                </q-tooltip>
+            </q-icon>
             <q-spinner
-                v-if="isPending"
+                v-else-if="isPending"
                 size="12px"
                 color="grey-7"
                 class="q-mr-xs"
@@ -156,6 +168,8 @@ const properties = withDefaults(
         /** The message on screen, which may still be a neighbor. */
         current?: TimedMessage | undefined;
         isPending?: boolean;
+        /** Whether the picked message failed to load. */
+        isUnavailable?: boolean;
         /** What one message is called in the label ("Scan", "Map"). */
         unit?: string;
         playable?: boolean;
@@ -164,6 +178,7 @@ const properties = withDefaults(
     {
         current: undefined,
         isPending: false,
+        isUnavailable: false,
         unit: 'Message',
         playable: false,
         isPlaying: false,
