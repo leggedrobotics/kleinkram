@@ -14,6 +14,8 @@ import {
     buildFile,
     findFileOfVersion,
     insertFile,
+    lockLiveMission,
+    MissionDeletedError,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import {
     cancelVersion,
@@ -292,6 +294,9 @@ export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
                 const currentMissions = await lockMissionsOfFiles(manager, [
                     uuid,
                 ]);
+                if (oldMissionUuid !== undefined) {
+                    await lockLiveMission(manager, mission.uuid);
+                }
                 // Only what was edited. Saving the whole file would also write
                 // back what it was loaded with.
                 await manager.update(
@@ -339,11 +344,7 @@ export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
                 }
             })
             .catch((error: unknown) => {
-                // a file of the same name already exists in the mission
-                throw this.toConflictOnDuplicateName(
-                    error,
-                    databaseFile.mission,
-                );
+                throw this.toTransferError(error, databaseFile.mission);
             });
 
         // Log Rename Event
@@ -568,6 +569,7 @@ export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
                     manager,
                     files.map((file) => file.uuid),
                 );
+                await lockLiveMission(manager, targetMission.uuid);
                 for (const file of files) {
                     file.mission = targetMission;
                     file.filename = targetNames.get(file.uuid) ?? file.filename;
@@ -596,7 +598,7 @@ export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
                 );
             });
         } catch (error: unknown) {
-            throw this.toConflictOnDuplicateName(error, targetMission);
+            throw this.toTransferError(error, targetMission);
         }
 
         // The files are moved. Audit events, triggers and storage tags are
@@ -766,7 +768,7 @@ export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
                 return created;
             });
         } catch (error: unknown) {
-            throw this.toConflictOnDuplicateName(error, targetMission);
+            throw this.toTransferError(error, targetMission);
         }
 
         await this.queueCopies(
@@ -848,10 +850,16 @@ export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
      * A unique-name violation means a file with the same name was added to the
      * target mission after `prepareTransfer` checked it.
      */
-    private toConflictOnDuplicateName(
+    private toTransferError(
         error: unknown,
         targetMission: MissionEntity | undefined,
     ): unknown {
+        if (error instanceof MissionDeletedError) {
+            return new NotFoundException(
+                `Mission "${targetMission?.name ?? ''}" was deleted. No file was changed.`,
+            );
+        }
+        // a file of the same name already exists in the mission
         if (
             error instanceof QueryFailedError &&
             // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access

@@ -4,6 +4,7 @@ import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-
 import {
     buildFile,
     insertFile,
+    MissionDeletedError,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
@@ -19,7 +20,7 @@ import {
     TriggerType,
 } from '@kleinkram/shared';
 import { randomUUID } from 'node:crypto';
-import { In, IsNull } from 'typeorm';
+import { EntityManager, In, IsNull, QueryRunner } from 'typeorm';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createActionUsingPost,
@@ -91,14 +92,11 @@ const addFiles = async (
                 async (_, index) => {
                     const file = await insertFile(
                         database.manager,
-                        buildFile({
-                            filename: `file_${String(start + index)}.bag`,
-                            mission: { uuid: missionUuid },
-                            creator: { uuid: user.uuid },
-                            type: FileType.BAG,
-                            size: 1024,
-                            date: new Date(),
-                        }),
+                        buildTestFile(
+                            user,
+                            missionUuid,
+                            `file_${String(start + index)}.bag`,
+                        ),
                     );
                     return file.uuid;
                 },
@@ -109,6 +107,60 @@ const addFiles = async (
     return uuids;
 };
 
+const buildTestFile = (
+    user: UserEntity,
+    missionUuid: string,
+    filename: string,
+): FileEntity =>
+    buildFile({
+        filename,
+        mission: { uuid: missionUuid },
+        creator: { uuid: user.uuid },
+        type: FileType.BAG,
+        size: 1024,
+        date: new Date(),
+    });
+
+const openRunners = new Set<QueryRunner>();
+
+/**
+ * A transaction of its own, held open until `finish` commits it. One a test
+ * leaves open is rolled back after it, so its locks block no other test.
+ */
+const openTransaction = async (): Promise<{
+    manager: EntityManager;
+    finish: () => Promise<void>;
+}> => {
+    const runner = database.createQueryRunner();
+    await runner.connect();
+    await runner.startTransaction();
+    openRunners.add(runner);
+    return {
+        manager: runner.manager,
+        finish: async (): Promise<void> => {
+            openRunners.delete(runner);
+            try {
+                await runner.commitTransaction();
+            } finally {
+                await runner.release();
+            }
+        },
+    };
+};
+
+/** Resolves once some statement waits for a lock, e.g. a deletion. */
+const untilSomeoneWaitsForALock = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+        const rows: unknown[] = await database.query(
+            `SELECT 1 FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+        );
+        if (rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('Nothing waited for a lock');
+};
+
 const remainingMissions = (uuids: string[]): Promise<number> =>
     database.getRepository(MissionEntity).countBy({ uuid: In(uuids) });
 
@@ -117,6 +169,14 @@ const remainingFiles = (uuids: string[]): Promise<number> =>
 
 describe('Mission Bulk Deletion', () => {
     setupDatabaseHooks();
+
+    afterEach(async () => {
+        for (const runner of openRunners) {
+            await runner.rollbackTransaction();
+            await runner.release();
+        }
+        openRunners.clear();
+    });
 
     test('should delete the missions with their files and schedule the files for purging', async () => {
         const { user, projectUuid, missionUuid } = await setupTestEnvironment();
@@ -399,5 +459,91 @@ describe('Mission Bulk Deletion', () => {
 
         expect(response.status).toBe(409);
         expect(await remainingMissions([missionUuid])).toBe(1);
+    });
+    test('if a file is added while the missions are deleted, should delete it as well', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const upload = await openTransaction();
+        const { uuid: fileUuid } = await insertFile(
+            upload.manager,
+            buildTestFile(user, missionUuid, 'late.bag'),
+        );
+
+        const deletion = deleteMissions(user, [missionUuid]);
+        await untilSomeoneWaitsForALock();
+        await upload.finish();
+
+        const { status } = await deletion;
+        expect(status).toBe(200);
+        expect(await remainingFiles([fileUuid])).toBe(0);
+    });
+
+    test('if a file is added while its mission is deleted by uuid, should return 409 and delete neither', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const upload = await openTransaction();
+        const { uuid: fileUuid } = await insertFile(
+            upload.manager,
+            buildTestFile(user, missionUuid, 'late.bag'),
+        );
+
+        const deletion = send(user, 'DELETE', `/missions/${missionUuid}`);
+        await untilSomeoneWaitsForALock();
+        await upload.finish();
+
+        const { status } = await deletion;
+        expect(status).toBe(409);
+        expect(await remainingMissions([missionUuid])).toBe(1);
+        expect(await remainingFiles([fileUuid])).toBe(1);
+    });
+
+    test('if the mission was deleted, should not add a file to it', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const { status } = await deleteMissions(user, [missionUuid]);
+        expect(status).toBe(200);
+
+        await expect(
+            insertFile(
+                database.manager,
+                buildTestFile(user, missionUuid, 'late.bag'),
+            ),
+        ).rejects.toBeInstanceOf(MissionDeletedError);
+        expect(
+            await database
+                .getRepository(FileEntity)
+                .countBy({ mission: { uuid: missionUuid } }),
+        ).toBe(0);
+    });
+
+    test('if a file is moved out of a mission while it is deleted, should wait for the move and keep the file', async () => {
+        const { user, projectUuid, missionUuid } = await setupTestEnvironment();
+        const target = await createMission(user, projectUuid, 'target');
+        const [fileUuid = ''] = await addFiles(user, missionUuid, 1);
+        // what a move takes, in its order: the file, then both missions
+        const move = await openTransaction();
+        await move.manager.query(
+            `SELECT 1 FROM file_entity WHERE uuid = $1 FOR NO KEY UPDATE`,
+            [fileUuid],
+        );
+        await move.manager.update(
+            FileEntity,
+            { uuid: fileUuid },
+            { mission: { uuid: target } },
+        );
+
+        const deletion = deleteMissions(user, [missionUuid]);
+        await untilSomeoneWaitsForALock();
+        await move.manager.query(
+            `SELECT 1 FROM mission WHERE uuid = ANY($1::uuid[])
+             ORDER BY uuid FOR NO KEY UPDATE`,
+            [[missionUuid, target]],
+        );
+        await move.finish();
+
+        const { status } = await deletion;
+        expect(status).toBe(200);
+        const file = await database.getRepository(FileEntity).findOne({
+            where: { uuid: fileUuid },
+            relations: { mission: true },
+        });
+        expect(file?.mission?.uuid).toBe(target);
     });
 });

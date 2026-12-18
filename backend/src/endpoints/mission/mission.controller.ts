@@ -157,7 +157,7 @@ export class MissionController {
     @CanDeleteMissions('missionUUIDs', MAX_MISSIONS_PER_DELETE)
     @ApiOperation({
         summary: 'Delete missions with their files',
-        description: `Deletes the missions together with their files, all or none. Needs DELETE rights on every mission; lists at most ${String(MAX_MISSIONS_PER_DELETE)} missions. Answers 409 while an action runs in one of them.`,
+        description: `Deletes the missions together with their files, all or none. Needs DELETE rights on every mission; lists at most ${String(MAX_MISSIONS_PER_DELETE)} missions. Answers 409 while an action runs in one of them or their files are being changed.`,
     })
     @ApiOkResponse({
         description: 'Missions deleted',
