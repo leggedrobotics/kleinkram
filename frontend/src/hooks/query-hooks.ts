@@ -35,6 +35,7 @@ import {
     UseQueryReturnType,
 } from '@tanstack/vue-query';
 import { isAxiosError } from 'axios';
+import { awaitsNewVersion } from 'src/composables/awaits-new-version';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
@@ -677,17 +678,24 @@ export const useFile = (
     return useQuery({
         queryKey: ['file', uuid],
         queryFn: async () => fetchFile(unref(uuid) ?? ''),
+        // A new version becomes current only after the worker has read it.
+        refetchInterval: (query) =>
+            awaitsNewVersion(query.state.data) ? 5000 : false,
         enabled: computed(() => unref(uuid) !== undefined),
     });
 };
 
-/** Stored per file version, so it changes only with a new version. */
+/**
+ * Stored per file version, so it changes only when `versionUuid`, the
+ * current version of the file, does.
+ */
 export const useMcapAttachments = (
     uuid: Ref<string | undefined>,
+    versionUuid: Ref<string | undefined>,
     enabled: Ref<boolean>,
 ): UseQueryReturnType<McapAttachmentsDto | undefined, Error> =>
     useQuery({
-        queryKey: ['mcap-attachments', uuid],
+        queryKey: ['mcap-attachments', uuid, versionUuid],
         queryFn: async () => fetchMcapAttachments(unref(uuid) ?? ''),
         enabled: computed(() => unref(uuid) !== undefined && enabled.value),
     });

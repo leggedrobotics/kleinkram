@@ -504,6 +504,7 @@ import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import { useRouteTab } from 'src/composables/use-route-tab';
 import { useSbpSummary } from 'src/composables/use-sbp-summary';
 import { useStoredAttachments } from 'src/composables/use-stored-attachments';
+import { watchFilePreview } from 'src/composables/watch-file-preview';
 import {
     canModifyFiles,
     useFile,
@@ -635,6 +636,7 @@ const hasMultipleVersions = computed(
 const insights = computed(() => preview.insights.value);
 const attachmentSource = useStoredAttachments(
     fileUuid,
+    computed(() => file.value?.versionUuid),
     computed(() => file.value?.type === FileType.MCAP),
     {
         attachments: computed(() => insights.value?.attachments ?? []),
@@ -684,9 +686,6 @@ const isSbp = computed(
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.SBP && file.value?.state === FileState.OK,
 );
-// Tracks which file the loaded preview belongs to, so navigating to another
-// file clears it instead of showing the previous file's content.
-const loadedFileUuid = ref<string | undefined>(undefined);
 
 /**
  * The details tab only exists once the file's index has been read, the
@@ -890,31 +889,24 @@ async function loadLogPreview(
 }
 
 // --- Init ---
-watch(
-    () => file.value,
-    async (currentFile) => {
-        if (currentFile?.uuid !== loadedFileUuid.value) {
-            loadedFileUuid.value = currentFile?.uuid;
-            yamlContent.value = undefined;
-            tumPreview.value = undefined;
-            textContent.value = undefined;
-            textTruncated.value = false;
-            svo2Url.value = undefined;
-            logUrl.value = undefined;
-            sbpUrl.value = undefined;
-            sbpUrlFailed.value = false;
-            logFormat.value = undefined;
-            documentUrl.value = undefined;
-            preview.reset();
-        }
-
-        if (currentFile?.state !== FileState.OK || preview.isReaderReady.value)
+watchFilePreview(
+    file,
+    () => {
+        yamlContent.value = undefined;
+        tumPreview.value = undefined;
+        textContent.value = undefined;
+        textTruncated.value = false;
+        svo2Url.value = undefined;
+        logUrl.value = undefined;
+        sbpUrl.value = undefined;
+        sbpUrlFailed.value = false;
+        logFormat.value = undefined;
+        documentUrl.value = undefined;
+        preview.reset();
+    },
+    async (currentFile, isStale) => {
+        if (currentFile.state !== FileState.OK || preview.isReaderReady.value)
             return;
-
-        // Navigating away mid-request must not let a late response overwrite
-        // the preview of the file now on screen.
-        const requestedUuid = currentFile.uuid;
-        const isStale = (): boolean => file.value?.uuid !== requestedUuid;
 
         try {
             const url = await downloadFile(currentFile.uuid, false, true);
@@ -961,7 +953,6 @@ watch(
             if (isSupportedBinary.value && !isStale()) preview.reset();
         }
     },
-    { immediate: true },
 );
 
 onUnmounted(() => {

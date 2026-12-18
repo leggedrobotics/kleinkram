@@ -285,6 +285,8 @@ MetadataValueInternalType = Union[str, float, bool, date]
 
 
 def parse_metadata_value(value: MetadataValue) -> MetadataValueInternalType:
+    if value.value == "" and value.type_ in (MetadataValueType.NUMBER, MetadataValueType.DATE):
+        return value.value
     if value.type_ in [
         MetadataValueType.STRING,
         MetadataValueType.LINK,
