@@ -270,11 +270,17 @@ export const createDownloadLink = async (
     return response.data;
 };
 
+/** How many events of a file the audit log loads at a time */
+export const FILE_EVENTS_PAGE = 100;
+
+/** The newest `take` events of a file. */
 export const getFileEvents = async (
     fileUuid: string,
+    take = FILE_EVENTS_PAGE,
 ): Promise<FileEventsDto> => {
     const response = await axios.get<FileEventsDto>(
         `/files/${fileUuid}/events`,
+        { params: { take } },
     );
     return response.data;
 };

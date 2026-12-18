@@ -30,6 +30,7 @@ import {
     UserRole,
 } from '@kleinkram/shared';
 import {
+    keepPreviousData,
     ThrowOnError,
     useQuery,
     UseQueryReturnType,
@@ -651,14 +652,22 @@ export const useAllMetadataTypes = (): UseQueryReturnType<
     });
 };
 
+/**
+ * The newest `take` events of a file. Each refresh loads all of them again, so
+ * events that changed since, such as the count of a repeated download, are
+ * current too.
+ */
 export const useFileEvents = (
     fileUuid: Ref<string | undefined>,
+    take: Ref<number>,
 ): UseQueryReturnType<FileEventsDto | undefined, Error> =>
     useQuery<FileEventsDto>({
-        queryKey: ['file-events', fileUuid],
-        queryFn: () => getFileEvents(unref(fileUuid) ?? ''),
+        queryKey: ['file-events', fileUuid, take],
+        queryFn: () => getFileEvents(unref(fileUuid) ?? '', take.value),
         enabled: () => !!fileUuid.value,
         refetchInterval: 5000,
+        // keeps the loaded events on screen while older ones load
+        placeholderData: keepPreviousData,
     });
 
 export const useCategories = (

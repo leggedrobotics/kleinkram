@@ -56,6 +56,7 @@ import {
     McapAttachmentsDto,
     MoveFilesResponseDto,
     NoQueryParametersDto,
+    PaginatedQueryDto,
     RecalculateHashesResponseDto,
     ReextractTopicsResponseDto,
     StopJobResponseDto,
@@ -638,16 +639,19 @@ export class FileController {
     @Get(':uuid/events')
     @CanReadFile()
     @ApiOkResponse({
-        description: 'Get history/events for a file',
+        description: 'Get history/events for a file, newest first',
         type: FileEventsDto,
     })
     async getEvents(
         @ParameterUuid('uuid') uuid: string,
+        @Query() query: PaginatedQueryDto,
         @AddUser() auth: AuthHeader,
     ): Promise<FileEventsDto> {
         return this.fileQueryService.getFileEvents(
             uuid,
             auth.user,
+            query.skip,
+            query.take,
             actionKeyOf(auth),
         );
     }
