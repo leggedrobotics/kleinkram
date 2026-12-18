@@ -1,6 +1,6 @@
 {
     "name": "kleinkram",
-    "version": "0.71.2",
+    "version": "0.71.3",
     "main": "index.js",
     "repository": "git@github.com:leggedrobotics/kleinkram.git",
     "author": "Johann Schwabe <johann@schwabe.dev>",
