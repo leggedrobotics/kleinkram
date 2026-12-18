@@ -76,7 +76,7 @@
                     @update:model-value="onSizeMax"
                 />
                 <q-select
-                    v-model="sizeUnit"
+                    :model-value="sizeUnit"
                     :options="SIZE_UNITS"
                     emit-value
                     map-options
@@ -302,8 +302,6 @@ const initialUnit = (): number => {
 };
 
 const sizeUnit = ref(initialUnit());
-/** The unit the bounds were entered in, to keep them when it changes. */
-let enteredUnit = sizeUnit.value;
 
 const inUnit = (bytes: number | undefined): number | null =>
     bytes === undefined ? null : Number((bytes / sizeUnit.value).toFixed(3));
@@ -330,12 +328,13 @@ function onUnitChange(unit: number): void {
     const scale = (bytes: number | undefined): number | undefined =>
         bytes === undefined
             ? undefined
-            : Math.round((bytes / enteredUnit) * unit);
-    enteredUnit = unit;
-    update({
+            : Math.round((bytes / sizeUnit.value) * unit);
+    const change = {
         min: scale(properties.condition.min),
         max: scale(properties.condition.max),
-    });
+    };
+    sizeUnit.value = unit;
+    update(change);
 }
 
 const DATE_BOUNDS = [
