@@ -379,12 +379,15 @@ def parse_path_like(s: PathLike) -> Path:
 
 def format_bytes(size_bytes: int | float, speed: bool = False) -> str:
     """Formats a size in bytes into a human-readable string with appropriate units."""
+    if size_bytes < 0:
+        raise ValueError(f"size must not be negative: {size_bytes}")
     if size_bytes == 0:
         return "0 B/s" if speed else "0 B"
 
     units = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"]
     power = math.floor(math.log(size_bytes, 1000))
-    unit_index = min(power, len(units) - 1)
+    # a fraction of a byte has a negative power, which would index from the end
+    unit_index = max(0, min(power, len(units) - 1))
 
     value = size_bytes / (1000**unit_index)
 

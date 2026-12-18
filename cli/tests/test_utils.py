@@ -13,6 +13,7 @@ from kleinkram.utils import b64_md5
 from kleinkram.utils import check_file_paths
 from kleinkram.utils import check_filename_is_sanatized
 from kleinkram.utils import file_extension
+from kleinkram.utils import format_bytes
 from kleinkram.utils import get_filename
 from kleinkram.utils import get_filename_map
 from kleinkram.utils import is_valid_uuid4
@@ -222,3 +223,24 @@ def test_upper_camel_case_to_words() -> None:
 def test_file_extension_does_not_depend_on_the_python_version(name, extension):
     """`Path.suffix` splits names with leading dots differently from Python 3.14 on"""
     assert file_extension(Path(name)) == extension
+
+
+@pytest.mark.parametrize(
+    "size, speed, text",
+    [
+        pytest.param(0, True, "0 B/s", id="zero"),
+        pytest.param(0.5, True, "0.50 B/s", id="under one byte"),
+        pytest.param(0.001, False, "0.00 B", id="close to zero"),
+        pytest.param(999, False, "999.00 B", id="largest in bytes"),
+        pytest.param(1000, False, "1.00 KB", id="one kilobyte"),
+        pytest.param(2.5e6, True, "2.50 MB/s", id="megabytes per second"),
+        pytest.param(10**27, False, "1000.00 YB", id="past the largest unit"),
+    ],
+)
+def test_format_bytes(size, speed, text):
+    assert format_bytes(size, speed=speed) == text
+
+
+def test_format_bytes_rejects_a_negative_size():
+    with pytest.raises(ValueError, match="must not be negative"):
+        format_bytes(-1, speed=True)
