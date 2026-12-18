@@ -466,8 +466,8 @@ experiment_date: 2023-02-12
 `klein upload --create`. Repeat it for several fields. Together with `--metadata`, it wins over the same field in the
 file. A date field takes a date like `2023-02-12`; `klein mission info` shows it the same way.
 
-Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
-defined on the project page in the web UI (**Metadata fields**). A name the project does not have fails before
+Field names match the project's **Metadata fields** in the web UI regardless of case. For example,
+`--meta Robot=anymal` satisfies a required field named `robot`. A name the project does not have fails before
 anything is changed:
 
 ```text

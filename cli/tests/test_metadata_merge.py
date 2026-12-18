@@ -316,6 +316,23 @@ def create_mission_calls(monkeypatch):
     return calls
 
 
+def test_create_mission_matches_required_metadata_ignoring_case(create_mission_calls):
+    mission_id = kleinkram.core.create_mission(
+        object(), PROJECT_ID, "run-1", required_metadata_types=["robot"], metadata={"Robot": "anymal"}
+    )
+    assert mission_id == MISSION_ID
+
+
+def test_create_mission_reports_only_missing_fields_in_project_spelling(create_mission_calls):
+    with pytest.raises(InvalidMissionMetadata) as exc:
+        kleinkram.core.create_mission(
+            object(), PROJECT_ID, "run-1", required_metadata_types=["robot", "Site"], metadata={"Robot": "anymal"}
+        )
+    assert "Site" in str(exc.value)
+    assert "robot" not in str(exc.value).lower()
+    assert create_mission_calls == []
+
+
 def test_create_mission_refuses_missing_required_metadata(create_mission_calls):
     with pytest.raises(InvalidMissionMetadata):
         kleinkram.core.create_mission(object(), PROJECT_ID, "run-1", required_metadata_types=["robot"])
