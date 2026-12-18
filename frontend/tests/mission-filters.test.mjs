@@ -33,6 +33,34 @@ test('if the URL holds malformed filters, should read them as none', () => {
     });
 });
 
+test('if a link holds wrongly typed values, should drop them', () => {
+    const filters = parseMissionFilters(
+        JSON.stringify({
+            createdAt: { from: 123, to: '2024-05-14' },
+            size: { min: '5' },
+            name: { contains: 7, isSet: 'yes' },
+            'metadata:outdoor': { equals: 'true' },
+            filesCount: { min: 1, unknown: 2 },
+        }),
+    );
+    assert.deepEqual(filters, {
+        createdAt: { to: '2024-05-14' },
+        filesCount: { min: 1 },
+    });
+    for (const [key, condition] of Object.entries(filters)) {
+        assert.equal(typeof describeFilter(column(key), condition), 'string');
+    }
+});
+
+test('if a link holds a day that does not exist, should drop it', () => {
+    assert.deepEqual(
+        parseMissionFilters('{"createdAt":{"from":"2024-02-31"}}'),
+        {},
+    );
+    assert.equal(localDayBound('2024-02-31', false), undefined);
+    assert.equal(localDayBound('2024-02-29', false) !== undefined, true);
+});
+
 test('should send a metadata filter by the uuid of the project type of that name', () => {
     assert.deepEqual(
         toApiFilters(

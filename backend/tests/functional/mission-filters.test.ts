@@ -345,6 +345,15 @@ describe('Mission column filters', () => {
         ['isSet on a column that is never empty', { name: { isSet: true } }],
         ['a number that is none', { size: { min: 'big' } }],
         ['a time that is none', { createdAt: { from: 'yesterday' } }],
+        ['a time that is no ISO 8601', { createdAt: { from: '05/13/2024' } }],
+        [
+            'a time on a day that does not exist',
+            { createdAt: { from: '2024-02-30T00:00:00Z' } },
+        ],
+        [
+            'a recording bound on a day that does not exist',
+            { recordingStartDate: { to: '2024-02-31' } },
+        ],
         ['an empty text', { name: { contains: '' } }],
         ['a condition that is no object', { name: 'alpha' }],
         [

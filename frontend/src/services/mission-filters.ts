@@ -111,6 +111,63 @@ export function activeFilters(filters: MissionFilters): MissionFilters {
     );
 }
 
+/** The year, month and day of `YYYY-MM-DD`, if that day exists. */
+function calendarDay(day: string): [number, number, number] | undefined {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+    if (!match) return undefined;
+    const [year, month, date] = match.slice(1).map(Number) as [
+        number,
+        number,
+        number,
+    ];
+    // `Date` rolls an impossible day such as 2024-02-31 over into March
+    const check = new Date(year, month - 1, date);
+    return check.getFullYear() === year &&
+        check.getMonth() === month - 1 &&
+        check.getDate() === date
+        ? [year, month, date]
+        : undefined;
+}
+
+const isNumber = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value);
+
+const isDay = (value: unknown): value is string =>
+    typeof value === 'string' && calendarDay(value) !== undefined;
+
+const isBoolean = (value: unknown): value is boolean =>
+    typeof value === 'boolean';
+
+const isText = (value: unknown): value is string =>
+    typeof value === 'string' && value !== '';
+
+/** What each part of a condition must be; a link can hold anything. */
+const CONDITION_VALUE_CHECKS: Record<
+    (typeof CONDITION_KEYS)[number],
+    (value: unknown) => boolean
+> = {
+    contains: isText,
+    min: isNumber,
+    max: isNumber,
+    from: isDay,
+    to: isDay,
+    equals: isBoolean,
+    isSet: isBoolean,
+};
+
+/** The well-typed parts of a condition read from a URL. */
+function checkedCondition(condition: object): MissionColumnFilter {
+    return Object.fromEntries(
+        Object.entries(condition).filter(
+            ([key, value]) =>
+                Object.hasOwn(CONDITION_VALUE_CHECKS, key) &&
+                CONDITION_VALUE_CHECKS[key as (typeof CONDITION_KEYS)[number]](
+                    value,
+                ),
+        ),
+    ) as MissionColumnFilter;
+}
+
 /** The filters of a URL parameter; anything malformed is no filter. */
 export function parseMissionFilters(text: string | undefined): MissionFilters {
     if (!text) return {};
@@ -125,11 +182,13 @@ export function parseMissionFilters(text: string | undefined): MissionFilters {
         }
         return activeFilters(
             Object.fromEntries(
-                Object.entries(parsed).filter(
-                    ([, condition]) =>
+                Object.entries(parsed).flatMap(
+                    ([key, condition]: [string, unknown]) =>
                         condition !== null &&
                         typeof condition === 'object' &&
-                        !Array.isArray(condition),
+                        !Array.isArray(condition)
+                            ? [[key, checkedCondition(condition)]]
+                            : [],
                 ),
             ) as MissionFilters,
         );
@@ -146,17 +205,13 @@ export function serializeMissionFilters(filters: MissionFilters): string {
 
 /** A local day `YYYY-MM-DD` as the instant it starts or, with `end`, ends. */
 export function localDayBound(day: string, end: boolean): string | undefined {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
-    if (!match) return undefined;
-    const [year, month, date] = match.slice(1).map(Number) as [
-        number,
-        number,
-        number,
-    ];
+    const parts = calendarDay(day);
+    if (!parts) return undefined;
+    const [year, month, date] = parts;
     const bound = end
         ? new Date(year, month - 1, date, 23, 59, 59, 999)
         : new Date(year, month - 1, date);
-    return Number.isNaN(bound.getTime()) ? undefined : bound.toISOString();
+    return bound.toISOString();
 }
 
 /**

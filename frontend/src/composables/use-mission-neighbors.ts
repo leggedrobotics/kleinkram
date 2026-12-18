@@ -1,5 +1,6 @@
 import type { MissionsDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useQuery } from '@tanstack/vue-query';
+import { isAxiosError } from 'axios';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
 import type { MissionFilters } from 'src/services/mission-filters';
@@ -142,8 +143,8 @@ export const visibleMissionTab = ref('');
 /**
  * Previous / next mission of the current project, in the order of the
  * project's missions table (its last sort and search in this tab, by name
- * otherwise). When the current mission is not part of the filtered list, the
- * search and filters are dropped. Links are named routes, so they resolve the same with or
+ * otherwise). When the current mission is not part of the filtered list, or
+ * the filters are no longer valid, the search and filters are dropped. Links are named routes, so they resolve the same with or
  * without a tab segment in the current URL, and keep the current tab.
  */
 export const useMissionNeighbors = (): MissionNeighbors => {
@@ -153,19 +154,32 @@ export const useMissionNeighbors = (): MissionNeighbors => {
 
     const order = computed(() => readMissionOrder(projectUuid.value));
 
-    const { data: ordered } = useQuery<MissionsDto>({
+    const { data: ordered, isError } = useQuery<MissionsDto>({
         queryKey: ['missions', 'neighbors', projectUuid, order],
         queryFn: () =>
             fetchOrderedMissions(projectUuid.value ?? '', order.value),
         enabled: computed(() => !!projectUuid.value),
+        // a stored filter can name a metadata field deleted since: asking
+        // again gets the same 400
+        retry: (failureCount, error) =>
+            failureCount < 3 &&
+            !(isAxiosError(error) && (error.response?.status ?? 500) < 500),
     });
+
+    const isFiltered = computed(
+        () =>
+            order.value.search !== '' ||
+            Object.keys(order.value.filters).length > 0,
+    );
 
     const isOutsideFilter = computed(
         () =>
-            (order.value.search !== '' ||
-                Object.keys(order.value.filters).length > 0) &&
-            ordered.value !== undefined &&
-            !ordered.value.data.some((m) => m.uuid === missionUuid.value),
+            isFiltered.value &&
+            (isError.value ||
+                (ordered.value !== undefined &&
+                    !ordered.value.data.some(
+                        (m) => m.uuid === missionUuid.value,
+                    ))),
     );
 
     const unfilteredOrder = computed(() => ({
