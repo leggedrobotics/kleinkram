@@ -9,6 +9,7 @@ import typer
 import kleinkram.core
 import kleinkram.utils
 from kleinkram.api.client import AuthenticatedClient
+from kleinkram.api.file_transfer import UPLOAD_WORKERS
 from kleinkram.api.file_transfer import UploadResult
 from kleinkram.api.query import MissionQuery
 from kleinkram.api.query import ProjectQuery
@@ -147,6 +148,13 @@ def upload(
         "--dry-run",
         help="show which files would be uploaded under which name, without uploading or creating anything",
     ),
+    workers: int = typer.Option(
+        UPLOAD_WORKERS,
+        "--workers",
+        "-j",
+        min=1,
+        help="files uploaded at once",
+    ),
     ignore_missing_tags: Optional[bool] = typer.Option(None, "--ignore-missing-tags/--no-ignore-missing-tags", hidden=True),
 ) -> None:
     if ignore_missing_tags is not None:
@@ -200,6 +208,7 @@ def upload(
                         metadata=metadata_dct,
                         ignore_missing_metadata=ignore_missing_metadata,
                         new_version=new_version,
+                        workers=workers,
                         on_overall_progress_cb=cbs.on_overall_progress,
                         on_file_start_cb=cbs.on_file_start,
                         on_file_progress_cb=cbs.on_file_progress,
@@ -244,6 +253,7 @@ def upload(
                     metadata=metadata_dct,
                     ignore_missing_metadata=ignore_missing_metadata,
                     new_version=new_version,
+                    workers=workers,
                     on_message_cb=print_errors_only,
                 )
             )
