@@ -163,9 +163,10 @@ describe('Mission column filters', () => {
         expect(
             await filteredNames(fixture, { filesCount: { min: 1, max: 1 } }),
         ).toEqual(['beta']);
-        expect(await filteredNames(fixture, { size: { min: 150 } })).toEqual(
-            ['alpha', 'beta'],
-        );
+        expect(await filteredNames(fixture, { size: { min: 150 } })).toEqual([
+            'alpha',
+            'beta',
+        ]);
     });
 
     test('should filter by the number of missing required metadata types', async () => {
@@ -320,16 +321,23 @@ describe('Mission column filters', () => {
 
     test.each([
         ['an unknown column', { color: { contains: 'red' } }],
-        ['a condition the column does not take', { filesCount: { contains: '1' } }],
+        [
+            'a condition the column does not take',
+            { filesCount: { contains: '1' } },
+        ],
         ['isSet on a column that is never empty', { name: { isSet: true } }],
         ['a number that is none', { size: { min: 'big' } }],
         ['a time that is none', { createdAt: { from: 'yesterday' } }],
         ['an empty text', { name: { contains: '' } }],
         ['a condition that is no object', { name: 'alpha' }],
-        ['a metadata key that is no uuid', { 'metadata:robot': { isSet: true } }],
+        [
+            'a metadata key that is no uuid',
+            { 'metadata:robot': { isSet: true } },
+        ],
     ])('if the filters hold %s, should answer 400', async (_, filters) => {
         const fixture = await setup();
-        expect((await request(fixture, filters)).status).toBe(400);
+        const response = await request(fixture, filters);
+        expect(response.status).toBe(400);
     });
 
     test('if the date of a date metadata filter is none, should answer 400', async () => {

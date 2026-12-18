@@ -41,7 +41,9 @@ const CONDITIONS_OF_KIND: Record<MissionFilterKind, ReadonlySet<Condition>> = {
 };
 
 /** The filter kind of a metadata type's values. */
-export const METADATA_FILTER_KIND: Partial<Record<DataType, MissionFilterKind>> = {
+export const METADATA_FILTER_KIND: Partial<
+    Record<DataType, MissionFilterKind>
+> = {
     [DataType.STRING]: MissionFilterKind.TEXT,
     [DataType.LINK]: MissionFilterKind.TEXT,
     [DataType.LOCATION]: MissionFilterKind.TEXT,
@@ -55,7 +57,7 @@ const toNumber = (key: string, value: unknown): number => {
         typeof value === 'number' ||
         (typeof value === 'string' && value.trim() !== '')
             ? Number(value)
-            : Number.NaN;
+            : NaN;
     if (!Number.isFinite(number)) {
         throw new BadRequestException(`Filter ${key}: expected a number`);
     }
@@ -130,7 +132,8 @@ export const addMissionColumnFilter = <T extends ObjectLiteral>(
     }
 
     const { expression } = column;
-    const parameter = (name: string): string => `filter${String(index)}_${name}`;
+    const parameter = (name: string): string =>
+        `filter${String(index)}_${name}`;
     const {
         contains,
         min,
@@ -143,9 +146,7 @@ export const addMissionColumnFilter = <T extends ObjectLiteral>(
 
     if (isSet !== undefined) {
         const empty = isEmptySql(column);
-        query.andWhere(
-            toBooleanValue(key, isSet) ? `NOT (${empty})` : empty,
-        );
+        query.andWhere(toBooleanValue(key, isSet) ? `NOT (${empty})` : empty);
     }
     if (contains !== undefined) {
         if (typeof contains !== 'string' || contains === '') {
@@ -172,9 +173,7 @@ export const addMissionColumnFilter = <T extends ObjectLiteral>(
     }
     if (from !== undefined || to !== undefined) {
         const toValue =
-            column.kind === MissionFilterKind.CALENDAR_DATE
-                ? toDay
-                : toInstant;
+            column.kind === MissionFilterKind.CALENDAR_DATE ? toDay : toInstant;
         // a recording overlaps the range if it starts before the range ends
         // and ends after it starts; one without an end is an instant
         const fromExpression =

@@ -113,19 +113,19 @@ export class MissionQueryDto extends ProjectQueryDto {
  */
 export interface MissionColumnFilter {
     /** Text columns: the value contains this text, ignoring case. */
-    contains?: string;
+    contains?: string | undefined;
     /** Number columns: the value is at least this. */
-    min?: number;
+    min?: number | undefined;
     /** Number columns: the value is at most this. */
-    max?: number;
+    max?: number | undefined;
     /** Date columns: the value is at or after this. */
-    from?: string;
+    from?: string | undefined;
     /** Date columns: the value is at or before this. */
-    to?: string;
+    to?: string | undefined;
     /** Boolean columns: the value is this. */
-    equals?: boolean;
+    equals?: boolean | undefined;
     /** Any column that can be empty: whether it has a value. */
-    isSet?: boolean;
+    isSet?: boolean | undefined;
 }
 
 export class MissionListQueryDto extends MissionQueryDto {

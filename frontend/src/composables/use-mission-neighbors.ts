@@ -2,6 +2,7 @@ import type { MissionsDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useQuery } from '@tanstack/vue-query';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import ROUTES from 'src/router/routes';
+import type { MissionFilters } from 'src/services/mission-filters';
 import { missionsOfProjectMinimal } from 'src/services/queries/mission';
 import { computed, type ComputedRef, ref } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
@@ -17,12 +18,15 @@ export interface MissionOrder {
     sortBy: string;
     descending: boolean;
     search: string;
+    /** The column filters, as `GET /missions` takes them. */
+    filters: MissionFilters;
 }
 
 const DEFAULT_ORDER: MissionOrder = {
     sortBy: 'name',
     descending: false,
     search: '',
+    filters: {},
 };
 
 /**
@@ -53,6 +57,8 @@ const readMissionOrder = (projectUuid: string | undefined): MissionOrder => {
         );
         if (!raw) return DEFAULT_ORDER;
         const parsed = JSON.parse(raw) as Partial<MissionOrder>;
+        // the stored order may lack filters or hold anything JSON can
+        const filters: unknown = parsed.filters;
         return {
             sortBy:
                 typeof parsed.sortBy === 'string' && parsed.sortBy !== ''
@@ -60,6 +66,12 @@ const readMissionOrder = (projectUuid: string | undefined): MissionOrder => {
                     : DEFAULT_ORDER.sortBy,
             descending: parsed.descending === true,
             search: typeof parsed.search === 'string' ? parsed.search : '',
+            filters:
+                filters !== null &&
+                typeof filters === 'object' &&
+                !Array.isArray(filters)
+                    ? (filters as MissionFilters)
+                    : {},
         };
     } catch {
         return DEFAULT_ORDER;
@@ -96,6 +108,7 @@ const fetchOrderedMissions = async (
         order.sortBy,
         order.descending,
         search,
+        order.filters,
     );
     const data = [...first.data];
     while (data.length < first.count) {
@@ -106,6 +119,7 @@ const fetchOrderedMissions = async (
             order.sortBy,
             order.descending,
             search,
+            order.filters,
         );
         if (page.data.length === 0) break;
         data.push(...page.data);
@@ -129,7 +143,7 @@ export const visibleMissionTab = ref('');
  * Previous / next mission of the current project, in the order of the
  * project's missions table (its last sort and search in this tab, by name
  * otherwise). When the current mission is not part of the filtered list, the
- * search is dropped. Links are named routes, so they resolve the same with or
+ * search and filters are dropped. Links are named routes, so they resolve the same with or
  * without a tab segment in the current URL, and keep the current tab.
  */
 export const useMissionNeighbors = (): MissionNeighbors => {
@@ -148,12 +162,17 @@ export const useMissionNeighbors = (): MissionNeighbors => {
 
     const isOutsideFilter = computed(
         () =>
-            order.value.search !== '' &&
+            (order.value.search !== '' ||
+                Object.keys(order.value.filters).length > 0) &&
             ordered.value !== undefined &&
             !ordered.value.data.some((m) => m.uuid === missionUuid.value),
     );
 
-    const unfilteredOrder = computed(() => ({ ...order.value, search: '' }));
+    const unfilteredOrder = computed(() => ({
+        ...order.value,
+        search: '',
+        filters: {},
+    }));
     const { data: unfiltered } = useQuery<MissionsDto>({
         queryKey: ['missions', 'neighbors', projectUuid, unfilteredOrder],
         queryFn: () =>
