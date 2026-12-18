@@ -34,7 +34,9 @@ import {
     FilesAccessGuard,
     LoggedInUserGuard,
     MAX_FILES_METADATA_KEY,
+    MAX_MISSIONS_METADATA_KEY,
     MissionAccessGuard,
+    MissionsAccessGuard,
     MoveFilesGuard,
     MoveMissionToProjectGuard,
     ProjectAccessGuard,
@@ -410,6 +412,27 @@ export function CanDeleteMission(source: AccessSource = fromParameter()) {
             type: ForbiddenException,
             description:
                 'User does not have Delete permissions on the specified project.',
+        }),
+    );
+}
+
+/**
+ * Requires DELETE rights on every mission the request body lists.
+ *
+ * @param key the body property that holds the mission uuids
+ * @param maxMissions the most missions one request may list
+ */
+export function CanDeleteMissions(key: string, maxMissions: number) {
+    return applyDecorators(
+        SetMetadata('accessRight', AccessGroupRights.DELETE),
+        SetMetadata(ACCESS_SOURCE_METADATA_KEY, fromBody(key)),
+        SetMetadata(MAX_MISSIONS_METADATA_KEY, maxMissions),
+        UseGuards(MissionsAccessGuard),
+        ApiResponse({
+            status: 403,
+            type: ForbiddenException,
+            description:
+                'User does not have Delete permissions on one of the missions.',
         }),
     );
 }

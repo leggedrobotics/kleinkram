@@ -1,14 +1,20 @@
-import { resolveAccessUuid } from '@/endpoints/auth/access-source';
+import {
+    ACCESS_SOURCE_METADATA_KEY,
+    AccessSource,
+    resolveAccessUuid,
+} from '@/endpoints/auth/access-source';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { ProjectGuardService } from '@/services/project-guard.service';
 import { AccessGroupRights } from '@kleinkram/shared';
 import {
+    BadRequestException,
     ExecutionContext,
     Injectable,
     UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { BaseGuard } from './base.guards';
+import { readUuidArray } from './body-fields';
 
 @Injectable()
 export class MissionAccessGuard extends BaseGuard {
@@ -50,6 +56,74 @@ export class MissionAccessGuard extends BaseGuard {
             missionUUID,
             requiredRight,
         );
+    }
+}
+
+/** Metadata key under which a route declares how many missions one request may list. */
+export const MAX_MISSIONS_METADATA_KEY = 'maxMissions';
+
+/**
+ * Requires the rights of the route on every mission the request body lists
+ * under the key of the route's `fromBody` access source.
+ */
+@Injectable()
+export class MissionsAccessGuard extends BaseGuard {
+    constructor(
+        private missionGuardService: MissionGuardService,
+        private reflector: Reflector,
+    ) {
+        super();
+    }
+
+    async canActivate(context: ExecutionContext): Promise<boolean> {
+        const { user, apiKey, request } = await this.getUser(context);
+
+        const requiredRight =
+            this.reflector.get<AccessGroupRights | undefined>(
+                'accessRight',
+                context.getHandler(),
+            ) ?? AccessGroupRights.READ;
+        const source = this.reflector.get<AccessSource | undefined>(
+            ACCESS_SOURCE_METADATA_KEY,
+            context.getHandler(),
+        );
+        if (source?.from !== 'body') return false;
+
+        const listed = readUuidArray(request.body, source.key);
+        if (!listed || listed.length === 0) return false;
+        const missionUUIDs = [...new Set(listed)];
+
+        const maxMissions = this.reflector.get<number | undefined>(
+            MAX_MISSIONS_METADATA_KEY,
+            context.getHandler(),
+        );
+        if (maxMissions === undefined) return false;
+        if (missionUUIDs.length > maxMissions) {
+            throw new BadRequestException(
+                `${source.key} must contain no more than ${String(maxMissions)} elements`,
+            );
+        }
+
+        if (apiKey) {
+            return missionUUIDs.every((missionUUID) =>
+                this.missionGuardService.canKeyAccessMission(
+                    apiKey,
+                    missionUUID,
+                    requiredRight,
+                ),
+            );
+        }
+
+        const allowed = await Promise.all(
+            missionUUIDs.map((missionUUID) =>
+                this.missionGuardService.canAccessMission(
+                    user,
+                    missionUUID,
+                    requiredRight,
+                ),
+            ),
+        );
+        return allowed.every(Boolean);
     }
 }
 

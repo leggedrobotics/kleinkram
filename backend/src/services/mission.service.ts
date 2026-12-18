@@ -17,6 +17,8 @@ import {
 } from '@kleinkram/api-dto';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
+import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
@@ -33,11 +35,21 @@ import {
     ForbiddenException,
     Inject,
     Injectable,
+    NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
-import { Brackets, ILike, Not, Repository, SelectQueryBuilder } from 'typeorm';
+import {
+    Brackets,
+    EntityManager,
+    ILike,
+    In,
+    Not,
+    Repository,
+    SelectQueryBuilder,
+} from 'typeorm';
 import logger from '../logger';
+import { softDeleteFiles } from './file-deletion';
 import { isEmptyMetadataValue } from './metadata-values';
 import { MetadataService } from './metadata.service';
 import { ProjectAuditService } from './project-audit.service';
@@ -667,93 +679,173 @@ export class MissionService {
     }
 
     async deleteMission(uuid: string, actor: UserEntity): Promise<void> {
-        const mission = await this.missionRepository.findOneOrFail({
-            where: { uuid },
-            relations: { files: true },
-        });
-        if (mission.files === undefined) throw new Error('Files not loaded');
-
-        if (mission.files.length > 0) {
+        const hasFiles = await this.missionRepository.manager.exists(
+            FileEntity,
+            { where: { mission: { uuid } } },
+        );
+        if (hasFiles) {
             throw new ConflictException(
                 'Mission cannot be deleted because it contains files',
             );
         }
+        await this.deleteMissionsWithFiles([uuid], actor);
+    }
+
+    /**
+     * Deletes the missions together with their files, all or none. Their
+     * triggers are deleted with them; their actions stay as history and are
+     * hidden together with the missions.
+     */
+    async deleteMissionsWithFiles(
+        uuids: readonly string[],
+        actor: UserEntity,
+    ): Promise<void> {
+        const missionUuids = [...new Set(uuids)];
+        missionUuids.sort();
+        if (missionUuids.length === 0) return;
 
         await this.missionRepository.manager.transaction(async (manager) => {
-            // Exclusive lock: an action being submitted holds a shared lock
-            // on the mission while it saves, so it is either counted below
-            // or sees afterwards that the mission is gone.
-            await manager.findOne(MissionEntity, {
-                where: { uuid },
-                select: { uuid: true },
-                lock: { mode: 'pessimistic_write' },
-            });
-            // read again under the lock, so the event names the mission and
-            // project as they are when it is deleted
-            const locked = await manager.findOneOrFail(MissionEntity, {
-                where: { uuid },
-                relations: { project: true },
-            });
-            // a running action would keep working on a deleted mission
-            // An action counts as running while its state says so, or while
-            // its container started and the worker hasn't recorded its exit:
-            // a cancellation is written before the worker stops the
-            // container, so CANCELED alone doesn't prove it stopped. A
-            // container is only waited for up to its maximum runtime (plus a
-            // margin), when the janitor kills it, so a crashed worker can't
-            // block the deletion for good.
-            const running = await manager
-                .createQueryBuilder(ActionEntity, 'action')
-                .innerJoin('action.template', 'template')
-                .innerJoin('action.mission', 'actionMission')
-                .where('actionMission.uuid = :uuid', { uuid })
-                .andWhere(
-                    new Brackets((query) => {
-                        query
-                            .where('action.state IN (:...states)', {
-                                states: RUNNING_ACTION_STATES,
-                            })
-                            .orWhere(
-                                new Brackets((container) => {
-                                    container
-                                        .where(
-                                            'action.actionContainerStartedAt IS NOT NULL',
-                                        )
-                                        .andWhere(
-                                            'action.actionContainerExitedAt IS NULL',
-                                        )
-                                        .andWhere(
-                                            `action.actionContainerStartedAt > NOW() - INTERVAL '1 hour' * (COALESCE(action.maxRuntimeHours, template.maxRuntime) + 1)`,
-                                        );
-                                }),
-                            );
-                    }),
-                )
-                .getCount();
-            if (running > 0) {
-                throw new ConflictException(
-                    running === 1
-                        ? '1 action is still running. Cancel it or wait until it finishes.'
-                        : `${running.toString()} actions are still running. Cancel them or wait until they finish.`,
+            // Exclusive locks in uuid order, so that two deletions of
+            // overlapping missions wait for each other instead of
+            // deadlocking. An action being submitted holds a shared lock on
+            // its mission while it saves, so it is either counted below or
+            // sees afterwards that the mission is gone.
+            const locked = await manager
+                .createQueryBuilder(MissionEntity, 'mission')
+                .select('mission.uuid')
+                .where('mission.uuid IN (:...missionUuids)', { missionUuids })
+                .orderBy('mission.uuid')
+                .setLock('pessimistic_write')
+                .getMany();
+            if (locked.length !== missionUuids.length) {
+                throw new NotFoundException(
+                    'Some missions were not found, none were deleted',
                 );
             }
-
-            // The triggers belong to the mission and can never fire again:
-            // they are deleted with it. Its actions stay as history and are
-            // hidden together with the mission.
-            await manager.softDelete(ActionTriggerEntity, {
-                mission: { uuid },
+            // read again under the lock, so the events name the missions and
+            // projects as they are when they are deleted
+            const missions = await manager.find(MissionEntity, {
+                where: { uuid: In(missionUuids) },
+                relations: { project: true },
             });
-            await manager.softRemove(locked);
-            if (locked.project) {
-                await this.projectAudit.record(manager, {
-                    type: ProjectEventType.MISSION_DELETED,
-                    project: locked.project,
-                    mission: locked,
-                    actor,
-                });
+
+            await this.assertNoRunningActions(manager, missions);
+
+            const files = await manager.find(FileEntity, {
+                where: { mission: { uuid: In(missionUuids) } },
+                select: { uuid: true, mission: { uuid: true } },
+                relations: { mission: true },
+            });
+            await softDeleteFiles(
+                manager,
+                files.map((file) => file.uuid),
+            );
+            // imports that have no file yet: the worker skips deleted jobs
+            await manager.softDelete(IngestionJobEntity, {
+                mission: { uuid: In(missionUuids) },
+            });
+
+            await manager.softDelete(ActionTriggerEntity, {
+                mission: { uuid: In(missionUuids) },
+            });
+            await manager.softRemove(missions);
+
+            const fileCounts = new Map<string, number>();
+            for (const file of files) {
+                const missionUuid = file.mission?.uuid ?? '';
+                fileCounts.set(
+                    missionUuid,
+                    (fileCounts.get(missionUuid) ?? 0) + 1,
+                );
             }
+            await this.projectAudit.record(
+                manager,
+                ...missions.flatMap((mission) => {
+                    if (!mission.project) return [];
+                    const deletedFiles = fileCounts.get(mission.uuid) ?? 0;
+                    return [
+                        {
+                            type: ProjectEventType.MISSION_DELETED,
+                            project: mission.project,
+                            mission,
+                            actor,
+                            ...(deletedFiles > 0
+                                ? { details: { files: deletedFiles } }
+                                : {}),
+                        },
+                    ];
+                }),
+            );
         });
+    }
+
+    /**
+     * A running action would keep working on a deleted mission. An action
+     * counts as running while its state says so, or while its container
+     * started and the worker hasn't recorded its exit: a cancellation is
+     * written before the worker stops the container, so CANCELED alone
+     * doesn't prove it stopped. A container is only waited for up to its
+     * maximum runtime (plus a margin), when the janitor kills it, so a
+     * crashed worker can't block the deletion for good.
+     */
+    private async assertNoRunningActions(
+        manager: EntityManager,
+        missions: readonly MissionEntity[],
+    ): Promise<void> {
+        const running: { missionUuid: string; count: string }[] = await manager
+            .createQueryBuilder(ActionEntity, 'action')
+            .innerJoin('action.template', 'template')
+            .innerJoin('action.mission', 'actionMission')
+            .select('actionMission.uuid', 'missionUuid')
+            .addSelect('COUNT(*)', 'count')
+            .where('actionMission.uuid IN (:...uuids)', {
+                uuids: missions.map((mission) => mission.uuid),
+            })
+            .andWhere(
+                new Brackets((query) => {
+                    query
+                        .where('action.state IN (:...states)', {
+                            states: RUNNING_ACTION_STATES,
+                        })
+                        .orWhere(
+                            new Brackets((container) => {
+                                container
+                                    .where(
+                                        'action.actionContainerStartedAt IS NOT NULL',
+                                    )
+                                    .andWhere(
+                                        'action.actionContainerExitedAt IS NULL',
+                                    )
+                                    .andWhere(
+                                        `action.actionContainerStartedAt > NOW() - INTERVAL '1 hour' * (COALESCE(action.maxRuntimeHours, template.maxRuntime) + 1)`,
+                                    );
+                            }),
+                        );
+                }),
+            )
+            .groupBy('actionMission.uuid')
+            .getRawMany();
+        if (running.length === 0) return;
+
+        const total = running.reduce((sum, row) => sum + Number(row.count), 0);
+        const actions =
+            total === 1
+                ? '1 action is still running'
+                : `${total.toString()} actions are still running`;
+        const them = total === 1 ? 'it' : 'them';
+        const where =
+            missions.length === 1
+                ? ''
+                : ` in ${running
+                      .map(
+                          ({ missionUuid }) =>
+                              missions.find(({ uuid }) => uuid === missionUuid)
+                                  ?.name ?? missionUuid,
+                      )
+                      .join(', ')}`;
+        throw new ConflictException(
+            `${actions}${where}. Cancel ${them} or wait until ${total === 1 ? 'it finishes' : 'they finish'}.`,
+        );
     }
 
     async updateMetadata(
