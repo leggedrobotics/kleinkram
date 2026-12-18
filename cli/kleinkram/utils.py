@@ -383,7 +383,11 @@ def format_bytes(size_bytes: int | float, speed: bool = False) -> str:
         return "0 B/s" if speed else "0 B"
 
     units = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"]
-    power = math.floor(math.log(size_bytes, 1000))
+    # pick the unit from the magnitude: a negative value keeps its sign instead of
+    # failing in math.log, and a value below 1 stays in bytes instead of wrapping
+    # around to units[-1]
+    magnitude = abs(size_bytes)
+    power = math.floor(math.log(magnitude, 1000)) if magnitude >= 1 else 0
     unit_index = min(power, len(units) - 1)
 
     value = size_bytes / (1000**unit_index)
