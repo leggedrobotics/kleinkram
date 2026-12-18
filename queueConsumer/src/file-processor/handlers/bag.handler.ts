@@ -8,6 +8,7 @@ import { Repository } from 'typeorm';
 import {
     buildFile,
     insertFile,
+    MissionDeletedError,
     saveVersionContent,
     viewVersion,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
@@ -94,6 +95,7 @@ export class RosBagHandler implements FileHandler {
                     mcapFilename,
                 );
             } catch (error: unknown) {
+                if (error instanceof MissionDeletedError) throw error;
                 logger.error(`RosBag Conversion failed: ${String(error)}`);
                 primaryFile.state = FileState.CONVERSION_ERROR;
                 primaryFile.stateComment = toStateComment(

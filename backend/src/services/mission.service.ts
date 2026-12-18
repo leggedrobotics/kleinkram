@@ -45,6 +45,7 @@ import {
     ILike,
     In,
     Not,
+    QueryFailedError,
     Repository,
     SelectQueryBuilder,
 } from 'typeorm';
@@ -70,6 +71,12 @@ import {
     OPAQUE_CONTENT_TYPE,
 } from '@kleinkram/backend-common/modules/storage/response-headers';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+
+/** Postgres errors of a deletion that ran into another change. */
+const RAN_INTO_ANOTHER_CHANGE = new Set([
+    '40P01', // deadlock detected
+    '55P03', // lock not available
+]);
 
 /**
  * Number of files of a mission, same definition as the `fileCount` of
@@ -679,104 +686,151 @@ export class MissionService {
     }
 
     async deleteMission(uuid: string, actor: UserEntity): Promise<void> {
-        const hasFiles = await this.missionRepository.manager.exists(
-            FileEntity,
-            { where: { mission: { uuid } } },
-        );
-        if (hasFiles) {
-            throw new ConflictException(
-                'Mission cannot be deleted because it contains files',
-            );
-        }
-        await this.deleteMissionsWithFiles([uuid], actor);
+        await this.deleteMissionsWithFiles([uuid], actor, {
+            requireEmpty: true,
+        });
     }
 
     /**
      * Deletes the missions together with their files, all or none. Their
      * triggers are deleted with them; their actions stay as history and are
      * hidden together with the missions.
+     *
+     * With `requireEmpty`, a mission that has files is not deleted at all.
      */
     async deleteMissionsWithFiles(
         uuids: readonly string[],
         actor: UserEntity,
+        { requireEmpty = false }: { requireEmpty?: boolean } = {},
     ): Promise<void> {
         const missionUuids = [...new Set(uuids)];
         missionUuids.sort();
         if (missionUuids.length === 0) return;
 
-        await this.missionRepository.manager.transaction(async (manager) => {
-            // Exclusive locks in uuid order, so that two deletions of
-            // overlapping missions wait for each other instead of
-            // deadlocking. An action being submitted holds a shared lock on
-            // its mission while it saves, so it is either counted below or
-            // sees afterwards that the mission is gone.
-            const locked = await manager
-                .createQueryBuilder(MissionEntity, 'mission')
-                .select('mission.uuid')
-                .where('mission.uuid IN (:...missionUuids)', { missionUuids })
-                .orderBy('mission.uuid')
-                .setLock('pessimistic_write')
-                .getMany();
-            if (locked.length !== missionUuids.length) {
-                throw new NotFoundException(
-                    'Some missions were not found, none were deleted',
+        await this.missionRepository.manager
+            .transaction(async (manager) => {
+                // Files before missions, in the order moves and file deletions
+                // take them.
+                await this.lockFilesOfMissions(manager, missionUuids);
+                // Exclusive, in uuid order: new files and actions refer to the
+                // mission under a key share lock, so whatever is being added
+                // either is counted below or sees afterwards that the mission is
+                // gone.
+                const locked = await manager
+                    .createQueryBuilder(MissionEntity, 'mission')
+                    .select('mission.uuid')
+                    .where('mission.uuid IN (:...missionUuids)', {
+                        missionUuids,
+                    })
+                    .orderBy('mission.uuid')
+                    .setLock('pessimistic_write')
+                    .getMany();
+                if (locked.length !== missionUuids.length) {
+                    throw new NotFoundException(
+                        'Some missions were not found, none were deleted',
+                    );
+                }
+                // Again for files that arrived in between. Whoever holds one of
+                // them may be waiting for a mission locked above.
+                const fileUuids = await this.lockFilesOfMissions(
+                    manager,
+                    missionUuids,
+                    { noWait: true },
                 );
-            }
-            // read again under the lock, so the events name the missions and
-            // projects as they are when they are deleted
-            const missions = await manager.find(MissionEntity, {
-                where: { uuid: In(missionUuids) },
-                relations: { project: true },
-            });
+                if (requireEmpty && fileUuids.length > 0) {
+                    throw new ConflictException(
+                        'Mission cannot be deleted because it contains files',
+                    );
+                }
+                // read again under the lock, so the events name the missions and
+                // projects as they are when they are deleted
+                const missions = await manager.find(MissionEntity, {
+                    where: { uuid: In(missionUuids) },
+                    relations: { project: true },
+                });
 
-            await this.assertNoRunningActions(manager, missions);
+                await this.assertNoRunningActions(manager, missions);
 
-            const files = await manager.find(FileEntity, {
-                where: { mission: { uuid: In(missionUuids) } },
-                select: { uuid: true, mission: { uuid: true } },
-                relations: { mission: true },
-            });
-            await softDeleteFiles(
-                manager,
-                files.map((file) => file.uuid),
-            );
-            // imports that have no file yet: the worker skips deleted jobs
-            await manager.softDelete(IngestionJobEntity, {
-                mission: { uuid: In(missionUuids) },
-            });
-
-            await manager.softDelete(ActionTriggerEntity, {
-                mission: { uuid: In(missionUuids) },
-            });
-            await manager.softRemove(missions);
-
-            const fileCounts = new Map<string, number>();
-            for (const file of files) {
-                const missionUuid = file.mission?.uuid ?? '';
-                fileCounts.set(
-                    missionUuid,
-                    (fileCounts.get(missionUuid) ?? 0) + 1,
+                const files = await manager.find(FileEntity, {
+                    where: { mission: { uuid: In(missionUuids) } },
+                    select: { uuid: true, mission: { uuid: true } },
+                    relations: { mission: true },
+                });
+                await softDeleteFiles(
+                    manager,
+                    files.map((file) => file.uuid),
                 );
-            }
-            await this.projectAudit.record(
-                manager,
-                ...missions.flatMap((mission) => {
-                    if (!mission.project) return [];
-                    const deletedFiles = fileCounts.get(mission.uuid) ?? 0;
-                    return [
-                        {
-                            type: ProjectEventType.MISSION_DELETED,
-                            project: mission.project,
-                            mission,
-                            actor,
-                            ...(deletedFiles > 0
-                                ? { details: { files: deletedFiles } }
-                                : {}),
-                        },
-                    ];
-                }),
-            );
-        });
+                // Drive imports that have no file yet. A worker that already
+                // picked one up finds the mission deleted when it adds the file.
+                await manager.softDelete(IngestionJobEntity, {
+                    mission: { uuid: In(missionUuids) },
+                });
+
+                await manager.softDelete(ActionTriggerEntity, {
+                    mission: { uuid: In(missionUuids) },
+                });
+                await manager.softRemove(missions);
+
+                const fileCounts = new Map<string, number>();
+                for (const file of files) {
+                    const missionUuid = file.mission?.uuid ?? '';
+                    fileCounts.set(
+                        missionUuid,
+                        (fileCounts.get(missionUuid) ?? 0) + 1,
+                    );
+                }
+                await this.projectAudit.record(
+                    manager,
+                    ...missions.flatMap((mission) => {
+                        if (!mission.project) return [];
+                        const deletedFiles = fileCounts.get(mission.uuid) ?? 0;
+                        return [
+                            {
+                                type: ProjectEventType.MISSION_DELETED,
+                                project: mission.project,
+                                mission,
+                                actor,
+                                ...(deletedFiles > 0
+                                    ? { details: { files: deletedFiles } }
+                                    : {}),
+                            },
+                        ];
+                    }),
+                );
+            })
+            .catch((error: unknown) => {
+                if (
+                    error instanceof QueryFailedError &&
+                    RAN_INTO_ANOTHER_CHANGE.has(
+                        (error.driverError as { code?: string }).code ?? '',
+                    )
+                ) {
+                    throw new ConflictException(
+                        'Files in the missions are being changed, none were deleted. Try again.',
+                    );
+                }
+                throw error;
+            });
+    }
+
+    /**
+     * Locks the live files of the missions and returns their uuids. With
+     * `noWait`, a file someone else holds fails the deletion instead of
+     * waiting.
+     */
+    private async lockFilesOfMissions(
+        manager: EntityManager,
+        missionUuids: readonly string[],
+        { noWait = false }: { noWait?: boolean } = {},
+    ): Promise<string[]> {
+        const rows: { uuid: string }[] = await manager.query(
+            `SELECT "uuid" FROM "file_entity"
+             WHERE "missionUuid" = ANY($1::uuid[]) AND "deletedAt" IS NULL
+             ORDER BY "uuid"
+             FOR NO KEY UPDATE${noWait ? ' NOWAIT' : ''}`,
+            [missionUuids],
+        );
+        return rows.map((row) => row.uuid);
     }
 
     /**
