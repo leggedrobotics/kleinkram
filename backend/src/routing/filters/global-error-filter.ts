@@ -122,8 +122,12 @@ export class GlobalErrorFilter implements ExceptionFilter {
         }
 
         // Validation failures that list each invalid field (e.g. metadata
-        // values): the client needs `errors` to mark the fields
-        if (exception instanceof HttpException) {
+        // values): the client needs `errors` to mark the fields. Upload
+        // conflicts also carry this array but need the warning below.
+        if (
+            exception instanceof HttpException &&
+            !(exception instanceof ConflictException)
+        ) {
             const resp: unknown = exception.getResponse();
             if (
                 typeof resp === 'object' &&
