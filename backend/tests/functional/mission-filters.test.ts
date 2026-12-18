@@ -218,6 +218,15 @@ describe('Mission column filters', () => {
         ).toEqual(['beta', 'gamma']);
     });
 
+    test('should read a time with spaces around it', async () => {
+        const fixture = await setup();
+        expect(
+            await filteredNames(fixture, {
+                createdAt: { from: ' 2000-01-01T00:00:00Z ' },
+            }),
+        ).toEqual(['alpha', 'beta', 'gamma']);
+    });
+
     test('should filter by the creation time', async () => {
         const fixture = await setup();
         expect(

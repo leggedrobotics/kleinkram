@@ -79,6 +79,13 @@ const readMissionOrder = (projectUuid: string | undefined): MissionOrder => {
     }
 };
 
+/** A request the server rejects as it is, so that asking again won't help. */
+const isInvalidRequest = (error: unknown): boolean =>
+    isAxiosError(error) &&
+    error.response !== undefined &&
+    error.response.status >= 400 &&
+    error.response.status < 500;
+
 export interface MissionNeighbor {
     uuid: string;
     name: string;
@@ -154,17 +161,22 @@ export const useMissionNeighbors = (): MissionNeighbors => {
 
     const order = computed(() => readMissionOrder(projectUuid.value));
 
-    const { data: ordered, isError } = useQuery<MissionsDto>({
+    const { data: ordered, error } = useQuery<MissionsDto>({
         queryKey: ['missions', 'neighbors', projectUuid, order],
         queryFn: () =>
             fetchOrderedMissions(projectUuid.value ?? '', order.value),
         enabled: computed(() => !!projectUuid.value),
         // a stored filter can name a metadata field deleted since: asking
         // again gets the same 400
-        retry: (failureCount, error) =>
-            failureCount < 3 &&
-            !(isAxiosError(error) && (error.response?.status ?? 500) < 500),
+        retry: (failureCount, failure) =>
+            failureCount < 3 && !isInvalidRequest(failure),
     });
+
+    /**
+     * The stored search or filters no longer fit the project. Other failures
+     * pass, and the list fetched before them stays in use.
+     */
+    const hasInvalidOrder = computed(() => isInvalidRequest(error.value));
 
     const isFiltered = computed(
         () =>
@@ -175,7 +187,7 @@ export const useMissionNeighbors = (): MissionNeighbors => {
     const isOutsideFilter = computed(
         () =>
             isFiltered.value &&
-            (isError.value ||
+            (hasInvalidOrder.value ||
                 (ordered.value !== undefined &&
                     !ordered.value.data.some(
                         (m) => m.uuid === missionUuid.value,

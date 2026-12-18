@@ -71,13 +71,14 @@ const toBooleanValue = (key: string, value: unknown): boolean => {
 };
 
 const toInstant = (key: string, value: unknown): Date => {
+    const text = typeof value === 'string' ? value.trim() : undefined;
     // the same check as for DATE values: ISO 8601, and a day that exists
-    if (toCalendarDate(value) === undefined) {
+    if (text === undefined || toCalendarDate(text) === undefined) {
         throw new BadRequestException(
             `Filter ${key}: expected an ISO 8601 time like 2024-05-13T00:00:00Z`,
         );
     }
-    return new Date(value as string);
+    return new Date(text);
 };
 
 const toDay = (key: string, value: unknown): string => {
