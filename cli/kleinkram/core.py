@@ -19,7 +19,6 @@ import os
 import re
 import shutil
 import tarfile
-import tempfile
 import time
 import warnings
 from datetime import datetime
@@ -1211,7 +1210,7 @@ def create_mission(
         metadata=metadata_map,
         ignore_missing_metadata=ignore_missing_metadata,
     )
-    _validate_mission_created(client, str(project_id), mission_name)
+    _validate_mission_created(client, mission_id)
     return mission_id
 
 
@@ -1585,45 +1584,12 @@ def _trigger_name_is_available(
     return True
 
 
-def _validate_mission_created(client: AuthenticatedClient, project_id: str, mission_name: str) -> None:
-    """
-    validate that a mission is successfully created
-    """
-    mission_ids, mission_patterns = split_args([mission_name])
-    project_ids, project_patterns = split_args([project_id])
-
-    project_query = ProjectQuery(ids=project_ids, patterns=project_patterns)
-    mission_query = MissionQuery(
-        ids=mission_ids,
-        patterns=mission_patterns,
-        project_query=project_query,
-    )
+def _validate_mission_created(client: AuthenticatedClient, mission_id: UUID) -> None:
+    """Confirm the newly created mission is readable by its ID."""
     try:
-        with tempfile.NamedTemporaryFile(suffix=".mcap", delete=False) as tmp:
-            tmp.write(b"dummy content")
-            tmp_path = Path(tmp.name)
-
-        upload(
-            client=client,
-            query=mission_query,
-            file_paths=[tmp_path],
-        )
-
-        file_query = FileQuery(
-            ids=[],
-            patterns=[tmp_path.name],
-            mission_query=mission_query,
-        )
-        file_parsed = kleinkram.api.routes.get_file(client, file_query)
-
-        delete_files(client=client, file_ids=[file_parsed.id])
-
+        kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_id]))
     except Exception as e:
-        raise kleinkram.errors.MissionValidationError(f"Mission validation failed: {e}")
-
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+        raise kleinkram.errors.MissionValidationError(f"Mission validation failed: {e}") from e
 
 
 def _validate_metadata_value(value, datatype) -> None:
