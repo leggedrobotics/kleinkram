@@ -5,7 +5,26 @@
         :class="{ 'bg-white': isFullscreen }"
     >
         <aside v-show="!isSidebarCollapsed" class="mission-preview__sidebar">
+            <q-btn-toggle
+                v-if="offeredViewers.length > 1"
+                v-model="viewerChoice"
+                class="q-mb-md"
+                spread
+                unelevated
+                no-caps
+                toggle-color="primary"
+                color="grey-3"
+                text-color="grey-9"
+                :options="
+                    offeredViewers.map((v) => ({
+                        label: PREVIEW_VIEWER_LABELS[v],
+                        value: v,
+                    }))
+                "
+            />
+
             <q-input
+                v-if="isFoxglove"
                 v-model="orgSlugInput"
                 dense
                 outlined
@@ -33,11 +52,12 @@
                 @update:model-value="onFormatChange"
             >
                 <q-tooltip>
-                    Foxglove merges files of one format only
+                    {{ viewerName }} merges files of one format only
                 </q-tooltip>
             </q-btn-toggle>
 
             <q-btn-toggle
+                v-if="isFoxglove"
                 v-model="transfer"
                 class="q-mt-md"
                 spread
@@ -60,7 +80,7 @@
             </q-btn-toggle>
 
             <q-toggle
-                v-if="transfer === 'download'"
+                v-if="isFoxglove && transfer === 'download'"
                 v-model="compare"
                 dense
                 class="q-mt-sm"
@@ -71,6 +91,14 @@
                 <span class="text-caption text-grey-8">
                     {{ selected.length }} of {{ candidates.length }} files ·
                     {{ formatSize(selectedSize) }}
+                    <template v-if="exceedsLichtblickLimit">
+                        · Lichtblick opens
+                        {{
+                            lichtblickFileLimit === 1
+                                ? 'one BAG file at a time'
+                                : `the first ${lichtblickFileLimit}`
+                        }}
+                    </template>
                 </span>
                 <q-btn
                     flat
@@ -151,6 +179,7 @@
                 </span>
                 <q-space />
                 <q-btn-toggle
+                    v-if="isFoxglove"
                     v-model="layoutScope"
                     dense
                     unelevated
@@ -170,6 +199,7 @@
                     </q-tooltip>
                 </q-btn-toggle>
                 <q-btn
+                    v-if="isFoxglove"
                     aria-label="Export layout as JSON"
                     flat
                     dense
@@ -194,6 +224,7 @@
             </div>
 
             <foxglove-embed
+                v-if="isFoxglove"
                 ref="embed"
                 class="mission-preview__embed"
                 :urls="urls"
@@ -203,20 +234,44 @@
                 :layout-key="layoutKey"
                 @error="onViewerError"
             />
+            <lichtblick-embed
+                v-else-if="missionUuid && settings?.lichtblickUrl"
+                class="mission-preview__embed"
+                :lichtblick-url="settings.lichtblickUrl"
+                :mission-uuid="missionUuid"
+                :urls="urls"
+                @error="onViewerError"
+            />
         </section>
     </div>
 </template>
 
 <script setup lang="ts">
 import type { FileDto } from '@kleinkram/api-dto/types/file/file.dto';
-import { FileState, FileType } from '@kleinkram/shared';
+import {
+    FileState,
+    FileType,
+    MAX_LICHTBLICK_PREVIEW_BAG_FILES,
+    MAX_LICHTBLICK_PREVIEW_FILES,
+    PreviewViewers,
+} from '@kleinkram/shared';
 import { useQuery } from '@tanstack/vue-query';
 import FoxgloveEmbed from 'components/foxglove/foxglove-embed.vue';
+import LichtblickEmbed from 'components/lichtblick/lichtblick-embed.vue';
 import { exportFile } from 'quasar';
+import {
+    useOfferedPreviewViewers,
+    useSystemSettings,
+} from 'src/composables/use-foxglove-preview';
 import ENV from 'src/environment';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
 import { formatSize } from 'src/services/general-formatting';
 import { notify } from 'src/services/notify';
+import {
+    isPreviewViewer,
+    PREVIEW_VIEWER_LABELS,
+    type PreviewViewer,
+} from 'src/services/preview-viewers';
 import {
     downloadFile,
     filesOfMission,
@@ -235,11 +290,30 @@ import { useRoute } from 'vue-router';
 type PreviewFormat = FileType.MCAP | FileType.BAG;
 
 const ORG_SLUG_STORAGE_KEY = 'kleinkram.foxglove.orgSlug';
+const VIEWER_STORAGE_KEY = 'kleinkram.preview.viewer';
 const PAGE_SIZE = 500;
 
 const $route = useRoute();
 const missionUuid = useMissionUUID();
 const projectUuid = useProjectUUID();
+
+const { data: settings } = useSystemSettings();
+const offeredViewers = useOfferedPreviewViewers();
+const storedViewer = localStorage.getItem(VIEWER_STORAGE_KEY);
+const viewerChoice = ref<PreviewViewer | undefined>(
+    isPreviewViewer(storedViewer) ? storedViewer : undefined,
+);
+watch(viewerChoice, (value) => {
+    if (value) localStorage.setItem(VIEWER_STORAGE_KEY, value);
+});
+const viewer = computed<PreviewViewer>(
+    () =>
+        offeredViewers.value.find((v) => v === viewerChoice.value) ??
+        offeredViewers.value[0] ??
+        PreviewViewers.FOXGLOVE,
+);
+const isFoxglove = computed(() => viewer.value === PreviewViewers.FOXGLOVE);
+const viewerName = computed(() => PREVIEW_VIEWER_LABELS[viewer.value]);
 
 const root = ref<HTMLElement | null>(null);
 const embed = ref<{ getLayout: () => Promise<unknown> } | null>(null);
@@ -308,6 +382,7 @@ const transfer = ref<'stream' | 'download'>(
     ENV.BACKEND_URL.includes('localhost') ? 'download' : 'stream',
 );
 const loadedTransfer = ref(transfer.value);
+const loadedViewer = ref<PreviewViewer>(viewer.value);
 const isLoadingLinks = ref(false);
 const viewerError = ref<string | undefined>();
 
@@ -321,22 +396,42 @@ const allSelected = computed(
         candidates.value.length > 0 &&
         selected.value.length === candidates.value.length,
 );
+const lichtblickFileLimit = computed(() =>
+    format.value === FileType.BAG
+        ? MAX_LICHTBLICK_PREVIEW_BAG_FILES
+        : MAX_LICHTBLICK_PREVIEW_FILES,
+);
+const exceedsLichtblickLimit = computed(
+    () =>
+        !isFoxglove.value && selected.value.length > lichtblickFileLimit.value,
+);
+/** The files the current viewer opens: Lichtblick at most the first few. */
+const selectionToLoad = computed(() => {
+    const sorted = candidates.value
+        .filter((file) => selected.value.includes(file.uuid))
+        .toSorted((a, b) => a.filename.localeCompare(b.filename))
+        .map((file) => file.uuid);
+    return isFoxglove.value
+        ? sorted
+        : sorted.slice(0, lichtblickFileLimit.value);
+});
 const isDirty = computed(
     () =>
-        selected.value.toSorted().join(',') !== loaded.value.join(',') ||
-        transfer.value !== loadedTransfer.value,
+        selectionToLoad.value.join(',') !== loaded.value.join(',') ||
+        transfer.value !== loadedTransfer.value ||
+        viewer.value !== loadedViewer.value,
 );
 
 const statusText = computed(() => {
-    if (viewerError.value) return `Foxglove: ${viewerError.value}`;
+    if (viewerError.value) return `${viewerName.value}: ${viewerError.value}`;
     if (isLoadingLinks.value) {
-        return transfer.value === 'download'
+        return isFoxglove.value && transfer.value === 'download'
             ? 'Downloading files…'
             : 'Signing file links…';
     }
     if (loaded.value.length === 0) return 'Nothing loaded yet';
     const noun = loaded.value.length === 1 ? 'file' : 'files';
-    return `${String(loaded.value.length)} ${noun} handed to Foxglove`;
+    return `${String(loaded.value.length)} ${noun} handed to ${viewerName.value}`;
 });
 
 function toggle(uuid: string): void {
@@ -367,8 +462,11 @@ async function fetchAsFile(uuid: string, signal: AbortSignal): Promise<File> {
 }
 
 async function load(): Promise<void> {
-    const uuids = selected.value.toSorted();
-    const mode = transfer.value;
+    const targetViewer = viewer.value;
+    // Lichtblick reads its files from signed links in its URL only.
+    const mode =
+        targetViewer === PreviewViewers.FOXGLOVE ? transfer.value : 'stream';
+    const uuids = selectionToLoad.value;
     const generation = ++loadGeneration;
     loadAbort?.abort();
     const abort = new AbortController();
@@ -389,12 +487,15 @@ async function load(): Promise<void> {
         if (generation !== loadGeneration) return;
         localFiles.value = nextFiles;
         urls.value = nextUrls;
-        loadedTransfer.value = mode;
+        loadedTransfer.value = transfer.value;
+        loadedViewer.value = targetViewer;
         loaded.value = uuids;
     } catch (error: unknown) {
         if (generation !== loadGeneration) return;
         console.error(error);
-        notify.error('Failed to prepare the files for Foxglove');
+        notify.error(
+            `Failed to prepare the files for ${PREVIEW_VIEWER_LABELS[targetViewer]}`,
+        );
     } finally {
         if (generation === loadGeneration) isLoadingLinks.value = false;
     }
@@ -457,6 +558,12 @@ watch(
     },
     { immediate: true },
 );
+
+// Each viewer needs the files handed over its own way.
+watch(viewer, () => {
+    viewerError.value = undefined;
+    if (loaded.value.length > 0 || isLoadingLinks.value) void load();
+});
 
 function onFormatChange(value: PreviewFormat): void {
     format.value = value;

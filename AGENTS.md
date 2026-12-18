@@ -20,6 +20,7 @@ The detailed documentation lives in `docs/`; this file holds what an agent needs
 | `docs/`                    | VitePress documentation (port 4000).                                          |
 | `self-hosting/`            | Compose file and `.env.example` for running Kleinkram on your own server.     |
 | `docker-bake.hcl`          | Builds the images CI pushes (`docker buildx bake -f docker-bake.hcl`).        |
+| `docker/lichtblick/`       | Patch and entrypoint of the Lichtblick image the mission preview embeds.      |
 
 ## Done means
 

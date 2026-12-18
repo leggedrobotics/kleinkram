@@ -51,7 +51,7 @@ function "tags" {
 }
 
 group "default" {
-  targets = ["api-server", "queue-consumer", "frontend", "documentation", "artifact-uploader"]
+  targets = ["api-server", "queue-consumer", "frontend", "documentation", "artifact-uploader", "lichtblick"]
 }
 
 target "api-server" {
@@ -91,6 +91,14 @@ target "documentation" {
   args = {
     MODE = equal(CHANNEL, "latest") ? "production" : "staging"
   }
+}
+
+# Lichtblick for the mission preview; reads BACKEND_URL when the container starts
+target "lichtblick" {
+  context    = "."
+  dockerfile = "docker/lichtblick.Dockerfile"
+  target     = "production"
+  tags       = tags("lichtblick")
 }
 
 target "artifact-uploader" {

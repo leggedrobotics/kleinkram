@@ -10,6 +10,7 @@ import { DataSource, Not } from 'typeorm';
 import { Seeder, SeederFactoryManager } from 'typeorm-extension';
 import { seedActionTemplates } from './seed-action-templates';
 import { seedFiles } from './seed-files';
+import { seedLichtblickLayouts } from './seed-lichtblick-layouts';
 import { seedProjects } from './seed-projects';
 import { seedUsers } from './seed-users';
 
@@ -31,11 +32,15 @@ export default class CreateUsers implements Seeder {
             // eslint-disable-next-line no-console
             console.log('Users exist in DB, skipping seeding.');
             // Templates added since the database was seeded (like the MCAP
-            // recovery) and their project triggers are still filled in.
+            // recovery), their project triggers and the Lichtblick demo
+            // layouts are still filled in.
             const adminUser = await dataSource
                 .getRepository(UserEntity)
                 .findOne({ where: { role: UserRole.ADMIN } });
-            if (adminUser) await seedActionTemplates(dataSource, adminUser);
+            if (adminUser) {
+                await seedActionTemplates(dataSource, adminUser);
+                await seedLichtblickLayouts(dataSource, adminUser);
+            }
             return;
         }
 
@@ -84,5 +89,7 @@ export default class CreateUsers implements Seeder {
             createdMissions,
             metadataTypes,
         );
+
+        await seedLichtblickLayouts(dataSource, adminUser);
     }
 }

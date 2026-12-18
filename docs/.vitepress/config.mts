@@ -106,7 +106,7 @@ export default withMermaid({
                             link: '/usage/files/partial-download',
                         },
                         {
-                            text: 'Preview in Foxglove',
+                            text: 'Preview in Foxglove or Lichtblick',
                             link: '/usage/files/foxglove-preview',
                         },
                         {

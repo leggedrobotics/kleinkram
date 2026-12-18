@@ -134,6 +134,34 @@ describe('Foxglove links for several files', () => {
         }
     });
 
+    test.each([
+        ['Foxglove', 'https://embed.foxglove.dev'],
+        [
+            'Lichtblick',
+            // the API reads the same .env as the tests
+            new URL(process.env.LICHTBLICK_URL ?? 'http://localhost:8005')
+                .origin,
+        ],
+    ])('should let %s follow a link from its own origin', async (_, origin) => {
+        const { owner, reader } = await setupUsers();
+        const missionUuid = await createMission(owner, 'cors', reader);
+        const file = await createFile(owner, missionUuid, 'cors.mcap');
+        const linksResponse = await requestLinks(reader, [file.uuid]);
+        const { links } = (await linksResponse.json()) as {
+            links: { url: string }[];
+        };
+
+        const response = await fetch(links[0]?.url ?? '', {
+            headers: { Origin: origin },
+            redirect: 'manual',
+        });
+
+        expect(response.status).toBe(302);
+        expect(response.headers.get('access-control-allow-origin')).toBe(
+            origin,
+        );
+    });
+
     test('should record one audit event per file for the requesting user', async () => {
         const { owner, reader } = await setupUsers();
         const missionUuid = await createMission(owner, 'audit', reader);

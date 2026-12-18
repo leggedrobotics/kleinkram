@@ -1,4 +1,5 @@
 import { OutputDto } from '@/decorators';
+import { fileLinkOrigins } from '@/routing/integration-origins';
 import { FoxgloveService } from '@/services/foxglove.service';
 import { ParameterUuid } from '@/validation/parameter-decorators';
 import { Controller, Get, Query, Req, Res } from '@nestjs/common';
@@ -7,13 +8,6 @@ import { Request, Response } from 'express';
 
 @Controller('integrations/foxglove')
 export class FoxgloveController {
-    // Whitelist for this specific controller
-    // see https://docs.foxglove.dev/docs/visualization/connecting/live-data#cross-origin-resource-sharing-cors-setup
-    private readonly allowedOrigins = new Set([
-        'https://app.foxglove.dev',
-        'https://embed.foxglove.dev',
-    ]);
-
     constructor(private readonly foxgloveService: FoxgloveService) {}
 
     @Get(':uuid/:filename')
@@ -39,7 +33,7 @@ export class FoxgloveController {
         );
 
         const origin = request.headers.origin;
-        if (origin && this.allowedOrigins.has(origin)) {
+        if (origin && fileLinkOrigins().includes(origin)) {
             response.header('Access-Control-Allow-Origin', origin);
         } else {
             response.header('Access-Control-Allow-Origin', 'null');

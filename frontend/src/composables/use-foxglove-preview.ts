@@ -1,6 +1,8 @@
 import type { SystemSettingsDto } from '@kleinkram/api-dto/types/system-settings.dto';
+import { PreviewViewers } from '@kleinkram/shared';
 import { useQuery, type UseQueryReturnType } from '@tanstack/vue-query';
 import { useMission } from 'src/hooks/query-hooks';
+import type { PreviewViewer } from 'src/services/preview-viewers';
 import { getSystemSettings } from 'src/services/queries/system';
 import { computed, type ComputedRef, type Ref } from 'vue';
 
@@ -43,4 +45,23 @@ export function useFoxglovePreviewEnabled(
                 project.value?.foxglovePreviewEnabled === false,
         ),
     };
+}
+
+/**
+ * The viewers the Preview tab offers: what the admin chose, with Lichtblick
+ * only if the instance has a Lichtblick web app.
+ */
+export function useOfferedPreviewViewers(): ComputedRef<PreviewViewer[]> {
+    const { data: settings } = useSystemSettings();
+    return computed(() => {
+        const choice =
+            settings.value?.previewViewers ?? PreviewViewers.FOXGLOVE;
+        const hasLichtblick = (settings.value?.lichtblickUrl ?? '') !== '';
+        if (!hasLichtblick || choice === PreviewViewers.FOXGLOVE) {
+            return [PreviewViewers.FOXGLOVE];
+        }
+        return choice === PreviewViewers.LICHTBLICK
+            ? [PreviewViewers.LICHTBLICK]
+            : [PreviewViewers.FOXGLOVE, PreviewViewers.LICHTBLICK];
+    });
 }

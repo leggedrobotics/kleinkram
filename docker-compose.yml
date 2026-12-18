@@ -475,6 +475,16 @@ services:
 
         command: npm run docs:dev /app/docs
 
+    lichtblick:
+        container_name: kleinkram-lichtblick
+        build:
+            context: .
+            dockerfile: docker/lichtblick.Dockerfile
+        environment:
+            BACKEND_URL: ${BACKEND_URL}
+        ports:
+            - '127.0.0.1:8005:8080'
+
     artifact-uploader:
         container_name: kleinkram-artifact-uploader
         image: rslethz/kleinkram:artifact-uploader-latest

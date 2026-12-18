@@ -17,6 +17,7 @@ export * from './log-format';
 export * from './log-levels';
 export * from './mcap-message-index';
 export * from './novatel-log';
+export * from './preview-viewers';
 export * from './public-access';
 export * from './readme';
 export * from './recording-insights';
