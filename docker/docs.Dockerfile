@@ -74,7 +74,7 @@ COPY --from=swagger-builder /app/backend/*.md development/api/generated/
 # Build the docs
 RUN pnpm run docs:build:${MODE}
 
-FROM debian:bookworm-slim AS nginx-base
+FROM debian:trixie-slim AS nginx-base
 RUN apt-get update && apt-get install -y nginx
 RUN rm -rf /var/lib/apt/lists/*
 RUN rm -rf /etc/nginx/sites-enabled/default
@@ -88,7 +88,7 @@ RUN mkdir -p /var/lib/nginx/body /var/lib/nginx/fastcgi /var/lib/nginx/proxy /va
 RUN chmod -R 777 /var/lib/nginx /var/log/nginx
 
 # Production Stage
-FROM gcr.io/distroless/base-debian12 AS production
+FROM gcr.io/distroless/base-debian13 AS production
 
 # Copy nginx binary and config
 COPY --from=nginx-base /usr/sbin/nginx /usr/sbin/nginx
@@ -96,10 +96,9 @@ COPY --from=nginx-base /etc/nginx /etc/nginx
 COPY --from=nginx-base /var/lib/nginx /var/lib/nginx
 COPY --from=nginx-base /var/log/nginx /var/log/nginx
 
-# Copy required shared libraries (identified via ldd on debian:bookworm-slim)
+# Libraries nginx links that the distroless base does not ship (ldd on debian:trixie-slim)
 COPY --from=nginx-base /lib/x86_64-linux-gnu/libcrypt.so.1 /lib/x86_64-linux-gnu/libcrypt.so.1
 COPY --from=nginx-base /lib/x86_64-linux-gnu/libpcre2-8.so.0 /lib/x86_64-linux-gnu/libpcre2-8.so.0
-COPY --from=nginx-base /lib/x86_64-linux-gnu/libz.so.1 /lib/x86_64-linux-gnu/libz.so.1
 
 # Copy the built docs
 COPY --from=builder /app/docs/.vitepress/dist /usr/share/nginx/html
