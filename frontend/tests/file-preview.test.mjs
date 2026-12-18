@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { effectScope, nextTick, ref } from 'vue';
+import { awaitsNewVersion } from '../src/composables/awaits-new-version.ts';
 import { watchFilePreview } from '../src/composables/watch-file-preview.ts';
 
 test('should reopen a ready reader on restore but keep it on metadata refresh', async (t) => {
@@ -58,4 +59,43 @@ test('should discard late text after switching versions of the same file', async
     file.value = undefined;
     await nextTick();
     assert.equal(text, undefined);
+});
+
+test('should keep polling until a confirmed newer version becomes current', () => {
+    const v = (versionNumber, state) => ({ versionNumber, state });
+    assert.equal(awaitsNewVersion(undefined), false);
+    assert.equal(
+        awaitsNewVersion({ versionNumber: 1, versions: [v(1, 'OK')] }),
+        false,
+    );
+    assert.equal(
+        awaitsNewVersion({
+            versionNumber: 1,
+            pendingVersion: v(2, 'UPLOADING'),
+            versions: [v(1, 'OK')],
+        }),
+        true,
+    );
+    assert.equal(
+        awaitsNewVersion({
+            versionNumber: 1,
+            pendingVersion: null,
+            versions: [v(2, 'OK'), v(1, 'OK')],
+        }),
+        true,
+    );
+    assert.equal(
+        awaitsNewVersion({
+            versionNumber: 1,
+            versions: [v(2, 'CORRUPTED'), v(1, 'OK')],
+        }),
+        false,
+    );
+    assert.equal(
+        awaitsNewVersion({
+            versionNumber: 3,
+            versions: [v(3, 'OK'), v(2, 'OK')],
+        }),
+        false,
+    );
 });
