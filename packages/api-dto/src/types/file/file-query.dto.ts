@@ -1,4 +1,5 @@
 import { MissionQueryDto } from '@api-dto/mission/mission-query.dto';
+import { parseJsonObject } from '@api-dto/parse-json-object';
 import { FileState, HealthStatus } from '@kleinkram/shared';
 import {
     NormalizeUuid,
@@ -17,18 +18,6 @@ import {
     IsString,
     IsUUID,
 } from 'class-validator';
-
-/** Query parameters carry objects as JSON strings. */
-const parseJsonObject = (value: unknown): unknown => {
-    if (typeof value === 'string') {
-        try {
-            return JSON.parse(value);
-        } catch {
-            return value;
-        }
-    }
-    return value;
-};
 
 export class FileQueryDto extends MissionQueryDto {
     @IsOptional()

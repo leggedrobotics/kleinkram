@@ -12,6 +12,7 @@ import {
     CreateMission,
     FlatMissionDto,
     MinimumMissionsDto,
+    MissionListQueryDto,
     MissionQueryDto,
     MissionsDto,
 } from '@kleinkram/api-dto';
@@ -40,6 +41,12 @@ import { Brackets, ILike, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
 import { isEmptyMetadataValue } from './metadata-values';
 import { MetadataService } from './metadata.service';
+import {
+    addMissionColumnFilter,
+    METADATA_FILTER_KIND,
+    MissionFilterColumn,
+    MissionFilterKind,
+} from './mission-filters';
 import { ProjectAuditService } from './project-audit.service';
 import { updateStorageTags } from './storage-tags';
 import { UserService } from './user.service';
@@ -99,8 +106,72 @@ const NULLABLE_SORT_KEYS: ReadonlySet<string> = new Set([
     'recordingEndDate',
 ]);
 
-/** `sortBy=metadata:<metadataTypeUuid>` sorts by a metadata type's values. */
+/**
+ * The columns `filters` takes besides the metadata types, keyed like the sort
+ * keys and compared on the same expressions, so that a filter selects what
+ * the column shows.
+ */
+const FIND_MANY_FILTER_COLUMNS: Record<string, MissionFilterColumn> = {
+    name: {
+        kind: MissionFilterKind.TEXT,
+        expression: FIND_MANY_SORT_KEYS.name,
+        nullable: false,
+    },
+    projectName: {
+        kind: MissionFilterKind.TEXT,
+        expression: FIND_MANY_SORT_KEYS.projectName,
+        nullable: false,
+    },
+    creator: {
+        kind: MissionFilterKind.TEXT,
+        expression: FIND_MANY_SORT_KEYS.creator,
+        nullable: false,
+    },
+    createdAt: {
+        kind: MissionFilterKind.INSTANT,
+        expression: FIND_MANY_SORT_KEYS.createdAt,
+        nullable: false,
+    },
+    updatedAt: {
+        kind: MissionFilterKind.INSTANT,
+        expression: FIND_MANY_SORT_KEYS.updatedAt,
+        nullable: false,
+    },
+    filesCount: {
+        kind: MissionFilterKind.NUMBER,
+        expression: MISSION_FILE_COUNT_SQL,
+        nullable: false,
+    },
+    size: {
+        kind: MissionFilterKind.NUMBER,
+        expression: MISSION_SIZE_SQL,
+        nullable: false,
+    },
+    missingMetadata: {
+        kind: MissionFilterKind.NUMBER,
+        expression: MISSION_MISSING_METADATA_SQL,
+        nullable: false,
+    },
+    recordingStartDate: {
+        kind: MissionFilterKind.RECORDING,
+        expression: FIND_MANY_SORT_KEYS.recordingStartDate,
+        endExpression: FIND_MANY_SORT_KEYS.recordingEndDate,
+        nullable: true,
+    },
+};
+
+/**
+ * `sortBy=metadata:<metadataTypeUuid>` sorts by a metadata type's values,
+ * and `filters` takes the same key.
+ */
 const METADATA_SORT_PREFIX = 'metadata:';
+
+/**
+ * The value of a mission's metadata of the type, the latest if a mission
+ * somehow has several. The uuid must be validated: it becomes part of the SQL.
+ */
+const metadataValueSql = (column: string, metadataTypeUuid: string): string =>
+    `(SELECT valueMetadata."${column}" FROM metadata valueMetadata WHERE valueMetadata."missionUuid" = "mission"."uuid" AND valueMetadata."metadataTypeUuid" = '${metadataTypeUuid}' AND valueMetadata."deletedAt" IS NULL ORDER BY valueMetadata."createdAt" DESC LIMIT 1)`;
 
 /** The column of the `metadata` table a data type keeps its values in. */
 const METADATA_VALUE_COLUMN: Partial<Record<DataType, string>> = {
@@ -304,50 +375,120 @@ export class MissionService {
 
     /**
      * The sort expression of `sortBy=metadata:<metadataTypeUuid>`, keyed by
-     * that sort key, or undefined for any other sort key. The metadata type
-     * must belong to the one project the query is filtered by: types are per
-     * project, so a column of them only exists within a project.
+     * that sort key, or undefined for any other sort key.
      */
     private async metadataSortKey(
         sortField: string,
         projectUuids: string[],
-        user: UserEntity,
-        apiKeyMissionUuid: string | undefined,
+        canSeeProject: () => Promise<boolean>,
     ): Promise<Record<string, string> | undefined> {
         if (!sortField.startsWith(METADATA_SORT_PREFIX)) return undefined;
-        const typeUuid = sortField
-            .slice(METADATA_SORT_PREFIX.length)
-            .toLowerCase();
+        const metadataType = await this.projectMetadataType(
+            sortField,
+            'sortBy',
+            projectUuids,
+            canSeeProject,
+        );
+        const column = METADATA_VALUE_COLUMN[metadataType.datatype];
+        if (!column) {
+            throw new BadRequestException(
+                `Metadata type ${metadataType.uuid} of this project can't be sorted by`,
+            );
+        }
+        return { [sortField]: metadataValueSql(column, metadataType.uuid) };
+    }
+
+    /**
+     * The metadata type of a `metadata:<metadataTypeUuid>` key of a sort or
+     * filter. It must belong to the one project the query is filtered by:
+     * types are per project, so a column of them only exists within a
+     * project.
+     */
+    private async projectMetadataType(
+        key: string,
+        parameter: 'sortBy' | 'filters',
+        projectUuids: string[],
+        canSeeProject: () => Promise<boolean>,
+    ): Promise<MetadataTypeEntity> {
+        const typeUuid = key.slice(METADATA_SORT_PREFIX.length).toLowerCase();
         if (!isUUID(typeUuid)) {
             throw new BadRequestException(
-                `Invalid sortBy key: ${sortField}, expected metadata:<metadataTypeUuid>`,
+                `Invalid ${parameter} key: ${key}, expected metadata:<metadataTypeUuid>`,
             );
         }
         if (projectUuids.length !== 1) {
             throw new BadRequestException(
-                'Sorting by metadata needs exactly one project (projectUuid)',
+                `${parameter === 'sortBy' ? 'Sorting' : 'Filtering'} by metadata needs exactly one project (projectUuid)`,
             );
         }
         // a project the caller cannot see answers like one without the type
-        const metadataType = (await this.canSeeProject(
-            projectUuids[0],
-            user,
-            apiKeyMissionUuid,
-        ))
+        const metadataType = (await canSeeProject())
             ? await this.missionRepository.manager.findOne(MetadataTypeEntity, {
                   where: { uuid: typeUuid, project: { uuid: projectUuids[0] } },
               })
             : null;
-        const column =
-            metadataType && METADATA_VALUE_COLUMN[metadataType.datatype];
-        if (!column) {
+        if (!metadataType) {
             throw new BadRequestException(
-                `Metadata type ${typeUuid} of this project can't be sorted by`,
+                `Metadata type ${typeUuid} does not belong to this project`,
             );
         }
-        // the uuid is validated above and comes from the database
+        return metadataType;
+    }
+
+    /** Restricts the query to the missions every column filter matches. */
+    private async addColumnFilters<T extends MissionEntity>(
+        query: SelectQueryBuilder<T>,
+        filters: Record<string, unknown>,
+        projectUuids: string[],
+        canSeeProject: () => Promise<boolean>,
+    ): Promise<SelectQueryBuilder<T>> {
+        for (const [index, [key, condition]] of Object.entries(
+            filters,
+        ).entries()) {
+            addMissionColumnFilter(
+                query,
+                key,
+                await this.filterColumn(key, projectUuids, canSeeProject),
+                condition,
+                index,
+            );
+        }
+        return query;
+    }
+
+    private async filterColumn(
+        key: string,
+        projectUuids: string[],
+        canSeeProject: () => Promise<boolean>,
+    ): Promise<MissionFilterColumn> {
+        if (Object.hasOwn(FIND_MANY_FILTER_COLUMNS, key)) {
+            return FIND_MANY_FILTER_COLUMNS[key] as MissionFilterColumn;
+        }
+        if (!key.startsWith(METADATA_SORT_PREFIX)) {
+            throw new BadRequestException(
+                `Unknown filter ${key}, expected one of ${[
+                    ...Object.keys(FIND_MANY_FILTER_COLUMNS),
+                    'metadata:<metadataTypeUuid>',
+                ].join(', ')}`,
+            );
+        }
+        const metadataType = await this.projectMetadataType(
+            key,
+            'filters',
+            projectUuids,
+            canSeeProject,
+        );
+        const column = METADATA_VALUE_COLUMN[metadataType.datatype];
+        const kind = METADATA_FILTER_KIND[metadataType.datatype];
+        if (!column || !kind) {
+            throw new BadRequestException(
+                `Metadata type ${metadataType.uuid} of this project can't be filtered by`,
+            );
+        }
         return {
-            [sortField]: `(SELECT sortMetadata."${column}" FROM metadata sortMetadata WHERE sortMetadata."missionUuid" = "mission"."uuid" AND sortMetadata."metadataTypeUuid" = '${metadataType.uuid}' AND sortMetadata."deletedAt" IS NULL ORDER BY sortMetadata."createdAt" DESC LIMIT 1)`,
+            kind,
+            expression: metadataValueSql(column, metadataType.uuid),
+            nullable: true,
         };
     }
 
@@ -408,7 +549,7 @@ export class MissionService {
     }
 
     async findMany(
-        query: MissionQueryDto,
+        query: MissionListQueryDto,
         userUuid: string,
         apiKeyMissionUuid?: string,
     ): Promise<MissionsDto | MinimumMissionsDto> {
@@ -485,6 +626,21 @@ export class MissionService {
 
         idQuery = this.addDateRangeFilter(idQuery, query);
 
+        // asked at most once, however many metadata keys need it
+        let projectVisible: Promise<boolean> | undefined;
+        const canSeeFilteredProject = (): Promise<boolean> =>
+            (projectVisible ??= this.canSeeProject(
+                projectUuids[0],
+                user,
+                apiKeyMissionUuid,
+            ));
+        idQuery = await this.addColumnFilters(
+            idQuery,
+            query.filters ?? {},
+            projectUuids,
+            canSeeFilteredProject,
+        );
+
         const sortField = query.sortBy ?? 'createdAt';
         let order = query.sortOrder;
         if (query.sortDirection) {
@@ -495,8 +651,7 @@ export class MissionService {
         const metadataSort = await this.metadataSortKey(
             sortField,
             projectUuids,
-            user,
-            apiKeyMissionUuid,
+            canSeeFilteredProject,
         );
         idQuery = addSort(
             idQuery,
