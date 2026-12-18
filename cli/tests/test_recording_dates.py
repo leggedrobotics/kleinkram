@@ -294,12 +294,29 @@ def test_tables_should_keep_the_server_order_if_sorted():
 # --------------------------------------------------------------------------
 
 
-def test_a_date_should_cover_the_whole_utc_day():
-    assert parse_time_bound("2024-03-14", end=False) == utc(2024, 3, 14)
-    assert parse_time_bound("2024-03-14", end=True) == datetime(2024, 3, 14, 23, 59, 59, 999999, tzinfo=timezone.utc)
+@pytest.mark.parametrize("value", ["2024-03-14", "20240314", "2024-074", "2024074", "2024-W11-4", "2024W114"])
+def test_a_date_should_cover_the_whole_utc_day(value):
+    assert parse_time_bound(value, end=False) == utc(2024, 3, 14)
+    assert parse_time_bound(value, end=True) == utc(2024, 3, 14, 23, 59, 59, 999999)
+
+
+@pytest.mark.parametrize(
+    "value, first, last",
+    [
+        ("2024", (2024, 1, 1), (2024, 12, 31)),
+        ("2024-02", (2024, 2, 1), (2024, 2, 29)),
+        ("2024-03", (2024, 3, 1), (2024, 3, 31)),
+        ("2024-W11", (2024, 3, 11), (2024, 3, 17)),
+        ("2020W53", (2020, 12, 28), (2021, 1, 3)),
+    ],
+)
+def test_a_recording_period_includes_its_first_and_last_instants(value, first, last):
+    assert parse_time_bound(value, end=False) == utc(*first)
+    assert parse_time_bound(value, end=True) == utc(*last, 23, 59, 59, 999999)
 
 
 def test_a_time_should_keep_its_offset_and_default_to_utc():
+    assert parse_time_bound("20240314T000000Z", end=True) == utc(2024, 3, 14)
     assert parse_time_bound("2024-03-14T10:00+01:00", end=False) == utc(2024, 3, 14, 9)
     assert parse_time_bound("2024-03-14T10:00Z", end=True) == utc(2024, 3, 14, 10)
     assert parse_time_bound("2024-03-14T10:00", end=False) == utc(2024, 3, 14, 10)
