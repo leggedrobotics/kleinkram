@@ -1651,7 +1651,7 @@ def _get_project_metadata_fields(client: AuthenticatedClient, project_id: UUID) 
     """
     resp = client.get(kleinkram.api.routes.PROJECT_METADATA_TYPES.format(project_id))
     resp.raise_for_status()
-    return {str(field["name"]).lower(): (UUID(field["uuid"], version=4), str(field["datatype"])) for field in resp.json()}
+    return {str(field["name"]).lower(): (UUID(field["uuid"]), str(field["datatype"])) for field in resp.json()}
 
 
 def _get_metadata_map(
