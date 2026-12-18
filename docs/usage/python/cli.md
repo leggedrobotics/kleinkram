@@ -91,7 +91,8 @@ What counts as handled:
 - **`upload`**: the file is in the mission, either uploaded now or already there with the same content. A file whose
   upload failed, or whose name is taken by a file with different content (or content that cannot be compared yet), is
   not.
-- **`download`**: the file is in the destination, either downloaded now or already there with the right hash. Files
+- **`download`**: the file is in the destination, either downloaded now or already there with the right hash (or the
+  same size when the remote hash is unavailable). Files
   that are skipped because a local file with the same name differs (use `--overwrite`), because the remote file is
   corrupted (use `--include-corrupt-files`) or not in a downloadable state, or that fail the hash check, are not. Non-`.mcap`
   files skipped by `--topics` / `--start-time` / `--end-time` only get a warning.
@@ -364,6 +365,8 @@ klein download -p testProject -m testMission --dest ./downloaded_data --nested
 
 A file that already exists in the destination is kept if its hash matches. If it differs, it is skipped and the
 command exits with code 1; pass `--overwrite` to replace it. See [Exit Codes](#exit-codes).
+When the remote hash is unavailable, an existing file with the same size is kept and reported as checked by size only.
+Pass `--overwrite` to download it again.
 
 Each file is fetched in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
 are shared by all files, including `--topics`, `--start-time` and `--end-time` downloads: a large file uses all of them,

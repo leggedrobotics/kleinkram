@@ -8,12 +8,14 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 from typing import Iterator
 from typing import List
 from typing import Optional
 from typing import Tuple
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -27,6 +29,7 @@ from kleinkram.api.file_transfer import _url_download
 from kleinkram.api.file_transfer import download_files
 from kleinkram.api.mcap_filter import McapFilterResult
 from kleinkram.errors import TransferCanceledError
+from kleinkram.models import FileState
 from tests.test_transfer_cancel import _remote_file
 
 URL = "https://s3.example.com/bucket/file.mcap?X-Amz-Signature=secret"
@@ -472,6 +475,80 @@ def test_if_the_download_has_the_wrong_hash_should_keep_the_file_it_would_overwr
     assert state == (DownloadState.DOWNLOADED_INVALID_HASH, 0)
     assert path.read_bytes() == b"previous version"
     assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("state", [FileState.OK, FileState.CORRUPTED])
+def test_if_an_existing_file_has_the_same_size_without_a_remote_hash_should_skip_it(
+    state: FileState, tmp_path: Path, monkeypatch
+) -> None:
+    path = tmp_path / "file.mcap"
+    path.write_bytes(BLOB)
+    remote = replace(_remote_file(path.name, size=len(BLOB)), hash=None, state=state)
+    get_url = Mock()
+    monkeypatch.setattr(file_transfer, "_get_file_download", get_url)
+
+    result = file_transfer.download_file(None, file=remote, path=path, allow_corrupt_files=True)  # type: ignore[arg-type]
+
+    expected = DownloadState.SKIPPED_OK if state == FileState.OK else DownloadState.SKIPPED_CORRUPTED_LOCAL_OK
+    assert result == (expected, 0)
+    get_url.assert_not_called()
+    assert path.read_bytes() == BLOB
+    message, is_error = file_transfer._download_state_message(expected, path, remote)
+    assert "same size" in message
+    assert "remote hash unavailable" in message
+    assert "hash ok" not in message
+    assert is_error == (state == FileState.CORRUPTED)
+
+
+@pytest.mark.parametrize("state", [FileState.OK, FileState.CORRUPTED])
+def test_if_overwrite_is_requested_without_a_remote_hash_should_replace_the_same_size_file(
+    state: FileState, tmp_path: Path, monkeypatch
+) -> None:
+    requests = serve(monkeypatch, lambda request: partial_content(BLOB, request))
+    monkeypatch.setattr(file_transfer, "_get_file_download", lambda client, file_id: URL)
+    path = tmp_path / "file.mcap"
+    path.write_bytes(b"x" * len(BLOB))
+    remote = replace(_remote_file(path.name, size=len(BLOB)), hash=None, state=state)
+
+    result = file_transfer.download_file(  # type: ignore[arg-type]
+        None, file=remote, path=path, overwrite=True, allow_corrupt_files=True
+    )
+
+    expected = DownloadState.OVERWRITTEN_OK if state == FileState.OK else DownloadState.OVERWRITTEN_CORRUPTED
+    assert result == (expected, len(BLOB))
+    assert requests
+    assert path.read_bytes() == BLOB
+
+
+def test_if_an_existing_file_has_a_different_size_without_a_remote_hash_should_keep_it(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "file.mcap"
+    path.write_bytes(b"short")
+    remote = replace(_remote_file(path.name, size=len(BLOB)), hash=None)
+    get_url = Mock()
+    monkeypatch.setattr(file_transfer, "_get_file_download", get_url)
+
+    result = file_transfer.download_file(None, file=remote, path=path)  # type: ignore[arg-type]
+
+    assert result == (DownloadState.SKIPPED_FILE_SIZE_MISMATCH, 0)
+    get_url.assert_not_called()
+    assert path.read_bytes() == b"short"
+
+
+def test_if_an_existing_file_matches_the_remote_hash_should_report_a_verified_skip(tmp_path: Path, monkeypatch) -> None:
+    path = tmp_path / "file.mcap"
+    path.write_bytes(BLOB)
+    remote = _remote_file(path.name, size=len(BLOB), hash_=md5(BLOB))
+    get_url = Mock()
+    monkeypatch.setattr(file_transfer, "_get_file_download", get_url)
+
+    result = file_transfer.download_file(None, file=remote, path=path)  # type: ignore[arg-type]
+
+    assert result == (DownloadState.SKIPPED_OK, 0)
+    get_url.assert_not_called()
+    assert file_transfer._download_state_message(result[0], path, remote) == (
+        f"skipped {path} already downloaded (hash ok)",
+        False,
+    )
 
 
 def test_if_the_url_has_expired_should_request_a_new_one(tmp_path: Path, monkeypatch, sleeps) -> None:
