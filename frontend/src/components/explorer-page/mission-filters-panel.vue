@@ -169,12 +169,19 @@ const rows = computed(() =>
     ),
 );
 
+/**
+ * A filter of a link can name a metadata field the project lacks. It filters
+ * nothing, but stays in the URL, so it gets a chip to remove it.
+ */
 const chips = computed(() =>
-    Object.entries(filters.value).flatMap(([key, condition]) => {
+    Object.entries(filters.value).map(([key, condition]) => {
         const column = columnOf(key);
-        return column
-            ? [{ key, label: describeFilter(column, condition) }]
-            : [];
+        return {
+            key,
+            label: column
+                ? describeFilter(column, condition)
+                : `${key.replace(METADATA_FILTER_PREFIX, '')} (no field of this project)`,
+        };
     }),
 );
 

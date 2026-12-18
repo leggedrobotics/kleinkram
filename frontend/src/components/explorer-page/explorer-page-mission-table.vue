@@ -526,7 +526,11 @@ const pagination = computed({
 
 const projectUuid = useProjectUUID();
 const { data: project } = useProjectQuery(projectUuid);
-const { apiFilters, isFiltered } = useMissionFilters();
+const {
+    apiFilters,
+    isFiltered,
+    isReady: areFiltersReady,
+} = useMissionFilters();
 
 const isSearching = computed(
     () => isFiltered.value || !!queryHandler.value.searchParams.name,
@@ -611,6 +615,7 @@ const {
     queryFn: () =>
         fetchMissionsPage(queryHandler.value.take, queryHandler.value.skip),
     placeholderData: keepPreviousData,
+    enabled: areFiltersReady,
 });
 
 const data = computed(() => (rawData.value ? rawData.value.data : []));

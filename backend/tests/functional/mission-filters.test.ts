@@ -7,7 +7,12 @@ import {
     buildFile,
     insertFile,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
-import { DataType, FileType, UserRole } from '@kleinkram/shared';
+import {
+    AccessGroupRights,
+    DataType,
+    FileType,
+    UserRole,
+} from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -24,6 +29,8 @@ import { setupDatabaseHooks } from '../utils/test-helpers';
 
 interface Fixture {
     user: UserEntity;
+    /** may read the project, but is no admin */
+    member: UserEntity;
     projectUuid: string;
     types: Record<'robot' | 'speed' | 'day' | 'outdoor' | 'operator', string>;
 }
@@ -41,10 +48,20 @@ const setup = async (): Promise<Fixture> => {
             UserRole.ADMIN,
         ),
     );
+    const member = await getUserFromDatabase(
+        await mockDatabaseUser(
+            'mission-filters-member@kleinkram.dev',
+            'Filter Member',
+            UserRole.USER,
+        ),
+    );
     const projectUuid = await createProjectUsingPost(
         {
             name: 'mission_filters_project',
             description: 'missions to filter',
+            accessGroups: [
+                { userUuid: member.uuid, rights: AccessGroupRights.READ },
+            ],
             metadataTypes: [
                 { type: DataType.STRING, name: 'robot', required: false },
                 { type: DataType.NUMBER, name: 'speed', required: false },
@@ -115,7 +132,7 @@ const setup = async (): Promise<Fixture> => {
         recordingEndDate: new Date('2024-05-13T12:00:00Z'),
     });
 
-    return { user, projectUuid, types };
+    return { user, member, projectUuid, types };
 };
 
 const request = (
@@ -369,6 +386,32 @@ describe('Mission column filters', () => {
         );
         const response = await request(
             { ...fixture, projectUuid: otherProject },
+            { [`metadata:${fixture.types.robot}`]: { isSet: true } },
+        );
+        expect(response.status).toBe(400);
+    });
+
+    test('if the caller can read the project but is no admin, should filter by its metadata', async () => {
+        const fixture = await setup();
+        expect(
+            await filteredNames(
+                { ...fixture, user: fixture.member },
+                { [`metadata:${fixture.types.robot}`]: { contains: 'spot' } },
+            ),
+        ).toEqual(['beta']);
+    });
+
+    test('if the caller cannot see the project, should answer a metadata filter like one of an unknown type', async () => {
+        const fixture = await setup();
+        const outsider = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'mission-filters-outsider@kleinkram.dev',
+                'Filter Outsider',
+                UserRole.USER,
+            ),
+        );
+        const response = await request(
+            { ...fixture, user: outsider },
             { [`metadata:${fixture.types.robot}`]: { isSet: true } },
         );
         expect(response.status).toBe(400);

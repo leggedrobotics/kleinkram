@@ -380,16 +380,14 @@ export class MissionService {
     private async metadataSortKey(
         sortField: string,
         projectUuids: string[],
-        user: UserEntity,
-        apiKeyMissionUuid: string | undefined,
+        canSeeProject: () => Promise<boolean>,
     ): Promise<Record<string, string> | undefined> {
         if (!sortField.startsWith(METADATA_SORT_PREFIX)) return undefined;
         const metadataType = await this.projectMetadataType(
             sortField,
             'sortBy',
             projectUuids,
-            user,
-            apiKeyMissionUuid,
+            canSeeProject,
         );
         const column = METADATA_VALUE_COLUMN[metadataType.datatype];
         if (!column) {
@@ -410,8 +408,7 @@ export class MissionService {
         key: string,
         parameter: 'sortBy' | 'filters',
         projectUuids: string[],
-        user: UserEntity,
-        apiKeyMissionUuid: string | undefined,
+        canSeeProject: () => Promise<boolean>,
     ): Promise<MetadataTypeEntity> {
         const typeUuid = key.slice(METADATA_SORT_PREFIX.length).toLowerCase();
         if (!isUUID(typeUuid)) {
@@ -425,11 +422,7 @@ export class MissionService {
             );
         }
         // a project the caller cannot see answers like one without the type
-        const metadataType = (await this.canSeeProject(
-            projectUuids[0],
-            user,
-            apiKeyMissionUuid,
-        ))
+        const metadataType = (await canSeeProject())
             ? await this.missionRepository.manager.findOne(MetadataTypeEntity, {
                   where: { uuid: typeUuid, project: { uuid: projectUuids[0] } },
               })
@@ -447,8 +440,7 @@ export class MissionService {
         query: SelectQueryBuilder<T>,
         filters: Record<string, unknown>,
         projectUuids: string[],
-        user: UserEntity,
-        apiKeyMissionUuid: string | undefined,
+        canSeeProject: () => Promise<boolean>,
     ): Promise<SelectQueryBuilder<T>> {
         for (const [index, [key, condition]] of Object.entries(
             filters,
@@ -456,12 +448,7 @@ export class MissionService {
             addMissionColumnFilter(
                 query,
                 key,
-                await this.filterColumn(
-                    key,
-                    projectUuids,
-                    user,
-                    apiKeyMissionUuid,
-                ),
+                await this.filterColumn(key, projectUuids, canSeeProject),
                 condition,
                 index,
             );
@@ -472,8 +459,7 @@ export class MissionService {
     private async filterColumn(
         key: string,
         projectUuids: string[],
-        user: UserEntity,
-        apiKeyMissionUuid: string | undefined,
+        canSeeProject: () => Promise<boolean>,
     ): Promise<MissionFilterColumn> {
         if (Object.hasOwn(FIND_MANY_FILTER_COLUMNS, key)) {
             return FIND_MANY_FILTER_COLUMNS[key] as MissionFilterColumn;
@@ -490,8 +476,7 @@ export class MissionService {
             key,
             'filters',
             projectUuids,
-            user,
-            apiKeyMissionUuid,
+            canSeeProject,
         );
         const column = METADATA_VALUE_COLUMN[metadataType.datatype];
         const kind = METADATA_FILTER_KIND[metadataType.datatype];
@@ -640,12 +625,20 @@ export class MissionService {
         }
 
         idQuery = this.addDateRangeFilter(idQuery, query);
+
+        // asked at most once, however many metadata keys need it
+        let projectVisible: Promise<boolean> | undefined;
+        const canSeeFilteredProject = (): Promise<boolean> =>
+            (projectVisible ??= this.canSeeProject(
+                projectUuids[0],
+                user,
+                apiKeyMissionUuid,
+            ));
         idQuery = await this.addColumnFilters(
             idQuery,
             query.filters ?? {},
             projectUuids,
-            user,
-            apiKeyMissionUuid,
+            canSeeFilteredProject,
         );
 
         const sortField = query.sortBy ?? 'createdAt';
@@ -658,8 +651,7 @@ export class MissionService {
         const metadataSort = await this.metadataSortKey(
             sortField,
             projectUuids,
-            user,
-            apiKeyMissionUuid,
+            canSeeFilteredProject,
         );
         idQuery = addSort(
             idQuery,

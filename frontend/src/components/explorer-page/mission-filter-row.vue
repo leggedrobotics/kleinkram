@@ -103,13 +103,22 @@
                     dense
                     outlined
                     readonly
-                    clearable
                     color="button-primary"
                     :placeholder="bound.label"
                     :aria-label="`${column.label} ${bound.label.toLowerCase()}`"
-                    @clear="() => setBound(bound.key, null)"
                 >
                     <template #append>
+                        <!-- Quasar hides the clear icon of a readonly field -->
+                        <q-btn
+                            v-if="condition[bound.key]"
+                            flat
+                            round
+                            dense
+                            size="sm"
+                            icon="sym_o_close"
+                            :aria-label="`Clear ${column.label} ${bound.label.toLowerCase()}`"
+                            @click.stop="() => setBound(bound.key, null)"
+                        />
                         <q-icon name="sym_o_event" class="cursor-pointer">
                             <q-popup-proxy
                                 cover

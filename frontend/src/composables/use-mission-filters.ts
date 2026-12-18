@@ -2,6 +2,7 @@ import type { MetadataTypeDto } from '@kleinkram/api-dto/types/metadata/metadata
 import { useAllMetadataTypes, useHandler } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
 import {
+    METADATA_FILTER_PREFIX,
     metadataFilterColumn,
     MISSION_FILTER_COLUMNS,
     parseMissionFilters,
@@ -23,13 +24,18 @@ export interface MissionFilterState {
     /** The filters as `GET /missions` takes them. */
     apiFilters: ComputedRef<MissionFilters>;
     isFiltered: ComputedRef<boolean>;
+    /**
+     * Whether `apiFilters` is complete. Metadata filters need the project's
+     * metadata types, and a request without them would show every mission.
+     */
+    isReady: ComputedRef<boolean>;
 }
 
 /** The column filters of the missions table of the current project. */
 export const useMissionFilters = (): MissionFilterState => {
     const handler = useHandler();
     const projectUuid = useProjectUUID();
-    const { data: metadataTypes } = useAllMetadataTypes();
+    const { data: metadataTypes, isPending } = useAllMetadataTypes();
 
     const projectMetadataTypes = computed<MetadataTypeDto[]>(() =>
         (metadataTypes.value ?? []).filter(
@@ -67,5 +73,12 @@ export const useMissionFilters = (): MissionFilterState => {
         columns,
         apiFilters,
         isFiltered: computed(() => Object.keys(filters.value).length > 0),
+        isReady: computed(
+            () =>
+                !isPending.value ||
+                !Object.keys(filters.value).some((key) =>
+                    key.startsWith(METADATA_FILTER_PREFIX),
+                ),
+        ),
     };
 };
