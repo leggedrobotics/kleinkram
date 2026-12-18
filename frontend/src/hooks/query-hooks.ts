@@ -35,6 +35,7 @@ import {
     UseQueryReturnType,
 } from '@tanstack/vue-query';
 import { isAxiosError } from 'axios';
+import { awaitsNewVersion } from 'src/composables/awaits-new-version';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
@@ -677,6 +678,9 @@ export const useFile = (
     return useQuery({
         queryKey: ['file', uuid],
         queryFn: async () => fetchFile(unref(uuid) ?? ''),
+        // A new version becomes current only after the worker has read it.
+        refetchInterval: (query) =>
+            awaitsNewVersion(query.state.data) ? 5000 : false,
         enabled: computed(() => unref(uuid) !== undefined),
     });
 };
