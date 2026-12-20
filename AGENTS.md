@@ -137,9 +137,17 @@ observe, update the matching page in the same Pull Request:
 
 ## Git and Pull Requests
 
-Branch from `dev` and open Pull Requests against `dev`. `main` only receives release Pull Requests from `dev`. Do not
-bump the version in a feature Pull Request; the release does that with `pnpm bump` (see
+Branch from `dev` and open Pull Requests against `dev`. `main` only receives release Pull Requests from `dev` and
+hotfixes. Do not bump the version in a feature Pull Request; the release does that with `pnpm bump` (see
 `docs/development/contributing.md`).
+
+Review rules are in `docs/development/contributing.md#code-review`. What they mean for an agent:
+
+- Fill in `.github/PULL_REQUEST_TEMPLATE.md`, including the "Coding agent" section, and keep a Pull Request to one
+  change (under about 400 changed lines without generated files; split larger work into a stack).
+- Answer or resolve every bot review comment before the Pull Request is marked ready for review.
+- Never approve a Pull Request, dismiss a review, or merge one that lacks its approvals. Enable auto-merge only when the
+  person you work for asks for it.
 
 ## Conventions
 

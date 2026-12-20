@@ -1,0 +1,99 @@
+# Code owners of Kleinkram. The review rules are in docs/development/contributing.md#code-review.
+#
+# PLACEHOLDER TEAMS: none of the @leggedrobotics/kleinkram-* teams below exist yet. GitHub ignores a line whose owners
+# do not exist or have no write access to the repository, so this file requests no reviews until the teams are
+# created with write access. Each team needs at least three members, so that a member's own Pull Request can still
+# collect two approvals from the team on the paths that need two.
+#
+#   kleinkram-maintainers  releases, CI, deployment, dependencies and everything no other team owns
+#   kleinkram-backend      API, worker, shared packages, database schema and migrations
+#   kleinkram-frontend     web app
+#   kleinkram-cli          Python CLI and SDK, system and example actions
+#   kleinkram-security     sign-in, sessions, API keys, access control, audit log
+#
+# The last matching line wins, so general patterns come first and specific ones after them (the access-control
+# section comes last because it overrides lines in /self-hosting/ and /docs/). A line names one team
+# whose approval GitHub requires; the paths that need two approvals are set in the branch ruleset, not here.
+
+# Everything without a more specific owner, including new top-level directories.
+*                                               @leggedrobotics/kleinkram-maintainers
+
+# Documentation goes with the code it describes; area teams own their pages further down.
+/docs/                                          @leggedrobotics/kleinkram-maintainers
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Backend: API server, worker and the packages they share
+# ---------------------------------------------------------------------------------------------------------------------
+/backend/                                       @leggedrobotics/kleinkram-backend
+/queueConsumer/                                 @leggedrobotics/kleinkram-backend
+/packages/                                      @leggedrobotics/kleinkram-backend
+/docs/development/application-structure/        @leggedrobotics/kleinkram-backend
+/docs/development/migrations/                   @leggedrobotics/kleinkram-backend
+/docs/development/testing/                      @leggedrobotics/kleinkram-backend
+/docs/usage/actions/                            @leggedrobotics/kleinkram-backend
+/docs/usage/files/                              @leggedrobotics/kleinkram-backend
+
+# Migrations need two approvals (branch ruleset); the entities they follow from need one.
+/backend/migration/                             @leggedrobotics/kleinkram-backend
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Frontend
+# ---------------------------------------------------------------------------------------------------------------------
+/frontend/                                      @leggedrobotics/kleinkram-frontend
+/docs/development/application-structure/frontend.md @leggedrobotics/kleinkram-frontend
+
+# ---------------------------------------------------------------------------------------------------------------------
+# CLI, SDK and actions shipped with Kleinkram
+# ---------------------------------------------------------------------------------------------------------------------
+/cli/                                           @leggedrobotics/kleinkram-cli
+/system-actions/                                @leggedrobotics/kleinkram-cli
+/examples/                                      @leggedrobotics/kleinkram-cli
+/docs/usage/python/                             @leggedrobotics/kleinkram-cli
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Dependencies, root tooling and process docs: one approval
+# ---------------------------------------------------------------------------------------------------------------------
+/package.json                                   @leggedrobotics/kleinkram-maintainers
+/pnpm-lock.yaml                                 @leggedrobotics/kleinkram-maintainers
+/pnpm-workspace.yaml                            @leggedrobotics/kleinkram-maintainers
+/docs/development/contributing.md               @leggedrobotics/kleinkram-maintainers
+/docs/development/github-actions.md             @leggedrobotics/kleinkram-maintainers
+/docs/development/self-hosting.md               @leggedrobotics/kleinkram-maintainers
+/AGENTS.md                                      @leggedrobotics/kleinkram-maintainers
+
+# ---------------------------------------------------------------------------------------------------------------------
+# CI, images and deployment: two approvals (branch ruleset)
+# ---------------------------------------------------------------------------------------------------------------------
+/.github/                                       @leggedrobotics/kleinkram-maintainers
+/docker/                                        @leggedrobotics/kleinkram-maintainers
+/docker-bake.hcl                                @leggedrobotics/kleinkram-maintainers
+/docker-compose*.yml                            @leggedrobotics/kleinkram-maintainers
+/self-hosting/                                  @leggedrobotics/kleinkram-maintainers
+/observability/                                 @leggedrobotics/kleinkram-maintainers
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Sign-in, sessions, API keys, access control and audit log: two approvals (branch ruleset)
+# ---------------------------------------------------------------------------------------------------------------------
+/backend/src/endpoints/auth/                    @leggedrobotics/kleinkram-security
+/backend/src/endpoints/access/                  @leggedrobotics/kleinkram-security
+/backend/src/endpoints/api-key/                 @leggedrobotics/kleinkram-security
+/backend/src/routing/middlewares/               @leggedrobotics/kleinkram-security
+/backend/src/services/access-*                  @leggedrobotics/kleinkram-security
+/backend/src/services/api-key.service.ts        @leggedrobotics/kleinkram-security
+/backend/src/services/auth*                     @leggedrobotics/kleinkram-security
+/backend/src/services/device-authorization.service.ts @leggedrobotics/kleinkram-security
+/backend/src/services/download-link.service.ts  @leggedrobotics/kleinkram-security
+/backend/src/services/*-guard.service.ts        @leggedrobotics/kleinkram-security
+/backend/src/services/my-access.service.ts      @leggedrobotics/kleinkram-security
+/backend/src/services/oauth-login-state.service.ts @leggedrobotics/kleinkram-security
+/backend/src/services/owner-grant.ts            @leggedrobotics/kleinkram-security
+/backend/src/services/public-access.ts          @leggedrobotics/kleinkram-security
+/backend/src/services/session.service.ts        @leggedrobotics/kleinkram-security
+/backend/src/services/signing-keys.ts           @leggedrobotics/kleinkram-security
+/backend/src/services/user-sign-out.service.ts  @leggedrobotics/kleinkram-security
+/packages/backend-common/src/access-config.ts   @leggedrobotics/kleinkram-security
+/packages/backend-common/src/audit/             @leggedrobotics/kleinkram-security
+/packages/backend-common/src/auth/              @leggedrobotics/kleinkram-security
+/self-hosting/access_config.example.json        @leggedrobotics/kleinkram-security
+/docs/usage/access-control/                     @leggedrobotics/kleinkram-security
+/docs/development/access-control/               @leggedrobotics/kleinkram-security
