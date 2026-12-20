@@ -50,6 +50,7 @@ const SCOPED: StorageCredentials = {
     accessKey: 'scoped-access-key',
     secretKey: 'scoped-secret-key',
     sessionToken: 'scoped-session-token',
+    region: 'eu-central-1',
 };
 
 /** A docker client that records the uploader container it is asked for. */
@@ -152,7 +153,7 @@ const artifactServiceWith = (
 
 describe('Scoped artifact credentials', () => {
     describe('uploader environment', () => {
-        test('should hold the scoped credentials and session token', () => {
+        test('should hold the scoped credentials, session token and region', () => {
             const lines = artifactUploaderEnvironment({
                 actionUuid: ACTION,
                 s3Endpoint: 'http://127.0.0.1:9000',
@@ -166,6 +167,7 @@ describe('Scoped artifact credentials', () => {
                     'S3_ACCESS_KEY=scoped-access-key',
                     'S3_SECRET_KEY=scoped-secret-key',
                     'S3_SESSION_TOKEN=scoped-session-token',
+                    'S3_REGION=eu-central-1',
                     'S3_ARTIFACTS_BUCKET_NAME=action-artifacts',
                 ]),
             );

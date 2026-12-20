@@ -64,7 +64,7 @@ describe('StorageAuthService - STS Security Enforcement (Integration)', () => {
             const s3Client = new S3Client({
                 endpoint:
                     environment.S3_ENDPOINT_INTERNAL ?? environment.S3_ENDPOINT,
-                region: environment.S3_REGION ?? 'us-east-1',
+                region: environment.S3_REGION,
                 credentials: {
                     accessKeyId: creds.accessKey,
                     secretAccessKey: creds.secretKey,

@@ -275,8 +275,61 @@ export default {
         return asString('S3_ENDPOINT');
     },
 
-    get S3_REGION(): string | undefined {
-        return asOptionalString('S3_REGION');
+    /**
+     * The storage backend: `seaweedfs` (default) or `s3` for any other
+     * storage with the S3 API, such as AWS S3.
+     */
+    get STORAGE_BACKEND(): 'seaweedfs' | 's3' {
+        const value = asOptionalString('STORAGE_BACKEND') ?? 'seaweedfs';
+        if (value !== 'seaweedfs' && value !== 's3') {
+            throw new Error(
+                `The environment variable "STORAGE_BACKEND" has to be "seaweedfs" or "s3" - not ${value}`,
+            );
+        }
+        return value;
+    },
+
+    /** Region of the buckets, used to sign every S3 and STS request. */
+    get S3_REGION(): string {
+        return asOptionalString('S3_REGION') ?? 'us-east-1';
+    },
+
+    /**
+     * IAM role that temporary upload credentials are issued for. Required on
+     * AWS; SeaweedFS and MinIO issue them without a role.
+     */
+    get S3_STS_ROLE_ARN(): string | undefined {
+        return asOptionalString('S3_STS_ROLE_ARN');
+    },
+
+    /**
+     * Where temporary upload credentials are requested. Defaults to the
+     * internal S3 endpoint, or with `S3_STS_ROLE_ARN` to the AWS STS endpoint
+     * of `S3_REGION`.
+     */
+    get S3_STS_ENDPOINT(): string | undefined {
+        return asOptionalString('S3_STS_ENDPOINT');
+    },
+
+    /** How long temporary upload credentials stay valid, 4 hours by default. */
+    get S3_UPLOAD_CREDENTIALS_TTL_SECONDS(): number {
+        if (
+            asOptionalString('S3_UPLOAD_CREDENTIALS_TTL_SECONDS') === undefined
+        ) {
+            return 4 * 60 * 60;
+        }
+        const seconds = asNumber('S3_UPLOAD_CREDENTIALS_TTL_SECONDS');
+        // the range STS accepts
+        if (!(
+            Number.isInteger(seconds) &&
+            seconds >= 900 &&
+            seconds <= 43_200
+        )) {
+            throw new Error(
+                `The environment variable "S3_UPLOAD_CREDENTIALS_TTL_SECONDS" has to be a whole number of seconds from 900 to 43200 - not ${String(seconds)}`,
+            );
+        }
+        return seconds;
     },
 
     get S3_ENDPOINT_INTERNAL(): string | undefined {

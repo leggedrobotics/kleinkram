@@ -526,7 +526,8 @@ async function _createFileAction(
                 const s3Client = new S3Client({
                     endpoint: s3Endpoint,
                     forcePathStyle: true,
-                    region: 'us-east-1',
+                    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+                    region: accessCredentials.region ?? 'us-east-1',
                     // Workaround for https://github.com/aws/aws-sdk-js-v3/issues/6834
                     requestChecksumCalculation: 'WHEN_REQUIRED',
                     credentials: {
