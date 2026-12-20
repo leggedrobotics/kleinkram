@@ -6,7 +6,6 @@ import datetime
 import difflib
 import hashlib
 import logging
-import math
 import re
 import string
 import threading
@@ -380,9 +379,9 @@ def format_bytes(size_bytes: int | float, speed: bool = False) -> str:
         return "0 B/s" if speed else "0 B"
 
     units = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"]
-    magnitude = abs(size_bytes)
-    power = math.floor(math.log(magnitude, 1000)) if magnitude >= 1 else 0
-    unit_index = min(power, len(units) - 1)
+    unit_index = 0
+    while unit_index < len(units) - 1 and round(abs(size_bytes) / 1000**unit_index, 2) >= 1000:
+        unit_index += 1
 
     value = size_bytes / (1000**unit_index)
 
