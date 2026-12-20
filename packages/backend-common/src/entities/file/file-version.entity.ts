@@ -44,6 +44,7 @@ export class FileVersionEntity extends BaseEntity {
     @JoinColumn({ name: 'fileUuid' })
     file!: FileEntity;
 
+    @Index()
     @Column({ type: 'uuid' })
     fileUuid!: string;
 

@@ -124,6 +124,8 @@ Defined in: `action/action.entity.ts`
 | Column `state`: `@Index()`                                                                                                              |
 | Column `severity`: `@Index()`                                                                                                           |
 | Column `failureOrigin`: `@Index()`                                                                                                      |
+| Column `mission`: `@Index()`                                                                                                            |
+| Column `template`: `@Index()`                                                                                                           |
 | Column `upstreamAction`: `@Index('IDX_action_upstream_action', ['upstreamActionUuid'], { where: '"upstreamActionUuid" IS NOT NULL', })` |
 
 ### Columns
@@ -278,6 +280,13 @@ A trigger belongs either to one mission or to a whole project, never to both
 or neither: dispatch and the access guards resolve its scope from that one
 column.
 
+### Indices
+
+| Index Definition             |
+| :--------------------------- |
+| Column `mission`: `@Index()` |
+| Column `project`: `@Index()` |
+
 ### Check Constraints
 
 | Check Definition                                                                           |
@@ -322,6 +331,7 @@ Revoking a key soft-deletes it.
 | Index Definition                                                                                        |
 | :------------------------------------------------------------------------------------------------------ |
 | `@Index('unique_apikey_digest_active', ['keyDigest'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| Column `user`: `@Index()`                                                                               |
 
 ### Columns
 
@@ -494,6 +504,7 @@ Defined in: `file/file.entity.ts`
 | `@Index('unique_file_name_per_mission', ['filename', 'mission'], { where: '"deletedAt" IS NULL', unique: true, })` |
 | `@Index('IDX_file_entity_active_mission_updated', ['mission', 'updatedAt'], { where: '"deletedAt" IS NULL', })`    |
 | `@Index('IDX_file_entity_active_updated', ['updatedAt', 'mission'], { where: '"deletedAt" IS NULL', })`            |
+| Column `parent`: `@Index()`                                                                                        |
 
 ### Columns
 
@@ -533,6 +544,7 @@ Defined in: `file/file-event.entity.ts`
 | `@Index(['file', 'createdAt'])` |
 | Column `createdAt`: `@Index()`  |
 | Column `mission`: `@Index()`    |
+| Column `action`: `@Index()`     |
 | Column `apiKey`: `@Index()`     |
 
 ### Columns
@@ -570,6 +582,7 @@ Defined in: `file/file-version.entity.ts`
 | `@Index('unique_file_version_number', ['fileUuid', 'versionNumber'], { where: '"deletedAt" IS NULL', unique: true, })` |
 | `@Index('IDX_file_version_recording_start', ['recordingStartDate'], { where: '"deletedAt" IS NULL', })`                |
 | `@Index('file_version_copy_source', ['copySourceVersionUuid'], { where: '"copySourceVersionUuid" IS NOT NULL', })`     |
+| Column `fileUuid`: `@Index()`                                                                                          |
 
 ### Columns
 
@@ -687,6 +700,12 @@ position in the file does.
 
 Defined in: `metadata/metadata.entity.ts`
 
+### Indices
+
+| Index Definition             |
+| :--------------------------- |
+| Column `mission`: `@Index()` |
+
 ### Columns
 
 | Column           | Type                                                    | Constraints                       | Description                                                                                                             |
@@ -796,6 +815,7 @@ Defined in: `auth/project-access.entity.ts`
 | Index Definition                                                                                                                 |
 | :------------------------------------------------------------------------------------------------------------------------------- |
 | `@Index('no_duplicated_access_groups_per_project', ['accessGroup', 'project'], { where: '"deletedAt" IS NULL', unique: true, })` |
+| Column `project`: `@Index()`                                                                                                     |
 
 ### Columns
 

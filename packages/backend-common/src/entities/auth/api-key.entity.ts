@@ -88,6 +88,7 @@ export class ApiKeyEntity extends BaseEntity {
     })
     action?: ActionEntity;
 
+    @Index()
     @ManyToOne(() => UserEntity, (user) => user.api_keys, {
         onDelete: 'CASCADE',
     })

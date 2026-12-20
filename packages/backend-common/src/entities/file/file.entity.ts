@@ -101,6 +101,7 @@ export class FileEntity extends BaseEntity {
      * The parent file this file was derived from.
      * e.g., If this is a .mcap converted from a .bag, the .bag is the parent.
      */
+    @Index()
     @ManyToOne(() => FileEntity, (file: FileEntity) => file.derivedFiles, {
         nullable: true,
         onDelete: 'SET NULL',
