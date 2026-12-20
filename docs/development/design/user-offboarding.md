@@ -22,18 +22,18 @@ and deprovisioning driven by an identity provider (see [Later extensions](#later
 
 ### How users authenticate
 
-| Credential                           | Where                                                                                                                                                                          | Lifetime                                                                                          | Checked per request                                                                                                              |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| OAuth login (Google, GitHub)         | `backend/src/services/auth.service.ts`: `signInExistingUser` :300, `createNewUser` :416                                                                                        | —                                                                                                 | Domain allowlist only (`allow_external_users: false`)                                                                            |
-| Web and CLI session (`user_session`) | `backend/src/services/session.service.ts`; access JWT validated in `backend/src/endpoints/auth/jwt.strategy.ts:41`                                                             | access token 30 min; web 7 d idle / 30 d total, CLI 30 d idle / 90 d total                        | Yes: `findActiveForAccessToken` (`session.service.ts:497`) reads the session row, so a revoked session fails on its next request |
-| Refresh token                        | `session.service.ts` `refresh` :308, rotation with reuse detection                                                                                                             | as the session                                                                                    | Calls `userMaySignIn` (:190), which checks the domain allowlist only                                                             |
-| CLI device flow                      | `backend/src/services/device-authorization.service.ts`; `createForApproval` (`session.service.ts:245`)                                                                         | 10 min                                                                                            | Rejects approvals older than `user.sessionsRevokedAt`                                                                            |
-| Personal API key (`kkp_`)            | `packages/backend-common/src/entities/auth/api-key.entity.ts`; lookup in `backend/src/services/user.service.ts:488`                                                            | up to 365 d                                                                                       | Expiry and domain allowlist (`mayStillSignIn`), not user status                                                                  |
-| Action key (`kka_`)                  | issued in `queueConsumer/src/actions/services/action-manager.service.ts:289` as `action.creator`                                                                               | until the run ends, or max runtime + 1 h (`backend/src/endpoints/auth/action-key-validity.ts:11`) | Carries its own mission grant (`backend/src/endpoints/auth/guards/project.guards.ts:40`)                                         |
-| Trigger                              | webhook `backend/src/endpoints/trigger/hook.controller.ts:30`, time and action-completed triggers in `queueConsumer/src/trigger-processor/trigger-queue-processor.provider.ts` | until deleted                                                                                     | Runs as `trigger.creator`; rights re-checked through the creator's access                                                        |
-| Download link                        | `backend/src/services/download-link.service.ts` (`LINK_LIFETIME_DAYS = 7` at :36)                                                                                              | 7 d, each use redirects to a 1 h URL                                                              | Revocable per link; not tied to the creator's status                                                                             |
-| Presigned S3 URL                     | `backend/src/services/file-storage.service.ts:133`, mission and artifact downloads, Foxglove (`backend/src/services/foxglove.service.ts`)                                      | 4 h, or 7 d with `expires=false`                                                                  | No, signed with the static S3 key                                                                                                |
-| STS upload credentials               | `packages/backend-common/src/modules/storage/storage-auth.service.ts:68`                                                                                                       | 4 h                                                                                               | No                                                                                                                               |
+| Credential                           | Where                                                                                                                                                                                                | Lifetime                                                                                          | Checked per request                                                                                                              |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| OAuth login (Google, GitHub)         | `backend/src/services/auth.service.ts`: `signInExistingUser` :300, `createNewUser` :416                                                                                                              | —                                                                                                 | Domain allowlist only (`allow_external_users: false`)                                                                            |
+| Web and CLI session (`user_session`) | `backend/src/services/session.service.ts`; access JWT validated in `backend/src/endpoints/auth/jwt.strategy.ts:41`                                                                                   | access token 30 min; web 7 d idle / 30 d total, CLI 30 d idle / 90 d total                        | Yes: `findActiveForAccessToken` (`session.service.ts:497`) reads the session row, so a revoked session fails on its next request |
+| Refresh token                        | `session.service.ts` `refresh` :308, rotation with reuse detection                                                                                                                                   | as the session                                                                                    | Calls `userMaySignIn` (:190), which checks the domain allowlist only                                                             |
+| CLI device flow                      | `backend/src/services/device-authorization.service.ts`; `createForApproval` (`session.service.ts:245`)                                                                                               | 10 min                                                                                            | Rejects approvals older than `user.sessionsRevokedAt`                                                                            |
+| Personal API key (`kkp_`)            | `packages/backend-common/src/entities/auth/api-key.entity.ts`; lookup in `backend/src/services/user.service.ts:488`                                                                                  | up to 365 d                                                                                       | Expiry and domain allowlist (`mayStillSignIn`), not user status                                                                  |
+| Action key (`kka_`)                  | issued in `queueConsumer/src/actions/services/action-manager.service.ts:289` as `action.creator`                                                                                                     | until the run ends, or max runtime + 1 h (`backend/src/endpoints/auth/action-key-validity.ts:11`) | Carries its own mission grant (`backend/src/endpoints/auth/guards/project.guards.ts:40`)                                         |
+| Trigger                              | webhook `backend/src/endpoints/trigger/hook.controller.ts:30`, time, file, corrupted-file and action-completed triggers in `queueConsumer/src/trigger-processor/trigger-queue-processor.provider.ts` | until deleted                                                                                     | Runs as `trigger.creator`; rights re-checked through the creator's access                                                        |
+| Download link                        | `backend/src/services/download-link.service.ts` (`LINK_LIFETIME_DAYS = 7` at :36)                                                                                                                    | 7 d, each use redirects to a 1 h URL                                                              | Revocable per link; not tied to the creator's status                                                                             |
+| Presigned S3 URL                     | `backend/src/services/file-storage.service.ts:133`, mission and artifact downloads, Foxglove (`backend/src/services/foxglove.service.ts`)                                                            | 4 h, or 7 d with `expires=false`                                                                  | No, signed with the static S3 key                                                                                                |
+| STS upload credentials               | `packages/backend-common/src/modules/storage/storage-auth.service.ts:68`                                                                                                                             | 4 h                                                                                               | No                                                                                                                               |
 
 The `UserEntity` (`packages/backend-common/src/entities/user/user.entity.ts`) has `role` (USER or ADMIN), `hidden`
 (left out of search) and `sessionsRevokedAt`. It has no disabled state.
@@ -43,13 +43,14 @@ The `UserEntity` (`packages/backend-common/src/entities/user/user.entity.ts`) ha
 - **Sign out all logins:** `POST users/:uuid/sessions/revoke` with optional `revokeApiKeys`
   (`backend/src/endpoints/user/user.controller.ts:277`, `backend/src/services/user-sign-out.service.ts:36`). Revokes
   every session in one transaction and writes a `SESSIONS_REVOKED` auth event. In the UI it is "Sign out all logins" in
-  the row menu of Access control → Users (`frontend/src/pages/access-groups-page.vue:238`).
+  the row menu of Access control → Users (`frontend/src/pages/access-groups-page.vue:431`); the tab lists primary groups through `GET access-groups?type=PRIMARY`.
 - **Change email:** `PUT users/:uuid/email` (`user.controller.ts:299`). It also revokes sessions and keys.
 - **Remove memberships:** the access group endpoints in `backend/src/endpoints/access/access.controller.ts`.
 - **Demote:** `POST users/demote`. The last admin is protected.
 
 There is no endpoint to disable or delete a user. A hard delete is also blocked by the data model: project, mission,
-file, action, action template and trigger all have a NOT NULL `creator` foreign key with `NO ACTION` on delete.
+file, action and trigger all have a NOT NULL `creator` foreign key with `NO ACTION` on delete (on action templates it is
+nullable).
 
 ### How a removed user still gets in
 
@@ -75,8 +76,9 @@ still get access in these ways:
    and artifact downloads, 1 h after a download-link or Foxglove redirect.
 10. **Foxglove links** resolve for 4 h. `resolveRedirectUrl` checks the HMAC, not the user.
 11. **STS upload credentials** already issued can write their object for up to 4 h.
-12. **Groups they created** can still be edited by them through the creator rule
-    (`backend/src/endpoints/auth/auth-guard.service.ts:38`).
+12. **Groups they edit** lose their last editor when they leave. Edit rights come from a membership with
+    `canEditGroup` (`backend/src/endpoints/auth/auth-guard.service.ts:44`), so a group whose only editor is removed has
+    nobody left to maintain it.
 13. **Admin claim.** `POST users/admin/claim` (`user.controller.ts:61`) lets any signed-in user become admin when there
     is no admin. Disabling admins must not make that path reachable.
 
@@ -192,11 +194,12 @@ is not transferred.
 
 The disable dialog offers a transfer only for things that act or govern on their own:
 
-| Item                       | Why                                                                 | Transfer                                                                            |
-| -------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Triggers                   | Run as their creator                                                | Set `creator` to the new owner; the webhook URL stays. Or keep it: it stops running |
-| Personal action templates  | Owned by the user's primary group, so nobody else can maintain them | Move `ownerGroup` to the new owner's primary group                                  |
-| Access groups they created | The creator can edit the group                                      | Set `creator` to the new owner and give them `canEditGroup`                         |
+| Item                      | Why                                                                 | Transfer                                                                            |
+| ------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Triggers                  | Run as their creator                                                | Set `creator` to the new owner; the webhook URL stays. Or keep it: it stops running |
+| Personal action templates | Owned by the user's primary group, so nobody else can maintain them | Move `ownerGroup` to the new owner's primary group                                  |
+| Groups they alone edit    | Nobody else can edit the group                                      | Make the new owner a member with `canEditGroup`                                     |
+| Projects they alone own   | Only their primary group has `DELETE` on the project                | Give the new owner's primary group `DELETE` on the project                          |
 
 Templates owned by a custom group or a project need no transfer. Every row defaults to the acting admin, and there is
 one "Transfer all to" picker.
@@ -283,7 +286,7 @@ Patterns from [Mobbin](https://mobbin.com) that the screens follow:
 - **Events:** `USER_DISABLED` and `USER_ENABLED` in `SystemEventType`; an auth event for a rejected sign-in of a
   disabled user.
 - **Endpoints**, all admin only:
-    - `GET users?status=active|disabled|all`, extending `GET users` (`user.controller.ts:71`).
+    - `GET access-groups?type=PRIMARY&status=active|disabled|all`, extending the query the Users tab already uses.
     - `GET users/:uuid/offboarding`: the counts and the transferable items for the dialog.
     - `POST users/:uuid/disable` with `{ email, reason?, transfers: [{ kind, uuid, toUserUuid | null }] }`.
     - `POST users/:uuid/enable`.
@@ -314,7 +317,7 @@ Patterns from [Mobbin](https://mobbin.com) that the screens follow:
       download link.
     - Enabling restores access through memberships.
     - The last active admin cannot be disabled, and admins cannot disable themselves.
-    - Transfers move the trigger creator, the template owner group and the group creator.
+    - Transfers move the trigger creator and the template owner group, add the group editor and grant the project.
     - Audit events are written.
 - **Queue consumer:** a running action of a disabled creator is cancelled, no action key is issued, and triggers are
   skipped.
@@ -329,15 +332,15 @@ Patterns from [Mobbin](https://mobbin.com) that the screens follow:
 
 ### Effort
 
-| Phase                 | Scope                                                                                                                                                                                                                                                      | Estimate        |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
-| **January (minimal)** | Columns and migration; disable and enable endpoints; all enforcement points; action cancel and trigger skip; transfer of triggers, templates and groups; Users tab filter and row menu; disable and enable dialogs; login and CLI messages; tests and docs | 9–11 dev days   |
-| Later                 | Admin user detail page (sessions, keys, memberships, owned items, activity)                                                                                                                                                                                | 3–4 days        |
-| Later                 | Bulk disable from the Users tab selection                                                                                                                                                                                                                  | 1 day           |
-| Later                 | Disable on a planned date (a `disableAt` column, applied by a cron job)                                                                                                                                                                                    | 1–2 days        |
-| Later                 | SCIM 2.0 `/scim/v2/Users` with `active=false` mapped to disable                                                                                                                                                                                            | 4–6 days        |
-| Later                 | OIDC provider ([#2819](https://github.com/leggedrobotics/kleinkram/issues/2819)) with back-channel logout and a check of the IdP account on refresh                                                                                                        | with #2819      |
-| Later                 | Account deletion and anonymization ([#2023](https://github.com/leggedrobotics/kleinkram/issues/2023)), built on disable                                                                                                                                    | separate design |
+| Phase                 | Scope                                                                                                                                                                                                                                                                | Estimate        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| **January (minimal)** | Columns and migration; disable and enable endpoints; all enforcement points; action cancel and trigger skip; transfer of triggers, templates, groups and projects; Users tab filter and row menu; disable and enable dialogs; login and CLI messages; tests and docs | 9–11 dev days   |
+| Later                 | Admin user detail page (sessions, keys, memberships, owned items, activity)                                                                                                                                                                                          | 3–4 days        |
+| Later                 | Bulk disable from the Users tab selection                                                                                                                                                                                                                            | 1 day           |
+| Later                 | Disable on a planned date (a `disableAt` column, applied by a cron job)                                                                                                                                                                                              | 1–2 days        |
+| Later                 | SCIM 2.0 `/scim/v2/Users` with `active=false` mapped to disable                                                                                                                                                                                                      | 4–6 days        |
+| Later                 | OIDC provider ([#2819](https://github.com/leggedrobotics/kleinkram/issues/2819)) with back-channel logout and a check of the IdP account on refresh                                                                                                                  | with #2819      |
+| Later                 | Account deletion and anonymization ([#2023](https://github.com/leggedrobotics/kleinkram/issues/2023)), built on disable                                                                                                                                              | separate design |
 
 For January, a team can live without the admin detail page: the disable dialog gets its counts from
 `GET users/:uuid/offboarding`, and the Users tab is where admins already manage people.
