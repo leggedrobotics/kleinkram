@@ -7,7 +7,10 @@
     >
         <template #title>Sign out all other sessions</template>
         <template #content>
-            <p class="q-ma-none">
+            <p v-if="count === 0" class="q-ma-none">
+                You have no other sessions. This browser stays signed in.
+            </p>
+            <p v-else class="q-ma-none">
                 This ends
                 {{
                     count === 1
@@ -24,9 +27,10 @@
         </template>
         <template #actions>
             <dialog-action
-                label="Sign out"
+                :label="count === 0 ? 'Revoke keys' : 'Sign out'"
                 danger
                 :loading="running"
+                :disable="count === 0 && !revokeApiKeys"
                 @click="confirm"
             />
         </template>
@@ -34,17 +38,12 @@
 </template>
 
 <script setup lang="ts">
-import { PersonalApiKeyStatus } from '@kleinkram/shared';
-import { useQuery } from '@tanstack/vue-query';
 import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getPersonalApiKeys } from 'src/services/queries/api-key';
+import { useActivePersonalKeyCount } from 'src/hooks/query-hooks';
 import { computed, ref } from 'vue';
-
-/** A user has few keys; the list puts the active ones first. */
-const KEYS_COUNTED = 100;
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 const { running, errorMessage, run } = useDialogAction(onDialogOK);
@@ -55,23 +54,19 @@ const { count, action } = defineProps<{
     count: number;
 }>();
 
-const revokeApiKeys = ref(false);
+// With no other session, revoking the keys is what the dialog is opened for
+const revokeApiKeys = ref(count === 0);
 
-const { data: keys } = useQuery({
-    queryKey: ['personal-api-keys', 0, KEYS_COUNTED],
-    queryFn: () => getPersonalApiKeys(KEYS_COUNTED, 0),
+const activeKeys = useActivePersonalKeyCount();
+const apiKeysLabel = computed(() => {
+    const label =
+        count === 0
+            ? 'Revoke my personal API keys'
+            : 'Also revoke my personal API keys';
+    const keys = activeKeys.value;
+    if (!keys) return label;
+    return `${label} (${String(keys.count)}${keys.more ? '+' : ''} active)`;
 });
-const activeKeyCount = computed(
-    () =>
-        keys.value?.data.filter(
-            (key) => key.status === PersonalApiKeyStatus.ACTIVE,
-        ).length,
-);
-const apiKeysLabel = computed(() =>
-    activeKeyCount.value === undefined
-        ? 'Also revoke my personal API keys'
-        : `Also revoke my personal API keys (${String(activeKeyCount.value)} active)`,
-);
 
 const confirm = (): Promise<void> => run(() => action(revokeApiKeys.value));
 </script>

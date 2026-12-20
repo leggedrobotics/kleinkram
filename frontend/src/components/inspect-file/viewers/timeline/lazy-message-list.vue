@@ -33,8 +33,17 @@
                         class="lazy-message-list__placeholder"
                         :style="{ height: `${String(itemSize)}px` }"
                     >
-                        <q-skeleton type="text" width="22%" />
-                        <q-skeleton type="text" width="45%" />
+                        <span
+                            v-if="isUnavailable(item.position)"
+                            class="text-caption text-grey-7"
+                        >
+                            Message {{ item.position + 1 }} could not be loaded.
+                            Scroll to try again.
+                        </span>
+                        <template v-else>
+                            <q-skeleton type="text" width="22%" />
+                            <q-skeleton type="text" width="45%" />
+                        </template>
                     </div>
                     <div
                         v-else
@@ -151,7 +160,32 @@ const rowsFrom = (from: number, size: number): Row[] =>
     }));
 
 const firstVisible = ref(0);
-let visible = { from: 0, to: 0 };
+/** Rows on screen; none until the list reports them. */
+let visible = { from: -1, to: -1 };
+
+/**
+ * The rows last asked for. Kept until the visible rows change, so a load that
+ * fails or brings nothing for them is not asked for again and again.
+ */
+let requested: { start: number; end: number } | undefined;
+let lastRequest = '';
+/** Rows of the last request that its load left missing. */
+const unavailable = ref<{ start: number; end: number }>();
+
+const isUnavailable = (position: number): boolean =>
+    unavailable.value !== undefined &&
+    unavailable.value.start <= position &&
+    position < unavailable.value.end;
+
+const showVisible = (range: { from: number; to: number }): void => {
+    if (range.from === visible.from && range.to === visible.to) return;
+    visible = range;
+    // A running load may cover the new rows; asking again would restart it
+    if (!properties.isLoading) requested = undefined;
+    lastRequest = '';
+    unavailable.value = undefined;
+    scheduleLoad();
+};
 
 const onVirtualScroll = (details: {
     index: number;
@@ -159,13 +193,9 @@ const onVirtualScroll = (details: {
     to: number;
 }): void => {
     firstVisible.value = details.index;
-    visible = { from: details.from, to: details.to };
-    scheduleLoad();
+    showVisible({ from: details.from, to: details.to });
 };
 
-let lastRequest = '';
-/** The rows asked for by the running load; asking again would restart it. */
-let requested: { start: number; end: number } | undefined;
 const requestVisible = (): void => {
     if (!randomAccess.value) {
         if (visible.to < properties.messages.length - 1) return;
@@ -176,7 +206,9 @@ const requestVisible = (): void => {
         );
         const key = `seq:${String(end)}`;
         if (key === lastRequest) return;
-        lastRequest = key;
+        // A reader without an index drops a request made during a read, so
+        // it is asked for again when that read ends
+        lastRequest = properties.isLoading ? '' : key;
         emit('load-range', { indexRange: { start: 0, end } });
         return;
     }
@@ -207,14 +239,18 @@ const scheduleLoad = (): void => {
     }, 120);
 };
 
-// A load that ended may have left rows on screen missing, e.g. when a
-// newer request for the same topic cut it short
 watch(
     () => properties.isLoading,
     (loading) => {
         if (loading) return;
-        requested = undefined;
-        lastRequest = '';
+        if (randomAccess.value && requested) {
+            let start = requested.start;
+            let end = requested.end;
+            while (start < end && messageAt(start)) start++;
+            while (end > start && messageAt(end - 1)) end--;
+            unavailable.value = start < end ? { start, end } : undefined;
+        }
+        // Rows that scrolled into view during the load may still be missing
         scheduleLoad();
     },
 );
@@ -227,8 +263,7 @@ const scrollTo = (position: number): void => {
     const rows = Math.ceil(
         (element?.clientHeight ?? properties.height) / properties.itemSize,
     );
-    visible = { from: position, to: position + rows };
-    scheduleLoad();
+    showVisible({ from: position, to: position + rows });
 };
 
 defineExpose({ scrollTo });

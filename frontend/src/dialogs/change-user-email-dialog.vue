@@ -4,7 +4,9 @@
         v-model:error="errorMessage"
         :busy="running"
         :dirty="newEmail !== ''"
+        :submit-disabled="!valid || unchanged"
         size="sm"
+        @submit="confirm"
     >
         <template #title>Change email</template>
         <template #subtitle>{{ user.name }}</template>

@@ -1,7 +1,16 @@
 <template>
     <transition name="pending-overlay">
         <div v-if="show" class="pending-overlay" aria-live="polite">
-            <div class="pending-overlay__chip text-caption">
+            <div v-if="failed" class="pending-overlay__chip text-caption">
+                <q-icon
+                    name="sym_o_error"
+                    size="16px"
+                    color="negative"
+                    class="q-mr-sm"
+                />
+                Could not load this {{ unit.toLowerCase() }}
+            </div>
+            <div v-else class="pending-overlay__chip text-caption">
                 <q-spinner size="14px" color="grey-8" class="q-mr-sm" />
                 Loading {{ unit.toLowerCase() }}
             </div>
@@ -14,9 +23,15 @@
  * Covers a preview's content while the message the user scrubbed to loads;
  * the previous message stays visible, faded, underneath.
  */
-withDefaults(defineProps<{ show: boolean; unit?: string }>(), {
-    unit: 'Message',
-});
+withDefaults(
+    defineProps<{
+        show: boolean;
+        /** The load ended without the message. */
+        failed?: boolean;
+        unit?: string;
+    }>(),
+    { failed: false, unit: 'Message' },
+);
 </script>
 
 <style scoped>

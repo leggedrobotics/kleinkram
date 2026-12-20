@@ -79,6 +79,8 @@ export class PdfPageColumn {
     #destroyed = false;
     /** A link target still to be scrolled to once its page has text. */
     #pendingLink: { page: number; destination: unknown[] } | undefined;
+    /** Counts page choices; one that waits for its page yields to a later one. */
+    #navigation = 0;
 
     private constructor(
         pdfjs: Pdfjs,
@@ -101,9 +103,10 @@ export class PdfPageColumn {
             const pending = this.#pendingLink;
             if (pending?.page !== event.pageNumber) return;
             this.#pendingLink = undefined;
+            const navigation = this.#navigation;
             requestAnimationFrame(() => {
-                if (!this.#destroyed)
-                    this.goToPage(pending.page, pending.destination);
+                if (!this.#destroyed && navigation === this.#navigation)
+                    this.#goTo(pending.page, pending.destination, navigation);
             });
         });
         const linkService = new pdfjs.viewer.PDFLinkService({
@@ -273,6 +276,16 @@ export class PdfPageColumn {
      * reader's zoom stays; a zoom in the destination is not applied.
      */
     goToPage(pageNumber: number, destination?: unknown[]): void {
+        this.#navigation++;
+        this.#pendingLink = undefined;
+        this.#goTo(pageNumber, destination, this.#navigation);
+    }
+
+    #goTo(
+        pageNumber: number,
+        destination: unknown[] | undefined,
+        navigation: number,
+    ): void {
         const view = this.#views[pageNumber - 1];
         if (!view) return;
         if (destination && !view.pdfPage) {
@@ -283,10 +296,12 @@ export class PdfPageColumn {
                 .then((pdfPage) => {
                     if (this.#destroyed) return;
                     if (!view.pdfPage) view.setPdfPage(pdfPage);
-                    this.goToPage(pageNumber, destination);
+                    if (navigation === this.#navigation)
+                        this.#goTo(pageNumber, destination, navigation);
                 })
                 .catch(() => {
-                    this.goToPage(pageNumber);
+                    if (!this.#destroyed && navigation === this.#navigation)
+                        this.#goTo(pageNumber, undefined, navigation);
                 });
             return;
         }
