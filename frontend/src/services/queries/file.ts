@@ -273,16 +273,40 @@ export const createDownloadLink = async (
 /** How many events of a file the audit log loads at a time */
 export const FILE_EVENTS_PAGE = 100;
 
-/** The newest `take` events of a file. */
+/** Events per request, well below the server's limit on `take` */
+const FILE_EVENTS_PER_REQUEST = 1000;
+
+/**
+ * The newest `take` events of a file, in as many requests as it takes. An
+ * event logged between two requests moves the later ones down by one, so
+ * they may repeat an event, but never miss one.
+ */
 export const getFileEvents = async (
     fileUuid: string,
     take = FILE_EVENTS_PAGE,
 ): Promise<FileEventsDto> => {
-    const response = await axios.get<FileEventsDto>(
-        `/files/${fileUuid}/events`,
-        { params: { take } },
-    );
-    return response.data;
+    const data: FileEventsDto['data'] = [];
+    const seen = new Set<string>();
+    let count = 0;
+    for (let skip = 0; skip < take; skip += FILE_EVENTS_PER_REQUEST) {
+        const response = await axios.get<FileEventsDto>(
+            `/files/${fileUuid}/events`,
+            {
+                params: {
+                    skip,
+                    take: Math.min(FILE_EVENTS_PER_REQUEST, take - skip),
+                },
+            },
+        );
+        count = response.data.count;
+        for (const event of response.data.data) {
+            if (seen.has(event.uuid)) continue;
+            seen.add(event.uuid);
+            data.push(event);
+        }
+        if (skip + FILE_EVENTS_PER_REQUEST >= count) break;
+    }
+    return { data, count };
 };
 
 export async function getFoxgloveLink(fileUuid: string): Promise<string> {
