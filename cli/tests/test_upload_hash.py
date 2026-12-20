@@ -45,9 +45,11 @@ def server(monkeypatch):
     ],
 )
 def test_upload_should_confirm_the_md5_of_the_file_also_when_boto3_sends_parts_again(
-    tmp_path: Path, server, size: int, fail_parts_once
+    tmp_path: Path, server, monkeypatch, size: int, fail_parts_once
 ) -> None:
     creds, confirm = server
+    # a lead far below the file size, so the reader waits for the upload many times
+    monkeypatch.setattr(file_transfer, "HASH_LEAD", MIB)
     path = tmp_path / "a.mcap"
     data = os.urandom(size)
     path.write_bytes(data)
@@ -122,3 +124,39 @@ def test_background_hash_should_raise_when_canceled(tmp_path: Path) -> None:
 def test_background_hash_should_raise_what_reading_the_file_raised(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         file_transfer._BackgroundHash(tmp_path / "missing.mcap", None).result()
+
+
+def _wait_until(condition, timeout: float = 5) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+def test_background_hash_should_stay_at_most_its_lead_ahead_of_the_upload(tmp_path: Path) -> None:
+    path = tmp_path / "a.mcap"
+    path.write_bytes(os.urandom(8 * MIB))
+    file_hash = file_transfer._BackgroundHash(path, None, lead=2 * MIB)
+
+    time.sleep(0.3)
+    assert file_hash.hashed == 2 * MIB
+    file_hash.sent(3 * MIB)
+    _wait_until(lambda: file_hash.hashed == 5 * MIB)
+    time.sleep(0.3)
+    assert file_hash.hashed == 5 * MIB
+
+    assert file_hash.result() == b64_md5(path)
+
+
+def test_background_hash_should_stop_while_it_waits_for_the_upload(tmp_path: Path) -> None:
+    path = tmp_path / "a.mcap"
+    path.write_bytes(os.urandom(4 * MIB))
+    cancel_event = threading.Event()
+    file_hash = file_transfer._BackgroundHash(path, cancel_event, lead=MIB)
+    _wait_until(lambda: file_hash.hashed == MIB)
+
+    cancel_event.set()
+    _wait_until(lambda: not _hash_threads(path))
+
+    assert _hash_threads(path) == []
+    with pytest.raises(TransferCanceledError):
+        file_hash.result()

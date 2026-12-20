@@ -307,17 +307,28 @@ def _is_s3_out_of_space_error(e: Exception) -> bool:
     return False
 
 
+# How far the hash reader may read ahead of the bytes boto3 has sent, so the
+# pages it leaves in the cache are still there when boto3 reads them.
+HASH_LEAD = 1024 * 1024 * 256
+
+
 class _BackgroundHash:
     """The base64 MD5 of a file, read by a thread of its own while boto3 uploads it.
 
     boto3 reads the parts concurrently, out of order, and again when it retries
-    one, so the hash cannot be taken from the bytes it sends. This reader runs
-    ahead of the upload and leaves the file in the page cache for it.
+    one, so the hash cannot be taken from the bytes it sends. This reader stays
+    up to `lead` bytes ahead of the upload (`sent`) and leaves the file in the
+    page cache for it; `unbound` lets it finish at full speed.
     """
 
-    def __init__(self, path: Path, cancel_event: Optional[threading.Event]) -> None:
+    def __init__(self, path: Path, cancel_event: Optional[threading.Event], *, lead: int = HASH_LEAD) -> None:
         self._path = path
         self._cancel_event = cancel_event
+        self._lead = lead
+        self._sent = 0
+        self.hashed = 0
+        self._bound = True
+        self._progress = threading.Condition()
         self._stop = threading.Event()
         self._done = threading.Event()
         self._hash: Optional[str] = None
@@ -327,22 +338,44 @@ class _BackgroundHash:
     def _stopped(self) -> bool:
         return self._stop.is_set() or (self._cancel_event is not None and self._cancel_event.is_set())
 
+    def _wait_for_upload(self, hashed: int) -> None:
+        with self._progress:
+            while self._bound and hashed >= self._sent + self._lead and not self._stopped():
+                # with a timeout, since the shared cancel event cannot notify this condition
+                self._progress.wait(timeout=0.1)
+
     def _run(self) -> None:
         try:
             md5 = hashlib.md5()
             with open(self._path, "rb") as f:
-                for chunk in iter(lambda: f.read(HASH_CHUNK_SIZE), b""):
+                while True:
+                    self._wait_for_upload(self.hashed)
                     if self._stopped():
                         raise TransferCanceledError("Transfer canceled by user")
+                    chunk = f.read(HASH_CHUNK_SIZE)
+                    if not chunk:
+                        break
                     md5.update(chunk)
+                    self.hashed += len(chunk)
             self._hash = base64.b64encode(md5.digest()).decode("utf-8")
         except BaseException as e:
             self._error = e
         finally:
             self._done.set()
 
+    def sent(self, n_bytes: int) -> None:
+        with self._progress:
+            self._sent += n_bytes
+            self._progress.notify()
+
+    def unbound(self) -> None:
+        with self._progress:
+            self._bound = False
+            self._progress.notify()
+
     def result(self) -> str:
         """Waits for the hash; raises `TransferCanceledError` on cancel, or what reading the file raised."""
+        self.unbound()
         self._done.wait()
         if self._error is not None:
             raise self._error
@@ -351,6 +384,7 @@ class _BackgroundHash:
 
     def stop(self) -> None:
         self._stop.set()
+        self.unbound()
 
 
 class UploadState(Enum):
@@ -387,7 +421,7 @@ def upload_file(
     retrier = Retrier(UPLOAD_RESTART_RETRY, cancel_event=cancel_event, name=f"upload of {path.name}")
     # Started before the credentials are requested, so the hash gets a head start;
     # it is stopped at once if the file turns out to exist already.
-    file_hash = _BackgroundHash(path, cancel_event)
+    file_hash = _BackgroundHash(path, cancel_event, lead=HASH_LEAD)
     try:
         while True:
             if cancel_event is not None and cancel_event.is_set():
@@ -408,17 +442,12 @@ def upload_file(
             except FileExistsError:
                 return UploadState.EXISTS, 0
 
-            # build the boto3 callback that also checks for cancellation
-            if on_file_progress_cb is not None or cancel_event is not None:
-
-                def boto3_cb(bytes_amount):
-                    if cancel_event is not None and cancel_event.is_set():
-                        raise TransferCanceledError("Transfer canceled by user")
-                    if on_file_progress_cb is not None:
-                        on_file_progress_cb(path, bytes_amount)
-
-            else:
-                boto3_cb = None
+            def boto3_cb(bytes_amount):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise TransferCanceledError("Transfer canceled by user")
+                file_hash.sent(bytes_amount)
+                if on_file_progress_cb is not None:
+                    on_file_progress_cb(path, bytes_amount)
 
             try:
                 _s3_upload(path, endpoint=s3_endpoint, credentials=creds, callback=boto3_cb, s3=s3)
