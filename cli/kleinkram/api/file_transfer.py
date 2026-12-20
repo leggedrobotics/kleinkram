@@ -333,6 +333,7 @@ class _BackgroundHash:
         self._stop = threading.Event()
         self._done = threading.Event()
         self._hash: Optional[str] = None
+        self._hashed_version: Optional[Tuple[int, int, int, int]] = None
         self._error: Optional[BaseException] = None
         threading.Thread(target=self._run, name=f"md5 {path.name}", daemon=True).start()
 
@@ -349,6 +350,7 @@ class _BackgroundHash:
         try:
             md5 = hashlib.md5()
             with open(self._path, "rb") as f:
+                self._hashed_version = _file_version(os.fstat(f.fileno()))
                 while True:
                     self._wait_for_upload(self.hashed)
                     if self._stopped():
@@ -386,6 +388,17 @@ class _BackgroundHash:
     def stop(self) -> None:
         self._stop.set()
         self.unbound()
+
+    def file_changed(self) -> bool:
+        """Whether the file is no longer the one that was hashed; call after `result`."""
+        try:
+            return _file_version(os.stat(self._path)) != self._hashed_version
+        except FileNotFoundError:
+            return True
+
+
+def _file_version(stat: os.stat_result) -> Tuple[int, int, int, int]:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
 class UploadState(Enum):
@@ -500,6 +513,13 @@ def upload_file(
                     except Exception as cancel_e:
                         logger.warning(f"Failed to cancel server-side upload for {creds.file_id}: {cancel_e}")
                     return UploadState.CANCELED, 0
+                if file_hash.file_changed():
+                    # S3 may hold bytes the hash does not describe
+                    try:
+                        _cancel_file_upload(client, creds.file_id, mission_id)
+                    except Exception as cancel_e:
+                        logger.warning(f"Failed to cancel server-side upload for {creds.file_id}: {cancel_e}")
+                    raise RuntimeError(f"{path} changed while it was uploaded")
                 _confirm_file_upload(client, creds.file_id, md5)
                 return UploadState.UPLOADED, total_size
     finally:

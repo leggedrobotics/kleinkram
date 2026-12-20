@@ -75,8 +75,12 @@ def test_upload_should_hash_the_file_during_the_upload_and_not_read_it_again(tmp
         deadline = time.monotonic() + 5
         while _hash_threads(path) and time.monotonic() < deadline:
             time.sleep(0.01)
-        # a read after the upload would see these bytes instead
-        path.write_bytes(b"changed after the upload")
+        # A read after the upload would see these bytes instead. Size and
+        # modification time stay, so the upload does not count as changed.
+        before = path.stat()
+        with open(path, "r+b") as f:
+            f.write(b"changed after the upload")
+        os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
 
     monkeypatch.setattr(file_transfer, "_s3_upload", s3_upload)
 
@@ -160,3 +164,31 @@ def test_background_hash_should_stop_while_it_waits_for_the_upload(tmp_path: Pat
     assert _hash_threads(path) == []
     with pytest.raises(TransferCanceledError):
         file_hash.result()
+
+
+@pytest.mark.parametrize("change", ["rewrite", "replace", "delete"])
+def test_if_the_file_changes_before_the_confirm_the_upload_should_fail(
+    tmp_path: Path, server, monkeypatch, change: str
+) -> None:
+    creds, confirm = server
+    cancel = file_transfer._cancel_file_upload
+    path = tmp_path / "a.mcap"
+    path.write_bytes(os.urandom(MIB))
+
+    def s3_upload(*_, **__) -> None:
+        _wait_until(lambda: not _hash_threads(path))
+        if change == "rewrite":
+            path.write_bytes(os.urandom(2 * MIB))
+        elif change == "replace":
+            (tmp_path / "new.mcap").write_bytes(os.urandom(MIB))
+            os.replace(tmp_path / "new.mcap", path)
+        else:
+            path.unlink()
+
+    monkeypatch.setattr(file_transfer, "_s3_upload", s3_upload)
+
+    with pytest.raises(RuntimeError, match="changed while it was uploaded"):
+        file_transfer.upload_file(MagicMock(), mission_id=uuid4(), filename="a.mcap", path=path, s3_endpoint="http://x")
+
+    confirm.assert_not_called()
+    assert cancel.call_args.args[1] == creds.file_id  # type: ignore[attr-defined]
