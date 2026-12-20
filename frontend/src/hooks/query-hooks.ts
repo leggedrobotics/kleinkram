@@ -30,7 +30,6 @@ import {
     UserRole,
 } from '@kleinkram/shared';
 import {
-    keepPreviousData,
     ThrowOnError,
     useQuery,
     UseQueryReturnType,
@@ -666,8 +665,12 @@ export const useFileEvents = (
         queryFn: () => getFileEvents(unref(fileUuid) ?? '', take.value),
         enabled: () => !!fileUuid.value,
         refetchInterval: 5000,
-        // keeps the loaded events on screen while older ones load
-        placeholderData: keepPreviousData,
+        // keeps the loaded events on screen while older ones of the same
+        // file load
+        placeholderData: (previous, previousQuery) =>
+            previousQuery?.queryKey[1] === fileUuid.value
+                ? previous
+                : undefined,
     });
 
 export const useCategories = (
