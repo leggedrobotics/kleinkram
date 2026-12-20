@@ -29,7 +29,7 @@
                     style="color: #222"
                 />
                 <q-tab
-                    v-if="logFormat === 'novatel' || isSbp"
+                    v-if="logFormat === 'novatel' || sbpHasTrack"
                     name="track"
                     label="Track"
                     style="color: #222"
@@ -687,6 +687,16 @@ const isSbp = computed(
         file.value?.type === FileType.SBP && file.value?.state === FileState.OK,
 );
 
+const sbp = useSbpSummary(
+    sbpUrl,
+    computed(() => file.value?.size ?? 0),
+);
+const sbpFailed = computed(() => sbpUrlFailed.value || sbp.failed.value);
+/** Until the log has been read, its track may still turn up. */
+const sbpHasTrack = computed(
+    () => isSbp.value && (sbp.summary.value?.track.length ?? 1) > 0,
+);
+
 /**
  * The details tab only exists once the file's index has been read, the
  * attachments tab only if that index lists some, and the track and poses tabs
@@ -708,7 +718,7 @@ const { tab: activeTab } = useRouteTab(FILE_TABS, 'content', {
                 return hasMultipleVersions.value;
             }
             case 'track': {
-                return logFormat.value === 'novatel' || isSbp.value;
+                return logFormat.value === 'novatel' || sbpHasTrack.value;
             }
             case 'poses': {
                 return !!tumPreview.value?.trajectory.count;
@@ -817,12 +827,6 @@ const novatel = useNovatelSummary(
     computed(() => (logFormat.value === 'novatel' ? logUrl.value : undefined)),
     computed(() => file.value?.size ?? 0),
 );
-
-const sbp = useSbpSummary(
-    sbpUrl,
-    computed(() => file.value?.size ?? 0),
-);
-const sbpFailed = computed(() => sbpUrlFailed.value || sbp.failed.value);
 
 /** Message types by count. */
 const sbpTopics = computed<TopicDto[]>(() =>

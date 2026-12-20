@@ -6,6 +6,7 @@ import {
     SbpClock,
     sbpCrc16,
     sbpMessageName,
+    sbpObsSignalCount,
     sbpPosLlhFixMode,
     scanSbpFrames,
 } from '@kleinkram/shared';
@@ -142,6 +143,20 @@ describe('SBP frames', () => {
         const { frames } = scanSbpFrames(bytes);
         expect(frames.map((frame) => sbpPosLlhFixMode(bytes, frame))).toEqual([
             0,
+            undefined,
+        ]);
+    });
+
+    it('should count the signals of an observation message', () => {
+        const bytes = Buffer.concat([
+            sbpFrame(0x00_4a, Buffer.alloc(11)),
+            sbpFrame(0x00_4a, Buffer.alloc(11 + 3 * 17)),
+            heartbeatFrame(),
+        ]);
+        const { frames } = scanSbpFrames(bytes);
+        expect(frames.map((frame) => sbpObsSignalCount(frame))).toEqual([
+            0,
+            3,
             undefined,
         ]);
     });
