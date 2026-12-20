@@ -11,14 +11,6 @@
             <q-icon name="sym_o_warning" /> The receiver log could not be read.
         </div>
 
-        <div
-            v-else-if="summary.track.length === 0"
-            class="text-center q-pa-xl bg-grey-1 rounded-borders text-grey-7 empty"
-        >
-            <q-icon name="sym_o_location_off" size="3em" class="q-mb-sm" />
-            <div>No MSG_POS_LLH with a fix in this log</div>
-        </div>
-
         <template v-else>
             <TrackMap :points="summary.track" :height="520" :legend="legend" />
             <div class="text-caption text-grey-7 q-mt-xs">
@@ -67,9 +59,3 @@ const formatDistance = (meters: number): string =>
         ? `${(meters / 1000).toFixed(2)} km`
         : `${meters.toFixed(0)} m`;
 </script>
-
-<style scoped>
-.empty {
-    border: 2px dashed #e0e0e0;
-}
-</style>

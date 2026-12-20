@@ -89,10 +89,12 @@ The file page shows on the **Messages** tab:
 - **Track**: the length of the `MSG_POS_LLH` track.
 - **Raw observations**: whether the log holds `MSG_OBS` and the broadcast ephemerides (`MSG_EPHEMERIS_GPS`,
   `MSG_EPHEMERIS_GAL`, …) that a single-point solution can be computed again from offline, without the receiver's
-  corrections. That needs the ephemerides of GPS or Galileo.
+  corrections. That needs the ephemerides of GPS or Galileo. When every `MSG_OBS` is empty, the receiver tracked no
+  satellite, which explains a log without a fix: check the antenna and its sky view.
 
-The **Track** tab shows the `MSG_POS_LLH` positions on a map, colored by fix mode. The solution shares and the track are
-read in the browser: the first 4 MB in full, and a larger file in windows sampled across its length.
+The **Track** tab shows the `MSG_POS_LLH` positions on a map, colored by fix mode; a log without any position has no
+**Track** tab. A log in which the receiver never had a valid GPS time has no recording time. The solution shares and
+the track are read in the browser: the first 4 MB in full, and a larger file in windows sampled across its length.
 
 ## TUM Trajectories
 

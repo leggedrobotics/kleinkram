@@ -1,6 +1,7 @@
 import {
     decodeSbpPosLlh,
     SBP_FIX_MODES,
+    sbpObsSignalCount,
     sbpPosLlhFixMode,
     scanSbpFrames,
 } from '@kleinkram/shared';
@@ -37,6 +38,9 @@ export interface SbpSummary {
     /** MSG_POS_LLH solutions read by fix mode, those without a fix included. */
     fixModes: Map<number, number>;
     positions: number;
+    /** MSG_OBS read, and how many of them carry at least one signal. */
+    observations: number;
+    observationsWithSignals: number;
     /** Bytes read in full from the start of the file. */
     scannedBytes: number;
     /** Parts of the file were skipped: the solutions are a sample. */
@@ -44,23 +48,31 @@ export interface SbpSummary {
     track: SbpTrackPoint[];
 }
 
-interface SbpPositions {
+interface SbpRead {
     fixModes: Map<number, number>;
     solutions: number;
+    observations: number;
+    observationsWithSignals: number;
     points: SbpTrackPoint[];
     /** The last solution read had no usable position. */
     gap: boolean;
 }
 
-const readPositions = (
+const readSolutions = (
     bytes: Uint8Array,
     contiguous: boolean,
     final: boolean,
-    into: SbpPositions,
+    into: SbpRead,
 ): void => {
     // A solution without a usable position breaks the line on the map.
     if (!contiguous) into.gap = true;
     for (const frame of scanSbpFrames(bytes, { final }).frames) {
+        const signals = sbpObsSignalCount(frame);
+        if (signals !== undefined) {
+            into.observations += 1;
+            if (signals > 0) into.observationsWithSignals += 1;
+            continue;
+        }
         const fixMode = sbpPosLlhFixMode(bytes, frame);
         if (fixMode === undefined) continue;
         into.fixModes.set(fixMode, (into.fixModes.get(fixMode) ?? 0) + 1);
@@ -95,18 +107,20 @@ export async function loadSbpSummary(
     const headOnly = head.length < size;
     const { endOffset } = scanSbpFrames(head, { final: !headOnly });
 
-    const read: SbpPositions = {
+    const read: SbpRead = {
         fixModes: new Map(),
         solutions: 0,
+        observations: 0,
+        observationsWithSignals: 0,
         points: [],
         gap: false,
     };
-    readPositions(head, true, !headOnly, read);
+    readSolutions(head, true, !headOnly, read);
     const windows = headOnly
         ? await fetchSampledWindows(url, endOffset, size)
         : [];
     for (const window of windows)
-        readPositions(window.bytes, window.contiguous, true, read);
+        readSolutions(window.bytes, window.contiguous, true, read);
     const truncated =
         headOnly &&
         (windows.length === 0 || windows.some((window) => !window.contiguous));
@@ -117,6 +131,8 @@ export async function loadSbpSummary(
     return {
         fixModes: read.fixModes,
         positions: read.solutions,
+        observations: read.observations,
+        observationsWithSignals: read.observationsWithSignals,
         scannedBytes: head.length,
         truncated,
         track: thin(track, MAX_TRACK_POINTS),
