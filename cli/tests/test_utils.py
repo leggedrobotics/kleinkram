@@ -240,8 +240,13 @@ def test_file_extension_does_not_depend_on_the_python_version(name, extension):
         (10**27, False, "1000.00 YB"),
         (-0.5, True, "-0.50 B/s"),
         (-1500, False, "-1.50 KB"),
+        (999.99, False, "999.99 B"),
+        (999.999, False, "1.00 KB"),
+        (999_999, True, "1.00 MB/s"),
+        (999_999_000_000, False, "1.00 TB"),
+        (-999_999, False, "-1.00 MB"),
     ],
 )
 def test_format_bytes(size, speed, expected):
-    """values below 1 B stay in bytes (not YB) and negative values do not raise"""
+    """a value below 1 B stays in bytes, a negative one keeps its sign, one that rounds to 1000 takes the next unit"""
     assert format_bytes(size, speed=speed) == expected
