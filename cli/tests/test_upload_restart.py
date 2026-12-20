@@ -185,22 +185,11 @@ def test_ctrl_c_during_the_wait_cancels_the_upload(upload, monkeypatch) -> None:
     confirm.assert_not_called()
 
 
-def test_s3_client_tries_each_request_s3_max_attempts_times(monkeypatch, tmp_path: Path) -> None:
-    clients = []
-    create_client = file_transfer.boto3.client
-
-    def recording_client(*args, **kwargs):
-        client = create_client(*args, **kwargs)
-        client.upload_file = MagicMock()
-        clients.append(client)
-        return client
-
-    monkeypatch.setattr(file_transfer.boto3, "client", recording_client)
+def test_s3_client_tries_each_request_s3_max_attempts_times() -> None:
     credentials = file_transfer.UploadCredentials(
         access_key="k", secret_key="s", session_token="t", file_id=uuid4(), bucket="bucket"
     )
 
-    file_transfer._s3_upload(tmp_path / "a.bag", endpoint="http://127.0.0.1:1", credentials=credentials)
+    client = file_transfer.S3Uploads().client("http://127.0.0.1:1", credentials)
 
-    (client,) = clients
     assert client.meta.config.retries["total_max_attempts"] == file_transfer.S3_MAX_ATTEMPTS
