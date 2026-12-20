@@ -27,6 +27,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import { Request } from 'express';
+import { oidcSettingsFromEnvironment } from '../auth/oidc.strategy';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import { UserOnly } from '../auth/roles.decorator';
 
@@ -50,6 +51,7 @@ export class CliController {
             authProviders.push('google');
         if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET)
             authProviders.push('github');
+        if (oidcSettingsFromEnvironment() !== undefined) authProviders.push('oidc');
         if (env.VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT)
             authProviders.push('fake-oauth');
 

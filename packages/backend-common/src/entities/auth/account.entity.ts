@@ -18,6 +18,10 @@ export class AccountEntity extends BaseEntity {
     })
     user?: UserEntity;
 
+    /**
+     * The ID of the account at the provider. For `oidc` the JSON array of
+     * issuer and `sub` claim, because `sub` is only unique at its issuer.
+     */
     @Column()
     oauthID!: string;
 
