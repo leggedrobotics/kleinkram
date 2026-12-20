@@ -12,10 +12,13 @@ import {
     UploadEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
-import { redis } from '@kleinkram/backend-common/consts';
 import environment from '@kleinkram/backend-common/environment';
+import {
+    createQueue,
+    FileJobs,
+    QueueName,
+} from '@kleinkram/backend-common/queues/contracts';
 import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
-import Queue from 'bull';
 import { createHash } from 'node:crypto';
 import { DEFAULT_URL } from '../auth/utilities';
 import { getAuthHeaders } from '../utils/api-calls';
@@ -249,7 +252,7 @@ describe('Sealing confirmed uploads', () => {
         const upload = await reserve(user, missionUuid);
         await put(upload, upload.fileUUID, 'again: 1');
         // keeps the first ingestion waiting while the second confirm arrives
-        const fileQueue = new Queue('file-queue', { redis });
+        const fileQueue = createQueue<FileJobs>(QueueName.FILES);
         await fileQueue.pause();
         try {
             expect(await confirm(user, upload.fileUUID, 'again: 1')).toBe(201);
@@ -262,7 +265,7 @@ describe('Sealing confirmed uploads', () => {
             expect(
                 waiting.filter(
                     ({ data }) =>
-                        (data as { queueUuid?: string }).queueUuid === job.uuid,
+                        'queueUuid' in data && data.queueUuid === job.uuid,
                 ),
             ).toHaveLength(1);
             const completed = await database

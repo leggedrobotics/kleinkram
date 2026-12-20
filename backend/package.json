@@ -58,7 +58,7 @@
         "@opentelemetry/semantic-conventions": "^1.45.0",
         "@willsoto/nestjs-prometheus": "^7.0.0",
         "axios": "^1.22.0",
-        "bull": "^4.16.5",
+        "bullmq": "^6.9.0",
         "class-transformer": "^0.5.1",
         "class-validator": "^0.15.1",
         "compression": "^1.8.2",

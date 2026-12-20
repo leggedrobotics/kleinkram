@@ -14,7 +14,7 @@ import { RECORDING_FILE_TYPES } from './recording-times-backfill';
 export const TOPIC_STATS_VERSION = 1;
 
 /**
- * Name of the `file-queue` job that recomputes the topic statistics of a
+ * Name of the `files` queue job that recomputes the topic statistics of a
  * single already ingested file.
  */
 export const TOPIC_STATS_BACKFILL_JOB = 'backfillTopicStats';
@@ -29,7 +29,7 @@ export const TOPIC_STATS_BACKFILL_JOB = 'backfillTopicStats';
 export const topicStatsBackfillJobOptions = (
     fileUuid: string,
 ): { jobId: string; removeOnComplete: boolean; removeOnFail: boolean } => ({
-    jobId: `topic-stats:${fileUuid}`,
+    jobId: `topic-stats-${fileUuid}`,
     removeOnComplete: true,
     removeOnFail: true,
 });

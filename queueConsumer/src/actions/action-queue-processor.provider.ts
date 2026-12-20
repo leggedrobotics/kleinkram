@@ -1,8 +1,15 @@
-import {
-    ActionEntity,
-    SubmittedAction,
-} from '@kleinkram/backend-common/entities/action/action.entity';
+import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
+import {
+    ActionJobs,
+    actionQueueName,
+    enqueue,
+    QueueName,
+    TriggerJob,
+    TriggerJobs,
+    TypedJob,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
 import {
     ActionSeverity,
@@ -15,16 +22,13 @@ import {
 } from '@kleinkram/shared';
 import {
     InjectQueue,
-    OnQueueActive,
-    OnQueueCompleted,
-    OnQueueFailed,
-    Process,
+    OnWorkerEvent,
     Processor,
-} from '@nestjs/bull';
+    WorkerHost,
+} from '@nestjs/bullmq';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Job, Queue } from 'bull';
 import os from 'node:os';
 import { Repository } from 'typeorm';
 import logger from '../logger';
@@ -33,9 +37,12 @@ import { HardwareDependencyError } from './helper/hardware-dependency-error';
 import { createWorker, getDiskSpace } from './helper/hardware-detect';
 import { ActionManagerService } from './services/action-manager.service';
 
+/** The job of an action has the uuid of the action as its id. */
+const jobIdOf = (job: ActionJob): string => job.id ?? job.data.uuid;
+
 /**
  * The ActionQueueProcessor class is responsible for processing
- * actions that are submitted to the action-queue. It listens for
+ * actions that are submitted to its action queue. It listens for
  * new jobs in the queue and processes them using the ActionController.
  *
  * The processor checks the runtime requirements of the job and
@@ -49,22 +56,29 @@ import { ActionManagerService } from './services/action-manager.service';
  * instance of the processor per machine.
  *
  */
-@Processor(`action-queue-${os.hostname()}`)
+type ActionJob = TypedJob<ActionJobs>;
+
+@Processor(actionQueueName(os.hostname()), { concurrency: 1 })
 @Injectable()
-export class ActionQueueProcessorProvider implements OnModuleInit {
-    private worker: WorkerEntity | undefined;
+export class ActionQueueProcessorProvider
+    extends WorkerHost
+    implements OnModuleInit
+{
+    private workerEntity: WorkerEntity | undefined;
 
     constructor(
-        @InjectQueue(`action-queue-${os.hostname()}`)
-        private readonly analysisQueue: Queue,
-        @InjectQueue('trigger-queue')
-        private readonly triggerQueue: Queue,
+        @InjectQueue(actionQueueName(os.hostname()))
+        private readonly analysisQueue: TypedQueue<ActionJobs>,
+        @InjectQueue(QueueName.TRIGGERS)
+        private readonly triggerQueue: TypedQueue<TriggerJobs>,
         @InjectRepository(ActionEntity)
         private actionRepository: Repository<ActionEntity>,
         private actionController: ActionManagerService,
         @InjectRepository(WorkerEntity)
         private workerRepository: Repository<WorkerEntity>,
-    ) {}
+    ) {
+        super();
+    }
 
     async onModuleInit(): Promise<void> {
         logger.debug('Setting hardware capabilities...');
@@ -82,18 +96,17 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
         } else {
             worker = await this.workerRepository.save(potentialWorker);
         }
-        this.worker = worker;
+        this.workerEntity = worker;
         logger.debug('Connecting to Redis...');
-        await this.analysisQueue.isReady().catch((error: unknown) => {
+        await this.analysisQueue.waitUntilReady().catch((error: unknown) => {
             logger.error('Failed to connect to Redis:', error);
             throw error;
         });
-        logger.debug(`Status: ${this.analysisQueue.client.status}`);
+        logger.debug('Connected to Redis');
     }
 
-    @Process({ concurrency: 1, name: `action` })
     @TraceJob()
-    async processAction(job: Job<{ uuid: string }>): Promise<boolean> {
+    async process(job: ActionJob): Promise<boolean> {
         const action = await this.actionRepository.findOneOrFail({
             where: { uuid: job.data.uuid },
             relations: {
@@ -108,44 +121,43 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
             },
         });
 
-        if (this.worker === undefined || action.worker === undefined) {
+        if (this.workerEntity === undefined || action.worker === undefined) {
             logger.error('Worker not found');
             throw new StateCauseError({
                 code: ActionStateCause.WORKER_NOT_FOUND,
             });
         }
-        if (this.worker.uuid !== action.worker.uuid) {
+        if (this.workerEntity.uuid !== action.worker.uuid) {
             await this.actionRepository
                 .createQueryBuilder()
                 .update()
-                .set({ worker: { uuid: this.worker.uuid } })
+                .set({ worker: { uuid: this.workerEntity.uuid } })
                 .where('uuid = :uuid', { uuid: action.uuid })
                 .execute();
             logger.warn(
-                `Action ${action.uuid} reassigned to worker ${this.worker.identifier}`,
+                `Action ${action.uuid} reassigned to worker ${this.workerEntity.identifier}`,
             );
         }
         return await this.actionController.processAction(action);
     }
 
-    @OnQueueActive()
-    onActive(job: Job<SubmittedAction>): void {
-        logger.debug(
-            `Processing job ${job.id.toString()} of type ${job.name}.`,
-        );
+    @OnWorkerEvent('active')
+    onActive(job: ActionJob): void {
+        logger.debug(`Processing job ${jobIdOf(job)} of type ${job.name}.`);
     }
 
-    @OnQueueCompleted()
-    async onCompleted(job: Job<SubmittedAction>): Promise<void> {
-        logger.debug(`Job ${job.id.toString()} of type ${job.name} completed.`);
+    @OnWorkerEvent('completed')
+    async onCompleted(job: ActionJob): Promise<void> {
+        logger.debug(`Job ${jobIdOf(job)} of type ${job.name} completed.`);
         await this.markJobAsCompleted(job);
         await this.announceCompletion(job);
     }
 
-    @OnQueueFailed()
-    async onFailed(job: Job<SubmittedAction>, error: unknown): Promise<void> {
+    @OnWorkerEvent('failed')
+    async onFailed(job: ActionJob | undefined, error: unknown): Promise<void> {
+        if (!job) return;
         logger.error(
-            `Error processing job ${job.id.toString()} of type ${job.name}. Error handled by ${os.hostname()}`,
+            `Error processing job ${jobIdOf(job)} of type ${job.name}. Error handled by ${os.hostname()}`,
         );
         if (error instanceof HardwareDependencyError) {
             await this.handleHardwareDependencyError(job, error);
@@ -168,7 +180,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
      * @private
      */
     private async handleHardwareDependencyError(
-        job: Job<SubmittedAction>,
+        job: ActionJob,
         error: HardwareDependencyError,
     ): Promise<void> {
         const hasAttemptLeft = job.attemptsMade < (job.opts.attempts ?? 0);
@@ -179,17 +191,17 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
 
         // retry the job
         logger.debug(
-            `Retrying job ${job.id.toString()} of type ${job.name} (attempt ${job.attemptsMade.toString()} of ${job.opts.attempts?.toString() ?? '0'}).\n`,
+            `Retrying job ${jobIdOf(job)} of type ${job.name} (attempt ${job.attemptsMade.toString()} of ${job.opts.attempts?.toString() ?? '0'}).\n`,
         );
 
         // update the state of the action in the database
         // the action may have been deleted in the meantime, which is not an error
         const action = await this.actionRepository.findOne({
-            where: { uuid: job.id as string },
+            where: { uuid: jobIdOf(job) },
         });
         if (action === null) {
             logger.debug(
-                `Action ${job.id.toString()} no longer exists (likely deleted). Skipping retry state update.`,
+                `Action ${jobIdOf(job)} no longer exists (likely deleted). Skipping retry state update.`,
             );
             return;
         }
@@ -212,7 +224,7 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
      * @private
      */
     private async handleUnexpectedError(
-        job: Job<SubmittedAction>,
+        job: ActionJob,
         error: Error,
     ): Promise<void> {
         // unmet hardware requirements or other error
@@ -220,18 +232,18 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
         await job.remove();
 
         logger.error(
-            `Job ${job.id.toString()} of type ${job.name} failed with error: ${error.message}.`,
+            `Job ${jobIdOf(job)} of type ${job.name} failed with error: ${error.message}.`,
         );
         logger.error(error.stack);
         try {
             // update the state of the action in the database
             // the action may have been deleted concurrently, which is not an error
             const action = await this.actionRepository.findOne({
-                where: { uuid: job.id as string },
+                where: { uuid: jobIdOf(job) },
             });
             if (action === null) {
                 logger.debug(
-                    `Action ${job.id.toString()} no longer exists (likely deleted). Skipping state update.`,
+                    `Action ${jobIdOf(job)} no longer exists (likely deleted). Skipping state update.`,
                 );
                 return;
             }
@@ -265,11 +277,12 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
      * Announced when the queue job ends, because only then are the artifacts
      * uploaded and the follow-up can download them.
      */
-    private async announceCompletion(job: Job<SubmittedAction>): Promise<void> {
-        const actionUuid = job.id.toString();
+    private async announceCompletion(job: ActionJob): Promise<void> {
+        const actionUuid = jobIdOf(job);
         try {
-            await this.triggerQueue.add(
-                'actionCompleted',
+            await enqueue(
+                this.triggerQueue,
+                TriggerJob.ACTION_COMPLETED,
                 { actionUuid },
                 {
                     jobId: `actionCompleted-${actionUuid}`,
@@ -292,17 +305,17 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
      * @param job The job that was completed
      * @private
      */
-    private async markJobAsCompleted(job: Job<SubmittedAction>): Promise<void> {
+    private async markJobAsCompleted(job: ActionJob): Promise<void> {
         // update the state of the action in the database
         // the action may already be gone: a canceled action reaches a
         // terminal state before this hook runs and the user is free to delete
         // it right away, so a missing row is expected and not an error
         const action = await this.actionRepository.findOne({
-            where: { uuid: job.id as string },
+            where: { uuid: jobIdOf(job) },
         });
         if (action === null) {
             logger.debug(
-                `Action ${job.id.toString()} no longer exists (likely deleted). Skipping completion update.`,
+                `Action ${jobIdOf(job)} no longer exists (likely deleted). Skipping completion update.`,
             );
             return;
         }
@@ -326,18 +339,18 @@ export class ActionQueueProcessorProvider implements OnModuleInit {
     @Cron(CronExpression.EVERY_MINUTE)
     async healthCheck(): Promise<void> {
         return this.workerRepository.manager.transaction(async (manager) => {
-            if (this.worker === undefined) {
+            if (this.workerEntity === undefined) {
                 logger.error('Worker not found');
                 throw new Error('Worker not found');
             }
 
             const worker = await manager.findOneOrFail(WorkerEntity, {
-                where: { uuid: this.worker.uuid },
+                where: { uuid: this.workerEntity.uuid },
             });
             worker.lastSeen = new Date();
             worker.reachable = true;
             worker.storage = await getDiskSpace();
-            this.worker = await manager.save(worker);
+            this.workerEntity = await manager.save(worker);
         });
     }
 }

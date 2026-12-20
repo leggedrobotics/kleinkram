@@ -1,33 +1,43 @@
 import {
+    FileCopyJobs,
+    QueueName,
+    TypedJob,
+} from '@kleinkram/backend-common/queues/contracts';
+import {
     FILE_COPY_CONCURRENCY,
-    FILE_COPY_QUEUE,
-    FileCopyJob,
+    FILE_COPY_MAX_STALLED_COUNT,
 } from '@kleinkram/backend-common/services/file-copy';
-import { OnQueueFailed, Process, Processor } from '@nestjs/bull';
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
-import { Job } from 'bull';
 import logger from '../logger';
 import { TraceJob } from '../tracing';
 import { FileCopyService } from './file-copy.service';
 
-@Processor(FILE_COPY_QUEUE)
+@Processor(QueueName.FILE_COPIES, {
+    concurrency: FILE_COPY_CONCURRENCY,
+    maxStalledCount: FILE_COPY_MAX_STALLED_COUNT,
+})
 @Injectable()
-export class FileCopyProcessor {
-    constructor(private readonly fileCopyService: FileCopyService) {}
+export class FileCopyProcessor extends WorkerHost {
+    constructor(private readonly fileCopyService: FileCopyService) {
+        super();
+    }
 
-    @Process({ concurrency: FILE_COPY_CONCURRENCY })
     @TraceJob()
-    async copy(job: Job<FileCopyJob>): Promise<void> {
+    async process(job: TypedJob<FileCopyJobs>): Promise<void> {
         const isLastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
         await this.fileCopyService.copy(job.data, isLastAttempt);
     }
 
     /**
      * A failed attempt is handled by the service. The exception is a job whose
-     * worker died too often: Bull fails it without running it again.
+     * worker died too often: BullMQ fails it without running it again.
      */
-    @OnQueueFailed()
-    async onFailed(job: Job<FileCopyJob> | null, error: Error): Promise<void> {
+    @OnWorkerEvent('failed')
+    async onFailed(
+        job: TypedJob<FileCopyJobs> | undefined,
+        error: Error,
+    ): Promise<void> {
         if (!job) return;
         logger.error(
             `Copy of file ${job.data.sourceUuid} to ${job.data.copyUuid} failed: ${String(error)}`,

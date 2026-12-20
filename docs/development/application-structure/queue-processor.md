@@ -1,23 +1,38 @@
 # Queue Processor
 
 The Queue Processor (`queueConsumer/`) is a NodeJS application. It reads jobs from the Redis queues and processes them.
-The jobs are scheduled by the API. It is implemented in TypeScript with NestJS and TypeORM, and uses the `bull` library
-through `@nestjs/bull` for queuing. The documentation can be found [here](https://docs.nestjs.com/techniques/queues).
+The jobs are scheduled by the API. It is implemented in TypeScript with NestJS and TypeORM, and uses
+[BullMQ](https://docs.bullmq.io/) through `@nestjs/bullmq` for queuing (see the
+[NestJS documentation](https://docs.nestjs.com/techniques/queues)).
 
 As it connects directly to the Postgres database it needs to use the same schema. Thus the entities, enums and
 environment variables are shared with the API in the `packages/backend-common` workspace package.
 
 ## Structure
 
-| Directory               | Queue                     | Description                                                                                                                                                                                                            |
-| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/file-processor`    | `file-queue`              | Ingests uploaded files (S3 or Google Drive), extracts their metadata and converts ROS 1 bags to MCAP. Fills in missing recording times and topic statistics of older files.                                            |
-| `src/file-copy`         | `file-copy`               | Copies the data of files inside the storage (`POST /files/copy`), 4 at a time per queue consumer.                                                                                                                      |
-| `src/actions`           | `action-queue-<hostname>` | Runs actions in Docker containers: pulling images, starting and watching containers, logs and artifacts.                                                                                                               |
-| `src/trigger-processor` | `trigger-queue`           | Starts actions for file and time schedule triggers.                                                                                                                                                                    |
-| `src/fileCleanup`       | `file-cleanup`            | Marks stalled uploads as failed, repairs missing file hashes and compares the storage with the database every night.                                                                                                   |
-| `src/accessGroupExpiry` | -                         | Removes expired access group memberships.                                                                                                                                                                              |
-| `src/artifactUpload`    | -                         | The Python uploader. It runs in its own container after an action and uploads the `/out` folder as an artifact, with temporary storage credentials that can only write that action's archive (`<action uuid>.tar.gz`). |
+| Directory               | Queue                | Description                                                                                                                                                                                                            |
+| ----------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/file-processor`    | `files`              | Ingests uploaded files (S3 or Google Drive), extracts their metadata and converts ROS 1 bags to MCAP. Fills in missing recording times and topic statistics of older files. Up to 9 jobs at a time per queue consumer. |
+| `src/file-processor`    | `file-repair`        | Extracts the topics of ROS 1 bags again when an admin asks for it.                                                                                                                                                     |
+| `src/file-copy`         | `file-copies`        | Copies the data of files inside the storage (`POST /files/copy`), 4 at a time per queue consumer.                                                                                                                      |
+| `src/actions`           | `actions-<hostname>` | Runs actions in Docker containers: pulling images, starting and watching containers, logs and artifacts.                                                                                                               |
+| `src/trigger-processor` | `triggers`           | Starts actions for file, completion and time schedule triggers.                                                                                                                                                        |
+| `src/maintenance`       | `maintenance`        | Runs the recurring jobs of the queue consumer, see [Cron Jobs](../cron/CronJobs.md).                                                                                                                                   |
+| `src/fileCleanup`       | -                    | Marks stalled uploads as failed, repairs missing file hashes and compares the storage with the database every night.                                                                                                   |
+| `src/accessGroupExpiry` | -                    | Removes expired access group memberships.                                                                                                                                                                              |
+| `src/artifactUpload`    | -                    | The Python uploader. It runs in its own container after an action and uploads the `/out` folder as an artifact, with temporary storage credentials that can only write that action's archive (`<action uuid>.tar.gz`). |
+
+### Queue Contracts
+
+`packages/backend-common/src/queues/contracts.ts` holds what the API and the queue consumer agree on: the queue names
+(`QueueName`, `actionQueueName`), the job names of each queue and a map from job name to payload (`FileJobs`,
+`TriggerJobs`, …). Add a job there first. `enqueue(queue, name, data, options)` only accepts the payload of that name,
+and a worker narrows `TypedJob<…>` to the payload with a `switch` on `job.name`. Every queue uses the Redis key prefix
+`bullmq` (`QUEUE_PREFIX`).
+
+A job with a custom id (`jobId`) is added once: while a job with that id exists, in any state, adding another one has
+no effect. A custom id must not be a number and must not contain a single `:`, so the ids in Kleinkram join their parts
+with `-` (`processS3File-<uuid>`, `file-copy-<uuid>`).
 
 ### File Copies
 
@@ -28,7 +43,7 @@ queue consumer died:
 
 - The update from `UPLOADING` to `OK` is conditional and writes the audit event in the same transaction, so a copy is
   finished once.
-- The upload trigger is added to the `trigger-queue` after that, with a job id made from the copy. If the queue consumer
+- The upload trigger is added to the `triggers` queue after that, with a job id made from the copy. If the queue consumer
   dies in between, the next run of the job adds it; adding it twice has no effect.
 - Storage tags are best effort, the nightly storage reconciliation repairs them.
 - The copied version is the one that was current when the copy was accepted, also if a newer one is uploaded meanwhile.
@@ -40,8 +55,8 @@ queue consumer died:
 ### Tracing
 
 Each job runs in a span of its own, the root of the job's trace, named after the queue and the job
-(`process file-queue processS3File`). A new `@Process` handler needs the `@TraceJob()` decorator from `src/tracing.ts`
-next to it; without it, the job's SQL statements, Redis commands and S3 calls are not traced. See
+(`process files processS3File`). The `process` method of a new worker needs the `@TraceJob()` decorator from
+`src/tracing.ts`; without it, the job's SQL statements, Redis commands and S3 calls are not traced. See
 [Tempo](./infrastructure.md#tempo).
 
 ### Action Queues

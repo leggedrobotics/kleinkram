@@ -4,7 +4,7 @@ import {
     TriggerType,
 } from '@kleinkram/shared';
 import { HttpException } from '@nestjs/common';
-import { Job } from 'bull';
+import type { Job } from 'bullmq';
 import {
     MAX_PIPELINE_DEPTH,
     TriggerQueueProcessorProvider,
@@ -33,9 +33,9 @@ jest.mock('@nestjs/common', () => ({
     },
 }));
 jest.mock('@nestjs/typeorm', () => ({ InjectRepository: () => jest.fn() }));
-jest.mock('@nestjs/bull', () => ({
-    Process: () => jest.fn(),
+jest.mock('@nestjs/bullmq', () => ({
     Processor: () => jest.fn(),
+    WorkerHost: Object,
 }));
 jest.mock('../src/tracing', () => ({ TraceJob: () => jest.fn() }));
 // Only the entity classes are needed, as tokens; the index pulls in NestJS.

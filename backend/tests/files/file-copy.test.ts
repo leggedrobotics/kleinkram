@@ -11,7 +11,6 @@ import {
     TopicEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
-import { redis } from '@kleinkram/backend-common/consts';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import {
     buildFile,
@@ -24,8 +23,15 @@ import {
 } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import environment from '@kleinkram/backend-common/environment';
 import {
-    FILE_COPY_QUEUE,
-    FileCopyJob,
+    createQueue,
+    enqueue,
+    FileCopyJobName,
+    FileCopyJobs,
+    QueueName,
+    TriggerJobs,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import {
     fileCopyJobId,
     fileCopyJobOptions,
     fileCopyTriggerJobId,
@@ -36,7 +42,6 @@ import {
     FileType,
     UserRole,
 } from '@kleinkram/shared';
-import Queue from 'bull';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -241,8 +246,8 @@ describe('Copy Files', () => {
     let user: UserEntity;
     let sourceMissionUuid: string;
     let targetMissionUuid: string;
-    let copyQueue: Queue.Queue<FileCopyJob>;
-    let triggerQueue: Queue.Queue<{ fileUuid: string }>;
+    let copyQueue: TypedQueue<FileCopyJobs>;
+    let triggerQueue: TypedQueue<TriggerJobs>;
 
     const waitForJob = async (uuid: string): Promise<void> =>
         waitUntil(
@@ -259,13 +264,16 @@ describe('Copy Files', () => {
             'failed',
         ]);
         return jobs.filter(
-            (job) => job.name === 'fileEvent' && job.data.fileUuid === uuid,
+            (job) =>
+                job.name === 'fileEvent' &&
+                'fileUuid' in job.data &&
+                job.data.fileUuid === uuid,
         );
     };
 
     beforeAll(() => {
-        copyQueue = new Queue<FileCopyJob>(FILE_COPY_QUEUE, { redis });
-        triggerQueue = new Queue('trigger-queue', { redis });
+        copyQueue = createQueue<FileCopyJobs>(QueueName.FILE_COPIES);
+        triggerQueue = createQueue<TriggerJobs>(QueueName.TRIGGERS);
     });
 
     afterAll(async () => {
@@ -373,7 +381,9 @@ describe('Copy Files', () => {
         await waitForCopy(copyUuid);
         await waitForJob(copyUuid);
 
-        await copyQueue.add(
+        await enqueue(
+            copyQueue,
+            FileCopyJobName.COPY,
             {
                 copyUuid,
                 sourceUuid: original.uuid,
@@ -391,7 +401,7 @@ describe('Copy Files', () => {
         expect(await triggerJobs(copyUuid)).toHaveLength(1);
         expect(
             await triggerQueue.getJob(fileCopyTriggerJobId(copyUuid)),
-        ).not.toBeNull();
+        ).toBeDefined();
     }, 60_000);
 
     test('should mark the copy as ERROR if the source object is missing', async () => {
@@ -518,7 +528,9 @@ describe('Copy Files', () => {
         );
         expect(response.status).toBe(200);
 
-        await copyQueue.add(
+        await enqueue(
+            copyQueue,
+            FileCopyJobName.COPY,
             {
                 copyUuid,
                 sourceUuid: original.uuid,

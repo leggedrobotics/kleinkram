@@ -6,14 +6,20 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
+    enqueue,
+    QueueName,
+    TriggerJob,
+    TriggerJobs,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import {
     FileCopyJob,
     fileCopyTriggerJobId,
 } from '@kleinkram/backend-common/services/file-copy';
 import { FileEventType, FileState, TriggerEvent } from '@kleinkram/shared';
-import { InjectQueue } from '@nestjs/bull';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Queue } from 'bull';
 import { IsNull, Repository } from 'typeorm';
 import { toStateComment } from '../file-processor/helper/state-comment';
 import logger from '../logger';
@@ -30,7 +36,7 @@ const uploadingVersionOf = (job: FileCopyJob) => ({
  * Copies the data of a file that the API accepted for copying (see
  * `POST /files/copy`).
  *
- * A job can run more than once, also at the same time: Bull runs it again if
+ * A job can run more than once, also at the same time: BullMQ runs it again if
  * its worker died or lost its lock. Copying the object twice is harmless; what
  * must happen once is bound to the update from `UPLOADING` to `OK`, which only
  * one run can make.
@@ -46,8 +52,8 @@ export class FileCopyService {
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
         private readonly auditService: FileAuditService,
-        @InjectQueue('trigger-queue')
-        private readonly triggerQueue: Queue,
+        @InjectQueue(QueueName.TRIGGERS)
+        private readonly triggerQueue: TypedQueue<TriggerJobs>,
     ) {}
 
     /** Throws if the attempt failed and the job should be tried again. */
@@ -170,8 +176,9 @@ export class FileCopyService {
     }
 
     private async addUploadTrigger(copyUuid: string): Promise<void> {
-        await this.triggerQueue.add(
-            'fileEvent',
+        await enqueue(
+            this.triggerQueue,
+            TriggerJob.FILE_EVENT,
             { fileUuid: copyUuid, event: TriggerEvent.UPLOAD },
             { jobId: fileCopyTriggerJobId(copyUuid) },
         );

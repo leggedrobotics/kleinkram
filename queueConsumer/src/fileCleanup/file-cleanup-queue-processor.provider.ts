@@ -1,4 +1,3 @@
-import { redis } from '@kleinkram/backend-common/consts';
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
@@ -14,20 +13,17 @@ import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.ent
 
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
-    FILE_COPY_QUEUE,
-    FileCopyJob,
-    fileCopyJobId,
-} from '@kleinkram/backend-common/services/file-copy';
+    FileCopyJobs,
+    QueueName,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import { fileCopyJobId } from '@kleinkram/backend-common/services/file-copy';
 import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
-import { InjectQueue, Processor } from '@nestjs/bull';
-import { Inject, Injectable, OnModuleInit } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
-import { Queue } from 'bull';
-import { Redis } from 'ioredis';
 import crypto from 'node:crypto';
-import Redlock from 'redlock';
 import {
     In,
     IsNull,
@@ -40,11 +36,8 @@ import logger from '../logger';
 import { failStaleUploads } from './failed-uploads';
 import { reconcileStorage } from './storage-reconciliation';
 
-@Processor('file-cleanup')
 @Injectable()
-export class FileCleanupQueueProcessorProvider implements OnModuleInit {
-    private redlock!: Redlock;
-
+export class FileCleanupQueueProcessorProvider {
     constructor(
         @InjectRepository(FileEntity)
         private fileRepository: Repository<FileEntity>,
@@ -53,94 +46,79 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
 
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
-        @InjectQueue(FILE_COPY_QUEUE)
-        private readonly fileCopyQueue: Queue<FileCopyJob>,
+        @InjectQueue(QueueName.FILE_COPIES)
+        private readonly fileCopyQueue: TypedQueue<FileCopyJobs>,
     ) {}
 
-    onModuleInit(): void {
-        const redisClient = new Redis(redis);
-        this.redlock = new Redlock([redisClient], {
-            retryCount: 0,
-            retryDelay: 200, // Time in ms between retries
-        });
-    }
-
-    @Cron(CronExpression.EVERY_DAY_AT_3AM)
     async fixFileHashes(): Promise<void> {
-        await this.redlock
-            .using([`lock:hash-repair`], 10_000, async () => {
-                logger.debug('Fixing file hashes');
+        logger.debug('Fixing file hashes');
 
-                const files = await this.fileRepository.find({
-                    where: {
-                        activeVersion: {
-                            hash: IsNull(),
-                            state: Not(FileState.LOST),
-                        },
-                    },
-                    relations: {
-                        mission: {
-                            project: true,
-                        },
-                    },
+        const files = await this.fileRepository.find({
+            where: {
+                activeVersion: {
+                    hash: IsNull(),
+                    state: Not(FileState.LOST),
+                },
+            },
+            relations: {
+                mission: {
+                    project: true,
+                },
+            },
+        });
+        for (const file of files) {
+            const hash = crypto.createHash('md5');
+
+            if (file.mission === undefined) {
+                logger.error(
+                    `Mission of file ${file.uuid} is undefined, skipping`,
+                );
+                continue;
+            }
+
+            if (file.mission.project === undefined) {
+                logger.error(
+                    `Project of file ${file.uuid} is undefined, skipping`,
+                );
+                continue;
+            }
+
+            // Each version owns its storage object, so the bytes to
+            // hash are the ones of the active version.
+            const datastream = await this.dataStorage.getFileStream(
+                file.storageUuid,
+            );
+            await new Promise((resolve, reject) => {
+                datastream.on('error', (error) => {
+                    logger.error(error);
+                    resolve(void 0);
                 });
-                for (const file of files) {
-                    const hash = crypto.createHash('md5');
-
-                    if (file.mission === undefined) {
-                        logger.error(
-                            `Mission of file ${file.uuid} is undefined, skipping`,
-                        );
-                        continue;
-                    }
-
-                    if (file.mission.project === undefined) {
-                        logger.error(
-                            `Project of file ${file.uuid} is undefined, skipping`,
-                        );
-                        continue;
-                    }
-
-                    // Each version owns its storage object, so the bytes to
-                    // hash are the ones of the active version.
-                    const datastream = await this.dataStorage.getFileStream(
-                        file.storageUuid,
-                    );
-                    await new Promise((resolve, reject) => {
-                        datastream.on('error', (error) => {
-                            logger.error(error);
-                            resolve(void 0);
+                datastream.on('data', (chunk: Buffer) => {
+                    hash.update(chunk);
+                });
+                datastream.on('end', () => {
+                    // A repaired hash is not a change to the file, so
+                    // it must not bump `updatedAt`.
+                    this.fileRepository.manager
+                        .update(
+                            FileVersionEntity,
+                            { uuid: file.storageUuid },
+                            {
+                                hash: hash.digest('base64'),
+                                ...KEEP_UPDATED_AT,
+                            },
+                        )
+                        .then(resolve)
+                        .catch((error: unknown) => {
+                            reject(
+                                error instanceof Error
+                                    ? error
+                                    : new Error(String(error)),
+                            );
                         });
-                        datastream.on('data', (chunk: Buffer) => {
-                            hash.update(chunk);
-                        });
-                        datastream.on('end', () => {
-                            // A repaired hash is not a change to the file, so
-                            // it must not bump `updatedAt`.
-                            this.fileRepository.manager
-                                .update(
-                                    FileVersionEntity,
-                                    { uuid: file.storageUuid },
-                                    {
-                                        hash: hash.digest('base64'),
-                                        ...KEEP_UPDATED_AT,
-                                    },
-                                )
-                                .then(resolve)
-                                .catch((error: unknown) => {
-                                    reject(
-                                        error instanceof Error
-                                            ? error
-                                            : new Error(String(error)),
-                                    );
-                                });
-                        });
-                    });
-                }
-            })
-            .catch(() => {
-                logger.debug("Couldn't acquire lock for hash repair");
+                });
             });
+        }
     }
 
     /**
@@ -149,172 +127,149 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
      * written best effort when a file changes, so they can drift; see
      * `reconcileStorage`.
      */
-    @Cron(CronExpression.EVERY_DAY_AT_2AM)
     async reconcileStorage(): Promise<void> {
-        await this.redlock
-            .using([`lock:storage-reconciliation`], 10_000, async () => {
-                const result = await reconcileStorage(
-                    this.dataStorage,
-                    this.fileRepository.manager.getRepository(
-                        FileVersionEntity,
-                    ),
-                    logger,
-                    async (names) => {
-                        const uploads = await this.fileRepository.manager.find(
-                            UploadEntity,
-                            {
-                                where: { uuid: In(names) },
-                                select: { uuid: true },
-                            },
-                        );
-                        return new Set(uploads.map((upload) => upload.uuid));
+        const result = await reconcileStorage(
+            this.dataStorage,
+            this.fileRepository.manager.getRepository(FileVersionEntity),
+            logger,
+            async (names) => {
+                const uploads = await this.fileRepository.manager.find(
+                    UploadEntity,
+                    {
+                        where: { uuid: In(names) },
+                        select: { uuid: true },
                     },
-                ).catch((error: unknown) => {
-                    logger.error(
-                        `Storage reconciliation failed: ${String(error)}`,
-                    );
-                });
-                if (!result) return;
-                const summary = `Storage reconciliation: ${JSON.stringify(result)}`;
-                // anything repaired or suspicious is a warning, so it can be
-                // alerted on; a clean run is only debug output
-                if (result.lostCheckSkipped > 0) {
-                    logger.error(
-                        `${summary}. ${result.lostCheckSkipped.toString()} files look lost, too many to be plausible; none were marked. Check the storage.`,
-                    );
-                } else if (
-                    result.tagsRepaired +
-                        result.tagRepairsFailed +
-                        result.lostChecksFailed +
-                        result.filesMarkedLost +
-                        result.objectsWithoutFile >
-                    0
-                ) {
-                    logger.warn(summary);
-                } else {
-                    logger.debug(summary);
-                }
-            })
-            .catch(() => {
-                // another queue consumer instance holds the lock
-                logger.debug(
-                    "Couldn't acquire lock for storage reconciliation",
                 );
-            });
+                return new Set(uploads.map((upload) => upload.uuid));
+            },
+        ).catch((error: unknown) => {
+            logger.error(`Storage reconciliation failed: ${String(error)}`);
+        });
+        if (!result) return;
+        const summary = `Storage reconciliation: ${JSON.stringify(result)}`;
+        // anything repaired or suspicious is a warning, so it can be
+        // alerted on; a clean run is only debug output
+        if (result.lostCheckSkipped > 0) {
+            logger.error(
+                `${summary}. ${result.lostCheckSkipped.toString()} files look lost, too many to be plausible; none were marked. Check the storage.`,
+            );
+        } else if (
+            result.tagsRepaired +
+                result.tagRepairsFailed +
+                result.lostChecksFailed +
+                result.filesMarkedLost +
+                result.objectsWithoutFile >
+            0
+        ) {
+            logger.warn(summary);
+        } else {
+            logger.debug(summary);
+        }
     }
 
-    @Cron(CronExpression.EVERY_DAY_AT_1AM)
     async cleanupFailedUploads(): Promise<void> {
-        await this.redlock
-            .using([`lock:cleanup-failed-uploads`], 10_000, async () => {
-                logger.debug('Cleaning up failed uploads');
-                const failedUploads = await failStaleUploads(
-                    this.fileRepository,
-                    (uuid) => this.fileCopyQueue.getJob(fileCopyJobId(uuid)),
-                    logger,
-                );
-                await Promise.all(
-                    failedUploads.map(async (file) => {
-                        if (file.mission === undefined) {
-                            logger.error(
-                                `Mission of file ${file.uuid} is undefined, skipping`,
-                            );
-                            return;
-                        }
-
-                        const queue = await this.queueRepository.findOne({
-                            where: {
-                                displayName: file.filename,
-                                mission: { uuid: file.mission.uuid },
-                            },
-                        });
-                        if (queue) {
-                            queue.state = QueueState.ERROR;
-                            await this.queueRepository.save(queue);
-                        }
-                    }),
-                );
-
-                // set pending queue entries to error
-                const pendingQueues = await this.queueRepository.find({
-                    where: {
-                        state: QueueState.AWAITING_UPLOAD,
-                        updatedAt: LessThanOrEqual(
-                            new Date(Date.now() - 1000 * 60 * 60 * 12),
-                        ),
-                    },
-                });
-                await Promise.all(
-                    pendingQueues.map(async (queue) => {
-                        queue.state = QueueState.ERROR;
-                        await this.queueRepository.save(queue);
-                    }),
-                );
-
-                await this.cancelAbandonedVersions();
-
-                // Clean up canceled uploads older than 24 hours
-                const canceledUploads = await this.fileRepository.find({
-                    where: {
-                        activeVersion: {
-                            state: FileState.CANCELED,
-                            updatedAt: LessThanOrEqual(
-                                new Date(Date.now() - 1000 * 60 * 60 * 24),
-                            ),
-                        },
-                    },
-                });
-                if (canceledUploads.length > 0) {
-                    logger.debug(
-                        `Cleaning up ${String(canceledUploads.length)} canceled uploads`,
+        logger.debug('Cleaning up failed uploads');
+        const failedUploads = await failStaleUploads(
+            this.fileRepository,
+            (uuid) => this.fileCopyQueue.getJob(fileCopyJobId(uuid)),
+            logger,
+        );
+        await Promise.all(
+            failedUploads.map(async (file) => {
+                if (file.mission === undefined) {
+                    logger.error(
+                        `Mission of file ${file.uuid} is undefined, skipping`,
                     );
-                    const canceledUuids = canceledUploads.map(
-                        (file) => file.storageUuid,
-                    );
-                    await this.queueRepository
-                        .softDelete({
-                            identifier: In(canceledUuids),
-                        })
-                        .catch((error: unknown) => {
-                            logger.error(
-                                `Failed to soft-delete ingestion jobs for canceled uploads: ${String(error)}`,
-                            );
-                        });
-
-                    await Promise.all(
-                        canceledUploads.map(async (file) => {
-                            try {
-                                // Again in the statement, and only while
-                                // there is no other version to fall back to.
-                                await this.fileRepository.manager.query(
-                                    `UPDATE "file_entity" f
-                                     SET "deletedAt" = now()
-                                     WHERE f."uuid" = $1
-                                       AND EXISTS (
-                                           SELECT 1 FROM "file_version_entity" v
-                                           WHERE v."uuid" = f."activeVersionUuid"
-                                             AND v."state" = 'CANCELED')
-                                       AND NOT EXISTS (
-                                           SELECT 1 FROM "file_version_entity" o
-                                           WHERE o."fileUuid" = f."uuid"
-                                             AND o."uuid" <> f."activeVersionUuid"
-                                             AND o."deletedAt" IS NULL)`,
-                                    [file.uuid],
-                                );
-                            } catch (error: unknown) {
-                                logger.error(
-                                    `Failed to clean up canceled upload ${file.uuid}: ${String(error)}`,
-                                );
-                            }
-                        }),
-                    );
+                    return;
                 }
-            })
-            .catch(() => {
-                logger.debug(
-                    "Couldn't acquire lock for cleanup failed uploads",
-                );
-            });
+
+                const queue = await this.queueRepository.findOne({
+                    where: {
+                        displayName: file.filename,
+                        mission: { uuid: file.mission.uuid },
+                    },
+                });
+                if (queue) {
+                    queue.state = QueueState.ERROR;
+                    await this.queueRepository.save(queue);
+                }
+            }),
+        );
+
+        // set pending queue entries to error
+        const pendingQueues = await this.queueRepository.find({
+            where: {
+                state: QueueState.AWAITING_UPLOAD,
+                updatedAt: LessThanOrEqual(
+                    new Date(Date.now() - 1000 * 60 * 60 * 12),
+                ),
+            },
+        });
+        await Promise.all(
+            pendingQueues.map(async (queue) => {
+                queue.state = QueueState.ERROR;
+                await this.queueRepository.save(queue);
+            }),
+        );
+
+        await this.cancelAbandonedVersions();
+
+        // Clean up canceled uploads older than 24 hours
+        const canceledUploads = await this.fileRepository.find({
+            where: {
+                activeVersion: {
+                    state: FileState.CANCELED,
+                    updatedAt: LessThanOrEqual(
+                        new Date(Date.now() - 1000 * 60 * 60 * 24),
+                    ),
+                },
+            },
+        });
+        if (canceledUploads.length > 0) {
+            logger.debug(
+                `Cleaning up ${String(canceledUploads.length)} canceled uploads`,
+            );
+            const canceledUuids = canceledUploads.map(
+                (file) => file.storageUuid,
+            );
+            await this.queueRepository
+                .softDelete({
+                    identifier: In(canceledUuids),
+                })
+                .catch((error: unknown) => {
+                    logger.error(
+                        `Failed to soft-delete ingestion jobs for canceled uploads: ${String(error)}`,
+                    );
+                });
+
+            await Promise.all(
+                canceledUploads.map(async (file) => {
+                    try {
+                        // Again in the statement, and only while
+                        // there is no other version to fall back to.
+                        await this.fileRepository.manager.query(
+                            `UPDATE "file_entity" f
+                             SET "deletedAt" = now()
+                             WHERE f."uuid" = $1
+                               AND EXISTS (
+                                   SELECT 1 FROM "file_version_entity" v
+                                   WHERE v."uuid" = f."activeVersionUuid"
+                                     AND v."state" = 'CANCELED')
+                               AND NOT EXISTS (
+                                   SELECT 1 FROM "file_version_entity" o
+                                   WHERE o."fileUuid" = f."uuid"
+                                     AND o."uuid" <> f."activeVersionUuid"
+                                     AND o."deletedAt" IS NULL)`,
+                            [file.uuid],
+                        );
+                    } catch (error: unknown) {
+                        logger.error(
+                            `Failed to clean up canceled upload ${file.uuid}: ${String(error)}`,
+                        );
+                    }
+                }),
+            );
+        }
     }
 
     /**
@@ -356,31 +311,24 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
      * except for the ones kept forever, and then removes the stored objects of
      * everything that was deleted long enough ago.
      */
-    @Cron(CronExpression.EVERY_DAY_AT_5AM)
     async applyRetention(): Promise<void> {
-        await this.redlock
-            .using([`lock:version-retention`], 10_000, async () => {
-                const manager = this.fileRepository.manager;
-                const expired = await expireVersions(manager);
-                for (const { fileUuid, versionNumber } of expired) {
-                    await this.recordExpiry(fileUuid, versionNumber);
-                }
-                const purged = await purgeObjects(
-                    manager,
-                    (name) => this.dataStorage.deleteFile(name),
-                    (uuid, error) => {
-                        logger.error(
-                            `Removing the object of version ${uuid} failed: ${String(error)}`,
-                        );
-                    },
+        const manager = this.fileRepository.manager;
+        const expired = await expireVersions(manager);
+        for (const { fileUuid, versionNumber } of expired) {
+            await this.recordExpiry(fileUuid, versionNumber);
+        }
+        const purged = await purgeObjects(
+            manager,
+            (name) => this.dataStorage.deleteFile(name),
+            (uuid, error) => {
+                logger.error(
+                    `Removing the object of version ${uuid} failed: ${String(error)}`,
                 );
-                logger.debug(
-                    `Retention: ${expired.length.toString()} versions expired, ${purged.toString()} objects removed`,
-                );
-            })
-            .catch((error: unknown) => {
-                logger.error(`Version retention failed: ${String(error)}`);
-            });
+            },
+        );
+        logger.debug(
+            `Retention: ${expired.length.toString()} versions expired, ${purged.toString()} objects removed`,
+        );
     }
 
     private async recordExpiry(

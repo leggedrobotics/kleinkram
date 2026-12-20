@@ -2,13 +2,17 @@ import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import {
-    FileCopyJob,
+    enqueue,
+    FileCopyJobName,
+    FileCopyJobs,
+    PENDING_JOB_STATES,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import {
     fileCopyJobId,
     fileCopyJobOptions,
-    PENDING_JOB_STATES,
 } from '@kleinkram/backend-common/services/file-copy';
 import { FileState } from '@kleinkram/shared';
-import { Queue } from 'bull';
 import { EntityManager, IsNull, LessThanOrEqual, Not } from 'typeorm';
 
 /** The API queues the jobs after it committed the copies, leave it the time. */
@@ -28,11 +32,11 @@ interface Log {
 
 /**
  * Whether the copy has a job that will finish it. A job that was kept although
- * it ended is removed: it could not record its result, and Bull would ignore a
- * new job with its id. Removing fails for a job that is running after all.
+ * it ended is removed: it could not record its result, and a new job with its id
+ * would not be added. Removing fails for a job that is running after all.
  */
 const hasPendingJob = async (
-    queue: Queue<FileCopyJob>,
+    queue: TypedQueue<FileCopyJobs>,
     copyUuid: string,
 ): Promise<boolean> => {
     const job = await queue.getJob(fileCopyJobId(copyUuid));
@@ -44,7 +48,7 @@ const hasPendingJob = async (
 
 const requeue = async (
     manager: EntityManager,
-    queue: Queue<FileCopyJob>,
+    queue: TypedQueue<FileCopyJobs>,
     copy: FileVersionEntity,
 ): Promise<keyof LostCopiesResult | undefined> => {
     // a copy has a single version, with the uuid of the file
@@ -82,7 +86,9 @@ const requeue = async (
         select: { uuid: true, fileUuid: true },
         withDeleted: true,
     });
-    await queue.add(
+    await enqueue(
+        queue,
+        FileCopyJobName.COPY,
         {
             copyUuid: uuid,
             sourceUuid: source?.fileUuid ?? copySourceVersionUuid,
@@ -103,7 +109,7 @@ const requeue = async (
  */
 export const requeueLostCopies = async (
     manager: EntityManager,
-    queue: Queue<FileCopyJob>,
+    queue: TypedQueue<FileCopyJobs>,
     log: Log,
 ): Promise<LostCopiesResult> => {
     const result: LostCopiesResult = { requeued: 0, failed: 0 };

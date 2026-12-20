@@ -1,6 +1,6 @@
 /**
  * Builds `db.query.text` for Redis spans from the command name and the keys
- * only. Values can hold anything: Bull passes the job data to its Lua scripts
+ * only. Values can hold anything: BullMQ passes the job data to its Lua scripts
  * as arguments, so the default serializer would put every job payload into
  * the trace.
  *

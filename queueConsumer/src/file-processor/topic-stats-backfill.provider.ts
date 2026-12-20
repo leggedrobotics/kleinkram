@@ -1,18 +1,19 @@
-import { redis } from '@kleinkram/backend-common/consts';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import environment from '@kleinkram/backend-common/environment';
 import {
+    enqueue,
+    FileJob,
+    FileJobs,
+    QueueName,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import {
     findFilesNeedingTopicStats,
-    TOPIC_STATS_BACKFILL_JOB,
     topicStatsBackfillJobOptions,
 } from '@kleinkram/backend-common/services/topic-stats-backfill';
-import { InjectQueue } from '@nestjs/bull';
-import { Injectable, OnModuleInit } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Queue } from 'bull';
-import { Redis } from 'ioredis';
-import Redlock from 'redlock';
 import { Repository } from 'typeorm';
 import logger from '../logger';
 
@@ -31,44 +32,33 @@ const BATCH_SIZE = 1000;
  * deployment before the next.
  */
 @Injectable()
-export class TopicStatsBackfillProvider implements OnModuleInit {
-    private redlock!: Redlock;
-
+export class TopicStatsBackfillProvider {
     constructor(
         @InjectRepository(FileEntity)
         private readonly fileRepository: Repository<FileEntity>,
-        @InjectQueue('file-queue') private readonly fileQueue: Queue,
+        @InjectQueue(QueueName.FILES)
+        private readonly fileQueue: TypedQueue<FileJobs>,
     ) {}
 
-    onModuleInit(): void {
-        this.redlock = new Redlock([new Redis(redis)], { retryCount: 0 });
-    }
-
-    @Cron(CronExpression.EVERY_HOUR)
     async backfillTopicStats(): Promise<void> {
         if (!environment.TOPIC_STATS_BACKFILL) return;
 
-        await this.redlock
-            .using([`lock:topic-stats-backfill`], 10_000, async () => {
-                const files = await findFilesNeedingTopicStats(
-                    this.fileRepository,
-                    BATCH_SIZE,
-                );
+        const files = await findFilesNeedingTopicStats(
+            this.fileRepository,
+            BATCH_SIZE,
+        );
 
-                for (const file of files) {
-                    await this.fileQueue.add(
-                        TOPIC_STATS_BACKFILL_JOB,
-                        { fileUuid: file.uuid },
-                        topicStatsBackfillJobOptions(file.uuid),
-                    );
-                }
+        for (const file of files) {
+            await enqueue(
+                this.fileQueue,
+                FileJob.TOPIC_STATS_BACKFILL,
+                { fileUuid: file.uuid },
+                topicStatsBackfillJobOptions(file.uuid),
+            );
+        }
 
-                logger.debug(
-                    `Scheduled ${String(files.length)} files for topic stats backfill`,
-                );
-            })
-            .catch(() => {
-                logger.debug("Couldn't acquire lock for topic stats backfill");
-            });
+        logger.debug(
+            `Scheduled ${String(files.length)} files for topic stats backfill`,
+        );
     }
 }
