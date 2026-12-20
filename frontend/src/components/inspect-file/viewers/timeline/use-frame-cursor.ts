@@ -218,7 +218,14 @@ export function useFrameCursor(options: FrameCursorOptions): FrameCursor {
             Math.max(0, Math.round(target)),
             Math.max(0, total.value - 1),
         );
-        if (clamped !== position.value) position.value = clamped;
+        if (clamped !== position.value) {
+            position.value = clamped;
+        } else if (isUnavailable.value) {
+            // Picking the message that failed again tries it again
+            lastRequest = '';
+            isUnavailable.value = false;
+            scheduleLoad();
+        }
     };
 
     const step = (direction: number): void => {
