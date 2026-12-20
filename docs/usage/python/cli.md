@@ -467,8 +467,8 @@ experiment_date: 2023-02-12
 file. A date field takes a date like `2023-02-12`. The `klein mission info` command displays dates in that format and
 leaves empty numeric and date fields blank.
 
-Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
-defined on the project page in the web UI (**Metadata fields**). A name the project does not have fails before
+Field names match the project's **Metadata fields** in the web UI regardless of case. For example,
+`--meta Robot=anymal` satisfies a required field named `robot`. A name the project does not have fails before
 anything is changed:
 
 ```text
