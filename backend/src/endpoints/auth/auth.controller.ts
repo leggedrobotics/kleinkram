@@ -15,6 +15,7 @@ import {
     SessionService,
 } from '@/services/session.service';
 import { AuthFlowException } from '@/types/auth-flow-exception';
+import { USER_DISABLED_MESSAGE } from '@/types/user-disabled.exception';
 import { AvailableProvidersDto } from '@kleinkram/api-dto';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -24,6 +25,7 @@ import {
     Providers,
     SessionKind,
     SignInFailureReason,
+    USER_DISABLED_ERROR_CODE,
 } from '@kleinkram/shared';
 import {
     Controller,
@@ -143,20 +145,29 @@ export class AuthController {
                   },
         );
         const origin = originOf(request);
-        if (
-            !(await this.sessionService.confirmLoginEmail(session, user.email))
-        ) {
+        const refusal = await this.sessionService.confirmLogin(
+            session,
+            user.email,
+        );
+        if (refusal !== undefined) {
             logger.info(
-                `Refused login of user ${user.uuid}: email changed during the login`,
+                `Refused login of user ${user.uuid}: ${refusal === 'disabled' ? 'disabled' : 'email changed'} during the login`,
             );
-            const refused = new AuthFlowException(
-                EMAIL_CHANGED_DURING_LOGIN_MESSAGE,
-                {
-                    reason: SignInFailureReason.EMAIL_CHANGED_DURING_SIGN_IN,
-                    email: user.email,
-                    userUuid: user.uuid,
-                },
-            );
+            const refused =
+                refusal === 'disabled'
+                    ? new AuthFlowException(USER_DISABLED_MESSAGE, {
+                          reason: SignInFailureReason.USER_DISABLED,
+                          email: user.email,
+                          userUuid: user.uuid,
+                      })
+                    : new AuthFlowException(
+                          EMAIL_CHANGED_DURING_LOGIN_MESSAGE,
+                          {
+                              reason: SignInFailureReason.EMAIL_CHANGED_DURING_SIGN_IN,
+                              email: user.email,
+                              userUuid: user.uuid,
+                          },
+                      );
             await this.authAudit.recordSignInFailure(provider, refused, origin);
             throw refused;
         }
@@ -283,9 +294,14 @@ export class AuthController {
             } catch (error) {
                 if (!(error instanceof InvalidSessionError)) throw error;
                 clearAuthCookies(response);
-                return response
-                    .status(401)
-                    .json({ message: 'Session ended, please log in again' });
+                return response.status(401).json(
+                    error.userDisabled
+                        ? {
+                              message: USER_DISABLED_MESSAGE,
+                              code: USER_DISABLED_ERROR_CODE,
+                          }
+                        : { message: 'Session ended, please log in again' },
+                );
             }
         }
 

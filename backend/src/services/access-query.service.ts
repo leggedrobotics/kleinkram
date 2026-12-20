@@ -430,14 +430,14 @@ export class AccessQueryService {
             .andWhere('accessGroup.type <> :public', {
                 public: AccessGroupType.PUBLIC,
             })
-            // a hidden user's primary group is as hidden as the user
+            // the primary group of a hidden or disabled user is not offered
             .andWhere(
                 `("accessGroup"."type" <> :primary OR NOT EXISTS (
                     SELECT 1 FROM "group_membership" "primaryMembership"
                     INNER JOIN "user" "primaryUser" ON "primaryUser"."uuid" = "primaryMembership"."userUuid"
                     WHERE "primaryMembership"."accessGroupUuid" = "accessGroup"."uuid"
                         AND "primaryMembership"."deletedAt" IS NULL
-                        AND "primaryUser"."hidden" = true
+                        AND ("primaryUser"."hidden" = true OR "primaryUser"."disabledAt" IS NOT NULL)
                 ))`,
                 { primary: AccessGroupType.PRIMARY },
             )

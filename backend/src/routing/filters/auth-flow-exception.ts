@@ -1,4 +1,7 @@
-import { AuthFlowException } from '@/types/auth-flow-exception';
+import {
+    AuthFlowException,
+    loginErrorState,
+} from '@/types/auth-flow-exception';
 import { ArgumentsHost, Catch, ExceptionFilter } from '@nestjs/common';
 import { Response } from 'express';
 import logger from '../../logger';
@@ -22,7 +25,7 @@ export class AuthFlowExceptionRedirectFilter implements ExceptionFilter {
         const context = host.switchToHttp();
         const response = context.getResponse<Response>();
         logger.debug(`Redirecting to login with error: ${exception.message}`);
-        const redirectUrl = `${this.frontendUrl}/login?error_state=auth_flow_failed&error_msg=${encodeURIComponent(exception.message)}`;
+        const redirectUrl = `${this.frontendUrl}/login?error_state=${loginErrorState(exception)}&error_msg=${encodeURIComponent(exception.message)}`;
         response.redirect(302, redirectUrl);
     }
 }

@@ -105,9 +105,9 @@ account or a GitHub account with the same company address then gets no affiliati
 restricted to internal users, cannot sign in). Sign in with your work Google account to join these groups.
 
 Kleinkram sessions and personal API keys that are already running stay valid until they expire or are revoked. When
-someone leaves, an admin should sign them out: **Access control → Users**, ⋯ menu of the user, **Sign out all logins**,
-with **Also revoke personal API keys** checked. This ends every browser and CLI session of the user (see
-[Sessions](../python/setup.md#sessions)) and revokes their [personal API keys](api-keys.md).
+someone leaves, an admin should [disable their account](disabling-users.md): this ends every browser and CLI session of
+the user (see [Sessions](../python/setup.md#sessions)), revokes their [personal API keys](api-keys.md), and keeps them
+from signing in again.
 
 ### Instances Restricted to Internal Users
 

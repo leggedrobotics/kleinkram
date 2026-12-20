@@ -8,6 +8,7 @@ import {
     issueApiKey,
     maskApiKeys,
     TemplateAccessService,
+    UserEntity,
 } from '@kleinkram/backend-common';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
@@ -251,6 +252,21 @@ export class ActionManagerService implements OnModuleInit {
 
         if (action.creator === undefined) {
             throw new Error('User is undefined');
+        }
+
+        // read again: the creator may have been disabled while the action
+        // sat in the queue
+        const creator = await this.apikeyRepository.manager.findOne(
+            UserEntity,
+            {
+                where: { uuid: action.creator.uuid },
+                select: { uuid: true, disabledAt: true },
+            },
+        );
+        if (creator?.disabledAt) {
+            throw new StateCauseError({
+                code: ActionStateCause.CREATOR_DISABLED,
+            });
         }
 
         // Re-checks what the submit guard already checked, because the creator

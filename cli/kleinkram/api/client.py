@@ -27,6 +27,8 @@ from kleinkram.config import Config
 from kleinkram.config import Credentials
 from kleinkram.config import get_config
 from kleinkram.config import update_saved_credentials
+from kleinkram.errors import USER_DISABLED_ERROR_CODE
+from kleinkram.errors import AccountDisabled
 from kleinkram.errors import NoEndpointConfigured
 from kleinkram.errors import NotAuthenticated
 from kleinkram.errors import UpdateCLIVersion
@@ -117,6 +119,17 @@ class _StoreNoCookies(CookiePolicy):
 _REFRESH_LOCK = Lock()
 
 
+def _raise_if_account_disabled(response: httpx.Response) -> None:
+    """raise `AccountDisabled` with the server's explanation if the 401 says the account is disabled"""
+    try:
+        body = response.json()
+    except Exception:
+        return
+    if isinstance(body, dict) and body.get("code") == USER_DISABLED_ERROR_CODE:
+        message = body.get("message")
+        raise AccountDisabled(message if isinstance(message, str) else "Your Kleinkram account is disabled.")
+
+
 class AuthenticatedClient(httpx.Client):
     _config: Config
     _api_key: Optional[str]
@@ -197,6 +210,7 @@ class AuthenticatedClient(httpx.Client):
                     headers={"Cookie": f"{COOKIE_REFRESH_TOKEN}={current.refresh_token}"},
                 )
                 if response.status_code == 401:
+                    _raise_if_account_disabled(response)
                     raise NotAuthenticated
                 response.raise_for_status()
                 # the server rotates the refresh token: the old one stops working
@@ -255,6 +269,10 @@ class AuthenticatedClient(httpx.Client):
 
         logger.info(f"got response {response}")
 
+        # a disabled account stays disabled, whatever the refresh token says
+        if response.status_code == 401:
+            _raise_if_account_disabled(response)
+
         # if the requesting a refresh token fails, we are not logged in
         if (url == "/auth/refresh-token") and response.status_code == 401:
             logger.info("got 401, not logged in...")
@@ -265,6 +283,8 @@ class AuthenticatedClient(httpx.Client):
             logger.info("got 401, trying to refresh token...")
             try:
                 self._refresh_token(sent_token)
+            except AccountDisabled:
+                raise
             except Exception:
                 raise NotAuthenticated
 

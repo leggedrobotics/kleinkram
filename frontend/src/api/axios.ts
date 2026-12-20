@@ -1,3 +1,4 @@
+import { USER_DISABLED_ERROR_CODE } from '@kleinkram/shared';
 import axios, { AxiosRequestConfig, RawAxiosResponseHeaders } from 'axios';
 import { parseISO } from 'date-fns';
 import { recordServerDate } from 'src/services/clock-skew';
@@ -75,6 +76,12 @@ export const apiReachable = ref(true);
  * this page's version, so only a reload helps.
  */
 export const clientRejected = ref(false);
+
+/**
+ * True once the server answered 401 with `code: user_disabled`: an admin
+ * disabled the account, so refreshing the session cannot help.
+ */
+export const accountDisabled = ref(false);
 
 const validVersion = /^\d+\.\d+\.\d+$/;
 
@@ -162,6 +169,14 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
     // if the error is not a 401 error, we throw it
     // as refreshing the token is not necessary
     if (error.response?.status !== 401) throw error as Error;
+
+    if (
+        (error.response.data as { code?: string } | undefined)?.code ===
+        USER_DISABLED_ERROR_CODE
+    ) {
+        accountDisabled.value = true;
+        throw error as Error;
+    }
 
     // Do not retry calls to the refresh-token endpoint itself
     if (originalRequest.url?.includes('auth/refresh-token'))

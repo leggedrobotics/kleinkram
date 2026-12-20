@@ -1,9 +1,16 @@
 import { defineBoot } from '#q-app';
-import { apiReachable, clientRejected } from 'src/api/axios';
+import { accountDisabled, apiReachable, clientRejected } from 'src/api/axios';
 import ROUTES, { PUBLIC_ROUTES } from 'src/router/routes';
-import { isAuthenticated } from 'src/services/auth';
+import { forgetUser, isAuthenticated } from 'src/services/auth';
 import { watch } from 'vue';
 import { Router } from 'vue-router';
+
+/** Tells the login page why the user was sent there. */
+const ACCOUNT_DISABLED_QUERY = {
+    // the login page reads the backend's redirect parameter
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    error_state: 'user_disabled',
+};
 
 const STALE_BUILD_RELOAD_KEY = 'staleBuildReloadedAt';
 const STALE_BUILD_RELOAD_COOLDOWN_MS = 30_000;
@@ -86,6 +93,17 @@ export default defineBoot(({ router }: { router: Router }) => {
         await routerInstance.push(ROUTES.LOGIN.path);
     });
 
+    watch(accountDisabled, async (disabled) => {
+        if (!disabled) return;
+        forgetUser();
+        if (routerInstance.currentRoute.value.path === ROUTES.LOGIN.path)
+            return;
+        await routerInstance.push({
+            path: ROUTES.LOGIN.path,
+            query: ACCOUNT_DISABLED_QUERY,
+        });
+    });
+
     routerInstance.beforeEach(async (to) => {
         // check if it's a public route
         if (PUBLIC_ROUTES.some((route) => route.path === to.path)) {
@@ -105,7 +123,12 @@ export default defineBoot(({ router }: { router: Router }) => {
         if (!auth && to.path !== ROUTES.LOGIN.path) {
             // Save the target route to redirect after login
             localStorage.setItem('redirectAfterLogin', to.fullPath);
-            return ROUTES.LOGIN.path;
+            return accountDisabled.value
+                ? {
+                      path: ROUTES.LOGIN.path,
+                      query: ACCOUNT_DISABLED_QUERY,
+                  }
+                : ROUTES.LOGIN.path;
         }
 
         if (to.path === ROUTES.LANDING.path) {
@@ -116,7 +139,7 @@ export default defineBoot(({ router }: { router: Router }) => {
                 return redirectAfterLogin;
             }
         }
-        if (auth && to.path === ROUTES.LOGIN.path) {
+        if (auth && to.path === ROUTES.LOGIN.path && !accountDisabled.value) {
             return ROUTES.DASHBOARD.path;
         }
     });

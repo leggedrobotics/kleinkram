@@ -18,6 +18,7 @@ import {
 } from '@/services/known-users';
 import { ACTIVE_MEMBERSHIP } from '@/services/membership-filters';
 import { escapeLike } from '@/services/utilities';
+import { UserDisabledException } from '@/types/user-disabled.exception';
 import {
     ApiKeysDto,
     CurrentAPIUserDto,
@@ -61,6 +62,7 @@ import {
     FindOptionsRelations,
     FindOptionsSelect,
     In,
+    IsNull,
     Repository,
 } from 'typeorm';
 
@@ -74,7 +76,10 @@ const API_KEY_SORT_FIELDS = [
 ];
 
 /** Key of the advisory lock that serializes promotions and demotions. */
-const ROLE_CHANGE_LOCK = 4_242_001;
+export const ROLE_CHANGE_LOCK = 4_242_001;
+
+const API_KEY_OF_DISABLED_USER_MESSAGE =
+    'This API key was revoked because its owner is disabled. Create a new key as another user and replace it.';
 
 @Injectable()
 export class UserService implements OnModuleInit {
@@ -215,10 +220,20 @@ export class UserService implements OnModuleInit {
                 where: { email: usermail },
             });
             if (!user) throw new NotFoundException('User not found');
+            if (user.disabledAt && role === UserRole.ADMIN) {
+                throw new ConflictException(
+                    'The user is disabled. Enable the user first.',
+                );
+            }
 
-            if (user.role === UserRole.ADMIN && role !== UserRole.ADMIN) {
+            // disabled admins act as nobody, so only active ones count
+            if (
+                user.role === UserRole.ADMIN &&
+                role !== UserRole.ADMIN &&
+                !user.disabledAt
+            ) {
                 const admins = await manager.count(UserEntity, {
-                    where: { role: UserRole.ADMIN },
+                    where: { role: UserRole.ADMIN, disabledAt: IsNull() },
                 });
                 if (admins <= 1) {
                     throw new ConflictException("Can't demote the last admin");
@@ -258,6 +273,7 @@ export class UserService implements OnModuleInit {
             .createQueryBuilder('user')
             .where('user.name ILIKE :name', { name: `%${escapeLike(search)}%` })
             .andWhere('user.hidden = :hidden', { hidden: false })
+            .andWhere('user.disabledAt IS NULL')
             .setParameter('requesterUuid', requester.uuid)
             .addSelect('user.email')
             .orderBy('user.name', 'ASC')
@@ -309,7 +325,7 @@ export class UserService implements OnModuleInit {
     }
 
     /**
-     * The visible user whose email address is exactly `search`, ignoring
+     * The visible, active user whose email address is exactly `search`, ignoring
      * case. Lookups by users other than admins count towards the
      * {@link EmailLookupLimiter}.
      */
@@ -326,6 +342,7 @@ export class UserService implements OnModuleInit {
             .addSelect('user.email')
             .where('LOWER(user.email) = LOWER(:email)', { email: search })
             .andWhere('user.hidden = :hidden', { hidden: false })
+            .andWhere('user.disabledAt IS NULL')
             .getOne();
     }
 
@@ -511,7 +528,18 @@ export class UserService implements OnModuleInit {
             },
         });
         if (!apiKey?.user) {
-            throw new UnauthorizedException('unknown API key');
+            throw (await this.revokedWithDisabledOwner(presentedKey))
+                ? new UserDisabledException(API_KEY_OF_DISABLED_USER_MESSAGE)
+                : new UnauthorizedException('unknown API key');
+        }
+        // the user loads with `disabledAt`; an action key acts as the
+        // action's creator
+        if (apiKey.user.disabledAt) {
+            throw new UserDisabledException(
+                apiKey.key_type === KeyTypes.ACTION
+                    ? 'The creator of this action is disabled.'
+                    : API_KEY_OF_DISABLED_USER_MESSAGE,
+            );
         }
 
         const rejection =
@@ -531,6 +559,23 @@ export class UserService implements OnModuleInit {
 
         const { user } = apiKey;
         return { user, apiKey };
+    }
+
+    /**
+     * Whether the key was revoked together with its owner, so the client
+     * learns why it stopped working instead of "unknown API key".
+     */
+    private async revokedWithDisabledOwner(
+        presentedKey: string,
+    ): Promise<boolean> {
+        const revoked = await this.apikeyRepository.findOne({
+            where: { keyDigest: apiKeyDigest(presentedKey) },
+            withDeleted: true,
+            loadEagerRelations: false,
+            relations: { user: true },
+            select: { uuid: true, user: { uuid: true, disabledAt: true } },
+        });
+        return !!revoked?.user?.disabledAt;
     }
 
     /**

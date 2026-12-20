@@ -4,6 +4,11 @@ import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-ap
 import type { SessionsDto } from '@kleinkram/api-dto/types/user/session.dto';
 import type { SignInEventsDto } from '@kleinkram/api-dto/types/user/sign-in-event.dto';
 import type { SignedOutDto } from '@kleinkram/api-dto/types/user/sign-out-user.dto';
+import type {
+    DisableUserDto,
+    UserDisabledDto,
+    UserOffboardingDto,
+} from '@kleinkram/api-dto/types/user/user-offboarding.dto';
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
@@ -99,4 +104,28 @@ export const changeUserEmail = async (
     email: string,
 ): Promise<void> => {
     await axios.put(`/users/${encodeURIComponent(uuid)}/email`, { email });
+};
+
+export const getUserOffboarding = async (
+    uuid: string,
+): Promise<UserOffboardingDto> => {
+    const response = await axios.get<UserOffboardingDto>(
+        `/users/${encodeURIComponent(uuid)}/offboarding`,
+    );
+    return response.data;
+};
+
+export const disableUser = async (
+    uuid: string,
+    body: DisableUserDto,
+): Promise<UserDisabledDto> => {
+    const response = await axios.post<UserDisabledDto>(
+        `/users/${encodeURIComponent(uuid)}/disable`,
+        body,
+    );
+    return response.data;
+};
+
+export const enableUser = async (uuid: string): Promise<void> => {
+    await axios.post(`/users/${encodeURIComponent(uuid)}/enable`);
 };

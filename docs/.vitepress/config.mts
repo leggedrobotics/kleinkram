@@ -146,6 +146,10 @@ export default withMermaid({
                                     link: '/usage/access-control/api-keys',
                                 },
                                 {
+                                    text: 'Disabling Users',
+                                    link: '/usage/access-control/disabling-users',
+                                },
+                                {
                                     text: 'Example',
                                     link: '/usage/access-control/example',
                                 },

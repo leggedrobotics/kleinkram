@@ -42,6 +42,20 @@
                     style="border: 1px solid #e0e0e0; border-radius: 4px"
                 />
             </template>
+            <template v-else-if="tab === 'users' && isAdmin" #start>
+                <q-btn-toggle
+                    v-model="userStatus"
+                    :options="USER_STATUS_OPTIONS"
+                    unelevated
+                    no-caps
+                    toggle-color="grey-10"
+                    toggle-text-color="white"
+                    color="white"
+                    text-color="grey-7"
+                    class="scroll-x-nowrap"
+                    style="border: 1px solid #e0e0e0; border-radius: 4px"
+                />
+            </template>
 
             <app-search-bar
                 v-model="search"
@@ -232,12 +246,36 @@
                                         <menu-item
                                             v-if="
                                                 tab === 'users' &&
-                                                canManageUser(props.row)
+                                                canManageUser(props.row) &&
+                                                !isDisabled(props.row)
                                             "
                                             icon="sym_o_logout"
                                             label="Sign out all logins"
                                             @click="
                                                 () => openSignOut(props.row)
+                                            "
+                                        />
+                                        <menu-item
+                                            v-if="
+                                                tab === 'users' &&
+                                                canManageUser(props.row) &&
+                                                isDisabled(props.row)
+                                            "
+                                            icon="sym_o_person_check"
+                                            label="Enable user"
+                                            @click="() => openEnable(props.row)"
+                                        />
+                                        <menu-item
+                                            v-if="
+                                                tab === 'users' &&
+                                                canManageUser(props.row) &&
+                                                !isDisabled(props.row)
+                                            "
+                                            icon="sym_o_person_off"
+                                            label="Disable user"
+                                            negative
+                                            @click="
+                                                () => openDisable(props.row)
                                             "
                                         />
                                         <copy-menu-items
@@ -293,8 +331,20 @@
                                         }}
                                     </q-chip>
                                 </template>
+                                <q-chip
+                                    v-if="
+                                        tab === 'users' && isDisabled(props.row)
+                                    "
+                                    dense
+                                    square
+                                    size="sm"
+                                    icon="sym_o_person_off"
+                                    class="q-ma-none ag-disabled-chip"
+                                >
+                                    Disabled
+                                </q-chip>
                                 <app-status-chip
-                                    v-if="tab === 'users'"
+                                    v-else-if="tab === 'users'"
                                     :expiration-date="
                                         props.row.memberships[0]?.expirationDate
                                     "
@@ -336,7 +386,18 @@
             </template>
             <template #body-cell-Status="props">
                 <q-td :props="props">
+                    <q-chip
+                        v-if="isDisabled(props.row)"
+                        dense
+                        square
+                        size="sm"
+                        icon="sym_o_person_off"
+                        class="q-ma-none ag-disabled-chip"
+                    >
+                        Disabled
+                    </q-chip>
                     <app-status-chip
+                        v-else
                         :expiration-date="
                             props.row.memberships[0]?.expirationDate
                         "
@@ -425,11 +486,34 @@
                             />
                             <menu-item
                                 v-if="
-                                    tab === 'users' && canManageUser(props.row)
+                                    tab === 'users' &&
+                                    canManageUser(props.row) &&
+                                    !isDisabled(props.row)
                                 "
                                 icon="sym_o_logout"
                                 label="Sign out all logins"
                                 @click="() => openSignOut(props.row)"
+                            />
+                            <menu-item
+                                v-if="
+                                    tab === 'users' &&
+                                    canManageUser(props.row) &&
+                                    isDisabled(props.row)
+                                "
+                                icon="sym_o_person_check"
+                                label="Enable user"
+                                @click="() => openEnable(props.row)"
+                            />
+                            <menu-item
+                                v-if="
+                                    tab === 'users' &&
+                                    canManageUser(props.row) &&
+                                    !isDisabled(props.row)
+                                "
+                                icon="sym_o_person_off"
+                                label="Disable user"
+                                negative
+                                @click="() => openDisable(props.row)"
                             />
                             <copy-menu-items
                                 :name="props.row.name"
@@ -479,6 +563,8 @@ import { useRouteTab } from 'src/composables/use-route-tab';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useUrlPagination } from 'src/composables/use-url-pagination';
 import ChangeUserEmailDialog from 'src/dialogs/change-user-email-dialog.vue';
+import DisableUserDialog from 'src/dialogs/disable-user-dialog.vue';
+import EnableUserDialog from 'src/dialogs/enable-user-dialog.vue';
 import SignOutUserDialog from 'src/dialogs/sign-out-user-dialog.vue';
 import {
     canCreateProject,
@@ -583,6 +669,57 @@ const openSignOut = (row: AccessGroupDto): void => {
         notify.success(summary);
     });
 };
+
+const isDisabled = (row: AccessGroupDto): boolean =>
+    !!row.memberships[0]?.user.disabledAt;
+
+const openDisable = (row: AccessGroupDto): void => {
+    const user = row.memberships[0]?.user;
+    if (!user || !me.value) return;
+    $q.dialog({
+        component: DisableUserDialog,
+        componentProps: {
+            user: { uuid: user.uuid, name: user.name, email: user.email ?? '' },
+            me: { uuid: me.value.uuid, name: me.value.name },
+        },
+    }).onOk((message: string) => {
+        notify.success(message);
+        void refetch();
+    });
+};
+
+const openEnable = (row: AccessGroupDto): void => {
+    const user = row.memberships[0]?.user;
+    if (!user) return;
+    $q.dialog({
+        component: EnableUserDialog,
+        componentProps: {
+            user: { uuid: user.uuid, name: user.name, email: user.email ?? '' },
+        },
+    }).onOk(() => {
+        notify.success(`${user.name} enabled`);
+        void refetch();
+    });
+};
+
+type UserStatus = 'active' | 'disabled' | 'all';
+const USER_STATUS_OPTIONS: { label: string; value: UserStatus }[] = [
+    { label: 'Active', value: 'active' },
+    { label: 'Disabled', value: 'disabled' },
+    { label: 'All', value: 'all' },
+];
+// only admins see disabled users; for everyone else the list stays active
+const userStatus = computed<UserStatus>({
+    get: () =>
+        isAdmin.value
+            ? (USER_STATUS_OPTIONS.find(
+                  (option) => option.value === route.query.status,
+              )?.value ?? 'active')
+            : 'active',
+    set: (value) => {
+        resetPage({ status: value === 'active' ? undefined : value });
+    },
+});
 const currentUser = useUser();
 
 const MINE = 'mine';
@@ -754,9 +891,12 @@ const refetchAccessGroup: (event_: Event) => Promise<void> = async () => {
     await refetch();
 };
 
-const accessGroupsTable = computed(() =>
-    foundAccessGroups.value ? foundAccessGroups.value.data : [],
-);
+const accessGroupsTable = computed(() => {
+    const rows = foundAccessGroups.value ? foundAccessGroups.value.data : [];
+    if (tab.value !== 'users' || userStatus.value === 'all') return rows;
+    const wanted = userStatus.value === 'disabled';
+    return rows.filter((row) => isDisabled(row) === wanted);
+});
 
 async function openAccessGroup(row: AccessGroupDto): Promise<void> {
     await $router.push({
@@ -801,6 +941,7 @@ const usersColumns: AccessGroupColumn[] = [
         label: 'Status',
         align: 'center',
         field: (row: AccessGroupDto): string => {
+            if (isDisabled(row)) return 'Disabled';
             const exp = row.memberships[0]?.expirationDate;
             if (isExpired(exp)) {
                 return 'Expired';
@@ -985,6 +1126,12 @@ const setSort = (columnName: string): void => {
 .button-border {
     border: 1px solid #e0e0e0;
     border-radius: 4px;
+}
+
+.ag-disabled-chip {
+    background: #f4f4f4;
+    color: #525252;
+    border: 1px solid #c6c6c6;
 }
 
 .ag-card--selected {

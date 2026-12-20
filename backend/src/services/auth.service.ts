@@ -1,4 +1,5 @@
 import { AuthFlowException } from '@/types/auth-flow-exception';
+import { USER_DISABLED_MESSAGE } from '@/types/user-disabled.exception';
 import {
     AffiliationGroupService,
     externalUsersAllowed,
@@ -308,9 +309,20 @@ export class AuthService implements OnModuleInit {
         return this.userRepository.manager.transaction(async (manager) => {
             const stored = await manager.findOne(UserEntity, {
                 where: { uuid: user.uuid },
-                select: { uuid: true, email: true },
+                select: { uuid: true, email: true, disabledAt: true },
                 lock: { mode: 'pessimistic_read' },
             });
+            if (stored?.disabledAt) {
+                logger.info(
+                    `Refused ${provider} login of user ${user.uuid}: disabled`,
+                );
+                throw new AuthFlowException(USER_DISABLED_MESSAGE, {
+                    reason: SignInFailureReason.USER_DISABLED,
+                    email: stored.email,
+                    subject: account.oauthID,
+                    userUuid: user.uuid,
+                });
+            }
             // the email stored for the user must be allowed as well: it is
             // the one checked when the session is refreshed
             if (
@@ -446,6 +458,15 @@ export const createNewUser = async (
             account: true,
         },
     });
+
+    if (existingUser?.disabledAt) {
+        throw new AuthFlowException(USER_DISABLED_MESSAGE, {
+            reason: SignInFailureReason.USER_DISABLED,
+            email: options.email,
+            subject: options.oauthID,
+            userUuid: existingUser.uuid,
+        });
+    }
 
     // assert that we don't have a user with the same email but a different provider
     if (!!existingUser && existingUser.account) {

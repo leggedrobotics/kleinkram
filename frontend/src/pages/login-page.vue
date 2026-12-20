@@ -75,7 +75,19 @@
                 />
             </template>
 
-            <div v-if="$route.query.error_msg" class="q-mt-lg">
+            <div
+                v-if="$route.query.error_state === 'user_disabled'"
+                class="login-disabled q-mt-lg"
+                role="alert"
+            >
+                <q-icon name="sym_o_person_off" size="20px" />
+                <span>
+                    Your account is disabled. You cannot sign in to this
+                    Kleinkram instance. If you think this is a mistake, contact
+                    one of its administrators.
+                </span>
+            </div>
+            <div v-else-if="$route.query.error_msg" class="q-mt-lg">
                 <span class="text-negative">
                     {{ $route.query.error_msg }}
                 </span>
@@ -150,6 +162,16 @@ const handleRefetchProviders = () => {
 </script>
 
 <style scoped>
+.login-disabled {
+    display: flex;
+    gap: 10px;
+    padding: 12px 14px;
+    font-size: 14px;
+    text-align: left;
+    border-left: 3px solid #da1e28;
+    background: #fff1f1;
+}
+
 .login-logo {
     height: 28px;
     margin-bottom: 48px;

@@ -287,6 +287,28 @@ export class SystemAuditLogService {
         );
     }
 
+    /** Disabling or enabling a user; `details` adds what ended and moved. */
+    async recordUserStatusChange(
+        type: SystemEventType.USER_DISABLED | SystemEventType.USER_ENABLED,
+        actor: UserEntity,
+        user: { uuid: string; name: string },
+        details: Record<string, unknown>,
+        manager: EntityManager = this.systemEventRepository.manager,
+    ): Promise<void> {
+        await manager.save(
+            manager.create(SystemEventEntity, {
+                type,
+                details: {
+                    userUuid: user.uuid,
+                    userName: user.name,
+                    ...details,
+                },
+                actor,
+                ...currentRequestOrigin(),
+            }),
+        );
+    }
+
     /** Creating, regenerating, renaming or revoking a personal API key. */
     async recordApiKeyEvent(
         type:

@@ -107,7 +107,8 @@ export class AffiliationGroupService {
         let added = 0;
         let removed = 0;
         for (const user of users) {
-            if (!user.email) continue;
+            // a disabled user keeps the memberships they had, without effect
+            if (!user.email || user.disabledAt) continue;
             const result = await this.reconcileMemberships(
                 config,
                 user,

@@ -125,6 +125,16 @@ class NotAuthenticated(Exception):
         super().__init__(LOGIN_MESSAGE)
 
 
+USER_DISABLED_ERROR_CODE = "user_disabled"
+
+
+class AccountDisabled(Exception):
+    """an admin disabled the account behind the session or API key; signing in again does not help"""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+
+
 NO_ENDPOINT_MESSAGE = (
     "No Kleinkram server configured. Run `klein login <url>` with the address of your "
     "Kleinkram web app, e.g. `klein login https://datasets.example.org`."

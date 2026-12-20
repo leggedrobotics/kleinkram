@@ -30,6 +30,11 @@ export const getUser = async (): Promise<CurrentAPIUserDto | null> => {
     return userFetchPromise;
 };
 
+/** Forgets the signed-in user, e.g. after the server disabled the account. */
+export const forgetUser = (): void => {
+    userCache = null;
+};
+
 export const isAuthenticated = async (): Promise<boolean> => {
     const user = await getUser();
     return user !== null;

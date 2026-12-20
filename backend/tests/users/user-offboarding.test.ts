@@ -1,0 +1,343 @@
+import { appVersion } from '@/app-version';
+import type {
+    CreatedPersonalApiKeyDto,
+    UserDisabledDto,
+    UserOffboardingDto,
+} from '@kleinkram/api-dto';
+import {
+    GroupMembershipEntity,
+    ProjectAccessEntity,
+    UserEntity,
+} from '@kleinkram/backend-common';
+import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
+import {
+    AccessGroupRights,
+    AccessGroupType,
+    OwnershipTransferKind,
+    SystemEventType,
+    USER_DISABLED_ERROR_CODE,
+    UserRole,
+} from '@kleinkram/shared';
+import { randomUUID } from 'node:crypto';
+import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
+import {
+    createAccessGroupUsingPost,
+    createProjectUsingPost,
+    getAuthHeaders,
+} from '../utils/api-calls';
+import { database, startTestSession } from '../utils/database-utilities';
+import { setupDatabaseHooks } from '../utils/test-helpers';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const request = async (
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    body?: unknown,
+): Promise<Response> =>
+    fetch(`${DEFAULT_URL}${path}`, {
+        method,
+        headers: {
+            ...headers,
+            ...(body === undefined
+                ? {}
+                : // eslint-disable-next-line @typescript-eslint/naming-convention
+                  { 'Content-Type': 'application/json' }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+const keyHeaders = (key: string): Record<string, string> => ({
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'kleinkram-client-version': appVersion,
+    // eslint-disable-next-line @typescript-eslint/naming-convention
+    'x-api-key': key,
+});
+
+/** The email column is not selected by default. */
+const emailOf = async (user: UserEntity): Promise<string> => {
+    const stored = await database.getRepository(UserEntity).findOneOrFail({
+        where: { uuid: user.uuid },
+        select: { uuid: true, email: true },
+    });
+    return stored.email ?? '';
+};
+
+describe('User offboarding', () => {
+    setupDatabaseHooks();
+
+    let admin: UserEntity;
+    let leaver: UserEntity;
+    let colleague: UserEntity;
+
+    beforeEach(async () => {
+        ({ user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        ));
+        ({ user: leaver } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        ));
+        ({ user: colleague } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        ));
+    }, 60_000);
+
+    const disable = async (
+        user: UserEntity,
+        body: Record<string, unknown> = {},
+        actor: UserEntity = admin,
+    ): Promise<Response> =>
+        request('POST', `/users/${user.uuid}/disable`, getAuthHeaders(actor), {
+            email: await emailOf(user),
+            ...body,
+        });
+
+    const meStatus = async (
+        user: UserEntity,
+    ): Promise<{ status: number; code?: string }> => {
+        const response = await request(
+            'GET',
+            '/users/me',
+            getAuthHeaders(user),
+        );
+        const body = (await response.json()) as { code?: string };
+        return { status: response.status, code: body.code };
+    };
+
+    test('if the typed email does not match, should refuse to disable the user', async () => {
+        const response = await disable(leaver, { email: 'someone@else.ch' });
+        expect(response.status).toBe(400);
+        expect(await meStatus(leaver)).toMatchObject({ status: 200 });
+    });
+
+    test('if an admin disables a user, should end their session with code user_disabled', async () => {
+        const response = await disable(leaver, { reason: 'Left the lab' });
+        expect(response.status).toBe(200);
+        const result = (await response.json()) as UserDisabledDto;
+        expect(result.sessionCount).toBe(1);
+
+        expect(await meStatus(leaver)).toEqual({
+            status: 401,
+            code: USER_DISABLED_ERROR_CODE,
+        });
+
+        const stored = await database.getRepository(UserEntity).findOneOrFail({
+            where: { uuid: leaver.uuid },
+            select: { uuid: true, disabledAt: true, disabledReason: true },
+        });
+        expect(stored.disabledAt).not.toBeNull();
+        expect(stored.disabledReason).toBe('Left the lab');
+
+        const event = await database
+            .getRepository(SystemEventEntity)
+            .findOneOrFail({
+                where: { type: SystemEventType.USER_DISABLED },
+                order: { createdAt: 'DESC' },
+            });
+        expect(event.details).toMatchObject({
+            userUuid: leaver.uuid,
+            reason: 'Left the lab',
+        });
+    });
+
+    test('if a user is disabled, should reject their personal API key with code user_disabled', async () => {
+        const created = await request(
+            'POST',
+            '/api-keys',
+            getAuthHeaders(leaver),
+            {
+                name: 'laptop',
+                expiresAt: new Date(Date.now() + 30 * DAY_MS).toISOString(),
+                rights: AccessGroupRights.READ,
+                allProjects: true,
+            },
+        );
+        expect(created.status).toBe(201);
+        const { key } = (await created.json()) as CreatedPersonalApiKeyDto;
+
+        const disabled = await disable(leaver);
+        const result = (await disabled.json()) as UserDisabledDto;
+        expect(result.apiKeyCount).toBe(1);
+
+        const response = await fetch(`${DEFAULT_URL}/files`, {
+            headers: keyHeaders(key),
+        });
+        expect(response.status).toBe(401);
+        expect(((await response.json()) as { code?: string }).code).toBe(
+            USER_DISABLED_ERROR_CODE,
+        );
+    });
+
+    test('if an admin enables a user again, should let them sign in and keep their memberships', async () => {
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: `offboarding_${randomUUID().slice(0, 8)}` },
+            colleague,
+            [leaver],
+        );
+        expect(await disable(leaver)).toHaveProperty('status', 200);
+
+        const enabled = await request(
+            'POST',
+            `/users/${leaver.uuid}/enable`,
+            getAuthHeaders(admin),
+        );
+        expect(enabled.status).toBe(200);
+
+        await startTestSession(leaver);
+        expect(await meStatus(leaver)).toMatchObject({ status: 200 });
+        expect(
+            await database.getRepository(GroupMembershipEntity).exists({
+                where: {
+                    accessGroup: { uuid: groupUuid },
+                    user: { uuid: leaver.uuid },
+                },
+            }),
+        ).toBe(true);
+    });
+
+    test('if an admin tries to disable themselves, should refuse', async () => {
+        const response = await disable(admin, {}, admin);
+        expect(response.status).toBe(400);
+    });
+
+    test('if the only other admin is disabled, should not let the last active admin be demoted', async () => {
+        const { user: otherAdmin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        // admins seeded by other tests must not count
+        await database
+            .getRepository(UserEntity)
+            .createQueryBuilder()
+            .update()
+            .set({ role: UserRole.USER })
+            .where('role = :admin AND uuid NOT IN (:...keep)', {
+                admin: UserRole.ADMIN,
+                keep: [admin.uuid, otherAdmin.uuid],
+            })
+            .execute();
+        expect(await disable(otherAdmin)).toHaveProperty('status', 200);
+
+        const response = await request(
+            'POST',
+            '/users/demote',
+            getAuthHeaders(admin),
+            { email: await emailOf(admin) },
+        );
+        expect(response.status).toBe(409);
+    });
+
+    test('if a user is the only editor of a group, should list the group and hand it over', async () => {
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: `offboarding_${randomUUID().slice(0, 8)}` },
+            leaver,
+            [],
+        );
+
+        const preview = await request(
+            'GET',
+            `/users/${leaver.uuid}/offboarding`,
+            getAuthHeaders(admin),
+        );
+        expect(preview.status).toBe(200);
+        const { items } = (await preview.json()) as UserOffboardingDto;
+        expect(items).toContainEqual(
+            expect.objectContaining({
+                kind: OwnershipTransferKind.ACCESS_GROUP,
+                uuid: groupUuid,
+            }),
+        );
+
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.ACCESS_GROUP,
+                    uuid: groupUuid,
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(200);
+        expect(
+            ((await response.json()) as UserDisabledDto).transferredCount,
+        ).toBe(1);
+
+        const membership = await database
+            .getRepository(GroupMembershipEntity)
+            .findOneOrFail({
+                where: {
+                    accessGroup: { uuid: groupUuid },
+                    user: { uuid: colleague.uuid },
+                },
+            });
+        expect(membership.canEditGroup).toBe(true);
+    });
+
+    test('if only the personal group of a user can delete a project, should hand the project over', async () => {
+        const projectUuid = await createProjectUsingPost(
+            {
+                name: `offboarding_${randomUUID().slice(0, 8)}`,
+                description: 'Offboarding test project',
+                requiredMetadataTypes: [],
+                accessGroups: [],
+            },
+            leaver,
+        );
+
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.PROJECT,
+                    uuid: projectUuid,
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(200);
+
+        const grant = await database
+            .getRepository(ProjectAccessEntity)
+            .findOneOrFail({
+                where: {
+                    project: { uuid: projectUuid },
+                    accessGroup: {
+                        type: AccessGroupType.PRIMARY,
+                        memberships: { user: { uuid: colleague.uuid } },
+                    },
+                },
+            });
+        expect(grant.rights).toBe(AccessGroupRights.DELETE);
+    });
+
+    test('if a transfer names something the user does not own, should refuse and leave the user active', async () => {
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.TRIGGER,
+                    uuid: randomUUID(),
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(400);
+        expect(await meStatus(leaver)).toMatchObject({ status: 200 });
+    });
+
+    test('if a user is disabled, should not offer them in the user search', async () => {
+        expect(await disable(leaver)).toHaveProperty('status', 200);
+        const response = await request(
+            'GET',
+            `/users/search?search=${encodeURIComponent(await emailOf(leaver))}`,
+            getAuthHeaders(admin),
+        );
+        expect(response.status).toBe(200);
+        const { users } = (await response.json()) as {
+            users: { uuid: string }[];
+        };
+        expect(users.map((user) => user.uuid)).not.toContain(leaver.uuid);
+    });
+});

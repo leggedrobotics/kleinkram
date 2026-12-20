@@ -33,6 +33,7 @@ import { UserController } from './user.controller';
     ],
     exports: [
         UserService,
+        UserSignOutService,
         TypeOrmModule.forFeature([
             UserEntity,
             ApiKeyEntity,

@@ -22,7 +22,8 @@ launch the action but never lower it: a template that asks for <Delete/> can onl
 <Delete/> on the mission. This way nobody can hand an action more rights than they hold themselves.
 
 The check runs twice: when you submit the action, and again when a worker starts it. If you lose access while the
-action is still queued, it fails with `MISSION_ACCESS_LOST` instead of running.
+action is still queued, it fails with `MISSION_ACCESS_LOST` instead of running. If an administrator disables you,
+your queued actions fail with `CREATOR_DISABLED`.
 
 ### Example
 

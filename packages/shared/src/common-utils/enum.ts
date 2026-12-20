@@ -105,6 +105,10 @@ export enum SystemEventType {
     API_KEY_RENAMED = 'API_KEY_RENAMED',
     /** A user revoked a personal API key; details hold its name and hint. */
     API_KEY_REVOKED = 'API_KEY_REVOKED',
+    /** An admin disabled a user; details hold the user, the reason, what ended and what was transferred. */
+    USER_DISABLED = 'USER_DISABLED',
+    /** An admin enabled a disabled user again; details hold the user. */
+    USER_ENABLED = 'USER_ENABLED',
 }
 
 /**
@@ -142,6 +146,24 @@ export enum AuthEventType {
     DEVICE_AUTHORIZATION_DENIED = 'DEVICE_AUTHORIZATION_DENIED',
 }
 
+/**
+ * The `code` of a 401 whose credential belongs to a disabled user, so the web
+ * app and the CLI can say why instead of asking to sign in again.
+ */
+export const USER_DISABLED_ERROR_CODE = 'user_disabled';
+
+/** What an admin can hand to another user when disabling a user. */
+export enum OwnershipTransferKind {
+    /** A trigger, which runs as its creator. */
+    TRIGGER = 'TRIGGER',
+    /** An action template owned by the user's personal group, with all its versions. */
+    TEMPLATE = 'TEMPLATE',
+    /** An access group in which the user is the only active member who can edit it. */
+    ACCESS_GROUP = 'ACCESS_GROUP',
+    /** A project on which the user's personal group is the only group with Delete. */
+    PROJECT = 'PROJECT',
+}
+
 /** Why a sign-in was refused, stored in the details of `SIGN_IN_FAILED`. */
 export enum SignInFailureReason {
     /** The callback did not belong to a login this browser started, or it took too long. */
@@ -162,6 +184,8 @@ export enum SignInFailureReason {
     ACCOUNT_LINKED_ELSEWHERE = 'ACCOUNT_LINKED_ELSEWHERE',
     /** An admin changed the user's email while the sign-in ran. */
     EMAIL_CHANGED_DURING_SIGN_IN = 'EMAIL_CHANGED_DURING_SIGN_IN',
+    /** An admin disabled the user. */
+    USER_DISABLED = 'USER_DISABLED',
     /** Anything else. */
     OTHER = 'OTHER',
 }
