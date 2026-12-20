@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import calendar
 import datetime
 import difflib
 import hashlib
@@ -316,29 +317,25 @@ def merge_metadata(base: Dict[str, str], overrides: Dict[str, str]) -> Dict[str,
     return merged
 
 
-_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
 def parse_time_bound(value: str, *, end: bool) -> datetime.datetime:
-    """\
-    a date (`2024-03-14`) or an ISO 8601 time as the bound of a time range
-
-    a date covers the whole UTC day, so as an `end` it is the last instant of
-    that day; a time without an offset is read as UTC
-    """
+    """An ISO date covers its whole UTC period. A timestamp denotes an instant."""
     text = value.strip()
     try:
-        if _DATE_ONLY.fullmatch(text):
-            day = datetime.date.fromisoformat(text)
-            return datetime.datetime.combine(
-                day, datetime.time.max if end else datetime.time.min, tzinfo=datetime.timezone.utc
-            )
-        moment = dateutil.parser.isoparse(text)
-    except ValueError as e:
-        raise ValueError(f"not a date (YYYY-MM-DD) or ISO 8601 time: {value!r}") from e
-    if moment.tzinfo is None:
-        return moment.replace(tzinfo=datetime.timezone.utc)
-    return moment
+        try:
+            day = dateutil.parser.isoparser().parse_isodate(text)
+        except ValueError:
+            moment = dateutil.parser.isoparse(text)
+            return moment if moment.tzinfo is not None else moment.replace(tzinfo=datetime.timezone.utc)
+
+        if re.fullmatch(r"\d{4}-?W\d{2}", text):
+            day = datetime.date.fromisocalendar(int(text[:4]), int(text[-2:]), 7 if end else 1)
+        elif end and re.fullmatch(r"\d{4}-\d{2}", text):
+            day = day.replace(day=calendar.monthrange(day.year, day.month)[1])
+        elif end and re.fullmatch(r"\d{4}", text):
+            day = day.replace(month=12, day=31)
+    except (ValueError, OverflowError) as e:
+        raise ValueError(f"not an ISO 8601 date or time: {value!r}") from e
+    return datetime.datetime.combine(day, datetime.time.max if end else datetime.time.min, tzinfo=datetime.timezone.utc)
 
 
 MINUTES_PER_HOUR = 60
