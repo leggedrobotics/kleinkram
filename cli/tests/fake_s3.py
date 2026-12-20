@@ -30,7 +30,12 @@ class FakeS3:
     # seconds every upload request waits before it answers
     latency: float = 0.0
     part_attempts: Dict[int, int] = field(default_factory=dict)
+    # bytes of the last attempt of every part
+    part_sizes: Dict[int, int] = field(default_factory=dict)
+    # access keys that signed the requests for every object
+    access_keys: Dict[str, Set[str]] = field(default_factory=dict)
     connections: int = 0
+    _uploads: int = 0
     _parts: Dict[str, Dict[int, bytes]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -79,6 +84,11 @@ def _handler(s3: FakeS3):
             with s3._lock:
                 s3.connections += 1
 
+        def _record_access_key(self, key: str) -> None:
+            match = re.search(r"Credential=([^/]+)/", self.headers.get("Authorization", ""))
+            with s3._lock:
+                s3.access_keys.setdefault(key, set()).add(match.group(1) if match else "")
+
         def _reply(self, status: int, body: bytes = b"", headers: Dict[str, str] = {}) -> None:
             self.send_response(status)
             for k, v in headers.items():
@@ -92,16 +102,19 @@ def _handler(s3: FakeS3):
             query = parse_qs(url.query, keep_blank_values=True)
             body = _read_body(self)
             key = url.path
+            self._record_access_key(key)
             if "uploads" in query:
-                upload_id = f"u{len(s3._parts)}"
                 with s3._lock:
+                    s3._uploads += 1
+                    upload_id = f"u{s3._uploads}"
                     s3._parts[upload_id] = {}
                 xml = f"<InitiateMultipartUploadResult><UploadId>{upload_id}</UploadId></InitiateMultipartUploadResult>"
                 self._reply(200, xml.encode())
                 return
             upload_id = query["uploadId"][0]
             numbers = [int(n) for n in re.findall(rb"<PartNumber>(\d+)</PartNumber>", body)]
-            parts = s3._parts.pop(upload_id)
+            with s3._lock:
+                parts = s3._parts.pop(upload_id)
             s3.objects[key] = b"".join(parts[n] for n in sorted(numbers))
             self._reply(200, b'<CompleteMultipartUploadResult><ETag>"x"</ETag></CompleteMultipartUploadResult>')
 
@@ -109,6 +122,7 @@ def _handler(s3: FakeS3):
             url = urlparse(self.path)
             query = parse_qs(url.query)
             body = _read_body(self)
+            self._record_access_key(url.path)
             time.sleep(s3.latency)
             if "partNumber" not in query:
                 s3.objects[url.path] = body
@@ -118,6 +132,7 @@ def _handler(s3: FakeS3):
             with s3._lock:
                 attempt = s3.part_attempts.get(number, 0) + 1
                 s3.part_attempts[number] = attempt
+                s3.part_sizes[number] = len(body)
             if number in s3.fail_parts_once and attempt == 1:
                 self._reply(500, b"<Error><Code>InternalError</Code></Error>")
                 return

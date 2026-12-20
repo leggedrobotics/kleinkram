@@ -1287,6 +1287,30 @@ def _wait_for_canceled_workers(futures: Dict[Future, object]) -> None:
         logger.info("Interrupted again, not waiting for running transfers")
 
 
+def _close_when_workers_exit(s3: S3Uploads, futures: Dict[Future, Path]) -> None:
+    """Close the pool once no worker uses it.
+
+    After a second Ctrl+C some workers may still be running, so the last of
+    them closes it.
+    """
+    running = [f for f in futures if not f.done()]
+    if not running:
+        s3.close()
+        return
+    lock = threading.Lock()
+    left = [len(running)]
+
+    def on_done(_: Future) -> None:
+        with lock:
+            left[0] -= 1
+            last = left[0] == 0
+        if last:
+            s3.close()
+
+    for future in running:
+        future.add_done_callback(on_done)
+
+
 def upload_files(
     client: AuthenticatedClient,
     files: Dict[str, Path],
@@ -1364,7 +1388,8 @@ def upload_files(
         raise
     else:
         executor.shutdown(wait=True)
-        s3.close()
+    finally:
+        _close_when_workers_exit(s3, futures)
 
     if interrupted:
         for future, path in futures.items():
