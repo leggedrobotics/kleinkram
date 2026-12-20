@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import warnings
+from pathlib import Path
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -70,6 +71,23 @@ def _record(monkeypatch, name: str) -> dict:
 
     monkeypatch.setattr(kleinkram.core, name, _fake)
     return calls
+
+
+def test_verify_accepts_paths_and_strings(monkeypatch, tmp_path: Path) -> None:
+    calls = _record(monkeypatch, "verify")
+    bag = tmp_path / "recording.bag"
+    log = tmp_path / "notes.txt"
+    kleinkram.verify(mission_id=uuid4(), files=[bag, str(log)], client=MagicMock())
+
+    assert calls["file_paths"] == [bag, log]
+
+
+@pytest.mark.parametrize("files", ["recording.bag", Path("recording.bag"), [42]])
+def test_verify_rejects_invalid_file_sequences(monkeypatch, files) -> None:
+    calls = _record(monkeypatch, "verify")
+    with pytest.raises(TypeError):
+        kleinkram.verify(mission_id=uuid4(), files=files, client=MagicMock())
+    assert not calls
 
 
 def test_verify_passes_check_options(monkeypatch) -> None:
