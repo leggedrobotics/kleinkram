@@ -1,7 +1,7 @@
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { Repository } from 'typeorm';
 import { RosBagHandler } from '../src/file-processor/handlers/bag.handler';
 import { FileProcessingContext } from '../src/file-processor/handlers/file-handler.interface';
@@ -59,7 +59,7 @@ describe('ROS bag auto conversion', () => {
                 save: jest.fn(),
             } as unknown as Repository<IngestionJobEntity>,
             {} as Repository<FileEventEntity>,
-            {} as IStorageBucket,
+            {} as StoragePort,
             {} as McapMetadataService,
             {
                 extractFromLocalFile: extractFromBag,

@@ -6,11 +6,15 @@ import {
     CreateMultipartUploadCommand,
     DeleteObjectCommand,
     DeleteObjectTaggingCommand,
+    GetBucketLifecycleConfigurationCommand,
     GetObjectCommand,
     GetObjectTaggingCommand,
     HeadObjectCommand,
+    LifecycleRule,
     ListObjectsV2Command,
     NotFound,
+    PutBucketCorsCommand,
+    PutBucketLifecycleConfigurationCommand,
     PutObjectCommand,
     PutObjectTaggingCommand,
     UploadPartCopyCommand,
@@ -21,23 +25,19 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { toObjectTagValue } from './object-tags';
-import { renameInFiler } from './seaweedfs-filer';
 import { StorageAuthService } from './storage-auth.service';
 import {
     metadataRequestOptions,
     S3ClientContainer,
 } from './storage-config.factory';
-import { StorageMetricsService } from './storage-metrics.service';
 import {
-    IStorageBucket,
     PresignedResponseHeaders,
     StorageCredentials,
     StorageItem,
     StorageItemStat,
+    StoragePort,
     StorageSystemMetrics,
 } from './types';
-
-const logger = new Logger('S3StorageBucket');
 
 /** S3 copies objects up to 5 GiB in one request, larger ones in parts. */
 const SINGLE_COPY_LIMIT_BYTES = 5 * 1024 ** 3;
@@ -54,12 +54,15 @@ const copyRequestOptions = (): { abortSignal: AbortSignal } => ({
     abortSignal: AbortSignal.timeout(COPY_REQUEST_TIMEOUT_MS),
 });
 
-export class S3StorageBucket implements IStorageBucket {
+/**
+ * A bucket on any storage that speaks the S3 API. Backends with features
+ * beyond it, such as a rename without copying, extend this class.
+ */
+export class S3CompatibleAdapter implements StoragePort {
     constructor(
-        private readonly bucketName: string,
-        private readonly clients: S3ClientContainer,
+        protected readonly bucketName: string,
+        protected readonly clients: S3ClientContainer,
         private readonly authService: StorageAuthService,
-        private readonly metricsService?: StorageMetricsService,
     ) {}
 
     private async generatePresignedUrl(
@@ -363,34 +366,111 @@ export class S3StorageBucket implements IStorageBucket {
         }
     }
 
-    async getSystemMetrics(): Promise<StorageSystemMetrics> {
-        if (!this.metricsService) {
-            return {
-                usedBytes: 0,
-                totalBytes: 0,
-                usedInodes: 0,
-                totalInodes: 0,
-            };
+    async configureBucket(): Promise<void> {
+        try {
+            await this.applyCorsRule();
+        } catch (error) {
+            Logger.warn(
+                `Failed to configure CORS for S3 bucket ${this.bucketName}: ${String(error)}`,
+                'StorageSetup',
+            );
         }
-        return this.metricsService.getSystemMetrics();
+        try {
+            await this.applyMultipartUploadLifecycleRule();
+        } catch (error) {
+            Logger.warn(
+                `Failed to configure Lifecycle for S3 bucket ${this.bucketName}: ${String(error)}`,
+                'StorageSetup',
+            );
+        }
+    }
+
+    private async applyCorsRule(): Promise<void> {
+        await this.clients.internal.send(
+            new PutBucketCorsCommand({
+                Bucket: this.bucketName,
+                CORSConfiguration: {
+                    CORSRules: [
+                        {
+                            AllowedHeaders: ['*'],
+                            AllowedMethods: [
+                                'GET',
+                                'PUT',
+                                'POST',
+                                'DELETE',
+                                'HEAD',
+                            ],
+                            AllowedOrigins: ['*'],
+                            ExposeHeaders: [
+                                'Content-Range',
+                                'Content-Length',
+                                'ETag',
+                                'Accept-Ranges',
+                                'Content-Disposition',
+                            ],
+                            MaxAgeSeconds: 3000,
+                        },
+                    ],
+                },
+            }),
+            metadataRequestOptions(),
+        );
+    }
+
+    /**
+     * Adds a rule that aborts multipart uploads after a day to the lifecycle
+     * rules of the bucket, keeping the rules configured elsewhere (e.g.
+     * transitions or expirations set through IaC).
+     */
+    private async applyMultipartUploadLifecycleRule(): Promise<void> {
+        let existingRules: LifecycleRule[] = [];
+        try {
+            const response = await this.clients.internal.send(
+                new GetBucketLifecycleConfigurationCommand({
+                    Bucket: this.bucketName,
+                }),
+                metadataRequestOptions(),
+            );
+            existingRules = response.Rules ?? [];
+        } catch (error: unknown) {
+            if (!(
+                typeof error === 'object' &&
+                error !== null &&
+                'name' in error &&
+                (error as Error).name === 'NoSuchLifecycleConfiguration'
+            )) {
+                throw error;
+            }
+        }
+
+        const ruleId = 'AbortIncompleteMultipartUpload';
+        if (existingRules.some((rule) => rule.ID === ruleId)) return;
+
+        existingRules.push({
+            ID: ruleId,
+            Status: 'Enabled',
+            Filter: {}, // all objects
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 },
+        });
+        await this.clients.internal.send(
+            new PutBucketLifecycleConfigurationCommand({
+                Bucket: this.bucketName,
+                LifecycleConfiguration: { Rules: existingRules },
+            }),
+            metadataRequestOptions(),
+        );
+    }
+
+    /** The storage has no capacity of its own to report. */
+    capacity(): Promise<StorageSystemMetrics | null> {
+        return Promise.resolve(null);
     }
 
     async moveFile(
         sourceObjectName: string,
         targetObjectName: string,
     ): Promise<void> {
-        const renamed = await renameInFiler(
-            this.bucketName,
-            sourceObjectName,
-            targetObjectName,
-        ).catch((error: unknown) => {
-            logger.warn(
-                `Renaming ${sourceObjectName} in the SeaweedFS filer failed, ` +
-                    `copying it instead: ${String(error)}`,
-            );
-            return false;
-        });
-        if (!renamed) {
+        if (!(await this.rename(sourceObjectName, targetObjectName))) {
             await this.copyFile(sourceObjectName, targetObjectName);
             await this.deleteFile(sourceObjectName);
         }
@@ -399,6 +479,18 @@ export class S3StorageBucket implements IStorageBucket {
                 `Object ${targetObjectName} is missing after moving it`,
             );
         }
+    }
+
+    /**
+     * Renames an object without copying its content, where the backend can.
+     *
+     * @returns false when the object has to be copied instead
+     */
+    protected rename(
+        _sourceObjectName: string,
+        _targetObjectName: string,
+    ): Promise<boolean> {
+        return Promise.resolve(false);
     }
 
     async getTags(objectName: string): Promise<Record<string, string>> {

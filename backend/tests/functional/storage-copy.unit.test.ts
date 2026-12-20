@@ -6,7 +6,7 @@ import {
     HeadObjectCommand,
     UploadPartCopyCommand,
 } from '@aws-sdk/client-s3';
-import { S3StorageBucket } from '@kleinkram/backend-common/modules/storage/s3-storage-bucket';
+import { S3CompatibleAdapter } from '@kleinkram/backend-common/modules/storage/s3-compatible-adapter';
 
 const GIB = 1024 ** 3;
 
@@ -38,9 +38,9 @@ const setup = (
     });
     // only the parts `copyFile` uses
     const bucket = Object.assign(
-        Object.create(S3StorageBucket.prototype) as object,
+        Object.create(S3CompatibleAdapter.prototype) as object,
         { bucketName: 'data', clients: { internal: { send } } },
-    ) as unknown as S3StorageBucket;
+    ) as unknown as S3CompatibleAdapter;
     return { bucket, sent };
 };
 

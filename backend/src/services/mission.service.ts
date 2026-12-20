@@ -57,7 +57,7 @@ import {
     contentDisposition,
     OPAQUE_CONTENT_TYPE,
 } from '@kleinkram/backend-common/modules/storage/response-headers';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 
 /**
  * Number of files of a mission, same definition as the `fileCount` of
@@ -147,7 +147,7 @@ export class MissionService {
         private userService: UserService,
         private metadataService: MetadataService,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly projectAudit: ProjectAuditService,
     ) {}
 

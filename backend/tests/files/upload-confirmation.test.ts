@@ -15,7 +15,7 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     FileEventType,
     FileOrigin,
@@ -104,7 +104,7 @@ describe('Reproduction Issue: File Hash Not Saved', () => {
             mockGauge as unknown as Gauge, // completedJobs
             mockGauge as unknown as Gauge, // failedJobs
             mockTriggerService as unknown as TriggerService, // triggerService
-            mockDataStorage as unknown as IStorageBucket, // dataStorage
+            mockDataStorage as unknown as StoragePort, // dataStorage
         );
 
         // Mock the fileQueue property

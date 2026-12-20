@@ -1,6 +1,6 @@
 import { findFileOfVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -10,7 +10,7 @@ import { FileSourceResult, FileSourceStrategy } from './file-source.interface';
 export class S3Strategy implements FileSourceStrategy {
     constructor(
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         @InjectRepository(FileEntity)
         private fileEntityRepository: Repository<FileEntity>,
     ) {}

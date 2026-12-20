@@ -12,7 +12,7 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     FILE_COPY_QUEUE,
     FileCopyJob,
@@ -52,7 +52,7 @@ export class FileCleanupQueueProcessorProvider implements OnModuleInit {
         private queueRepository: Repository<IngestionJobEntity>,
 
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         @InjectQueue(FILE_COPY_QUEUE)
         private readonly fileCopyQueue: Queue<FileCopyJob>,
     ) {}

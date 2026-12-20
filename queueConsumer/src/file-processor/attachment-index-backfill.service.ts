@@ -1,7 +1,7 @@
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     ATTACHMENT_INDEX_VERSION,
     MAX_ATTACHMENT_INDEX_FAILURES,
@@ -41,7 +41,7 @@ export class AttachmentIndexBackfillService {
         @InjectRepository(FileEntity)
         private readonly fileRepo: Repository<FileEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly mcapMetadataService: McapMetadataService,
     ) {}
 

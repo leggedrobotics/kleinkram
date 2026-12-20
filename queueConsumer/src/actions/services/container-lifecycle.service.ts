@@ -1,7 +1,7 @@
 import { ActionEntity, environment } from '@kleinkram/backend-common';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
 import { resolveExternalS3Endpoint } from '@kleinkram/backend-common/modules/storage/storage-config.factory';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
 import {
     ActionSeverity,
@@ -51,7 +51,7 @@ export class ContainerLifecycleService {
         @InjectRepository(ActionEntity)
         private actionRepository: Repository<ActionEntity>,
         @Inject('ScriptStorageBucket')
-        private readonly scriptStorage: IStorageBucket,
+        private readonly scriptStorage: StoragePort,
     ) {}
 
     /**

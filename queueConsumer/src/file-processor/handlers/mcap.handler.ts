@@ -1,7 +1,7 @@
 import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import environment from '@kleinkram/backend-common/environment';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -19,7 +19,7 @@ export class McapHandler implements FileHandler {
     constructor(
         private readonly mcapMetadataService: McapMetadataService,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         @InjectRepository(FileEntity) private fileRepo: Repository<FileEntity>,
     ) {}
 

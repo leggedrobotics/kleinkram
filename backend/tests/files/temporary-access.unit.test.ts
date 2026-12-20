@@ -17,7 +17,7 @@ import {
 } from '@kleinkram/backend-common';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState, MAX_FILES_PER_UPLOAD_REQUEST } from '@kleinkram/shared';
 import { ConflictException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
@@ -149,7 +149,7 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
                 findOneOrFail: jest.fn().mockResolvedValue({ uuid: 'user' }),
             } as unknown as Repository<UserEntity>,
             {} as unknown as Repository<CategoryEntity>,
-            { generateTemporaryCredential } as unknown as IStorageBucket,
+            { generateTemporaryCredential } as unknown as StoragePort,
             dataSource,
             {
                 log: jest.fn(),

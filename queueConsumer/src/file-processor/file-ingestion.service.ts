@@ -17,7 +17,7 @@ import {
 import { settleVersion } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     FileLocation,
     FileOrigin,
@@ -52,7 +52,7 @@ export class FileIngestionService {
         @InjectRepository(IngestionJobEntity)
         private queueRepo: Repository<IngestionJobEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         @InjectQueue('trigger-queue') private readonly triggerQueue: Queue,
     ) {}
 

@@ -44,7 +44,11 @@ The `deletedAt` field is used for soft deletes: deleting an entity sets the fiel
 removing the row, and TypeORM leaves such rows out of queries.
 :::
 
-The storage system uses a bucket-based abstraction (`IStorageBucket`). Specific buckets (e.g., `DataStorageBucket`, `ArtifactStorageBucket`) are injected into services to handle object storage. This abstracts away the underlying provider (S3/SeaweedFS).
+Services reach the object storage through `StoragePort` (`packages/backend-common/src/modules/storage/types.ts`), one
+per bucket, injected as `DataStorageBucket`, `ArtifactStorageBucket` and `ScriptStorageBucket`. An adapter implements
+it for each storage backend: `S3CompatibleAdapter` speaks the plain S3 API, and `SeaweedFsAdapter` extends it with the
+filer's rename without copying and SeaweedFS's capacity. `capacity()` returns null on storage without a capacity of its
+own, and the upload storage check is then skipped.
 
 ### Middlewares
 

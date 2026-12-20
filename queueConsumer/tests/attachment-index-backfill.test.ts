@@ -1,6 +1,6 @@
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { ATTACHMENT_INDEX_VERSION } from '@kleinkram/backend-common/services/attachment-index-backfill';
 import { FileType } from '@kleinkram/shared';
 import { FindOperator, Repository } from 'typeorm';
@@ -136,7 +136,7 @@ const INDEX: AttachmentIndex = {
 /** Storage whose presign fails as often as given, then succeeds. */
 const storageFailing = (
     times: number,
-): { storage: IStorageBucket; presign: jest.Mock } => {
+): { storage: StoragePort; presign: jest.Mock } => {
     const presign = jest.fn(() => Promise.resolve('http://storage/run.mcap'));
     for (let index = 0; index < times; index++) {
         presign.mockImplementationOnce(() =>
@@ -146,7 +146,7 @@ const storageFailing = (
     return {
         storage: {
             getInternalPresignedDownloadUrl: presign,
-        } as unknown as IStorageBucket,
+        } as unknown as StoragePort,
         presign,
     };
 };

@@ -38,7 +38,11 @@ export interface PresignedResponseHeaders {
     contentDisposition?: string;
 }
 
-export interface IStorageBucket {
+/**
+ * A bucket of the object storage. Each storage backend has an adapter that
+ * implements it; callers never talk to the backend directly.
+ */
+export interface StoragePort {
     getPresignedDownloadUrl(
         objectName: string,
         expirySeconds: number,
@@ -59,7 +63,11 @@ export interface IStorageBucket {
 
     getFileInfo(objectName: string): Promise<StorageItemStat | undefined>;
 
-    getSystemMetrics?(): Promise<StorageSystemMetrics>;
+    /**
+     * Used and total size of the storage, or null when the storage has no
+     * capacity of its own, as on cloud object storage.
+     */
+    capacity(): Promise<StorageSystemMetrics | null>;
 
     uploadFile(
         objectName: string,
@@ -73,6 +81,13 @@ export interface IStorageBucket {
     deleteFile(objectName: string): Promise<void>;
 
     /**
+     * Lets browsers upload and download directly, and aborts multipart
+     * uploads left incomplete. Keeps lifecycle rules set by others. Logs
+     * what fails instead of throwing.
+     */
+    configureBucket(): Promise<void>;
+
+    /**
      * Copies an object inside the bucket without downloading it. Tags are not
      * copied, set them on the copy with `addTags`.
      */
@@ -80,7 +95,7 @@ export interface IStorageBucket {
 
     /**
      * Moves an object inside the bucket without downloading it. Replaces an
-     * object of the target name.
+     * object of the target name, and throws unless the target exists after.
      */
     moveFile(sourceObjectName: string, targetObjectName: string): Promise<void>;
 

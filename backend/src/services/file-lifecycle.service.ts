@@ -38,8 +38,8 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import env from '@kleinkram/backend-common/environment';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
-    IStorageBucket,
     StorageCredentials,
+    StoragePort,
 } from '@kleinkram/backend-common/modules/storage/types';
 import {
     FILE_COPY_QUEUE,
@@ -145,7 +145,7 @@ export class FileLifecycleService implements OnModuleInit {
         @InjectRepository(CategoryEntity)
         private categoryRepository: Repository<CategoryEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly dataSource: DataSource,
         private readonly auditService: FileAuditService,
         private readonly triggerService: TriggerService,
@@ -1082,15 +1082,16 @@ export class FileLifecycleService implements OnModuleInit {
     }
 
     /**
-     * Free space of the data storage, or undefined when SeaweedFS cannot tell.
-     * The upload check is advisory: SeaweedFS refuses writes itself once its
-     * disk is full, so without its figures the upload goes ahead. A capacity
-     * of zero is a storage that reports no figures, not a full one.
+     * Free space of the data storage, or undefined when the storage has no
+     * capacity of its own or cannot tell. The upload check is advisory: the
+     * storage refuses writes itself once its disk is full, so without its
+     * figures the upload goes ahead. A capacity of zero is a storage that
+     * reports no figures, not a full one.
      */
     private async freeStorageBytes(): Promise<number | undefined> {
         let reason: string;
         try {
-            const metrics = await this.dataStorage.getSystemMetrics?.();
+            const metrics = await this.dataStorage.capacity();
             if (!metrics) return undefined;
             if (metrics.totalBytes > 0) {
                 return metrics.totalBytes - metrics.usedBytes;
@@ -1127,11 +1128,7 @@ export class FileLifecycleService implements OnModuleInit {
             where: { uuid: userUUID },
         });
 
-        if (
-            fileSizes &&
-            fileSizes.length > 0 &&
-            this.dataStorage.getSystemMetrics
-        ) {
+        if (fileSizes && fileSizes.length > 0) {
             const freeBytes = await this.freeStorageBytes();
             const totalRequestedSize = fileSizes.reduce(
                 (sum, size) => sum + size,

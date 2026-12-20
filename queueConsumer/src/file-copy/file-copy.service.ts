@@ -4,7 +4,7 @@ import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-
 import { lockFile } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     FileCopyJob,
     fileCopyTriggerJobId,
@@ -44,7 +44,7 @@ export class FileCopyService {
         @InjectRepository(FileEntity)
         private readonly fileRepository: Repository<FileEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly auditService: FileAuditService,
         @InjectQueue('trigger-queue')
         private readonly triggerQueue: Queue,
