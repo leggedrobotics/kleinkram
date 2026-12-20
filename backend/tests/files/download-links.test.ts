@@ -364,7 +364,9 @@ describe('Download links', () => {
         expect(await isRepeatOf('2001:db8:1:2::5', '2001:db8:1:3::5')).toBe(
             false,
         );
-        expect(await isRepeatOf('fe80::1%eth0', 'fe80::2')).toBe(false);
+        expect(await isRepeatOf('fe80::1%eth0', 'fe80::1%eth0')).toBe(true);
+        expect(await isRepeatOf('fe80::1%eth0', 'fe80::2')).toBe(true);
+        expect(await isRepeatOf('2001:db8:1:2::5', 'fe80::1%eth0')).toBe(false);
         expect(await isRepeatOf('192.0.2.1', '192.0.2.1')).toBe(true);
         expect(await isRepeatOf('192.0.2.1', '192.0.2.2')).toBe(false);
         expect(await isRepeatOf('192.0.2.1', '2001:db8:1:2::5')).toBe(false);

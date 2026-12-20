@@ -24,8 +24,8 @@ export const clientIp = (request: Pick<Request, 'ip'>): string | null => {
 const IPV6_CLIENT_PREFIX = 64;
 
 /**
- * Text Postgres can read as an IPv6 address. Stored addresses come from
- * `clientIp`, so they are valid, but one with a zone is not an `inet`.
+ * Text Postgres can read as an IPv6 address once the zone is cut off. Stored
+ * addresses come from `clientIp`, so they are valid, but `inet` has no zones.
  */
 const IPV6_TEXT = '^[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*$';
 
@@ -44,9 +44,10 @@ export const sameClientCondition = (
     if (isIP(bare) !== 6) {
         return { sql: `${column} = :clientIp`, parameters: { clientIp: ip } };
     }
+    const address = `split_part(${column}, '%', 1)`;
     // the CASE keeps Postgres from casting text that is no IPv6 address
     return {
-        sql: `CASE WHEN ${column} ~ :ipv6Text THEN CAST(${column} AS inet) <<= network(set_masklen(CAST(:clientIp AS inet), ${String(IPV6_CLIENT_PREFIX)})) ELSE false END`,
+        sql: `CASE WHEN ${address} ~ :ipv6Text THEN CAST(${address} AS inet) <<= network(set_masklen(CAST(:clientIp AS inet), ${String(IPV6_CLIENT_PREFIX)})) ELSE false END`,
         parameters: { clientIp: bare, ipv6Text: IPV6_TEXT },
     };
 };
