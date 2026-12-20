@@ -155,6 +155,7 @@ export class ActionEntity extends BaseEntity {
     @Column({ nullable: true })
     actionContainerExitedAt?: Date;
 
+    @Index()
     @ManyToOne(() => MissionEntity, (mission) => mission.actions, {
         onDelete: 'CASCADE',
         nullable: false,
@@ -195,6 +196,7 @@ export class ActionEntity extends BaseEntity {
     @JoinColumn()
     key?: ApiKeyEntity;
 
+    @Index()
     @ManyToOne(
         () => ActionTemplateEntity,
         (actionTemplate) => actionTemplate.actions,
