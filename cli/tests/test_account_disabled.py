@@ -7,6 +7,8 @@ import httpx
 import pytest
 
 import kleinkram.config
+from kleinkram.api.client import COOKIE_AUTH_TOKEN
+from kleinkram.api.client import COOKIE_REFRESH_TOKEN
 from kleinkram.api.client import AuthenticatedClient
 from kleinkram.config import Config
 from kleinkram.config import Credentials
@@ -71,8 +73,36 @@ def test_if_a_session_simply_ended_should_still_ask_to_log_in(session_config: Pa
         return httpx.Response(401, json={"statusCode": 401, "message": "Session ended"})
 
     with AuthenticatedClient(config_path=session_config, transport=httpx.MockTransport(handler)) as client:
-        with pytest.raises(NotAuthenticated):
+        with pytest.raises(NotAuthenticated) as raised:
             client.get("/users/me")
+    assert type(raised.value) is NotAuthenticated
+
+
+def test_if_the_account_is_disabled_between_refresh_and_retry_should_raise_account_disabled(session_config: Path):
+    requests_to_me = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal requests_to_me
+        if request.url.path == "/auth/refresh-token":
+            return httpx.Response(
+                200,
+                headers=[
+                    ("set-cookie", f"{COOKIE_AUTH_TOKEN}=new-access; Path=/"),
+                    ("set-cookie", f"{COOKIE_REFRESH_TOKEN}=ks1.r1; Path=/"),
+                ],
+            )
+        requests_to_me += 1
+        if requests_to_me == 1:
+            return httpx.Response(401, json={"statusCode": 401, "message": "Session ended"})
+        return httpx.Response(401, json=DISABLED)
+
+    with AuthenticatedClient(config_path=session_config, transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(AccountDisabled):
+            client.get("/users/me")
+
+
+def test_account_disabled_should_be_caught_where_not_authenticated_is():
+    assert issubclass(AccountDisabled, NotAuthenticated)
 
 
 def test_if_the_owner_of_an_api_key_is_disabled_should_show_the_server_message(tmp_path: Path):

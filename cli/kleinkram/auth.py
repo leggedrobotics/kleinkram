@@ -38,6 +38,7 @@ from kleinkram.discovery import canonical_url
 from kleinkram.discovery import discover
 from kleinkram.discovery import is_version_supported
 from kleinkram.discovery import require_secure
+from kleinkram.errors import AccountDisabled
 from kleinkram.errors import NoEndpointConfigured
 from kleinkram.errors import NotAuthenticated
 from kleinkram.errors import ServerDiscoveryError
@@ -471,6 +472,9 @@ def _print_key_summary() -> None:
     console = _console()
     try:
         described = describe_current_key(AuthenticatedClient())
+    except AccountDisabled as error:
+        console.print(f"[yellow]{error}[/yellow]")
+        return
     except NotAuthenticated:
         console.print(
             "[yellow]The server does not accept this key: it is unknown, revoked or expired, "

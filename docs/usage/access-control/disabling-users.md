@@ -22,6 +22,7 @@ Disabling takes effect at once:
 - Their queued and running actions are canceled. An action that a worker starts afterwards fails with
   `CREATOR_DISABLED`, and the key of a running action stops working.
 - Their triggers stop starting actions, unless you hand them to another user.
+- Their Google Drive and S3 imports that have not been processed yet are canceled.
 - They no longer appear in user search, for example when adding members to a group.
 
 You cannot disable yourself, the last active admin, or the system user.
@@ -31,12 +32,12 @@ You cannot disable yourself, the last active admin, or the system user.
 Most of what a user created only names them as its creator. A few things run as their creator or can only be managed
 by them, and those are offered for transfer:
 
-| Item                                               | What the transfer does                                                                                                                                                                                         |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Triggers, including _Auto-recover MCAP_            | The new owner becomes the creator. The trigger keeps its webhook URL and runs with the new owner's access. The new owner needs <Write/> on the trigger's mission or project and access to its action template. |
-| Action templates owned by the user's own group     | All versions move to the new owner's personal group.                                                                                                                                                           |
-| Access groups only the user can edit               | The new owner becomes an editor of the group.                                                                                                                                                                  |
-| Projects only the user's personal group can delete | The new owner's personal group gets <Delete/> on the project.                                                                                                                                                  |
+| Item                                               | What the transfer does                                                                                                                                                                                                                                                                                                            |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Triggers, including _Auto-recover MCAP_            | The new owner becomes the creator. The trigger keeps its webhook URL and runs with the new owner's access. The new owner needs the rights the action template asks for, at least <Write/>, on the trigger's mission or project, and access to the template. Projects, groups and templates handed to them in the same step count. |
+| Action templates owned by the user's own group     | All versions move to the new owner's personal group.                                                                                                                                                                                                                                                                              |
+| Access groups only the user can edit               | The new owner becomes an editor of the group.                                                                                                                                                                                                                                                                                     |
+| Projects only the user's personal group can delete | The new owner's personal group gets <Delete/> on the project.                                                                                                                                                                                                                                                                     |
 
 **Keep** leaves an item as it is. A kept trigger stops starting actions until the user is enabled again or an admin
 gives it a new owner; a kept group or project can then only be managed by admins.

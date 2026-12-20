@@ -28,6 +28,7 @@ import {
     FileEntity,
     GroupMembershipEntity,
     ProjectAccessEntity,
+    ProjectEntity,
     SessionEntity,
     TemplateAccessService,
     UserEntity,
@@ -42,6 +43,7 @@ import {
     FileEventType,
     KeyTypes,
     OwnershipTransferKind,
+    rightsRequiredToRunAction,
     SystemEventType,
     UserRole,
 } from '@kleinkram/shared';
@@ -163,14 +165,27 @@ export class UserOffboardingService {
         const transfers = (body.transfers ?? []).filter(
             (transfer) => transfer.toUserUuid !== null,
         );
-        const recipients = await this.loadRecipients(userUuid, transfers);
+        const transferKeys = new Set(
+            transfers.map((transfer) => `${transfer.kind}:${transfer.uuid}`),
+        );
+        if (transferKeys.size !== transfers.length) {
+            throw new BadRequestException(
+                'Each item can be transferred only once.',
+            );
+        }
 
         const result = await this.dataSource.transaction(async (manager) => {
-            // serializes with promotions and demotions, so two admins cannot
-            // disable or demote each other at the same time
+            // serializes with promotions, demotions and other disables, so two
+            // admins cannot disable or demote each other at the same time and
+            // no item goes to a user who is being disabled
             await manager.query('SELECT pg_advisory_xact_lock($1)', [
                 ROLE_CHANGE_LOCK,
             ]);
+            const recipients = await this.loadRecipients(
+                manager,
+                userUuid,
+                transfers,
+            );
             const user = await manager.findOne(UserEntity, {
                 where: { uuid: userUuid },
                 select: {
@@ -210,7 +225,12 @@ export class UserOffboardingService {
             }
 
             const items = await this.ownedItems(manager, userUuid);
-            await this.assertTransfersPossible(items, transfers, recipients);
+            await this.assertTransfersPossible(
+                manager,
+                items,
+                transfers,
+                recipients,
+            );
 
             await manager.update(
                 UserEntity,
@@ -404,9 +424,16 @@ export class UserOffboardingService {
                          AND p."deletedAt" IS NULL
                          AND NOT EXISTS (
                              SELECT 1 FROM project_access o
+                             JOIN access_group og ON og.uuid = o."accessGroupUuid"
+                             JOIN group_membership om ON om."accessGroupUuid" = og.uuid
+                             JOIN "user" ou ON ou.uuid = om."userUuid"
                              WHERE o."projectUuid" = p.uuid AND o."accessGroupUuid" <> $1
                                AND o.rights >= $2 AND o."deletedAt" IS NULL
-                               AND (o."expirationDate" IS NULL OR o."expirationDate" > now()))
+                               AND (o."expirationDate" IS NULL OR o."expirationDate" > now())
+                               AND og."deletedAt" IS NULL
+                               AND om."deletedAt" IS NULL
+                               AND (om."expirationDate" IS NULL OR om."expirationDate" > now())
+                               AND ou."disabledAt" IS NULL)
                        ORDER BY p.name`,
                       [primaryGroupUuid, String(AccessGroupRights.DELETE)],
                   )
@@ -462,6 +489,7 @@ export class UserOffboardingService {
 
     /** The recipients of `transfers`, all active users other than the leaver. */
     private async loadRecipients(
+        manager: EntityManager,
         userUuid: string,
         transfers: OwnershipTransferDto[],
     ): Promise<Map<string, UserEntity>> {
@@ -469,7 +497,7 @@ export class UserOffboardingService {
             ...new Set(transfers.map((transfer) => transfer.toUserUuid ?? '')),
         ];
         if (uuids.length === 0) return new Map();
-        const users = await this.dataSource.manager.find(UserEntity, {
+        const users = await manager.find(UserEntity, {
             where: { uuid: In(uuids) },
         });
         const byUuid = new Map(users.map((user) => [user.uuid, user]));
@@ -494,9 +522,12 @@ export class UserOffboardingService {
 
     /**
      * Each transfer must name an item of the user, and a trigger's new
-     * creator must be able to run it: it launches as them from now on.
+     * creator must be able to run it: it launches as them from now on. The
+     * rights they get from the other transfers of the same request count,
+     * because those are applied in the same transaction.
      */
     private async assertTransfersPossible(
+        manager: EntityManager,
         items: OffboardingItemDto[],
         transfers: OwnershipTransferDto[],
         recipients: Map<string, UserEntity>,
@@ -516,36 +547,124 @@ export class UserOffboardingService {
             if (
                 recipient &&
                 transfer.kind === OwnershipTransferKind.TRIGGER &&
-                !(await this.mayRunTrigger(recipient, transfer.uuid))
+                !(await this.mayRunTrigger(
+                    manager,
+                    recipient,
+                    transfer.uuid,
+                    await this.grantedBy(manager, items, transfers, recipient),
+                ))
             ) {
                 throw new BadRequestException(
-                    `${recipient.name} cannot run the trigger "${item.name}": they need Write on its mission and access to its template.`,
+                    `${recipient.name} cannot run the trigger "${item.name}": they need the rights its template asks for on its mission and access to the template.`,
                 );
             }
         }
     }
 
+    /**
+     * What `recipient` receives through `transfers`: project rights by
+     * project uuid and the names of the templates that become theirs.
+     */
+    private async grantedBy(
+        manager: EntityManager,
+        items: OffboardingItemDto[],
+        transfers: OwnershipTransferDto[],
+        recipient: UserEntity,
+    ): Promise<{
+        projectRights: Map<string, AccessGroupRights>;
+        templateNames: Set<string>;
+    }> {
+        const toRecipient = transfers.filter(
+            (transfer) => transfer.toUserUuid === recipient.uuid,
+        );
+        const projectRights = new Map<string, AccessGroupRights>();
+        const grant = (projectUuid: string, rights: AccessGroupRights) => {
+            projectRights.set(
+                projectUuid,
+                Math.max(
+                    projectRights.get(projectUuid) ?? 0,
+                    rights,
+                ) as AccessGroupRights,
+            );
+        };
+        const groupUuids: string[] = [];
+        const templateNames = new Set<string>();
+        for (const transfer of toRecipient) {
+            switch (transfer.kind) {
+                case OwnershipTransferKind.PROJECT: {
+                    grant(transfer.uuid, AccessGroupRights.DELETE);
+                    break;
+                }
+                case OwnershipTransferKind.ACCESS_GROUP: {
+                    groupUuids.push(transfer.uuid);
+                    break;
+                }
+                case OwnershipTransferKind.TEMPLATE: {
+                    const name = items.find(
+                        (item) =>
+                            item.kind === OwnershipTransferKind.TEMPLATE &&
+                            item.uuid === transfer.uuid,
+                    )?.name;
+                    if (name) templateNames.add(name);
+                    break;
+                }
+                case OwnershipTransferKind.TRIGGER: {
+                    break;
+                }
+            }
+        }
+        if (groupUuids.length > 0) {
+            const accesses = await manager.find(ProjectAccessEntity, {
+                where: { accessGroup: { uuid: In(groupUuids) } },
+                relations: { project: true },
+            });
+            for (const access of accesses) {
+                if (
+                    access.project &&
+                    (!access.expirationDate ||
+                        access.expirationDate.getTime() > Date.now())
+                ) {
+                    grant(access.project.uuid, access.rights);
+                }
+            }
+        }
+        return { projectRights, templateNames };
+    }
+
     private async mayRunTrigger(
+        manager: EntityManager,
         recipient: UserEntity,
         triggerUuid: string,
+        granted: {
+            projectRights: Map<string, AccessGroupRights>;
+            templateNames: Set<string>;
+        },
     ): Promise<boolean> {
-        const trigger = await this.dataSource.manager.findOneOrFail(
-            ActionTriggerEntity,
-            { where: { uuid: triggerUuid }, relations: { template: true } },
+        const trigger = await manager.findOneOrFail(ActionTriggerEntity, {
+            where: { uuid: triggerUuid },
+            relations: { template: true, mission: { project: true } },
+        });
+        const required = rightsRequiredToRunAction(
+            trigger.template.accessRights,
         );
-        const placeAllowed = trigger.missionUuid
-            ? await this.missionGuard.canAccessMission(
-                  recipient,
-                  trigger.missionUuid,
-                  AccessGroupRights.WRITE,
-              )
-            : await this.projectGuard.canAccessProject(
-                  recipient,
-                  trigger.projectUuid ?? '',
-                  AccessGroupRights.WRITE,
-              );
+        const projectUuid =
+            trigger.projectUuid ?? trigger.mission?.project?.uuid ?? '';
+        const placeAllowed =
+            (granted.projectRights.get(projectUuid) ?? -1) >= required ||
+            (trigger.missionUuid
+                ? await this.missionGuard.canAccessMission(
+                      recipient,
+                      trigger.missionUuid,
+                      required,
+                  )
+                : await this.projectGuard.canAccessProject(
+                      recipient,
+                      projectUuid,
+                      required,
+                  ));
+        if (!placeAllowed) return false;
         return (
-            placeAllowed &&
+            granted.templateNames.has(trigger.template.name) ||
             (await this.templateAccess.canUse(recipient, trigger.template))
         );
     }
@@ -625,6 +744,7 @@ export class UserOffboardingService {
     ): Promise<void> {
         const group = await manager.findOneOrFail(AccessGroupEntity, {
             where: { uuid: groupUuid },
+            lock: { mode: 'pessimistic_write' },
         });
         const membership = await manager.findOne(GroupMembershipEntity, {
             where: {
@@ -673,8 +793,14 @@ export class UserOffboardingService {
                 `${recipient.name} has no personal group.`,
             );
         }
+        // project before group, the order every access change locks them in
+        await manager.findOneOrFail(ProjectEntity, {
+            where: { uuid: projectUuid },
+            lock: { mode: 'pessimistic_write' },
+        });
         const group = await manager.findOneOrFail(AccessGroupEntity, {
             where: { uuid: groupUuid },
+            lock: { mode: 'pessimistic_write' },
         });
         const existing = await manager.findOne(ProjectAccessEntity, {
             where: {

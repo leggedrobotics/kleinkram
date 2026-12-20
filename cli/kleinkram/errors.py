@@ -128,11 +128,11 @@ class NotAuthenticated(Exception):
 USER_DISABLED_ERROR_CODE = "user_disabled"
 
 
-class AccountDisabled(Exception):
+class AccountDisabled(NotAuthenticated):
     """an admin disabled the account behind the session or API key; signing in again does not help"""
 
     def __init__(self, message: str) -> None:
-        super().__init__(message)
+        Exception.__init__(self, message)
 
 
 NO_ENDPOINT_MESSAGE = (

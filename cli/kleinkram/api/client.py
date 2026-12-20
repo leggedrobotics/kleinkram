@@ -291,6 +291,8 @@ class AuthenticatedClient(httpx.Client):
             logger.info(f"retrying request {method} {full_url}")
             response, _ = self._send_authenticated(method, full_url, params=httpx_params, *args, **kwargs)
             logger.info(f"got response {response}")
+            if response.status_code == 401:
+                _raise_if_account_disabled(response)
             return response
         else:
             return response

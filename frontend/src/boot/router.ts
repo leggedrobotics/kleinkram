@@ -96,12 +96,20 @@ export default defineBoot(({ router }: { router: Router }) => {
     watch(accountDisabled, async (disabled) => {
         if (!disabled) return;
         forgetUser();
-        if (routerInstance.currentRoute.value.path === ROUTES.LOGIN.path)
+        const current = routerInstance.currentRoute.value;
+        if (current.path !== ROUTES.LOGIN.path) {
+            await routerInstance.push({
+                path: ROUTES.LOGIN.path,
+                query: ACCOUNT_DISABLED_QUERY,
+            });
             return;
-        await routerInstance.push({
-            path: ROUTES.LOGIN.path,
-            query: ACCOUNT_DISABLED_QUERY,
-        });
+        }
+        if (current.query.error_state !== ACCOUNT_DISABLED_QUERY.error_state) {
+            await routerInstance.replace({
+                path: ROUTES.LOGIN.path,
+                query: { ...current.query, ...ACCOUNT_DISABLED_QUERY },
+            });
+        }
     });
 
     routerInstance.beforeEach(async (to) => {

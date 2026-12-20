@@ -339,6 +339,8 @@ const countOf = (count: number, noun: string): string =>
 const { data: preview } = useQuery({
     queryKey: ['userOffboarding', user.uuid],
     queryFn: () => getUserOffboarding(user.uuid),
+    // the owner picks are made against this list; a refetch must not reset them
+    refetchOnWindowFocus: false,
 });
 
 type Step = 'review' | 'transfer' | 'confirm';
@@ -371,7 +373,12 @@ watch(
     (loaded) => {
         if (!loaded) return;
         assignments.value = Object.fromEntries(
-            loaded.items.map((item) => [item.uuid, me.uuid]),
+            loaded.items.map((item) => [
+                item.uuid,
+                item.uuid in assignments.value
+                    ? (assignments.value[item.uuid] ?? null)
+                    : me.uuid,
+            ]),
         );
     },
     { immediate: true },

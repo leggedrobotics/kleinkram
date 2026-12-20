@@ -189,7 +189,18 @@ const refreshAccessTokenAndRetry: AxiosInterceptorParameters[1] = async (
     // and we refresh the access token
     originalRequest.isRetryWithRefreshedToken = true;
 
-    await refreshSession();
+    try {
+        await refreshSession();
+    } catch (refreshError) {
+        if (
+            axios.isAxiosError(refreshError) &&
+            (refreshError.response?.data as { code?: string } | undefined)
+                ?.code === USER_DISABLED_ERROR_CODE
+        ) {
+            accountDisabled.value = true;
+        }
+        throw refreshError;
+    }
 
     // retry through the instance, so the response gets the same handling
     // (dates parsed, version read) as any other; the flag above prevents a

@@ -56,6 +56,7 @@ export class FileQueueProcessorProvider {
                 creator: true,
             },
         });
+        if (await this.cancelIfCreatorDisabled(queueItem)) return;
 
         // Check if it is a folder (recursive ingestion)
         if (queueItem.location === FileLocation.DRIVE) {
@@ -89,6 +90,7 @@ export class FileQueueProcessorProvider {
                 creator: true,
             },
         });
+        if (await this.cancelIfCreatorDisabled(queueItem)) return;
         return this.runPipeline(queueItem);
     }
 
@@ -197,6 +199,20 @@ export class FileQueueProcessorProvider {
                 );
             });
         });
+    }
+
+    /** An import runs as its creator, so it ends when they are disabled. */
+    private async cancelIfCreatorDisabled(
+        queueItem: IngestionJobEntity,
+    ): Promise<boolean> {
+        if (!queueItem.creator?.disabledAt) return false;
+        logger.debug(
+            `Canceling ingestion job ${queueItem.uuid}: its creator is disabled`,
+        );
+        queueItem.state = QueueState.CANCELED;
+        queueItem.errorMessage = 'The user who started this import is disabled';
+        await this.queueRepo.save(queueItem);
+        return true;
     }
 
     private async expandDriveFolder(parentJob: IngestionJobEntity) {

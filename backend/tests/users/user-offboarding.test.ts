@@ -9,12 +9,14 @@ import {
     ProjectAccessEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { SystemEventEntity } from '@kleinkram/backend-common/entities/system/system-event.entity';
 import {
     AccessGroupRights,
     AccessGroupType,
     OwnershipTransferKind,
     SystemEventType,
+    TriggerType,
     USER_DISABLED_ERROR_CODE,
     UserRole,
 } from '@kleinkram/shared';
@@ -22,6 +24,8 @@ import { randomUUID } from 'node:crypto';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createAccessGroupUsingPost,
+    createActionUsingPost,
+    createMissionUsingPost,
     createProjectUsingPost,
     getAuthHeaders,
 } from '../utils/api-calls';
@@ -62,6 +66,31 @@ const emailOf = async (user: UserEntity): Promise<string> => {
         select: { uuid: true, email: true },
     });
     return stored.email ?? '';
+};
+
+const primaryGroupOf = async (user: UserEntity): Promise<string> => {
+    const membership = await database
+        .getRepository(GroupMembershipEntity)
+        .findOneOrFail({
+            where: {
+                user: { uuid: user.uuid },
+                accessGroup: { type: AccessGroupType.PRIMARY },
+            },
+            relations: { accessGroup: true },
+        });
+    return membership.accessGroup?.uuid ?? '';
+};
+
+const grantProject = async (
+    user: UserEntity,
+    projectUuid: string,
+    rights: AccessGroupRights,
+): Promise<void> => {
+    await database.getRepository(ProjectAccessEntity).insert({
+        rights,
+        accessGroup: { uuid: await primaryGroupOf(user) },
+        project: { uuid: projectUuid },
+    });
 };
 
 describe('User offboarding', () => {
@@ -339,5 +368,156 @@ describe('User offboarding', () => {
             users: { uuid: string }[];
         };
         expect(users.map((user) => user.uuid)).not.toContain(leaver.uuid);
+    });
+
+    const createProject = (owner: UserEntity): Promise<string> =>
+        createProjectUsingPost(
+            {
+                name: `offboarding_${randomUUID().slice(0, 8)}`,
+                description: 'Offboarding test project',
+                requiredMetadataTypes: [],
+                accessGroups: [],
+            },
+            owner,
+        );
+
+    /** A webhook trigger of `owner` in a new mission of `projectUuid`. */
+    const createTrigger = async (
+        owner: UserEntity,
+        projectUuid: string,
+        templateRights: AccessGroupRights,
+    ): Promise<{ triggerUuid: string; templateUuid: string }> => {
+        const missionUuid = await createMissionUsingPost(
+            {
+                name: `mission_${randomUUID().slice(0, 8)}`,
+                projectUUID: projectUuid,
+                metadata: {},
+                ignoreMissingMetadata: true,
+            },
+            owner,
+        );
+        const templateUuid = await createActionUsingPost(
+            {
+                name: `offboarding-${randomUUID().slice(0, 8)}`,
+                description: 'desc',
+                accessRights: templateRights,
+                dockerImage: 'hello-world',
+                maxRuntime: 10,
+                cpuCores: 1,
+                cpuMemory: 2,
+                gpuMemory: 0,
+            },
+            owner,
+        );
+        const response = await request(
+            'POST',
+            '/triggers',
+            getAuthHeaders(owner),
+            {
+                name: `trigger-${randomUUID().slice(0, 8)}`,
+                description: 'desc',
+                type: TriggerType.WEBHOOK,
+                missionUuid,
+                templateUuid,
+                config: {},
+            },
+        );
+        expect(response.status).toBe(201);
+        const { uuid } = (await response.json()) as { uuid: string };
+        return { triggerUuid: uuid, templateUuid };
+    };
+
+    test('if the same item is transferred twice, should refuse and leave the user active', async () => {
+        const projectUuid = await createProject(leaver);
+        const transfer = {
+            kind: OwnershipTransferKind.PROJECT,
+            uuid: projectUuid,
+            toUserUuid: colleague.uuid,
+        };
+        const response = await disable(leaver, {
+            transfers: [transfer, { ...transfer, toUserUuid: admin.uuid }],
+        });
+        expect(response.status).toBe(400);
+        expect(await meStatus(leaver)).toMatchObject({ status: 200 });
+    });
+
+    test('if the other owner of a project is disabled, should still list the project', async () => {
+        const projectUuid = await createProject(leaver);
+        await grantProject(colleague, projectUuid, AccessGroupRights.DELETE);
+        expect(await disable(colleague)).toHaveProperty('status', 200);
+
+        const preview = await request(
+            'GET',
+            `/users/${leaver.uuid}/offboarding`,
+            getAuthHeaders(admin),
+        );
+        const { items } = (await preview.json()) as UserOffboardingDto;
+        expect(items).toContainEqual(
+            expect.objectContaining({
+                kind: OwnershipTransferKind.PROJECT,
+                uuid: projectUuid,
+            }),
+        );
+    });
+
+    test('if the project and template of a trigger go to the same user, should hand the trigger over too', async () => {
+        const projectUuid = await createProject(leaver);
+        const { triggerUuid, templateUuid } = await createTrigger(
+            leaver,
+            projectUuid,
+            AccessGroupRights.READ,
+        );
+
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.PROJECT,
+                    uuid: projectUuid,
+                    toUserUuid: colleague.uuid,
+                },
+                {
+                    kind: OwnershipTransferKind.TEMPLATE,
+                    uuid: templateUuid,
+                    toUserUuid: colleague.uuid,
+                },
+                {
+                    kind: OwnershipTransferKind.TRIGGER,
+                    uuid: triggerUuid,
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(200);
+        const trigger = await database
+            .getRepository(ActionTriggerEntity)
+            .findOneOrFail({ where: { uuid: triggerUuid } });
+        expect(trigger.creatorUuid).toBe(colleague.uuid);
+    });
+
+    test('if the template of a trigger needs more rights than the new owner has, should refuse the transfer', async () => {
+        const projectUuid = await createProject(leaver);
+        await grantProject(colleague, projectUuid, AccessGroupRights.WRITE);
+        const { triggerUuid, templateUuid } = await createTrigger(
+            leaver,
+            projectUuid,
+            AccessGroupRights.DELETE,
+        );
+
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.TEMPLATE,
+                    uuid: templateUuid,
+                    toUserUuid: colleague.uuid,
+                },
+                {
+                    kind: OwnershipTransferKind.TRIGGER,
+                    uuid: triggerUuid,
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(400);
+        expect(await meStatus(leaver)).toMatchObject({ status: 200 });
     });
 });
