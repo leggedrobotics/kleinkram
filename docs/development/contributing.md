@@ -88,6 +88,11 @@ The images go to the Docker Hub namespace in the repository variable `DOCKER_NAM
 web app image contains the URLs of one instance: the build takes them from the variables `BACKEND_URL`, `S3_ENDPOINT`,
 `STATUS_PAGE_URL` and `ATTACHMENT_SANDBOX_URL` (with the suffix `_DEV` for `dev`).
 
+The `lichtblick` image builds Lichtblick from the commit pinned in `docker/lichtblick.Dockerfile` with
+`docker/lichtblick/post-message-auth-provider.patch` applied. To move to a newer Lichtblick release, change
+`LICHTBLICK_COMMIT`, check that the patch still applies (or drop it once Lichtblick has the change), and try the
+preview's shared layouts end to end.
+
 ## Reporting Issues
 
 If you encounter a bug or have a feature request, please [open an issue on GitHub](https://github.com/leggedrobotics/kleinkram/issues).

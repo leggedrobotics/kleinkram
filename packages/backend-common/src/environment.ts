@@ -323,6 +323,16 @@ export default {
         return asString('BACKEND_URL');
     },
 
+    /**
+     * Address of the Lichtblick web app the mission preview embeds, without a
+     * trailing slash. Empty: the preview offers Foxglove only.
+     *
+     * @example https://lichtblick.example.com
+     */
+    get LICHTBLICK_URL(): string {
+        return (process.env.LICHTBLICK_URL ?? '').trim().replace(/\/+$/, '');
+    },
+
     get GOOGLE_KEY_FILE(): string {
         return asString('GOOGLE_KEY_FILE');
     },

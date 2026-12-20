@@ -150,7 +150,7 @@ Only admins may request the storage per uploader (`GET /files/storage/insights/u
 
 Admins see three more tabs on the System page, each marked _Admin_:
 
-- **Settings**: the instance settings, such as the [Foxglove preview](../files/foxglove-preview.md), and a read-only
+- **Settings**: the instance settings, such as the [Foxglove preview and the preview viewers](../files/foxglove-preview.md), and a read-only
   view of the access group config the API read at start-up: its path, which email domains join which affiliation
   groups, the rights each affiliation group gets on new projects, and whether external users may sign in. To change
   the config, edit the file (`ACCESS_CONFIG_PATH`) and restart the API. _Show JSON_ and _Copy JSON_ give the file as

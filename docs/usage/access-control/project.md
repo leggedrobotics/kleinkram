@@ -2,15 +2,17 @@
 
 The valid operations that can be performed on a project are:
 
-| **Operation** | **Description**                                                     | **Access Right**                                                        |
-| ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| view          | View an existing project                                            | <Read/>                                                                 |
-| create        | Create a new project                                                | <Create hint="The create rights need to be from an affiliation group"/> |
-| edit Metadata | Add, change, delete or copy metadata fields, and mark them required | <Write/>                                                                |
-| edit README   | Set or delete the README of the project                             | <Write/>                                                                |
-| rename        | Rename the project                                                  | <Write/>                                                                |
-| delete        | Delete the project                                                  | <Delete/>                                                               |
-| audit log     | See who changed the project and its missions                        | <Write/>                                                                |
+| **Operation**                 | **Description**                                                                                                                    | **Access Right**                                                        |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| view                          | View an existing project                                                                                                           | <Read/>                                                                 |
+| create                        | Create a new project                                                                                                               | <Create hint="The create rights need to be from an affiliation group"/> |
+| edit Metadata                 | Add, change, delete or copy metadata fields, and mark them required                                                                | <Write/>                                                                |
+| edit README                   | Set or delete the README of the project                                                                                            | <Write/>                                                                |
+| rename                        | Rename the project                                                                                                                 | <Write/>                                                                |
+| use shared Lichtblick layouts | Open the [layouts shared with the project](../files/foxglove-preview.md#layouts-shared-with-the-project) in the Lichtblick preview | <Read hint="On any mission of the project"/>                            |
+| share Lichtblick layouts      | Share, change, rename or delete a layout shared with the project                                                                   | <Write/>                                                                |
+| delete                        | Delete the project                                                                                                                 | <Delete/>                                                               |
+| audit log                     | See who changed the project and its missions                                                                                       | <Write/>                                                                |
 
 ## Your Own Access
 

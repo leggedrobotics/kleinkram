@@ -84,6 +84,9 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['MissionController.updateMetadata', fromParameter('uuid')],
     ['MyAccessController.mission', fromParameter('uuid')],
 
+    // --- Lichtblick ------------------------------------------------------
+    ['LichtblickTokenController.createToken', fromBody('missionUuid')],
+
     // --- projects --------------------------------------------------------
     ['ProjectController.getProjectById', fromParameter('uuid')],
     ['ProjectController.updateProject', fromParameter('uuid')],

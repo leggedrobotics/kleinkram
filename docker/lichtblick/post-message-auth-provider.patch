@@ -1,0 +1,894 @@
+Lichtblick pull request #1147 (https://github.com/lichtblick-suite/lichtblick/pull/1147),
+"feat: Introduce auth providers for APIs with a postmessage auth provider",
+at its head commit b2b7777bc45716c202b01f6996151537ed02b6ec, unchanged.
+Drop this patch once Lichtblick releases the change.
+
+diff --git a/packages/suite-base/src/SharedRoot.tsx b/packages/suite-base/src/SharedRoot.tsx
+index a4d4f092c11..bb2f131d42e 100644
+--- a/packages/suite-base/src/SharedRoot.tsx
++++ b/packages/suite-base/src/SharedRoot.tsx
+@@ -36,6 +36,7 @@ export function SharedRoot(
+     enableLaunchPreferenceScreen,
+     extensionLoaders,
+     extraProviders,
++    authProvider,
+   } = props;
+ 
+   const contextValue = useMemo(
+@@ -51,6 +52,7 @@ export function SharedRoot(
+       extensionLoaders,
+       extraProviders,
+       onAppBarDoubleClick,
++      authProvider,
+     }),
+     [
+       appBarLeftInset,
+@@ -64,6 +66,7 @@ export function SharedRoot(
+       extensionLoaders,
+       extraProviders,
+       onAppBarDoubleClick,
++      authProvider,
+     ],
+   );
+ 
+diff --git a/packages/suite-base/src/StudioApp.test.tsx b/packages/suite-base/src/StudioApp.test.tsx
+index 603719c7f0c..c15c6d74eda 100644
+--- a/packages/suite-base/src/StudioApp.test.tsx
++++ b/packages/suite-base/src/StudioApp.test.tsx
+@@ -9,9 +9,13 @@ import "@testing-library/jest-dom";
+ import { IdbLayoutStorage } from "@lichtblick/suite-base/IdbLayoutStorage";
+ import { LayoutsAPI } from "@lichtblick/suite-base/api/layouts/LayoutsAPI";
+ import { SharedRootContext } from "@lichtblick/suite-base/context/SharedRootContext";
++import HttpService from "@lichtblick/suite-base/services/http/HttpService";
++import { PostMessageAuthProvider } from "@lichtblick/suite-base/services/http/PostMessageAuthProvider";
+ 
+ import { StudioApp } from "./StudioApp";
+ 
++const OriginalURL = global.URL;
++
+ // Mock all the heavy dependencies
+ const mockMultiProvider = jest.fn(
+   ({ providers, children }: { providers: React.JSX.Element[]; children?: React.ReactNode }) => (
+@@ -80,6 +84,21 @@ jest.mock("@lichtblick/suite-base/api/layouts/LayoutsAPI", () => ({
+   })),
+ }));
+ 
++jest.mock("@lichtblick/suite-base/services/http/HttpService", () => ({
++  __esModule: true,
++  default: {
++    setAuthProvider: jest.fn(),
++  },
++}));
++
++jest.mock("@lichtblick/suite-base/services/http/PostMessageAuthProvider", () => ({
++  __esModule: true,
++  PostMessageAuthProvider: jest.fn().mockImplementation(() => ({
++    getAuthHeaders: jest.fn(),
++    dispose: jest.fn(),
++  })),
++}));
++
+ // Mock react-dnd
+ jest.mock("react-dnd", () => ({
+   DndProvider: ({ children }: any) => <div data-testid="dnd-provider">{children}</div>,
+@@ -143,6 +162,16 @@ describe("StudioApp", () => {
+       },
+     })) as any;
+ 
++    Object.defineProperty(document, "referrer", {
++      configurable: true,
++      value: "",
++    });
++
++    Object.defineProperty(window, "parent", {
++      configurable: true,
++      value: window,
++    });
++
+     // Mock document.addEventListener
+     jest.spyOn(document, "addEventListener").mockImplementation();
+     jest.spyOn(document, "removeEventListener").mockImplementation();
+@@ -295,6 +324,96 @@ describe("StudioApp", () => {
+     expect(jest.mocked(LayoutsAPI)).toHaveBeenCalledWith("test-workspace");
+   });
+ 
++  it("should configure HttpService with the provided remote layout auth provider", () => {
++    const setAuthProviderSpy = jest.spyOn(HttpService, "setAuthProvider");
++
++    global.URL = jest.fn().mockImplementation((value) => {
++      if (value === "https://host.example.com/embed") {
++        return { origin: "https://host.example.com" };
++      }
++
++      return {
++        searchParams: {
++          get: jest
++            .fn()
++            .mockImplementation((key) => (key === "workspace" ? "test-workspace" : undefined)),
++        },
++      };
++    }) as any;
++
++    const authProvider = {
++      getAuthHeaders: jest.fn().mockResolvedValue({ Authorization: "Bearer token" }),
++    };
++
++    renderWithContext({
++      ...mockSharedRootContext,
++      authProvider,
++    });
++
++    expect(setAuthProviderSpy).toHaveBeenCalledWith(authProvider);
++  });
++
++  it("should create a default PostMessageAuthProvider for embedded remote layouts", () => {
++    const setAuthProviderSpy = jest.spyOn(HttpService, "setAuthProvider");
++    const parentWindow = { postMessage: jest.fn() } as unknown as Window;
++
++    global.URL = OriginalURL;
++    window.history.pushState({}, "", "http://localhost/?workspace=test-workspace");
++
++    Object.defineProperty(document, "referrer", {
++      configurable: true,
++      value: "https://host.example.com/embed",
++    });
++
++    Object.defineProperty(window, "parent", {
++      configurable: true,
++      get: () => parentWindow,
++    });
++
++    expect(document.referrer).toBe("https://host.example.com/embed");
++    expect(new URL(document.referrer).origin).toBe("https://host.example.com");
++    expect(window.parent).toBe(parentWindow);
++    expect(window.parent).not.toBe(window);
++
++    renderWithContext();
++
++    expect(PostMessageAuthProvider).toHaveBeenCalledWith({
++      allowedOrigins: ["https://host.example.com"],
++      sourceWindow: parentWindow,
++    });
++    expect(setAuthProviderSpy).toHaveBeenCalledWith(
++      (PostMessageAuthProvider as jest.Mock).mock.results[0]?.value,
++    );
++  });
++
++  it("should clear the auth provider and dispose it when unmounted", () => {
++    const setAuthProviderSpy = jest.spyOn(HttpService, "setAuthProvider");
++    const parentWindow = { postMessage: jest.fn() } as unknown as Window;
++
++    global.URL = OriginalURL;
++    window.history.pushState({}, "", "http://localhost/?workspace=test-workspace");
++
++    Object.defineProperty(document, "referrer", {
++      configurable: true,
++      value: "https://host.example.com/embed",
++    });
++
++    Object.defineProperty(window, "parent", {
++      configurable: true,
++      get: () => parentWindow,
++    });
++
++    const { unmount } = renderWithContext();
++    const mockProviderInstance = (PostMessageAuthProvider as jest.Mock).mock.results[0]?.value as {
++      dispose: jest.Mock;
++    };
++
++    unmount();
++
++    expect(setAuthProviderSpy).toHaveBeenCalledWith(undefined);
++    expect(mockProviderInstance.dispose).toHaveBeenCalled();
++  });
++
+   it("should not create remote layout storage when no workspace is provided", () => {
+     // Clear previous calls
+     jest.mocked(LayoutsAPI).mockClear();
+diff --git a/packages/suite-base/src/StudioApp.tsx b/packages/suite-base/src/StudioApp.tsx
+index 629099d4e8e..46925ebf5ee 100644
+--- a/packages/suite-base/src/StudioApp.tsx
++++ b/packages/suite-base/src/StudioApp.tsx
+@@ -5,7 +5,7 @@
+ // License, v2.0. If a copy of the MPL was not distributed with this
+ // file, You can obtain one at http://mozilla.org/MPL/2.0/
+ 
+-import { Fragment, Suspense, useEffect, useMemo } from "react";
++import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo } from "react";
+ import { DndProvider } from "react-dnd";
+ import { HTML5Backend } from "react-dnd-html5-backend";
+ 
+@@ -25,6 +25,8 @@ import LayoutManagerProvider from "@lichtblick/suite-base/providers/LayoutManage
+ import { StudioLogsSettingsProvider } from "@lichtblick/suite-base/providers/StudioLogsSettingsProvider";
+ import TimelineInteractionStateProvider from "@lichtblick/suite-base/providers/TimelineInteractionStateProvider";
+ import UserProfileLocalStorageProvider from "@lichtblick/suite-base/providers/UserProfileLocalStorageProvider";
++import HttpService from "@lichtblick/suite-base/services/http/HttpService";
++import { PostMessageAuthProvider } from "@lichtblick/suite-base/services/http/PostMessageAuthProvider";
+ 
+ import Workspace from "./Workspace";
+ import DocumentTitleAdapter from "./components/DocumentTitleAdapter";
+@@ -49,6 +51,18 @@ function contextMenuHandler(event: MouseEvent) {
+   return false;
+ }
+ 
++function getParentOriginFromReferrer(): string | undefined {
++  if (document.referrer === "") {
++    return undefined;
++  }
++
++  try {
++    return new URL(document.referrer).origin;
++  } catch {
++    return undefined;
++  }
++}
++
+ export function StudioApp(): React.JSX.Element {
+   const {
+     dataSources,
+@@ -62,6 +76,7 @@ export function StudioApp(): React.JSX.Element {
+     customWindowControlProps,
+     onAppBarDoubleClick,
+     AppBarComponent,
++    authProvider,
+   } = useSharedRootContext();
+ 
+   const providers = [
+@@ -101,6 +116,7 @@ export function StudioApp(): React.JSX.Element {
+ 
+   const url = new URL(window.location.href);
+   const workspace = url.searchParams.get("workspace");
++  const sourceBundleId = url.searchParams.get("source-bundle");
+ 
+   const remoteLayoutStorage = useMemo(() => {
+     if (workspace && APP_CONFIG.apiUrl) {
+@@ -109,6 +125,28 @@ export function StudioApp(): React.JSX.Element {
+     return undefined;
+   }, [workspace]);
+ 
++  const defaultAuthProvider = useMemo(() => {
++    if (!(workspace || sourceBundleId) || authProvider != undefined) {
++      return undefined;
++    }
++
++    if (window.parent === window) {
++      return undefined;
++    }
++
++    const parentOrigin = getParentOriginFromReferrer();
++    if (parentOrigin == undefined) {
++      return undefined;
++    }
++
++    return new PostMessageAuthProvider({
++      allowedOrigins: [parentOrigin],
++      sourceWindow: window.parent,
++    });
++  }, [workspace, sourceBundleId, authProvider]);
++
++  const activeAuthProvider = authProvider ?? defaultAuthProvider;
++
+   const remoteLayoutFavoritesStorage = useMemo(
+     () => (remoteLayoutStorage ? new LayoutFavoritesAPI() : undefined),
+     [remoteLayoutStorage],
+@@ -130,6 +168,18 @@ export function StudioApp(): React.JSX.Element {
+     providers.unshift(...extraProviders);
+   }
+ 
++  useLayoutEffect(() => {
++    if (!activeAuthProvider) {
++      return;
++    }
++
++    HttpService.setAuthProvider(activeAuthProvider);
++    return () => {
++      HttpService.setAuthProvider(undefined);
++      defaultAuthProvider?.dispose();
++    };
++  }, [activeAuthProvider, defaultAuthProvider]);
++
+   useEffect(() => {
+     document.addEventListener("contextmenu", contextMenuHandler);
+     return () => {
+diff --git a/packages/suite-base/src/context/SharedRootContext.ts b/packages/suite-base/src/context/SharedRootContext.ts
+index 2c7f9019b3b..2929a1e7a90 100644
+--- a/packages/suite-base/src/context/SharedRootContext.ts
++++ b/packages/suite-base/src/context/SharedRootContext.ts
+@@ -15,6 +15,7 @@ import { INativeAppMenu } from "@lichtblick/suite-base/context/NativeAppMenuCont
+ import { INativeWindow } from "@lichtblick/suite-base/context/NativeWindowContext";
+ import { IDataSourceFactory } from "@lichtblick/suite-base/context/PlayerSelectionContext";
+ import { IExtensionLoader } from "@lichtblick/suite-base/services/extension/IExtensionLoader";
++import { AuthProvider } from "@lichtblick/suite-base/services/http/AuthProvider";
+ 
+ interface ISharedRootContext {
+   deepLinks: readonly string[];
+@@ -31,6 +32,7 @@ interface ISharedRootContext {
+   customWindowControlProps?: CustomWindowControlsProps;
+   onAppBarDoubleClick?: () => void;
+   AppBarComponent?: (props: AppBarProps) => React.JSX.Element;
++  authProvider?: AuthProvider;
+ }
+ 
+ const SharedRootContext = createContext<ISharedRootContext>({
+diff --git a/packages/suite-base/src/index.ts b/packages/suite-base/src/index.ts
+index d3d545c3728..328312cd455 100644
+--- a/packages/suite-base/src/index.ts
++++ b/packages/suite-base/src/index.ts
+@@ -59,3 +59,6 @@ export { makeWorkspaceContextInitialState } from "./providers/WorkspaceContextPr
+ export type { AppBarProps } from "./components/AppBar";
+ export { IdbExtensionLoader } from "./services/extension/IdbExtensionLoader";
+ export { LOCAL_STORAGE_APP_CONFIGURATION } from "./constants/browserStorageKeys";
++export type { AuthProvider } from "./services/http/AuthProvider";
++export { PostMessageAuthProvider } from "./services/http/PostMessageAuthProvider";
++export type { PostMessageAuthProviderOptions } from "./services/http/PostMessageAuthProvider";
+diff --git a/packages/suite-base/src/services/http/AuthProvider.ts b/packages/suite-base/src/services/http/AuthProvider.ts
+new file mode 100644
+index 00000000000..34f88c6d4df
+--- /dev/null
++++ b/packages/suite-base/src/services/http/AuthProvider.ts
+@@ -0,0 +1,7 @@
++// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
++// SPDX-License-Identifier: MPL-2.0
++
++export interface AuthProvider {
++  getAuthHeaders(): Promise<Record<string, string>>;
++  handleUnauthorizedResponse?: (response: Response) => Promise<void> | void;
++}
+diff --git a/packages/suite-base/src/services/http/HttpService.test.ts b/packages/suite-base/src/services/http/HttpService.test.ts
+index 97da13b4b0a..caff99f50ae 100644
+--- a/packages/suite-base/src/services/http/HttpService.test.ts
++++ b/packages/suite-base/src/services/http/HttpService.test.ts
+@@ -3,6 +3,7 @@
+ 
+ import { BasicBuilder } from "@lichtblick/test-builders";
+ 
++import { AuthProvider } from "./AuthProvider";
+ import { HttpError } from "./HttpError";
+ import { HttpService } from "./HttpService";
+ 
+@@ -556,6 +557,57 @@ describe("HttpService", () => {
+         }),
+       );
+     });
++
++    it("should switch credentials to omit when auth headers are provided by AuthProvider", async () => {
++      const authProvider: AuthProvider = {
++        getAuthHeaders: jest.fn().mockResolvedValue({ Authorization: "Bearer abc123" }),
++      };
++      httpService.setAuthProvider(authProvider);
++
++      mockFetch.mockResolvedValueOnce({
++        ok: true,
++        status: 200,
++        statusText: "OK",
++        headers: {
++          get: jest.fn().mockReturnValue("application/json"),
++        },
++        json: jest.fn().mockResolvedValueOnce({ data: "success" }),
++      });
++
++      await httpService.get("test");
++
++      expect(mockFetch).toHaveBeenCalledWith(
++        "https://api.example.com/test?",
++        expect.objectContaining({
++          credentials: "omit",
++          headers: expect.objectContaining({ Authorization: "Bearer abc123" }),
++        }),
++      );
++    });
++  });
++
++  describe("auth provider callbacks", () => {
++    it("calls handleUnauthorizedResponse for 401 responses", async () => {
++      const authProvider: AuthProvider = {
++        getAuthHeaders: jest.fn().mockResolvedValue({ Authorization: "Bearer token" }),
++        handleUnauthorizedResponse: jest.fn(),
++      };
++
++      httpService.setAuthProvider(authProvider);
++
++      mockFetch.mockResolvedValueOnce({
++        ok: false,
++        status: 401,
++        statusText: "Unauthorized",
++        headers: {
++          get: jest.fn().mockReturnValue("application/json"),
++        },
++        text: jest.fn().mockResolvedValueOnce("Unauthorized"),
++      });
++
++      await expect(httpService.get("protected")).rejects.toThrow(HttpError);
++      expect(authProvider.handleUnauthorizedResponse).toHaveBeenCalled();
++    });
+   });
+ 
+   describe("response handling", () => {
+diff --git a/packages/suite-base/src/services/http/HttpService.ts b/packages/suite-base/src/services/http/HttpService.ts
+index 6fa372fa90d..9554fbb1ea8 100644
+--- a/packages/suite-base/src/services/http/HttpService.ts
++++ b/packages/suite-base/src/services/http/HttpService.ts
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: MPL-2.0
+ 
+ import { APP_CONFIG } from "@lichtblick/suite-base/constants/config";
++import { AuthProvider } from "@lichtblick/suite-base/services/http/AuthProvider";
+ import { HttpError } from "@lichtblick/suite-base/services/http/HttpError";
+ import {
+   HttpRequestOptions,
+@@ -25,6 +26,7 @@ export class HttpService {
+   private readonly apiVersion = "1.0";
+   private readonly baseURL?: string;
+   private readonly defaultOptions: RequestInit;
++  private authProvider?: AuthProvider;
+ 
+   public constructor() {
+     this.baseURL = APP_CONFIG.apiUrl;
+@@ -36,6 +38,10 @@ export class HttpService {
+     };
+   }
+ 
++  public setAuthProvider(authProvider: AuthProvider | undefined): void {
++    this.authProvider = authProvider;
++  }
++
+   private async request<T>(
+     endpoint: string,
+     options: HttpRequestOptions = {},
+@@ -43,18 +49,21 @@ export class HttpService {
+     const { timeout, responseType = "json", ...fetchOptions } = options;
+     const url = this.baseURL ? `${this.baseURL}/${endpoint}` : endpoint;
+     const shouldUseDefaultHeaders = !(fetchOptions.body instanceof FormData);
++    const authHeaders = await this.authProvider?.getAuthHeaders();
+ 
+     const requestOptions: RequestInit = {
+       ...fetchOptions,
+-      credentials: "same-origin", // Include cookies in requests
++      credentials: this.authProvider != undefined ? "omit" : "same-origin",
+       headers: shouldUseDefaultHeaders
+         ? {
+             ...(this.defaultOptions.headers as Record<string, string>),
+             ...(fetchOptions.headers as Record<string, string>),
++            ...authHeaders,
+           }
+         : {
+             "Api-Version": this.apiVersion,
+             ...(fetchOptions.headers as Record<string, string>),
++            ...authHeaders,
+           },
+     };
+ 
+@@ -86,6 +95,10 @@ export class HttpService {
+     }
+ 
+     if (!response.ok) {
++      if (response.status === 401) {
++        await this.authProvider?.handleUnauthorizedResponse?.(response);
++      }
++
+       let errorMessage = `HTTP Error: ${response.status} ${response.statusText}`;
+ 
+       try {
+diff --git a/packages/suite-base/src/services/http/PostMessageAuthProvider.test.ts b/packages/suite-base/src/services/http/PostMessageAuthProvider.test.ts
+new file mode 100644
+index 00000000000..9b2ea86a445
+--- /dev/null
++++ b/packages/suite-base/src/services/http/PostMessageAuthProvider.test.ts
+@@ -0,0 +1,212 @@
++/** @jest-environment jsdom */
++// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
++// SPDX-License-Identifier: MPL-2.0
++import { PostMessageAuthProvider } from "./PostMessageAuthProvider";
++
++describe("PostMessageAuthProvider", () => {
++  const allowedOrigin = "https://host.example.com";
++  let mockPostMessage: jest.Mock;
++  beforeEach(() => {
++    mockPostMessage = jest.fn();
++    Object.defineProperty(window, "parent", {
++      configurable: true,
++      value: { postMessage: mockPostMessage },
++    });
++  });
++  afterEach(() => {
++    jest.clearAllMocks();
++    jest.restoreAllMocks();
++    jest.useRealTimers();
++  });
++
++  it("should return auth headers when first valid token message arrives", async () => {
++    // Given
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [allowedOrigin] });
++    const headersPromise = provider.getAuthHeaders();
++    // When
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: allowedOrigin,
++        data: { type: "auth-token", token: "token-1" },
++      }),
++    );
++    // Then
++    await expect(headersPromise).resolves.toEqual({ Authorization: "Bearer token-1" });
++    provider.dispose();
++  });
++
++  it("should send an auth-request message immediately on construction", () => {
++    // Given / When
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [allowedOrigin] });
++    // Then
++    expect(mockPostMessage).toHaveBeenCalledWith({ type: "auth-request" }, allowedOrigin);
++    provider.dispose();
++  });
++
++  it("should ignore messages from disallowed origins and use the good token", async () => {
++    // Given
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [allowedOrigin] });
++    // When
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: "https://attacker.example.com",
++        data: { type: "auth-token", token: "bad-token" },
++      }),
++    );
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: allowedOrigin,
++        data: { type: "auth-token", token: "good-token" },
++      }),
++    );
++    // Then
++    await expect(provider.getAuthHeaders()).resolves.toEqual({
++      Authorization: "Bearer good-token",
++    });
++    provider.dispose();
++  });
++
++  it("should send a refresh-token request after a 401 response", () => {
++    // Given
++    const provider = new PostMessageAuthProvider({
++      allowedOrigins: [allowedOrigin],
++      requestAuthMessageType: "refresh-token",
++    });
++    // When
++    provider.handleUnauthorizedResponse({ status: 401 } as Response);
++    // Then
++    expect(mockPostMessage).toHaveBeenCalledWith({ type: "refresh-token" }, allowedOrigin);
++    provider.dispose();
++  });
++
++  it("should ignore messages from a different source window even if origin matches", async () => {
++    // Given
++    const trustedWindow = { postMessage: jest.fn() } as unknown as Window;
++    const untrustedWindow = { postMessage: jest.fn() } as unknown as Window;
++    const provider = new PostMessageAuthProvider({
++      allowedOrigins: [allowedOrigin],
++      sourceWindow: trustedWindow,
++    });
++    // When - dispatch event from the correct origin but wrong source window
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: allowedOrigin,
++        data: { type: "auth-token", token: "spoofed-token" },
++        source: untrustedWindow,
++      }),
++    );
++    // Also dispatch from the correct source to unblock the promise
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: allowedOrigin,
++        data: { type: "auth-token", token: "valid-token" },
++        source: trustedWindow,
++      }),
++    );
++    // Then - only the valid token is used
++    await expect(provider.getAuthHeaders()).resolves.toEqual({
++      Authorization: "Bearer valid-token",
++    });
++    provider.dispose();
++  });
++
++  it("should not throw and should ignore null event.data", async () => {
++    // Given
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [allowedOrigin] });
++    // When - dispatch malformed event with null data, then a valid token
++    expect(() => {
++      window.dispatchEvent(
++        new MessageEvent("message", {
++          origin: allowedOrigin,
++          data: null,
++        }),
++      );
++    }).not.toThrow();
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: allowedOrigin,
++        data: { type: "auth-token", token: "real-token" },
++      }),
++    );
++    // Then - null payload was silently ignored, valid token used
++    await expect(provider.getAuthHeaders()).resolves.toEqual({
++      Authorization: "Bearer real-token",
++    });
++    provider.dispose();
++  });
++
++  it("should not throw and should ignore primitive string event.data", async () => {
++    // Given
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [allowedOrigin] });
++    // When - dispatch malformed event (string data), then a valid token
++    expect(() => {
++      window.dispatchEvent(
++        new MessageEvent("message", {
++          origin: allowedOrigin,
++          data: "not-an-object",
++        }),
++      );
++    }).not.toThrow();
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: allowedOrigin,
++        data: { type: "auth-token", token: "real-token" },
++      }),
++    );
++    // Then
++    await expect(provider.getAuthHeaders()).resolves.toEqual({
++      Authorization: "Bearer real-token",
++    });
++    provider.dispose();
++  });
++
++  it("should not throw and should ignore event.data that is missing the expected shape", async () => {
++    // Given
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [allowedOrigin] });
++    // When - dispatch an object without a matching type, then a valid token
++    expect(() => {
++      window.dispatchEvent(
++        new MessageEvent("message", {
++          origin: allowedOrigin,
++          data: { foo: "bar" },
++        }),
++      );
++    }).not.toThrow();
++    window.dispatchEvent(
++      new MessageEvent("message", {
++        origin: allowedOrigin,
++        data: { type: "auth-token", token: "real-token" },
++      }),
++    );
++    // Then
++    await expect(provider.getAuthHeaders()).resolves.toEqual({
++      Authorization: "Bearer real-token",
++    });
++    provider.dispose();
++  });
++
++  it("should return reject immediately when allowedOrigins is empty", async () => {
++    // Given
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [] });
++    // Then - resolves immediately without hanging
++    await expect(provider.getAuthHeaders()).rejects.toThrow(
++      "No allowed origins found. Please check your embedding configuration.",
++    );
++    provider.dispose();
++  });
++
++  it("should throw a meaningful error when the first token is not received within the timeout", async () => {
++    // Given
++    jest.useFakeTimers();
++    const provider = new PostMessageAuthProvider({ allowedOrigins: [allowedOrigin] });
++    const headersPromise = provider.getAuthHeaders();
++    // When - advance time past the 5-second timeout without dispatching a token
++    jest.advanceTimersByTime(5001);
++    // Then
++    await expect(headersPromise).rejects.toThrow(
++      "Authentication timed out: no auth token was received from the parent window. " +
++        "Please check your embedding configuration.",
++    );
++    provider.dispose();
++  });
++});
+diff --git a/packages/suite-base/src/services/http/PostMessageAuthProvider.ts b/packages/suite-base/src/services/http/PostMessageAuthProvider.ts
+new file mode 100644
+index 00000000000..0ac4409eee7
+--- /dev/null
++++ b/packages/suite-base/src/services/http/PostMessageAuthProvider.ts
+@@ -0,0 +1,137 @@
++// SPDX-FileCopyrightText: Copyright (C) 2023-2026 Bayerische Motoren Werke Aktiengesellschaft (BMW AG)<lichtblick@bmwgroup.com>
++// SPDX-License-Identifier: MPL-2.0
++
++import { AuthProvider } from "@lichtblick/suite-base/services/http/AuthProvider";
++
++type PostMessageAuthProviderOptions = {
++  allowedOrigins: readonly string[];
++  sourceWindow?: Window;
++  tokenMessageType?: string;
++  requestAuthMessageType?: string;
++};
++
++type TokenMessage = {
++  type?: unknown;
++  token?: unknown;
++};
++
++const DEFAULT_TOKEN_MESSAGE_TYPE = "auth-token";
++const DEFAULT_REQUEST_AUTH_MESSAGE_TYPE = "auth-request";
++const FIRST_TOKEN_TIMEOUT_MS = 5000;
++
++// ts-prune-ignore-next
++export class PostMessageAuthProvider implements AuthProvider {
++  private readonly allowedOrigins: ReadonlySet<string>;
++  private readonly sourceWindow?: Window;
++  private readonly tokenMessageType: string;
++  private readonly requestAuthMessageType: string;
++  private readonly firstTokenPromise: Promise<void>;
++
++  private resolveFirstToken?: () => void;
++  private rejectFirstToken?: (error: Error) => void;
++  private firstTokenReceived = false;
++  private token?: string;
++  private readonly tokenTimeoutId?: ReturnType<typeof setTimeout>;
++
++  public constructor(options: PostMessageAuthProviderOptions) {
++    this.allowedOrigins = new Set(options.allowedOrigins);
++    this.sourceWindow = options.sourceWindow;
++    this.tokenMessageType = options.tokenMessageType ?? DEFAULT_TOKEN_MESSAGE_TYPE;
++    this.requestAuthMessageType =
++      options.requestAuthMessageType ?? DEFAULT_REQUEST_AUTH_MESSAGE_TYPE;
++
++    this.firstTokenPromise = new Promise<void>((resolve, reject) => {
++      this.resolveFirstToken = resolve;
++      this.rejectFirstToken = reject;
++    });
++
++    if (this.allowedOrigins.size === 0) {
++      this.rejectFirstToken?.(
++        new Error("No allowed origins found. Please check your embedding configuration."),
++      );
++    } else {
++      this.tokenTimeoutId = setTimeout(() => {
++        this.rejectFirstToken?.(
++          new Error(
++            "Authentication timed out: no auth token was received from the parent window. " +
++              "Please check your embedding configuration.",
++          ),
++        );
++      }, FIRST_TOKEN_TIMEOUT_MS);
++    }
++
++    window.addEventListener("message", this.handleMessage);
++    this.requestAuthToken();
++  }
++
++  public async getAuthHeaders(): Promise<Record<string, string>> {
++    if (!this.firstTokenReceived) {
++      await this.firstTokenPromise;
++    }
++
++    if (!this.token) {
++      return {};
++    }
++
++    return { Authorization: `Bearer ${this.token}` };
++  }
++
++  public handleUnauthorizedResponse(response: Response): void {
++    if (response.status === 401) {
++      this.requestAuthToken();
++    }
++  }
++
++  public dispose(): void {
++    clearTimeout(this.tokenTimeoutId);
++    window.removeEventListener("message", this.handleMessage);
++    if (!this.firstTokenReceived) {
++      this.resolveFirstToken?.();
++    }
++  }
++
++  private readonly handleMessage = (event: MessageEvent): void => {
++    if (!this.allowedOrigins.has(event.origin)) {
++      return;
++    }
++
++    if (this.sourceWindow && event.source !== this.sourceWindow) {
++      return;
++    }
++
++    const rawData: unknown = event.data;
++    if (rawData == undefined || typeof rawData !== "object" || !("type" in rawData)) {
++      return;
++    }
++
++    const data = rawData as TokenMessage;
++    if (data.type !== this.tokenMessageType) {
++      return;
++    }
++
++    if (typeof data.token === "string" && data.token.length > 0) {
++      this.token = data.token;
++    } else {
++      this.token = undefined;
++    }
++
++    if (!this.firstTokenReceived) {
++      this.firstTokenReceived = true;
++      clearTimeout(this.tokenTimeoutId);
++      this.resolveFirstToken?.();
++    }
++  };
++
++  private requestAuthToken(): void {
++    if (this.allowedOrigins.size === 0) {
++      return;
++    }
++
++    const target = this.sourceWindow ?? window.parent;
++    for (const origin of this.allowedOrigins) {
++      target.postMessage({ type: this.requestAuthMessageType }, origin);
++    }
++  }
++}
++
++export type { PostMessageAuthProviderOptions };
+diff --git a/packages/suite-web/src/WebRoot.tsx b/packages/suite-web/src/WebRoot.tsx
+index 8c176d4f03f..4e875fd361f 100644
+--- a/packages/suite-web/src/WebRoot.tsx
++++ b/packages/suite-web/src/WebRoot.tsx
+@@ -24,6 +24,7 @@ import {
+   SharedRoot,
+   UlogLocalDataSourceFactory,
+ } from "@lichtblick/suite-base";
++import type { AuthProvider } from "@lichtblick/suite-base";
+ import { APP_CONFIG } from "@lichtblick/suite-base/constants/config";
+ import { AppParametersInput } from "@lichtblick/suite-base/context/AppParametersContext";
+ 
+@@ -34,6 +35,7 @@ const isDevelopment = process.env.NODE_ENV === "development";
+ export function WebRoot(props: {
+   extraProviders: React.JSX.Element[] | undefined;
+   dataSources: IDataSourceFactory[] | undefined;
++  authProvider?: AuthProvider;
+   AppBarComponent?: (props: AppBarProps) => React.JSX.Element;
+   children: React.JSX.Element;
+ }): React.JSX.Element {
+@@ -93,6 +95,7 @@ export function WebRoot(props: {
+       extensionLoaders={extensionLoaders}
+       enableGlobalCss
+       extraProviders={props.extraProviders}
++      authProvider={props.authProvider}
+       AppBarComponent={props.AppBarComponent}
+     >
+       {props.children}
+diff --git a/packages/suite-web/src/index.tsx b/packages/suite-web/src/index.tsx
+index 8aeedae62dc..f792d43d8aa 100644
+--- a/packages/suite-web/src/index.tsx
++++ b/packages/suite-web/src/index.tsx
+@@ -9,7 +9,7 @@ import { useEffect } from "react";
+ import { createRoot } from "react-dom/client";
+ 
+ import Logger from "@lichtblick/log";
+-import type { IDataSourceFactory } from "@lichtblick/suite-base";
++import type { AuthProvider, IDataSourceFactory } from "@lichtblick/suite-base";
+ import CssBaseline from "@lichtblick/suite-base/components/CssBaseline";
+ 
+ import { CompatibilityBanner } from "./CompatibilityBanner";
+@@ -29,6 +29,7 @@ function LogAfterRender(props: React.PropsWithChildren): React.JSX.Element {
+ export type MainParams = {
+   dataSources?: IDataSourceFactory[];
+   extraProviders?: React.JSX.Element[];
++  authProvider?: AuthProvider;
+   rootElement?: React.JSX.Element;
+ };
+ 
+@@ -80,7 +81,11 @@ export async function main(getParams: () => Promise<MainParams> = async () => ({
+   const { WebRoot } = await import("./WebRoot");
+   const params = await getParams();
+   const rootElement = params.rootElement ?? (
+-    <WebRoot extraProviders={params.extraProviders} dataSources={params.dataSources}>
++    <WebRoot
++      extraProviders={params.extraProviders}
++      dataSources={params.dataSources}
++      authProvider={params.authProvider}
++    >
+       <StudioApp />
+     </WebRoot>
+   );

@@ -37,7 +37,8 @@ A key never acts as an admin, even when you are one: it has the rights of your a
 
 - create, list, rename or revoke keys,
 - create projects or access groups, or change access groups and the access of projects,
-- open your profile, sessions or the admin pages.
+- open your profile, sessions or the admin pages,
+- get a token for the [layouts shared in the Lichtblick preview](../files/foxglove-preview.md#layouts-shared-with-the-project).
 
 These need a regular login.
 

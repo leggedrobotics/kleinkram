@@ -3,7 +3,7 @@ import {
     MissionAccessEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
-import { AccessGroupRights } from '@kleinkram/shared';
+import { AccessGroupRights, PreviewViewers } from '@kleinkram/shared';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from '../auth/utilities';
 import {
     createMissionUsingPost,
@@ -15,8 +15,13 @@ import { setupDatabaseHooks } from '../utils/test-helpers';
 
 interface Settings {
     foxglovePreviewEnabled: boolean;
+    previewViewers: PreviewViewers;
+    lichtblickUrl: string;
     dockerHubNamespace: string;
 }
+
+// the API reads the same .env as the tests
+const LICHTBLICK_URL = (process.env.LICHTBLICK_URL ?? '').replace(/\/+$/, '');
 
 const getSettings = async (user: UserEntity): Promise<Response> =>
     fetch(`${DEFAULT_URL}/system/settings`, {
@@ -49,6 +54,8 @@ describe('System Settings', () => {
         expect(response.status).toBe(200);
         expect((await response.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
+            previewViewers: PreviewViewers.BOTH,
+            lichtblickUrl: LICHTBLICK_URL,
             dockerHubNamespace: '',
         });
     });
@@ -75,11 +82,15 @@ describe('System Settings', () => {
         expect(response.status).toBe(200);
         expect((await response.json()) as Settings).toEqual({
             foxglovePreviewEnabled: false,
+            previewViewers: PreviewViewers.BOTH,
+            lichtblickUrl: LICHTBLICK_URL,
             dockerHubNamespace: '',
         });
         const seenByUser = await getSettings(user);
         expect((await seenByUser.json()) as Settings).toEqual({
             foxglovePreviewEnabled: false,
+            previewViewers: PreviewViewers.BOTH,
+            lichtblickUrl: LICHTBLICK_URL,
             dockerHubNamespace: '',
         });
     });
@@ -100,6 +111,8 @@ describe('System Settings', () => {
             const after = await getSettings(user);
             expect((await after.json()) as Settings).toEqual({
                 foxglovePreviewEnabled: true,
+                previewViewers: PreviewViewers.BOTH,
+                lichtblickUrl: LICHTBLICK_URL,
                 dockerHubNamespace: '',
             });
         },
@@ -119,6 +132,8 @@ describe('System Settings', () => {
         const after = await getSettings(admin);
         expect((await after.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
+            previewViewers: PreviewViewers.BOTH,
+            lichtblickUrl: LICHTBLICK_URL,
             dockerHubNamespace: '',
         });
     });
@@ -134,8 +149,59 @@ describe('System Settings', () => {
         const after = await getSettings(admin);
         expect((await after.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
+            previewViewers: PreviewViewers.BOTH,
+            lichtblickUrl: LICHTBLICK_URL,
             dockerHubNamespace: '',
         });
+    });
+
+    test('should let an admin choose the preview viewers', async () => {
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const { user } = await generateAndFetchDatabaseUser('external', 'user');
+
+        const response = await putSettings(admin, {
+            previewViewers: PreviewViewers.LICHTBLICK,
+        });
+
+        expect(response.status).toBe(200);
+        const seenByUserResponse = await getSettings(user);
+        const seenByUser = (await seenByUserResponse.json()) as Settings;
+        expect(seenByUser.previewViewers).toBe(PreviewViewers.LICHTBLICK);
+    });
+
+    test('should return 400 Bad Request for an unknown preview viewer', async () => {
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+
+        const response = await putSettings(admin, {
+            previewViewers: 'GRAFANA',
+        });
+
+        expect(response.status).toBe(400);
+        const afterResponse = await getSettings(admin);
+        const after = (await afterResponse.json()) as Settings;
+        expect(after.previewViewers).toBe(PreviewViewers.BOTH);
+    });
+
+    test('should not let an admin change the Lichtblick address', async () => {
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+
+        const response = await putSettings(admin, {
+            lichtblickUrl: 'https://evil.example.com',
+        });
+
+        expect(response.status).toBe(400);
+        const afterResponse = await getSettings(admin);
+        const after = (await afterResponse.json()) as Settings;
+        expect(after.lichtblickUrl).toBe(LICHTBLICK_URL);
     });
 
     test('should return 400 Bad Request for null', async () => {

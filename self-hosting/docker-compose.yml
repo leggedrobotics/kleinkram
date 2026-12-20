@@ -3,7 +3,8 @@
 #   cp .env.example .env                                # then fill in every value marked CHANGE ME
 #   cp access_config.example.json access_config.json
 #   docker compose --profile migrate run --rm migrate   # creates or updates the database schema
-#   docker compose up -d --build                        # add --profile observability for Prometheus, Tempo, Grafana
+#   docker compose up -d --build                        # add --profile observability for Prometheus, Tempo, Grafana,
+#                                                       # --profile lichtblick for the Lichtblick preview (set LICHTBLICK_URL)
 #
 # The published images are pulled at KLEINKRAM_VERSION. The frontend is built from this checkout, because the
 # browser bundle contains BACKEND_URL and S3_ENDPOINT; check out the tag v<KLEINKRAM_VERSION> before building.
@@ -89,6 +90,17 @@ services:
         ports:
             - ${BIND_ADDRESS:-127.0.0.1}:${FRONTEND_PORT:-8003}:80
             - ${BIND_ADDRESS:-127.0.0.1}:${ATTACHMENT_SANDBOX_PORT:-8004}:8081
+        networks:
+            - public
+
+    lichtblick:
+        image: ${DOCKER_NAMESPACE:-rslethz}/kleinkram:lichtblick-${KLEINKRAM_VERSION:?set KLEINKRAM_VERSION in .env}
+        profiles: [lichtblick]
+        restart: unless-stopped
+        environment:
+            BACKEND_URL: ${BACKEND_URL}
+        ports:
+            - ${BIND_ADDRESS:-127.0.0.1}:${LICHTBLICK_PORT:-8005}:8080
         networks:
             - public
 

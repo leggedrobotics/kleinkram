@@ -124,21 +124,22 @@ machine. This is necessary for code completion and linting in your IDE.
 
 `docker compose up` (with `docker-compose.yml`) publishes these ports on your machine:
 
-| Port | Service                                                               |
-| ---- | --------------------------------------------------------------------- |
-| 3000 | API server (`SERVER_PORT` in `.env`; only on `127.0.0.1`)             |
-| 4000 | Documentation (only on `127.0.0.1`)                                   |
-| 5432 | PostgreSQL                                                            |
-| 6379 | Redis                                                                 |
-| 8003 | Frontend (only on `127.0.0.1`)                                        |
-| 8004 | Fake OAuth provider (see [Fake OAuth Provider](#fake-oauth-provider)) |
-| 9000 | SeaweedFS S3 API (only on `127.0.0.1`)                                |
-| 9333 | SeaweedFS management console (only on `127.0.0.1`)                    |
-| 3100 | Loki (logs)                                                           |
-| 3200 | Tempo (traces)                                                        |
-| 9050 | Grafana, without login                                                |
-| 9099 | Prometheus (port 9090 in the container)                               |
-| 9187 | PostgreSQL exporter for Prometheus                                    |
+| Port | Service                                                                                             |
+| ---- | --------------------------------------------------------------------------------------------------- |
+| 3000 | API server (`SERVER_PORT` in `.env`; only on `127.0.0.1`)                                           |
+| 4000 | Documentation (only on `127.0.0.1`)                                                                 |
+| 5432 | PostgreSQL                                                                                          |
+| 6379 | Redis                                                                                               |
+| 8003 | Frontend (only on `127.0.0.1`)                                                                      |
+| 8004 | Fake OAuth provider (see [Fake OAuth Provider](#fake-oauth-provider))                               |
+| 8005 | Lichtblick for the mission preview, built from `docker/lichtblick.Dockerfile` (only on `127.0.0.1`) |
+| 9000 | SeaweedFS S3 API (only on `127.0.0.1`)                                                              |
+| 9333 | SeaweedFS management console (only on `127.0.0.1`)                                                  |
+| 3100 | Loki (logs)                                                                                         |
+| 3200 | Tempo (traces)                                                                                      |
+| 9050 | Grafana, without login                                                                              |
+| 9099 | Prometheus (port 9090 in the container)                                                             |
+| 9187 | PostgreSQL exporter for Prometheus                                                                  |
 
 To run another stack next to this one, for example the testing stack, stop this one first: most of the ports are the
 same.
@@ -188,20 +189,22 @@ Set `SEED=false` in `.env` to start with an empty database instead.
 
 When seeding is enabled, the following entities are created in the database:
 
-| Entity Type          | Name / Identifier                  | Details                                                                           |
-| :------------------- | :--------------------------------- | :-------------------------------------------------------------------------------- |
-| **Users**            | `admin@leggedrobotics.com`         | Role: `ADMIN`. Has access to all projects.                                        |
-|                      | `internal-user@leggedrobotics.com` | Role: `USER`. Member of primary access group.                                     |
-|                      | `external-user@example.com`        | Role: `USER`. No default project access.                                          |
-| **Projects**         | Autonomous Driving                 | Missions: `Highway Pilot`, `Urban Navigation`                                     |
-|                      | Robotics Manipulation              | Missions: `Pick and Place`, `Assembly`                                            |
-|                      | Drone Surveillance                 | Missions: `Perimeter Check`, `Search and Rescue`                                  |
-| **Action Templates** | `validate-data`                    | Validates data integrity                                                          |
-|                      | `extract-metadata`                 | Extracts metadata from files                                                      |
-|                      | `convert-formats`                  | Converts file formats                                                             |
-|                      | `python-template`                  | Basic Python action template                                                      |
-|                      | `gpu-example`                      | Python action template with GPU acceleration                                      |
-| **Files**            | Various                            | `.bag`, `.mcap`, and `.yaml` files are generated and distributed across missions. |
+| Entity Type            | Name / Identifier                  | Details                                                                           |
+| :--------------------- | :--------------------------------- | :-------------------------------------------------------------------------------- |
+| **Users**              | `admin@leggedrobotics.com`         | Role: `ADMIN`. Has access to all projects.                                        |
+|                        | `internal-user@leggedrobotics.com` | Role: `USER`. Member of primary access group.                                     |
+|                        | `external-user@example.com`        | Role: `USER`. No default project access.                                          |
+| **Projects**           | Autonomous Driving                 | Missions: `Highway Pilot`, `Urban Navigation`                                     |
+|                        | Robotics Manipulation              | Missions: `Pick and Place`, `Assembly`                                            |
+|                        | Drone Surveillance                 | Missions: `Perimeter Check`, `Search and Rescue`                                  |
+| **Action Templates**   | `validate-data`                    | Validates data integrity                                                          |
+|                        | `extract-metadata`                 | Extracts metadata from files                                                      |
+|                        | `convert-formats`                  | Converts file formats                                                             |
+|                        | `python-template`                  | Basic Python action template                                                      |
+|                        | `gpu-example`                      | Python action template with GPU acceleration                                      |
+| **Files**              | Various                            | `.bag`, `.mcap`, and `.yaml` files are generated and distributed across missions. |
+| **Lichtblick layouts** | `Demo: robot overview`             | In every project; fits `frontend_viewer_test.bag` (3D view, plots, log).          |
+|                        | `Demo: message inspector`          | In every project; shows `/test_topic`, which every seeded bag has.                |
 
 ::: tip Source Code
 For a complete list of what is seeded, check out the seed files in `packages/backend-common/src/seeds`.

@@ -19,6 +19,30 @@
                     Preview tab in missions. Projects can also turn it off.
                     Foxglove links stay available.
                 </setting-toggle>
+                <div v-if="settings?.lichtblickUrl" class="preview-viewers">
+                    <div class="preview-viewers__text">
+                        <div class="preview-viewers__label">
+                            Preview viewers
+                        </div>
+                        <div class="preview-viewers__description">
+                            Viewers the Preview tab offers. With both, each user
+                            picks one; the choice is remembered in their
+                            browser.
+                        </div>
+                    </div>
+                    <q-btn-toggle
+                        :model-value="settings.previewViewers"
+                        :options="viewerOptions"
+                        :disable="isPending"
+                        unelevated
+                        no-caps
+                        dense
+                        toggle-color="primary"
+                        color="grey-3"
+                        text-color="grey-9"
+                        @update:model-value="setPreviewViewers"
+                    />
+                </div>
             </div>
         </section>
 
@@ -160,7 +184,7 @@
 <script setup lang="ts">
 import type { AccessConfigDomainDto } from '@kleinkram/api-dto/types/access-config.dto';
 import type { SystemSettingsDto } from '@kleinkram/api-dto/types/system-settings.dto';
-import type { AccessGroupRights } from '@kleinkram/shared';
+import { PreviewViewers, type AccessGroupRights } from '@kleinkram/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import AppTable from 'components/common/app-table.vue';
 import SettingToggle from 'components/common/setting-toggle.vue';
@@ -173,6 +197,7 @@ import { getErrorMessage } from 'src/services/error-handling';
 import { accessGroupRightsMap } from 'src/services/generic';
 import { updateSystemSettings } from 'src/services/mutations/system';
 import { notify } from 'src/services/notify';
+import { PREVIEW_VIEWER_LABELS } from 'src/services/preview-viewers';
 import { getAccessConfig } from 'src/services/queries/system';
 import { ref } from 'vue';
 import { useRouter, type RouteLocationRaw } from 'vue-router';
@@ -195,6 +220,20 @@ const { mutate, isPending } = useMutation({
 
 function setFoxglovePreview(value: boolean): void {
     mutate({ foxglovePreviewEnabled: value });
+}
+
+const viewerOptions = [
+    PreviewViewers.FOXGLOVE,
+    PreviewViewers.LICHTBLICK,
+    PreviewViewers.BOTH,
+].map((value) => ({
+    value,
+    label:
+        value === PreviewViewers.BOTH ? 'Both' : PREVIEW_VIEWER_LABELS[value],
+}));
+
+function setPreviewViewers(value: PreviewViewers): void {
+    mutate({ previewViewers: value });
 }
 
 const {
@@ -262,6 +301,32 @@ async function copyJson(): Promise<void> {
 </script>
 
 <style scoped>
+.preview-viewers {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 12px 0;
+    border-top: 1px solid #e0e0e0;
+}
+
+.preview-viewers__text {
+    flex: 1;
+    min-width: 0;
+}
+
+.preview-viewers__label {
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25rem;
+}
+
+.preview-viewers__description {
+    font-size: 0.8125rem;
+    line-height: 1.125rem;
+    color: #6f6f6f;
+    margin-top: 2px;
+}
+
 .system-panel {
     background: white;
     border: 1px solid #e0e0e0;

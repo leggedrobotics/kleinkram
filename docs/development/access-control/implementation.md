@@ -16,7 +16,13 @@ database. A JWT without a session id is rejected, and only HS256 is accepted.
 
 The backend derives one key per purpose from `JWT_SECRET` with HKDF-SHA256 (`backend/src/services/signing-keys.ts`):
 `kleinkram:access-token` signs the JWT, `kleinkram:refresh-token` authenticates refresh tokens and
-`kleinkram:foxglove-link` signs Foxglove links. A value signed for one purpose is never accepted for another.
+`kleinkram:foxglove-link` signs Foxglove links and `kleinkram:lichtblick-layouts` signs the tokens of the embedded
+Lichtblick. A value signed for one purpose is never accepted for another.
+
+A Lichtblick token (`POST /lichtblick/token`, for users who can read the mission) names the user, the mission and its
+project, and is valid for 15 minutes. The routes under `/integrations/lichtblick/` accept only these tokens, as
+`Authorization: Bearer`. On every request they check that the user can still read the mission; sharing, changing or
+deleting a layout also needs `Write` rights on the project.
 Using this User, using guards, each endpoint validates whether the user has the required rights to access the endpoint.
 
 Common guards are:

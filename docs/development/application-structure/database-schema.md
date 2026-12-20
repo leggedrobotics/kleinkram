@@ -647,6 +647,57 @@ Defined in: `file/ingestion-job.entity.ts`
 
 ---
 
+<h2 id="lichtblicklayoutentity-lichtblick_layout">LichtblickLayoutEntity (lichtblick_layout)</h2>
+
+Defined in: `lichtblick/lichtblick-layout.entity.ts`
+
+A Lichtblick layout shared with a project. Lichtblick creates and changes
+these through its remote layout API ("Share with team…", "Save changes");
+every user who can read a mission of the project sees them.
+
+Deleted layouts are removed for good, so the uniqueness constraint below
+only has to consider live rows.
+
+### Indices
+
+| Index Definition                                                                                                           |
+| :------------------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_lichtblick_layout_per_project', ['project', 'layoutId'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
+### Columns
+
+| Column     | Type                                    | Constraints                      | Description                                                          |
+| :--------- | :-------------------------------------- | :------------------------------- | :------------------------------------------------------------------- |
+| `layoutId` | `uuid`                                  | Not Null                         | The id Lichtblick gave the layout in the browser it was shared from. |
+| `name`     | `varchar(255)`                          | Not Null                         |                                                                      |
+| `data`     | `jsonb`                                 | Not Null                         | Lichtblick's layout data, stored as Lichtblick sends it.             |
+| `project`  | [ProjectEntity](#projectentity-project) | FK, On Delete CASCADE, Not Null  |                                                                      |
+| `creator`  | [UserEntity](#userentity-user) \| null  | FK, On Delete SET NULL, Nullable |                                                                      |
+
+---
+
+<h2 id="lichtblicklayoutfavoriteentity-lichtblick_layout_favorite">LichtblickLayoutFavoriteEntity (lichtblick_layout_favorite)</h2>
+
+Defined in: `lichtblick/lichtblick-layout-favorite.entity.ts`
+
+A star a user put on a shared Lichtblick layout. Only that user sees it.
+Removed for good when the user takes the star off.
+
+### Indices
+
+| Index Definition                                                                                                            |
+| :-------------------------------------------------------------------------------------------------------------------------- |
+| `@Index('unique_lichtblick_layout_favorite_per_user', ['user', 'layout'], { where: '"deletedAt" IS NULL', unique: true, })` |
+
+### Columns
+
+| Column   | Type                                                                | Constraints                     | Description |
+| :------- | :------------------------------------------------------------------ | :------------------------------ | :---------- |
+| `user`   | [UserEntity](#userentity-user)                                      | FK, On Delete CASCADE, Not Null |             |
+| `layout` | [LichtblickLayoutEntity](#lichtblicklayoutentity-lichtblick_layout) | FK, On Delete CASCADE, Not Null |             |
+
+---
+
 <h2 id="mcapattachmententity-mcap_attachment">McapAttachmentEntity (mcap_attachment)</h2>
 
 Defined in: `file/mcap-attachment.entity.ts`

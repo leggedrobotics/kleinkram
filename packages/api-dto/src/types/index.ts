@@ -123,6 +123,8 @@ export * from '@api-dto/success-response.dto';
 export * from '@api-dto/user/user-search.dto';
 export * from '@api-dto/user/users.dto';
 
+export * from '@api-dto/lichtblick/lichtblick-layout.dto';
+export * from '@api-dto/lichtblick/lichtblick-token.dto';
 export * from '@api-dto/metadata/add-metadata-type.dto';
 export * from '@api-dto/metadata/create-metadata-type.dto';
 export * from '@api-dto/metadata/delete-metadata.dto';

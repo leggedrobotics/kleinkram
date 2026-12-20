@@ -33,6 +33,8 @@ export * from './entities/file/file.entity';
 export * from './entities/file/ingestion-job.entity';
 export * from './entities/file/mcap-attachment.entity';
 export * from './entities/file/upload.entity';
+export * from './entities/lichtblick/lichtblick-layout-favorite.entity';
+export * from './entities/lichtblick/lichtblick-layout.entity';
 export * from './entities/metadata/metadata-type.entity';
 export * from './entities/metadata/metadata.entity';
 export * from './entities/mission/mission.entity';
@@ -93,6 +95,8 @@ import { FileEntity } from './entities/file/file.entity';
 import { IngestionJobEntity } from './entities/file/ingestion-job.entity';
 import { McapAttachmentEntity } from './entities/file/mcap-attachment.entity';
 import { UploadEntity } from './entities/file/upload.entity';
+import { LichtblickLayoutFavoriteEntity } from './entities/lichtblick/lichtblick-layout-favorite.entity';
+import { LichtblickLayoutEntity } from './entities/lichtblick/lichtblick-layout.entity';
 import { MetadataTypeEntity } from './entities/metadata/metadata-type.entity';
 import { MetadataEntity } from './entities/metadata/metadata.entity';
 import { MissionEntity } from './entities/mission/mission.entity';
@@ -129,6 +133,8 @@ export const ALL_ENTITIES = [
     FileVersionEntity,
     FileEntity,
     IngestionJobEntity,
+    LichtblickLayoutEntity,
+    LichtblickLayoutFavoriteEntity,
     MetadataEntity,
     MissionEntity,
     ProjectEntity,

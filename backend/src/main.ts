@@ -13,6 +13,7 @@ import * as fs from 'node:fs';
 import { register } from 'prom-client';
 import logger, { NestLoggerWrapper } from './logger';
 import { GlobalErrorFilter } from './routing/filters/global-error-filter';
+import { corsOptionsFor } from './routing/integration-origins';
 import { GlobalResponseValidationInterceptor } from './routing/interceptors/output-validation';
 import { AddVersionInterceptor } from './routing/interceptors/version-injector';
 import { responseCompression } from './routing/middlewares/response-compression';
@@ -114,26 +115,10 @@ async function bootstrap(): Promise<void> {
             },
         }),
     );
-    // The signed Foxglove file links are fetched by the Foxglove web app, so
-    // its preflight requests have to be answered for that route as well.
-    const foxgloveOrigins = [
-        'https://app.foxglove.dev',
-        'https://embed.foxglove.dev',
-    ];
     app.enableCors((request: Request, callback) => {
-        const isFoxgloveRoute = request.url.startsWith(
-            '/integrations/foxglove/',
-        );
         callback(null, {
-            origin: isFoxgloveRoute
-                ? foxgloveOrigins
-                : [environment.FRONTEND_URL, environment.DOCS_URL],
-            methods: isFoxgloveRoute
-                ? 'GET,HEAD'
-                : 'GET,HEAD,PUT,PATCH,POST,DELETE',
+            ...corsOptionsFor(request.url),
             preflightContinue: false,
-            credentials: !isFoxgloveRoute,
-            optionsSuccessStatus: 204,
         });
     });
 

@@ -71,6 +71,7 @@ The stack publishes its ports on `BIND_ADDRESS` (`127.0.0.1` by default), for th
 | `4000` (`DOCS_PORT`)               | Documentation                 | `DOCS_URL`               |
 | `8004` (`ATTACHMENT_SANDBOX_PORT`) | Attachment sandbox (optional) | `ATTACHMENT_SANDBOX_URL` |
 | `9050` (`GRAFANA_PORT`)            | Grafana (profile)             | -                        |
+| `8005` (`LICHTBLICK_PORT`)         | Lichtblick (profile)          | `LICHTBLICK_URL`         |
 
 Uploads go from the browser and the CLI straight to the S3 API, so the reverse proxy must accept large request bodies
 on the S3 host name.
@@ -134,6 +135,17 @@ docker compose --profile observability up -d
 starts Prometheus, Tempo, Grafana and a PostgreSQL exporter with the configuration in `observability/`. Set
 `OTEL_SDK_DISABLED=false` in `.env` with this profile, so the API and the queue consumer send their traces to Tempo.
 Grafana listens on `GRAFANA_PORT` with the user `admin` and `GRAFANA_ADMIN_PASSWORD`.
+
+## Lichtblick
+
+```bash
+docker compose --profile lichtblick up -d
+```
+
+starts Lichtblick, which the mission Preview tab can offer next to Foxglove. Give it a host name of its own in the
+reverse proxy, such as `lichtblick.kleinkram.example.org`, and set `LICHTBLICK_URL` in `.env` to that address; the API
+reads it at start, so restart the API after changing it. See
+[Preview in Foxglove or Lichtblick](../usage/files/foxglove-preview.md#notes-for-operators).
 
 ## Backups
 
