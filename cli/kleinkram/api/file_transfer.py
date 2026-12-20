@@ -127,6 +127,14 @@ class UploadCredentials(NamedTuple):
     bucket: str
     # servers that leave the region out run in us-east-1
     region: str = "us-east-1"
+    # the key to upload to; servers that leave it out expect `file_id`
+    object_key: Optional[str] = None
+    # the credentials can only create the object, see `_send_if_none_match`
+    create_only: bool = False
+
+    @property
+    def key(self) -> str:
+        return self.object_key or str(self.file_id)
 
 
 @retrying(API_RETRY)
@@ -158,6 +166,8 @@ ACCESS_KEY_FIELD = "accessKey"
 SECRET_KEY_FIELD = "secretKey"
 SESSION_TOKEN_FIELD = "sessionToken"
 REGION_FIELD = "region"
+CREATE_ONLY_FIELD = "createOnly"
+OBJECT_KEY_FIELD = "objectKey"
 CREDENTIALS_FIELD = "accessCredentials"
 FILE_ID_FIELD = "fileUUID"
 BUCKET_FIELD = "bucket"
@@ -200,7 +210,14 @@ def _get_upload_creditials(
         file_id=file_id,
         bucket=bucket,
         region=creds.get(REGION_FIELD) or "us-east-1",
+        object_key=data.get(OBJECT_KEY_FIELD),
+        create_only=creds.get(CREATE_ONLY_FIELD) is True,
     )
+
+
+def _send_if_none_match(request: Any, **_: Any) -> None:
+    """Makes a request that writes the object fail if the object exists."""
+    request.headers["If-None-Match"] = "*"
 
 
 def _s3_upload(
@@ -224,10 +241,15 @@ def _s3_upload(
         region_name=credentials.region,
         config=config,
     )
+    if credentials.create_only:
+        # boto3's managed upload has no parameter for the header; the hook
+        # adds it before the request is signed
+        for operation in ("PutObject", "CompleteMultipartUpload"):
+            client.meta.events.register(f"before-sign.s3.{operation}", _send_if_none_match)
     client.upload_file(
         str(local_path),
         credentials.bucket,
-        str(credentials.file_id),
+        credentials.key,
         Callback=callback,
     )
 

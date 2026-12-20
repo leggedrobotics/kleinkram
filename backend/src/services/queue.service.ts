@@ -22,6 +22,7 @@ import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.ent
 import {
     findNewestUpload,
     findUpload,
+    uploadsToVersionKey,
 } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
@@ -272,7 +273,9 @@ export class QueueService implements OnModuleInit {
     /**
      * Moves the object of an upload from the key the uploader can write to
      * the key its version is served from, and confirms the version. From here
-     * on, its content is final.
+     * on, its content is final. Where the upload wrote the key of its version
+     * directly, with credentials that cannot overwrite it, there is nothing
+     * to move.
      *
      * All of it holds the lock of the file, so it cannot overlap with a
      * cancel, with a retry, or with the confirm of another attempt.
@@ -282,8 +285,13 @@ export class QueueService implements OnModuleInit {
         version: FileVersionEntity,
         md5: string,
     ): Promise<void> {
+        const toVersionKey = uploadsToVersionKey(this.dataStorage);
+
         // Committed on its own: it has to survive a crash right after the move.
-        if (await this.dataStorage.getFileInfo(upload.uuid)) {
+        if (
+            !toVersionKey &&
+            (await this.dataStorage.getFileInfo(upload.uuid))
+        ) {
             await this.fileRepository.manager.update(
                 UploadEntity,
                 { uuid: upload.uuid, sealedAt: IsNull() },
@@ -302,7 +310,9 @@ export class QueueService implements OnModuleInit {
             // a confirm that is repeated does not change what was recorded
             if (current.sealedAt) return;
 
-            if (await this.dataStorage.getFileInfo(upload.uuid)) {
+            if (toVersionKey) {
+                await this.assertUnconfirmed(manager, version);
+            } else if (await this.dataStorage.getFileInfo(upload.uuid)) {
                 await this.assertUnconfirmed(manager, version);
                 await this.dataStorage.moveFile(upload.uuid, version.uuid);
             } else if (!current.sealStartedAt) {

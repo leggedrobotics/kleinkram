@@ -13,6 +13,8 @@ const logger = new Logger('SeaweedFsAdapter');
  * reports the capacity of the whole SeaweedFS instance.
  */
 export class SeaweedFsAdapter extends S3CompatibleAdapter {
+    override readonly canRenameWithoutCopy = true;
+
     constructor(
         bucketName: string,
         clients: S3ClientContainer,

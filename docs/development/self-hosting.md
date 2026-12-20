@@ -157,9 +157,9 @@ Keep the access key of an IAM user: AWS limits credentials requested with the cr
 role, an EC2 instance profile) to 1 hour, so with those set `S3_UPLOAD_CREDENTIALS_TTL_SECONDS=3600`. Buckets encrypted
 with a KMS key (SSE-KMS) also need `kms:GenerateDataKey` and `kms:Decrypt` on that key for the role.
 
-On AWS S3, confirming an upload copies its object to the key of its file version inside the bucket, which takes minutes
-for files of tens of GB, and the upload storage check is skipped. Downloads and previews from outside AWS are billed as
-data transfer out of S3. The compose file still starts SeaweedFS, which stays empty.
+On AWS S3, an upload writes the object of its file version directly, with credentials that can create it but never
+overwrite it: clients send `If-None-Match: *`, so use a CLI of the same version as the server or newer. The upload
+storage check is skipped. Downloads and previews from outside AWS are billed as data transfer out of S3. The compose file still starts SeaweedFS, which stays empty.
 
 ## Observability
 

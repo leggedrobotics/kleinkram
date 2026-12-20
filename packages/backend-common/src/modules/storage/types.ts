@@ -27,6 +27,12 @@ export interface StorageCredentials {
     sessionToken: string;
     /** Region to sign the requests made with these credentials for. */
     region: string;
+    /**
+     * The credentials can only create the object, so uploads must send
+     * `If-None-Match: *` when they write it (`PutObject`,
+     * `CompleteMultipartUpload`).
+     */
+    createOnly: boolean;
 }
 
 /**
@@ -45,6 +51,12 @@ export interface PresignedResponseHeaders {
  * implements it; callers never talk to the backend directly.
  */
 export interface StoragePort {
+    /**
+     * `moveFile` renames the object without copying its content, so moving
+     * costs the same for any size.
+     */
+    readonly canRenameWithoutCopy: boolean;
+
     getPresignedDownloadUrl(
         objectName: string,
         expirySeconds: number,
@@ -107,7 +119,12 @@ export interface StoragePort {
 
     removeTags(objectName: string): Promise<void>;
 
+    /**
+     * Credentials that can upload exactly the object `filename`, and with
+     * `createOnly` only create it, never overwrite it.
+     */
     generateTemporaryCredential(
-        filename: string, // This is usually the UUID/object name used for the ARN
+        filename: string,
+        options?: { createOnly?: boolean },
     ): Promise<StorageCredentials>;
 }

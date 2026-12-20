@@ -85,6 +85,8 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
     let existingFiles: Partial<FileEntity>[];
     let generateTemporaryCredential: jest.Mock;
     let versionUpdate: jest.Mock;
+    let deleteFile: jest.Mock;
+    let storage: { canRenameWithoutCopy: boolean };
     let service: FileLifecycleService;
 
     beforeEach(() => {
@@ -97,6 +99,10 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
                 return Promise.resolve({ accessKey: uuid });
             });
         versionUpdate = jest.fn().mockResolvedValue({ affected: 1 });
+        deleteFile = jest.fn((key: string) => {
+            events.push(`delete:${key}`);
+            return Promise.resolve();
+        });
         const locking = {
             query: jest.fn().mockResolvedValue([{ activeVersionUuid: null }]),
             update: versionUpdate,
@@ -104,6 +110,9 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
 
         let rows = 0;
         const nestedManager = {
+            // what a retry of a canceled upload locks and updates
+            query: jest.fn().mockResolvedValue([{ activeVersionUuid: null }]),
+            update: jest.fn().mockResolvedValue({ affected: 1 }),
             create: jest.fn((_entity: unknown, data: object) => data),
             save: jest.fn((_entity: unknown, data: object) =>
                 // new rows get their uuid here, a new file brings its own
@@ -149,7 +158,11 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
                 findOneOrFail: jest.fn().mockResolvedValue({ uuid: 'user' }),
             } as unknown as Repository<UserEntity>,
             {} as unknown as Repository<CategoryEntity>,
-            { generateTemporaryCredential } as unknown as StoragePort,
+            (storage = {
+                canRenameWithoutCopy: true,
+                generateTemporaryCredential,
+                deleteFile,
+            } as unknown as StoragePort & { canRenameWithoutCopy: boolean }),
             dataSource,
             {
                 log: jest.fn(),
@@ -177,6 +190,61 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
             ...uuids.map((uuid) => `sts:${uuid}`),
         ]);
         expect(events).toEqual(['commit', 'sts:row-3', 'sts:row-6']);
+    });
+
+    it('if the storage renames without copying, should let the upload write a key of its own', async () => {
+        const result = await service.getTemporaryAccess(
+            ['first.bag'],
+            MISSION_UUID,
+            'user',
+        );
+
+        const [entry] = result.data;
+        expect(entry.objectKey).toBe(entry.fileUUID);
+        expect(generateTemporaryCredential).toHaveBeenCalledWith(
+            entry.fileUUID,
+            { createOnly: false },
+        );
+    });
+
+    it('if renaming would copy, should let the upload only create the key of its version', async () => {
+        storage.canRenameWithoutCopy = false;
+
+        const result = await service.getTemporaryAccess(
+            ['first.bag'],
+            MISSION_UUID,
+            'user',
+        );
+
+        const [entry] = result.data;
+        expect(entry.objectKey).toBeTruthy();
+        expect(entry.objectKey).not.toBe(entry.fileUUID);
+        expect(generateTemporaryCredential).toHaveBeenCalledWith(
+            entry.objectKey,
+            { createOnly: true },
+        );
+        expect(deleteFile).not.toHaveBeenCalled();
+    });
+
+    it('if renaming would copy and a canceled upload is retried, should remove what it left before issuing credentials', async () => {
+        storage.canRenameWithoutCopy = false;
+        existingFiles = [
+            {
+                uuid: 'file-1',
+                filename: 'first.bag',
+                state: FileState.CANCELED,
+                activeVersion: { uuid: 'file-1' } as FileVersionEntity,
+            } as Partial<FileEntity>,
+        ];
+
+        const result = await service.getTemporaryAccess(
+            ['first.bag'],
+            MISSION_UUID,
+            'user',
+        );
+
+        expect(result.data[0]?.objectKey).toBe('file-1');
+        expect(events).toEqual(['commit', 'delete:file-1', 'sts:file-1']);
     });
 
     it('issues no credentials when a later file conflicts', async () => {

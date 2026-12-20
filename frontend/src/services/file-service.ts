@@ -547,6 +547,11 @@ async function _createFileAction(
                     fileUUID: accessResp.fileUUID,
                     missionUuid: selectedMission.uuid,
                 } as unknown as FileWithTopicDto;
+                // prettier-ignore
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+                const objectKey: string = accessResp.objectKey ?? accessResp.fileUUID;
+                // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+                const createOnly = accessCredentials.createOnly === true;
                 const newFileUploadReference = ref(newFileUpload);
                 // @ts-ignore
                 injectedFiles.value.push(newFileUploadReference);
@@ -555,10 +560,14 @@ async function _createFileAction(
                     try {
                         const md5Hash = await uploadFileMultipart(
                             file,
-                            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
-                            accessResp.bucket,
-                            // eslint-disable-next-line @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-member-access
-                            accessResp.fileUUID,
+                            {
+                                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+                                bucket: accessResp.bucket,
+                                key: objectKey,
+                                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
+                                uploadUuid: accessResp.fileUUID,
+                                createOnly,
+                            },
                             s3Client,
                             newFileUploadReference,
                         );
@@ -661,10 +670,18 @@ export async function driveUpload(
         });
 }
 
+/**
+ * Uploads `file` to `key`. With `createOnly`, the credentials can only create
+ * the object, so its completion is sent with `If-None-Match: *`.
+ */
 async function uploadFileMultipart(
     file: File,
-    bucket: string,
-    key: string,
+    {
+        bucket,
+        key,
+        uploadUuid,
+        createOnly,
+    }: { bucket: string; key: string; uploadUuid: string; createOnly: boolean },
     s3Client: S3Client,
     newFileUpload: Ref<FileWithTopicDto>,
 ): Promise<string> {
@@ -689,7 +706,7 @@ async function uploadFileMultipart(
         ) {
             if ((partNumber - 1) % 20 === 0) {
                 const { exists } = await withRetries(
-                    () => existsFile(key),
+                    () => existsFile(uploadUuid),
                     REQUEST_ATTEMPTS,
                     isTransientError,
                 );
@@ -726,6 +743,7 @@ async function uploadFileMultipart(
                 Key: key,
                 UploadId: uploadId,
                 MultipartUpload: { Parts: parts },
+                ...(createOnly ? { IfNoneMatch: '*' } : {}),
             });
         const finalMD5 = btoa(spark.end(true));
         // eslint-disable-next-line no-console

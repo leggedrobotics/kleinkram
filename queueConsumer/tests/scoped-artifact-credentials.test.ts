@@ -51,6 +51,7 @@ const SCOPED: StorageCredentials = {
     secretKey: 'scoped-secret-key',
     sessionToken: 'scoped-session-token',
     region: 'eu-central-1',
+    createOnly: false,
 };
 
 /** A docker client that records the uploader container it is asked for. */

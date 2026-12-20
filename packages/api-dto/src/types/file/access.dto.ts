@@ -34,6 +34,17 @@ export class AccessCredentialsDto {
     @IsString()
     @IsOptional()
     region?: string;
+
+    @ApiProperty({
+        description:
+            'The credentials can only create the object: send ' +
+            '`If-None-Match: *` with the request that writes it (PutObject, ' +
+            'or CompleteMultipartUpload of a multipart upload).',
+        required: false,
+    })
+    @IsBoolean()
+    @IsOptional()
+    createOnly?: boolean;
 }
 
 export class TemporaryFileAccessDto {
@@ -50,6 +61,15 @@ export class TemporaryFileAccessDto {
     @IsUUID()
     @IsOptional()
     fileUUID!: string | null;
+
+    @ApiProperty({
+        description:
+            'Storage key to upload to. When absent, upload to `fileUUID`.',
+        required: false,
+    })
+    @IsString()
+    @IsOptional()
+    objectKey?: string | null;
 
     @ApiProperty()
     @IsString()
