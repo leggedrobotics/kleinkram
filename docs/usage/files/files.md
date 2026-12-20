@@ -303,8 +303,8 @@ Select files in the file table of a mission and click **Download**.
   files, Kleinkram asks first and offers the equivalent `klein download` command.
 
 For large selections or whole missions, use `klein download`: run again, it skips files already downloaded with the
-right hash, or the same size when the remote hash is unavailable
-(see the [CLI reference](../python/cli.md#downloading-resources)).
+right hash, or with the same size when the server has no hash for the file (see the
+[CLI reference](../python/cli.md#downloading-resources)).
 
 ## Moving and Copying Files
 

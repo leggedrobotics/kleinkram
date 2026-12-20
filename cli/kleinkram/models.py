@@ -101,7 +101,8 @@ class Mission:
 class File:
     id: UUID
     name: str
-    hash: str
+    # None when the server has no hash for the file
+    hash: Optional[str]
     size: int
     type_: str
     # deprecated: the recording start where known, the upload time otherwise;

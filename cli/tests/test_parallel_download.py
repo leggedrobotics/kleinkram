@@ -489,15 +489,23 @@ def test_if_an_existing_file_has_the_same_size_without_a_remote_hash_should_skip
 
     result = file_transfer.download_file(None, file=remote, path=path, allow_corrupt_files=True)  # type: ignore[arg-type]
 
-    expected = DownloadState.SKIPPED_OK if state == FileState.OK else DownloadState.SKIPPED_CORRUPTED_LOCAL_OK
+    expected = DownloadState.SKIPPED_UNVERIFIED if state == FileState.OK else DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED
     assert result == (expected, 0)
     get_url.assert_not_called()
     assert path.read_bytes() == BLOB
     message, is_error = file_transfer._download_state_message(expected, path, remote)
     assert "same size" in message
-    assert "remote hash unavailable" in message
+    assert "no hash" in message
     assert "hash ok" not in message
     assert is_error == (state == FileState.CORRUPTED)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [DownloadState.SKIPPED_UNVERIFIED, DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED],
+)
+def test_if_a_file_is_skipped_without_a_remote_hash_should_count_it_as_done(state: DownloadState) -> None:
+    assert state not in file_transfer.DOWNLOAD_STATES_NOT_DONE
 
 
 @pytest.mark.parametrize("state", [FileState.OK, FileState.CORRUPTED])
@@ -509,6 +517,8 @@ def test_if_overwrite_is_requested_without_a_remote_hash_should_replace_the_same
     path = tmp_path / "file.mcap"
     path.write_bytes(b"x" * len(BLOB))
     remote = replace(_remote_file(path.name, size=len(BLOB)), hash=None, state=state)
+    local_hash = Mock()
+    monkeypatch.setattr(file_transfer, "b64_md5", local_hash)
 
     result = file_transfer.download_file(  # type: ignore[arg-type]
         None, file=remote, path=path, overwrite=True, allow_corrupt_files=True
@@ -518,6 +528,7 @@ def test_if_overwrite_is_requested_without_a_remote_hash_should_replace_the_same
     assert result == (expected, len(BLOB))
     assert requests
     assert path.read_bytes() == BLOB
+    local_hash.assert_not_called()
 
 
 def test_if_an_existing_file_has_a_different_size_without_a_remote_hash_should_keep_it(tmp_path: Path, monkeypatch) -> None:
