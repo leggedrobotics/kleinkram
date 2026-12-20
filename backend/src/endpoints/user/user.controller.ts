@@ -302,7 +302,7 @@ export class UserController {
     @ApiOperation({
         summary: 'Change the email of a user (admin)',
         description:
-            'Sets the email of the user and moves the user into the affiliation groups of the new address and out of all others. Every web and CLI session of the user ends, and the personal API keys of the user are revoked. The next sign-in needs a GitHub or Google account where the new address is verified. The change is recorded in the audit log.',
+            'Sets the email of the user and moves the user into the affiliation groups of the new address and out of all others. Every web and CLI session of the user ends, and the personal API keys of the user are revoked. The next sign-in needs an account at a login provider (GitHub, Google or OIDC) where the new address is verified. The change is recorded in the audit log.',
     })
     @ApiOkResponse({ description: 'Email changed', type: SuccessResponseDto })
     async changeEmail(

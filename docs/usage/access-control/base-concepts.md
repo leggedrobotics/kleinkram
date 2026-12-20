@@ -92,8 +92,8 @@ Admins change the email of another user in **Access control → Users**: open th
 - signs the user out of every browser and CLI login and revokes their [personal API keys](api-keys.md),
 - records the old and the new address in the audit log on the System page.
 
-The user signs in again with a GitHub or Google account where the new address is verified. On an instance restricted
-to internal users, the new address must be on one of the allowed domains.
+The user signs in again with an account at a login provider (GitHub, Google or single sign-on) where the new address is
+verified. On an instance restricted to internal users, the new address must be on one of the allowed domains.
 
 ### Organizations on Google Workspace
 
