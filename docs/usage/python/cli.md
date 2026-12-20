@@ -366,8 +366,8 @@ klein download -p testProject -m testMission --dest ./downloaded_data --nested
 A file that already exists in the destination is kept if its hash matches. If it differs, it is skipped and the
 command exits with code 1; pass `--overwrite` to replace it. See [Exit Codes](#exit-codes).
 When the server has no hash for a file, an existing file of the same size is kept and counted as done; the summary
-lists it as "skipped already-present (size only)", since its content was not compared. Pass `--overwrite` to download
-it again.
+counts it as already present "(size only)", since its content was not compared. Pass `--overwrite` to download it
+again.
 
 Each file is fetched in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
 are shared by all files, including `--topics`, `--start-time` and `--end-time` downloads: a large file uses all of them,

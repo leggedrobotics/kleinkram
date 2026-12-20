@@ -330,6 +330,9 @@ def download(
         present = result.state_counts.get(DownloadState.SKIPPED_OK, 0) + result.state_counts.get(
             DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
         )
+        present_size_only = result.state_counts.get(DownloadState.SKIPPED_UNVERIFIED, 0) + result.state_counts.get(
+            DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED, 0
+        )
         canceled = result.state_counts.get(DownloadState.CANCELED, 0)
         not_done = _count_not_done(result)
         parts = [] if attachments_only else [f"Downloaded {downloaded} file(s)"]
@@ -337,6 +340,8 @@ def download(
             parts.append(_attachments_summary(result))
         if present > 0:
             parts.append(f"{present} already present")
+        if present_size_only > 0:
+            parts.append(f"{present_size_only} already present (size only)")
         if not_done > 0 or canceled > 0:
             if not_done > 0:
                 parts.append(f"{not_done} NOT downloaded")
