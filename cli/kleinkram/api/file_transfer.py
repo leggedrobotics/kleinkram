@@ -886,6 +886,9 @@ class DownloadState(Enum):
     SKIPPED_NOT_SLICEABLE = 13
     SKIPPED_SLICE_EXISTS = 14
     CANCELED = 15
+    # same size as the remote file, which has no hash to compare the content with
+    SKIPPED_UNVERIFIED = 16
+    SKIPPED_CORRUPTED_LOCAL_UNVERIFIED = 17
 
 
 def download_file(
@@ -946,19 +949,23 @@ def download_file(
 
         # compare file size
         if file.size == path.stat().st_size:
-            try:
-                local_hash = b64_md5(path, cancel_event=cancel_event)
-            except TransferCanceledError:
-                return DownloadState.CANCELED, 0
-            if local_hash != file.hash and not overwrite and file.hash is not None:
-                return DownloadState.SKIPPED_INVALID_HASH, 0
-
-            elif local_hash == file.hash:
-                if is_corrupted:
-                    return DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
-                return DownloadState.SKIPPED_OK, 0
-
-            elif overwrite:
+            if file.hash is None:
+                if not overwrite:
+                    if is_corrupted:
+                        return DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED, 0
+                    return DownloadState.SKIPPED_UNVERIFIED, 0
+                was_overwritten = True
+            else:
+                try:
+                    local_hash = b64_md5(path, cancel_event=cancel_event)
+                except TransferCanceledError:
+                    return DownloadState.CANCELED, 0
+                if local_hash == file.hash:
+                    if is_corrupted:
+                        return DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
+                    return DownloadState.SKIPPED_OK, 0
+                if not overwrite:
+                    return DownloadState.SKIPPED_INVALID_HASH, 0
                 was_overwritten = True
 
         elif not overwrite and file.size is not None:
@@ -1101,6 +1108,16 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
         ),
         DownloadState.SKIPPED_CORRUPTED_LOCAL_OK: (
             f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; " "treat as potentially harmful",
+            True,
+        ),
+        DownloadState.SKIPPED_UNVERIFIED: (
+            f"skipped {path}, already present with the same size; the remote file has no hash to compare the content "
+            "with (use --overwrite to download it again)",
+            False,
+        ),
+        DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED: (
+            f"skipped {path}, already present with the same size but remote file is CORRUPTED and has no hash to "
+            "compare the content with; treat as potentially harmful",
             True,
         ),
         DownloadState.CANCELED: (f"canceled {path} download", False),

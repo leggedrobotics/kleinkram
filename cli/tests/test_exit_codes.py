@@ -133,6 +133,7 @@ def counts(**states: int) -> Dict[DownloadState, int]:
         {"OVERWRITTEN_OK": 1, "DOWNLOADED_PARTIAL": 1},
         {"DOWNLOADED_PARTIAL": 1, "SKIPPED_NOT_SLICEABLE": 1},  # documented: only .mcap can be sliced
         {"DOWNLOADED_CORRUPTED": 1, "SKIPPED_CORRUPTED_LOCAL_OK": 1},  # explicitly allowed / already there
+        {"SKIPPED_UNVERIFIED": 1, "SKIPPED_CORRUPTED_LOCAL_UNVERIFIED": 1},  # same size, no remote hash
     ],
 )
 def test_download_all_done_exits_0(runner, monkeypatch, mode, states):
@@ -186,6 +187,19 @@ def test_download_quiet_mode_names_skipped_files(runner, monkeypatch):
     assert "skipped rec_b.bag, exists with hash mismatch" in result.stderr
     assert "downloaded rec_a.bag" not in result.stderr + result.stdout
     assert "Downloaded 1 file(s), 1 NOT downloaded." in result.stderr
+
+
+def test_download_quiet_mode_counts_files_kept_by_size_only(runner, monkeypatch):
+    result = download(
+        runner,
+        monkeypatch,
+        "--no-verbose",
+        DownloadResult(
+            state_counts=counts(SKIPPED_OK=1, SKIPPED_UNVERIFIED=2, SKIPPED_CORRUPTED_LOCAL_UNVERIFIED=1),
+        ),
+    )
+    assert result.exit_code == 0, result.output
+    assert "Downloaded 0 file(s), 1 already present, 3 already present (size only)." in result.stdout
 
 
 def test_download_ctrl_c_exits_130(runner, monkeypatch):
