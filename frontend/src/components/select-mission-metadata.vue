@@ -135,15 +135,13 @@
         </template>
     </div>
 
-    <div
+    <NoMetadataFields
         v-if="
             project &&
             requiredMetadataTypes.length + optionalMetadataTypes.length === 0
         "
-        class="text-secondary"
-    >
-        This project has no metadata fields.
-    </div>
+        :project-uuid="projectUuid"
+    />
 </template>
 
 <script setup lang="ts">
@@ -153,6 +151,7 @@ import {
     getMetadataValueError,
     METADATA_VALUE_EXAMPLES,
 } from '@kleinkram/validation/frontend';
+import NoMetadataFields from 'components/no-metadata-fields.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
 import { required } from 'src/services/form-rules';
 import { computed, ref, watch } from 'vue';
