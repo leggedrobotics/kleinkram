@@ -22,7 +22,7 @@ echo "🚀 Starting clean migration generation for '$MIGRATION_NAME'..."
 CONTAINER_NAME="temp-migration-db-$(date +%s)"
 echo "📦 Starting temporary Postgres container: $CONTAINER_NAME"
 # Use -p 0:5432 to let Docker assign a random ephemeral port
-docker run --name "$CONTAINER_NAME" -e POSTGRES_PASSWORD=temp_password -p 0:5432 -d postgres:17 > /dev/null
+docker run --name "$CONTAINER_NAME" -e POSTGRES_PASSWORD=temp_password -p 0:5432 -d postgres:19 > /dev/null
 
 # Ensure cleanup happens on exit
 cleanup() {

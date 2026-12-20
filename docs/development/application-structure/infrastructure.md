@@ -233,7 +233,7 @@ directory or by copying the dumps somewhere else.
 
 The backup job of the RSL instance, for example, runs two services next to the stack:
 
-- `db-backup` (image `postgres:17`): every 6 h it writes `pg_dump -Fc` to a shared directory as
+- `db-backup` (image `postgres:19`): every 6 h it writes `pg_dump -Fc` to a shared directory as
   `<database>_<UTC timestamp>.dump`, then checks that `pg_restore --list` can read the file.
 - `db-backup-upload` (image `rclone/rclone`): moves finished dumps into the `dbdumps` bucket and deletes the local
   copy only after the upload succeeds.
@@ -248,7 +248,7 @@ line: a job that stopped running logs nothing.
 aws --endpoint-url "$S3_ENDPOINT" s3 cp s3://dbdumps/grandtour_2026-11-11T060000Z.dump .
 
 # restore into an empty database (here a throwaway container)
-docker run -d --name restore-test -e POSTGRES_PASSWORD=test postgres:17
+docker run -d --name restore-test -e POSTGRES_PASSWORD=test postgres:19
 until docker exec restore-test pg_isready -U postgres -q; do sleep 1; done
 docker cp grandtour_2026-11-11T060000Z.dump restore-test:/tmp/
 docker exec restore-test createdb -U postgres grandtour
