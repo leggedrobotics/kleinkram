@@ -35,6 +35,7 @@ import {
     QueueName,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
+import { ingestionJobId } from '@kleinkram/backend-common/queues/job-ids';
 import {
     findFilesMissingRecordingTimes,
     recordingTimesBackfillJobOptions,
@@ -104,8 +105,6 @@ export const parseQueueStateFilter = (
     }
     return states;
 };
-
-const ingestionJobId = (jobUuid: string): string => `processS3File-${jobUuid}`;
 
 /** Whether a job of the file queue processes the given ingestion job. */
 const isJobOfEntry = (

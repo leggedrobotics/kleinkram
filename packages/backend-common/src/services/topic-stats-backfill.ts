@@ -1,6 +1,7 @@
 import { FileState, FileType } from '@kleinkram/shared';
 import { In, LessThan, Repository } from 'typeorm';
 import { FileEntity } from '../entities/file/file.entity';
+import { topicStatsBackfillJobId } from '../queues/job-ids';
 import { RECORDING_FILE_TYPES } from './recording-times-backfill';
 
 /**
@@ -29,7 +30,7 @@ export const TOPIC_STATS_BACKFILL_JOB = 'backfillTopicStats';
 export const topicStatsBackfillJobOptions = (
     fileUuid: string,
 ): { jobId: string; removeOnComplete: boolean; removeOnFail: boolean } => ({
-    jobId: `topic-stats-${fileUuid}`,
+    jobId: topicStatsBackfillJobId(fileUuid),
     removeOnComplete: true,
     removeOnFail: true,
 });

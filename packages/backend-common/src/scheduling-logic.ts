@@ -7,6 +7,7 @@ import { MoreThanOrEqual, Repository } from 'typeorm';
 import { ActionEntity } from './entities/action/action.entity';
 import { WorkerEntity } from './entities/worker/worker.entity';
 import { ActionJob } from './queues/contracts';
+import { actionJobId } from './queues/job-ids';
 import { transitionAction } from './services/action-state-transition';
 import { RuntimeDescription } from './types';
 
@@ -118,7 +119,7 @@ export async function addActionQueue(
             ActionJob.RUN,
             { uuid: action.uuid },
             {
-                jobId: action.uuid,
+                jobId: actionJobId(action.uuid),
                 backoff: {
                     delay: 60 * 1000, // 60 seconds
                     type: 'exponential',

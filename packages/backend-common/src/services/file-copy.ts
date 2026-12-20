@@ -1,4 +1,7 @@
 import type { JobsOptions } from 'bullmq';
+import { fileCopyJobId } from '../queues/job-ids';
+
+export { fileCopyJobId, fileCopyTriggerJobId } from '../queues/job-ids';
 
 /** Copies a single queue consumer makes at the same time. */
 export const FILE_COPY_CONCURRENCY = 4;
@@ -22,10 +25,6 @@ export interface FileCopyJob {
     actorUuid: string;
 }
 
-/** One job per copy, so a copy is never queued twice. */
-export const fileCopyJobId = (copyUuid: string): string =>
-    `file-copy-${copyUuid}`;
-
 export const fileCopyJobOptions = (copyUuid: string): JobsOptions => ({
     jobId: fileCopyJobId(copyUuid),
     attempts: 3,
@@ -35,10 +34,3 @@ export const fileCopyJobOptions = (copyUuid: string): JobsOptions => ({
     // queues the copy again.
     removeOnFail: 1000,
 });
-
-/**
- * Job id of the upload trigger of a copy. The same id for every attempt, so
- * a copy whose worker died after it was finished still triggers only once.
- */
-export const fileCopyTriggerJobId = (copyUuid: string): string =>
-    `file-copy-trigger-${copyUuid}`;

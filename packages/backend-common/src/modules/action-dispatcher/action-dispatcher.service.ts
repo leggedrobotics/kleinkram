@@ -12,6 +12,7 @@ import {
     createQueue,
     TypedQueue,
 } from '@backend-common/queues/contracts';
+import { ACTION_CANCELLATION_CHANNEL } from '@backend-common/queues/job-ids';
 import { addActionQueue } from '@backend-common/scheduling-logic';
 import { transitionAction } from '@backend-common/services/action-state-transition';
 import {
@@ -350,7 +351,10 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
             );
         }
 
-        await this.redisPublisher.publish('action-cancellation', actionRunId);
+        await this.redisPublisher.publish(
+            ACTION_CANCELLATION_CHANNEL,
+            actionRunId,
+        );
         this.logger.log(`Action ${actionRunId} stopped successfully`);
     }
 

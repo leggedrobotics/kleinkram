@@ -52,7 +52,8 @@ export const FileJob = {
 
 export interface FileJobs {
     [FileJob.PROCESS_DRIVE_FILE]: { queueUuid: string };
-    [FileJob.PROCESS_S3_FILE]: { queueUuid: string; md5: string };
+    /** `md5` is the hash the client reported; the worker reads the stored hash. */
+    [FileJob.PROCESS_S3_FILE]: { queueUuid: string; md5?: string };
     [FileJob.EXTRACT_HASH]: { fileUuid: string };
     [FileJob.RECORDING_TIMES_BACKFILL]: { fileUuid: string };
     [FileJob.TOPIC_STATS_BACKFILL]: { fileUuid: string };

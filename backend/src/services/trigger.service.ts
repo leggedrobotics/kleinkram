@@ -27,6 +27,7 @@ import {
     TriggerJobs,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
+import { cronCheckJobId } from '@kleinkram/backend-common/queues/job-ids';
 import {
     AccessGroupRights,
     ActionTriggerSource,
@@ -545,14 +546,13 @@ export class TriggerService implements OnModuleInit, OnModuleDestroy {
     @Cron(CronExpression.EVERY_MINUTE)
     async addCronCheck(): Promise<void> {
         const timestamp = new Date();
-        const jobId = `cronCheck-${Math.floor(timestamp.getTime() / 60_000).toString()}`;
 
         await enqueue(
             this.triggerQueue,
             TriggerJob.CRON_CHECK,
             { timestamp: timestamp.toISOString() },
             {
-                jobId,
+                jobId: cronCheckJobId(timestamp),
                 attempts: 3,
                 removeOnComplete: 100,
                 removeOnFail: 100,

@@ -32,7 +32,7 @@ and a worker narrows `TypedJob<…>` to the payload with a `switch` on `job.name
 
 A job with a custom id (`jobId`) is added once: while a job with that id exists, in any state, adding another one has
 no effect. A custom id must not be a number and must not contain a single `:`, so the ids in Kleinkram join their parts
-with `-` (`processS3File-<uuid>`, `file-copy-<uuid>`).
+with `-` (`processS3File-<uuid>`, `file-copy-<uuid>`). Every id is built in `queues/job-ids.ts`.
 
 ### File Copies
 
