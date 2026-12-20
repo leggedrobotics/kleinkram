@@ -1084,21 +1084,27 @@ export class FileLifecycleService implements OnModuleInit {
     /**
      * Free space of the data storage, or undefined when SeaweedFS cannot tell.
      * The upload check is advisory: SeaweedFS refuses writes itself once its
-     * disk is full, so without its figures the upload goes ahead.
+     * disk is full, so without its figures the upload goes ahead. A capacity
+     * of zero is a storage that reports no figures, not a full one.
      */
     private async freeStorageBytes(): Promise<number | undefined> {
+        let reason: string;
         try {
             const metrics = await this.dataStorage.getSystemMetrics?.();
             if (!metrics) return undefined;
-            return metrics.totalBytes - metrics.usedBytes;
+            if (metrics.totalBytes > 0) {
+                return metrics.totalBytes - metrics.usedBytes;
+            }
+            reason = 'the storage reports a capacity of 0 bytes';
         } catch (error) {
-            this.storageCheckSkipped.inc();
-            Logger.warn(
-                `Skipping the storage check of an upload: ${String(error)}`,
-                'FileLifecycleService',
-            );
-            return undefined;
+            reason = String(error);
         }
+        this.storageCheckSkipped.inc();
+        Logger.warn(
+            `Skipping the storage check of an upload: ${reason}`,
+            'FileLifecycleService',
+        );
+        return undefined;
     }
 
     async getTemporaryAccess(

@@ -250,6 +250,38 @@ describe('SeaweedFS Storage Statistics', () => {
             await expect(service.getSystemMetrics()).resolves.toMatchObject({
                 usedBytes: 3 * 1024 * GIB,
             });
+            // the background refresh must not answer into the next test
+            await untilCalls(3);
+        });
+
+        it('if the filer cannot be reached and there are no figures, should not call it again within 30 s', async () => {
+            const service = new ClockedStorageMetricsService();
+            failing = true;
+            await expect(service.getSystemMetrics()).rejects.toThrow(
+                'Failed to fetch storage metrics',
+            );
+
+            service.time = 29_999;
+            await expect(service.getSystemMetrics()).rejects.toThrow(
+                'Failed to fetch storage metrics',
+            );
+
+            expect(calls).toBe(1);
+        });
+
+        it('if 30 s have passed since a failed call, should call the filer again', async () => {
+            const service = new ClockedStorageMetricsService();
+            failing = true;
+            await expect(service.getSystemMetrics()).rejects.toThrow(
+                'Failed to fetch storage metrics',
+            );
+            failing = false;
+
+            service.time = 30_000;
+            await expect(service.getSystemMetrics()).resolves.toMatchObject({
+                usedBytes: 3 * 1024 * GIB,
+            });
+            expect(calls).toBe(2);
         });
 
         it('if the last figures are older than 5 minutes, should throw', async () => {

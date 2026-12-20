@@ -191,6 +191,22 @@ describe('File Upload Pre-Flight Capacity Check', () => {
         expect(mockSkippedCounterInc).toHaveBeenCalledTimes(1);
     });
 
+    it('if the storage reports a capacity of 0 bytes, should let the upload through and count the skipped check', async () => {
+        mockGetSystemMetrics.mockResolvedValue({ usedBytes: 0, totalBytes: 0 });
+
+        const result = await service.getTemporaryAccess(
+            ['test.bag'],
+            'mission-uuid',
+            'user-uuid',
+            undefined,
+            'CLI',
+            [250],
+        );
+
+        expect(result).toBeDefined();
+        expect(mockSkippedCounterInc).toHaveBeenCalledTimes(1);
+    });
+
     it('should skip capacity check when fileSizes is not provided', async () => {
         const result = await service.getTemporaryAccess(
             ['test.bag'],
