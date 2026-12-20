@@ -85,7 +85,7 @@ UPLOAD_WORKERS = 4
 ATTACHMENTS_URL = "/files/{}/attachments"
 
 S3_MAX_RETRIES = 60  # same as frontend
-S3_READ_TIMEOUT = 60 * 5  # 5 minutes
+S3_READ_TIMEOUT_SECONDS = 60 * 5
 
 # Requests to the Kleinkram API that are safe to repeat.
 API_RETRY = RetryPolicy(max_attempts=3)
@@ -211,7 +211,7 @@ def _s3_upload(
     # configure boto3
     config = botocore.config.Config(
         retries={"max_attempts": S3_MAX_RETRIES},
-        read_timeout=S3_READ_TIMEOUT,
+        read_timeout=S3_READ_TIMEOUT_SECONDS,
     )
     client = boto3.client(
         "s3",
@@ -415,7 +415,7 @@ def _storage_client(connections: int) -> httpx.Client:
     return httpx.Client(
         # No pool timeout: more threads than connections share this client (MCAP
         # slices of several files), and each waits until a connection is free.
-        timeout=httpx.Timeout(S3_READ_TIMEOUT, pool=None),
+        timeout=httpx.Timeout(S3_READ_TIMEOUT_SECONDS, pool=None),
         limits=httpx.Limits(max_connections=connections, max_keepalive_connections=connections),
         follow_redirects=True,
     )

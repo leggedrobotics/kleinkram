@@ -28,7 +28,7 @@ DEFAULT_MAX_CACHED_BLOCKS = 32
 # a burst of abuse to the storage backend.
 DEFAULT_CONCURRENCY = 8
 
-RANGE_READ_TIMEOUT = 60.0
+RANGE_READ_TIMEOUT_SECONDS = 60.0
 
 # A selective read issues thousands of requests; one dropped connection should
 # cost one more request, not the whole partial download.
@@ -68,7 +68,7 @@ class HttpRangeReader:
         self._block_size = block_size
         self._max_cached_blocks = max_cached_blocks
         self._owns_client = client is None
-        self._client = client or httpx.Client(timeout=RANGE_READ_TIMEOUT, follow_redirects=True)
+        self._client = client or httpx.Client(timeout=RANGE_READ_TIMEOUT_SECONDS, follow_redirects=True)
         self._blocks: "OrderedDict[int, bytes]" = OrderedDict()
         self._pos = 0
         self._bytes_fetched = 0

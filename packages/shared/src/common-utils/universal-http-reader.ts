@@ -16,7 +16,7 @@ export class UniversalHttpReader implements IReadable {
     private optimizer = new AdaptiveChunkOptimizer();
     private cachedBlocks: CachedBlock[] = [];
     private currentCacheSize = 0;
-    private readonly MAX_CACHE_SIZE = 256 * 1024 * 1024; // 256 MB limit
+    private readonly MAX_CACHE_BYTES = 256 * 1024 * 1024;
     private activeRequests = new Map<string, Promise<Uint8Array>>();
     private logInterval: ReturnType<typeof setInterval> | null = null;
     private readonly signal: AbortSignal | undefined;
@@ -77,7 +77,7 @@ export class UniversalHttpReader implements IReadable {
         const itemSize = data.length;
 
         // Per-item size limit to prevent memory exhaustion
-        if (itemSize > this.MAX_CACHE_SIZE) {
+        if (itemSize > this.MAX_CACHE_BYTES) {
             return;
         }
 
@@ -96,7 +96,7 @@ export class UniversalHttpReader implements IReadable {
         // Prune oldest items if we exceed item count or total memory limit
         while (
             this.cachedBlocks.length > 50 ||
-            this.currentCacheSize > this.MAX_CACHE_SIZE
+            this.currentCacheSize > this.MAX_CACHE_BYTES
         ) {
             const removed = this.cachedBlocks.shift();
             if (removed) {

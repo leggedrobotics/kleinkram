@@ -10,7 +10,7 @@ import { LessThan } from 'typeorm';
 import logger from '../logger';
 
 const LOCK_KEY = 'groupMembershipExpiry';
-const LOCK_TTL = 10_000; // 10 second
+const LOCK_TTL_MS = 10_000;
 
 @Injectable()
 export class AccessGroupExpiryProvider implements OnModuleInit {
@@ -37,7 +37,7 @@ export class AccessGroupExpiryProvider implements OnModuleInit {
 
         await this.redlock.using(
             [LOCK_KEY],
-            LOCK_TTL,
+            LOCK_TTL_MS,
             this._performExpirySoftDelete.bind(this),
         );
     }
