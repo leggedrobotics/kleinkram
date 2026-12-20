@@ -27,5 +27,6 @@ export const artifactUploaderEnvironment = ({
     `S3_ACCESS_KEY=${credentials.accessKey}`,
     `S3_SECRET_KEY=${credentials.secretKey}`,
     `S3_SESSION_TOKEN=${credentials.sessionToken}`,
+    `S3_REGION=${credentials.region}`,
     `S3_ARTIFACTS_BUCKET_NAME=${bucketName}`,
 ];

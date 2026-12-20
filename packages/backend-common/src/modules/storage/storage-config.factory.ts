@@ -52,6 +52,37 @@ export const resolveExternalS3Endpoint = (): string => {
     return externalEndpoint;
 };
 
+/**
+ * The S3 address the API and the queue consumer use. Without
+ * `S3_ENDPOINT_INTERNAL` it is SeaweedFS's service on its default port, or on
+ * other storage the external address.
+ */
+export const resolveInternalS3Endpoint = (): string => {
+    const configured = environment.S3_ENDPOINT_INTERNAL;
+    const isSeaweedFs = environment.STORAGE_BACKEND === 'seaweedfs';
+    if (configured === undefined && !isSeaweedFs) {
+        return resolveExternalS3Endpoint();
+    }
+
+    let internalEndpoint = configured ?? 'seaweedfs:9000';
+    if (
+        !internalEndpoint.startsWith('http://') &&
+        !internalEndpoint.startsWith('https://')
+    ) {
+        internalEndpoint = `http://${internalEndpoint}`;
+    }
+    try {
+        const url = new URL(internalEndpoint);
+        if (isSeaweedFs && !url.port) {
+            url.port = '9000';
+        }
+        internalEndpoint = url.toString().replace(/\/$/, '');
+    } catch {
+        // ignore if invalid URL
+    }
+    return internalEndpoint;
+};
+
 export const S3ClientFactory = {
     provide: 'S3_CLIENTS',
     useFactory: (): S3ClientContainer => {
@@ -59,39 +90,19 @@ export const S3ClientFactory = {
             accessKeyId: environment.S3_ACCESS_KEY,
             secretAccessKey: environment.S3_SECRET_KEY,
         };
-
-        const externalEndpoint = resolveExternalS3Endpoint();
-
-        let internalEndpoint =
-            environment.S3_ENDPOINT_INTERNAL ?? 'seaweedfs:9000';
-        if (
-            !internalEndpoint.startsWith('http://') &&
-            !internalEndpoint.startsWith('https://')
-        ) {
-            internalEndpoint = `http://${internalEndpoint}`;
-        }
-
-        try {
-            const url = new URL(internalEndpoint);
-            if (!url.port) {
-                url.port = '9000';
-            }
-            internalEndpoint = url.toString().replace(/\/$/, '');
-        } catch {
-            // ignore if invalid URL
-        }
+        const region = environment.S3_REGION;
 
         return {
             external: new S3Client({
-                endpoint: externalEndpoint,
+                endpoint: resolveExternalS3Endpoint(),
                 credentials,
-                region: 'us-east-1',
+                region,
                 forcePathStyle: true,
             }),
             internal: new S3Client({
-                endpoint: internalEndpoint,
+                endpoint: resolveInternalS3Endpoint(),
                 credentials,
-                region: 'us-east-1',
+                region,
                 forcePathStyle: true,
             }),
         };

@@ -125,6 +125,8 @@ class UploadCredentials(NamedTuple):
     session_token: str
     file_id: UUID
     bucket: str
+    # servers that leave the region out run in us-east-1
+    region: str = "us-east-1"
 
 
 @retrying(API_RETRY)
@@ -155,6 +157,7 @@ FILE_EXISTS_ERROR = "File already exists"
 ACCESS_KEY_FIELD = "accessKey"
 SECRET_KEY_FIELD = "secretKey"
 SESSION_TOKEN_FIELD = "sessionToken"
+REGION_FIELD = "region"
 CREDENTIALS_FIELD = "accessCredentials"
 FILE_ID_FIELD = "fileUUID"
 BUCKET_FIELD = "bucket"
@@ -196,6 +199,7 @@ def _get_upload_creditials(
         session_token=session_token,
         file_id=file_id,
         bucket=bucket,
+        region=creds.get(REGION_FIELD) or "us-east-1",
     )
 
 
@@ -217,6 +221,7 @@ def _s3_upload(
         aws_access_key_id=credentials.access_key,
         aws_secret_access_key=credentials.secret_key,
         aws_session_token=credentials.session_token,
+        region_name=credentials.region,
         config=config,
     )
     client.upload_file(

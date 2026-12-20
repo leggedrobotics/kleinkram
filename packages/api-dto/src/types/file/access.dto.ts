@@ -24,6 +24,16 @@ export class AccessCredentialsDto {
     @IsString()
     @IsOptional()
     sessionToken?: string;
+
+    @ApiProperty({
+        description:
+            'Region of the storage, to sign the upload requests for. ' +
+            'When absent, use us-east-1.',
+        required: false,
+    })
+    @IsString()
+    @IsOptional()
+    region?: string;
 }
 
 export class TemporaryFileAccessDto {

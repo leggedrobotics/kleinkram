@@ -5,6 +5,7 @@ import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import environment from '@backend-common/environment';
 import { FactoryProvider, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { S3CompatibleAdapter } from './s3-compatible-adapter';
 import { SeaweedFsAdapter } from './seaweedfs-adapter';
 import { StorageAuthService } from './storage-auth.service';
 import { S3ClientContainer, S3ClientFactory } from './storage-config.factory';
@@ -21,7 +22,10 @@ const bucketProvider = (
         clients: S3ClientContainer,
         auth: StorageAuthService,
         metrics: StorageMetricsService,
-    ) => new SeaweedFsAdapter(bucketName(), clients, auth, metrics),
+    ) =>
+        environment.STORAGE_BACKEND === 'seaweedfs'
+            ? new SeaweedFsAdapter(bucketName(), clients, auth, metrics)
+            : new S3CompatibleAdapter(bucketName(), clients, auth),
     inject: ['S3_CLIENTS', StorageAuthService, StorageMetricsService],
 });
 

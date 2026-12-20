@@ -29,7 +29,7 @@ const client = (credentials: {
 }): S3Client =>
     new S3Client({
         endpoint: ENDPOINT,
-        region: environment.S3_REGION ?? 'us-east-1',
+        region: environment.S3_REGION,
         credentials,
         forcePathStyle: true,
     });

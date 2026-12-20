@@ -125,6 +125,42 @@ the data on a specific disk. It creates the buckets from `.env` on every start.
 The `seaweedfs-vacuum` service compacts the SeaweedFS volumes once a night, so the space of deleted files is
 reclaimed; see [Reclaiming Deleted Space](./application-structure/infrastructure.md#reclaiming-deleted-space-vacuum).
 
+### AWS S3
+
+Kleinkram can keep its files in AWS S3 instead of SeaweedFS. Browsers, the CLI and action containers upload straight to
+the bucket with temporary credentials that can write only the one object of their upload.
+
+1. Create the buckets named by `S3_DATA_BUCKET_NAME`, `S3_ARTIFACTS_BUCKET_NAME` and `S3_SCRIPTS_BUCKET_NAME` in one
+   region.
+2. Create an IAM user for Kleinkram with an access key. Allow it `s3:GetObject`, `s3:PutObject`, `s3:DeleteObject`,
+   `s3:GetObjectTagging`, `s3:PutObjectTagging`, `s3:DeleteObjectTagging` and the multipart actions on the objects of
+   the three buckets, `s3:ListBucket` on the buckets, and `sts:AssumeRole` on the role of the next step. With
+   `s3:PutBucketCORS`, `s3:GetLifecycleConfiguration` and `s3:PutLifecycleConfiguration` on the data and artifacts
+   buckets, Kleinkram sets their CORS rule and a rule that aborts incomplete multipart uploads on every start; without
+   them, set both yourself.
+3. Create an IAM role that the user may assume, allowed `s3:PutObject`, `s3:AbortMultipartUpload` and
+   `s3:ListMultipartUploadParts` on the objects of the data and artifacts buckets. Kleinkram narrows each credential to
+   one object. Set the role's maximum session duration to at least `S3_UPLOAD_CREDENTIALS_TTL_SECONDS` (4 hours by
+   default).
+4. Set in `.env`:
+
+    ```bash
+    STORAGE_BACKEND=s3
+    S3_ENDPOINT=https://s3.eu-central-1.amazonaws.com
+    S3_REGION=eu-central-1
+    S3_ACCESS_KEY=<access key of the user>
+    S3_SECRET_KEY=<secret key of the user>
+    S3_STS_ROLE_ARN=arn:aws:iam::<account>:role/<role>
+    ```
+
+Keep the access key of an IAM user: AWS limits credentials requested with the credentials of another role (an ECS task
+role, an EC2 instance profile) to 1 hour, so with those set `S3_UPLOAD_CREDENTIALS_TTL_SECONDS=3600`. Buckets encrypted
+with a KMS key (SSE-KMS) also need `kms:GenerateDataKey` and `kms:Decrypt` on that key for the role.
+
+On AWS S3, confirming an upload copies its object to the key of its file version inside the bucket, which takes minutes
+for files of tens of GB, and the upload storage check is skipped. Downloads and previews from outside AWS are billed as
+data transfer out of S3. The compose file still starts SeaweedFS, which stays empty.
+
 ## Observability
 
 ```bash

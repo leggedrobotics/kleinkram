@@ -25,6 +25,8 @@ export interface StorageCredentials {
     accessKey: string;
     secretKey: string;
     sessionToken: string;
+    /** Region to sign the requests made with these credentials for. */
+    region: string;
 }
 
 /**
