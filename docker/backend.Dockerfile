@@ -31,7 +31,7 @@ RUN pnpm --filter @kleinkram/backend-common build
 RUN NODE_ENV=production pnpm --filter kleinkram-backend build
 RUN pnpm deploy --filter=kleinkram-backend --prod --legacy /prod/backend
 
-FROM gcr.io/distroless/nodejs22-debian12 AS production
+FROM gcr.io/distroless/nodejs22-debian13 AS production
 
 WORKDIR /app
 

@@ -742,7 +742,10 @@ async function load(
     }
 }
 
-/** Counts listings; a read started for an earlier one is dropped. */
+/**
+ * Counts listings; a read started for an earlier one, or before the tab
+ * closed, is dropped.
+ */
 let listing = 0;
 
 async function loadText(index: number): Promise<string | undefined> {
@@ -984,6 +987,7 @@ watch(listingKey, () => {
 });
 
 onBeforeUnmount(() => {
+    listing++;
     for (const index of Object.keys(media)) forgetMedia(Number(index));
 });
 

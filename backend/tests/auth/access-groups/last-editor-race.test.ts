@@ -1,4 +1,5 @@
 import { GroupMembershipEntity, UserEntity } from '@kleinkram/backend-common';
+import { IsNull } from 'typeorm';
 import {
     createAccessGroupUsingPost,
     HeaderCreator,
@@ -118,6 +119,52 @@ describe('Last group editor', () => {
 
             expect(statuses.filter((status) => status === 409)).toHaveLength(1);
             expect(await countEditors(groupUuid)).toBe(1);
+        }
+    });
+
+    test('if both editors set their own expiration date in the past at once, one request fails and one active editor stays', async () => {
+        const { user: first } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const { user: second } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const expireDate = new Date(Date.now() - 60_000).toISOString();
+        const expireSelf = (
+            user: UserEntity,
+            groupUuid: string,
+        ): Promise<number> =>
+            request(
+                user,
+                'PUT',
+                `/access-groups/${groupUuid}/users/${user.uuid}/expiration`,
+                { expireDate },
+            );
+
+        for (let round = 0; round < ROUNDS; round++) {
+            const groupUuid = await createGroupWithTwoEditors(
+                `concurrent_expire_${round.toString()}`,
+                first,
+                second,
+            );
+
+            const statuses = await Promise.all([
+                expireSelf(first, groupUuid),
+                expireSelf(second, groupUuid),
+            ]);
+
+            expect(statuses).toEqual(expect.arrayContaining([200, 409]));
+            expect(
+                await database.getRepository(GroupMembershipEntity).count({
+                    where: {
+                        accessGroup: { uuid: groupUuid },
+                        canEditGroup: true,
+                        expirationDate: IsNull(),
+                    },
+                }),
+            ).toBe(1);
         }
     });
 });

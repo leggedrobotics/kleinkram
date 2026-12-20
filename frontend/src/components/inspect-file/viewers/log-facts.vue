@@ -217,12 +217,19 @@ const fixModeFact = (summary: SbpSummary | undefined): Fact => {
     const [best, ...others] = modes;
     if (!best)
         return { label: 'Solution', value: 'None', caption: 'No MSG_POS_LLH' };
+    const [bestMode] = best;
+    if (others.length === 0)
+        return {
+            label: 'Solution',
+            value: sbpFixModeName(bestMode),
+            caption: summary.truncated
+                ? `all ${formatCount(summary.positions)} sampled solutions`
+                : `all ${formatCount(summary.positions)} solutions`,
+            alert: bestMode === 0,
+        };
     const share = ([mode, count]: [number, number]): string =>
         `${sbpFixModeName(mode)} ${percent(count, summary.positions)}`;
-    const caption =
-        others.length > 0
-            ? others.map((entry) => share(entry)).join(' · ')
-            : 'only';
+    const caption = others.map((entry) => share(entry)).join(' · ');
     return {
         label: 'Solution',
         value: share(best),
@@ -233,10 +240,26 @@ const fixModeFact = (summary: SbpSummary | undefined): Fact => {
 /**
  * Whether the uncorrected single-point solution can be computed again
  * offline: that takes the raw observations and broadcast ephemerides of
- * GPS or Galileo.
+ * GPS or Galileo. Observations without a single signal mean the receiver
+ * tracked no satellite, which explains a log without a fix.
  */
 const rawObservationsFact = computed<Fact>(() => {
     const observations = countOfSbpType(SBP_MSG_OBS);
+    const summary = properties.sbpSummary;
+    if (
+        observations > 0 &&
+        summary &&
+        summary.observations > 0 &&
+        summary.observationsWithSignals === 0
+    )
+        return {
+            label: 'Raw observations',
+            value: 'No satellites tracked',
+            caption: summary.truncated
+                ? 'every sampled MSG_OBS is empty'
+                : 'every MSG_OBS is empty',
+            alert: true,
+        };
     const constellations = [...SBP_EPHEMERIS_TYPES]
         .filter(([type]) => countOfSbpType(type) > 0)
         .map(([, name]) => name);

@@ -1,6 +1,6 @@
 {
     "name": "kleinkram-frontend",
-    "version": "0.71.0",
+    "version": "0.71.3",
     "description": "Data storage of ROS bags",
     "productName": "Kleinkram",
     "author": "Johann Schwabe <johann@schwabe.dev>",
@@ -8,7 +8,7 @@
     "type": "module",
     "scripts": {
         "start:dev": "sh ./create_build_info.sh && quasar dev -p 8003 ",
-        "test": "echo \"No test specified\" && exit 0",
+        "test": "node --test \"tests/**/*.test.mjs\"",
         "build": "sh ./create_build_info.sh && quasar build"
     },
     "dependencies": {

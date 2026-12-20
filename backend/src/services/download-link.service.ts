@@ -1,3 +1,4 @@
+import { sameClientCondition } from '@/routing/client-ip';
 import { FileGuardService } from '@/services/file-guard.service';
 import { downloadFilename } from '@/services/file-storage.service';
 import { signingKey } from '@/services/signing-keys';
@@ -275,6 +276,10 @@ export class DownloadLinkService {
             if (!locked || locked.revokedAt)
                 throw new GoneException('This download link was revoked');
             const events = manager.getRepository(FileEventEntity);
+            const sameClient = sameClientCondition(
+                '"event"."ipAddress"',
+                origin.ipAddress,
+            );
 
             const repeated = await events
                 .createQueryBuilder('event')
@@ -289,9 +294,7 @@ export class DownloadLinkService {
                 .andWhere("event.details ->> 'linkId' = :linkId", {
                     linkId: link.uuid,
                 })
-                .andWhere('event.ipAddress IS NOT DISTINCT FROM :ipAddress', {
-                    ipAddress: origin.ipAddress,
-                })
+                .andWhere(sameClient.sql, sameClient.parameters)
                 .orderBy('event.createdAt', 'DESC')
                 .getOne();
             if (repeated) {

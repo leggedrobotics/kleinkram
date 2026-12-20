@@ -254,7 +254,12 @@ export class SessionService {
         return this.sessionRepository.manager.transaction(async (manager) => {
             const user = await manager.findOne(UserEntity, {
                 where: { uuid: userUuid },
-                select: { uuid: true, name: true, sessionsRevokedAt: true },
+                select: {
+                    uuid: true,
+                    name: true,
+                    email: true,
+                    sessionsRevokedAt: true,
+                },
                 lock: { mode: 'pessimistic_read' },
             });
             if (user === null) return null;
@@ -448,9 +453,18 @@ export class SessionService {
     ): Promise<number> {
         const now = new Date();
         if (reason === 'admin') {
+            // only ever moves forward: an overlapping sign-out that took its
+            // time earlier must not let logins approved in between through
             await manager
-                .getRepository(UserEntity)
-                .update({ uuid: userUuid }, { sessionsRevokedAt: now });
+                .createQueryBuilder()
+                .update(UserEntity)
+                .set({
+                    sessionsRevokedAt: () =>
+                        'GREATEST(COALESCE("sessionsRevokedAt", :now), :now)',
+                })
+                .setParameter('now', now)
+                .where('uuid = :userUuid', { userUuid })
+                .execute();
         }
         const result = await manager.getRepository(SessionEntity).update(
             {

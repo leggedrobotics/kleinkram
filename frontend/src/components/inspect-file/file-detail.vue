@@ -29,7 +29,7 @@
                     style="color: #222"
                 />
                 <q-tab
-                    v-if="logFormat === 'novatel' || isSbp"
+                    v-if="logFormat === 'novatel' || sbpHasTrack"
                     name="track"
                     label="Track"
                     style="color: #222"
@@ -466,6 +466,8 @@
             :versions="file.versions ?? []"
             :file-uuid="file.uuid"
             :can-revoke-links="canWrite"
+            :has-older="events.count > events.data.length"
+            @load-older="loadOlderEvents"
         />
     </div>
 
@@ -504,6 +506,7 @@ import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import { useRouteTab } from 'src/composables/use-route-tab';
 import { useSbpSummary } from 'src/composables/use-sbp-summary';
 import { useStoredAttachments } from 'src/composables/use-stored-attachments';
+import { watchFilePreview } from 'src/composables/watch-file-preview';
 import {
     canModifyFiles,
     useFile,
@@ -526,6 +529,7 @@ import { notify } from 'src/services/notify';
 import {
     createDownloadLink,
     downloadFile,
+    FILE_EVENTS_PAGE,
     getFoxgloveLink,
 } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
@@ -598,7 +602,14 @@ const backTo = computed(() => {
         };
     return { to: { name: 'ProjectsPage' }, label: 'All projects' };
 });
-const { data: events } = useFileEvents(fileUuid);
+const eventLimit = ref(FILE_EVENTS_PAGE);
+watch(fileUuid, () => {
+    eventLimit.value = FILE_EVENTS_PAGE;
+});
+const { data: events } = useFileEvents(fileUuid, eventLimit);
+const loadOlderEvents = (): void => {
+    eventLimit.value += FILE_EVENTS_PAGE;
+};
 const { data: permissions } = usePermissionsQuery();
 const { data: me } = useUser();
 const canWrite = computed(
@@ -635,6 +646,7 @@ const hasMultipleVersions = computed(
 const insights = computed(() => preview.insights.value);
 const attachmentSource = useStoredAttachments(
     fileUuid,
+    computed(() => file.value?.versionUuid),
     computed(() => file.value?.type === FileType.MCAP),
     {
         attachments: computed(() => insights.value?.attachments ?? []),
@@ -684,9 +696,16 @@ const isSbp = computed(
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         file.value?.type === FileType.SBP && file.value?.state === FileState.OK,
 );
-// Tracks which file the loaded preview belongs to, so navigating to another
-// file clears it instead of showing the previous file's content.
-const loadedFileUuid = ref<string | undefined>(undefined);
+
+const sbp = useSbpSummary(
+    sbpUrl,
+    computed(() => file.value?.size ?? 0),
+);
+const sbpFailed = computed(() => sbpUrlFailed.value || sbp.failed.value);
+/** Until the log has been read, its track may still turn up. */
+const sbpHasTrack = computed(
+    () => isSbp.value && (sbp.summary.value?.track.length ?? 1) > 0,
+);
 
 /**
  * The details tab only exists once the file's index has been read, the
@@ -709,7 +728,7 @@ const { tab: activeTab } = useRouteTab(FILE_TABS, 'content', {
                 return hasMultipleVersions.value;
             }
             case 'track': {
-                return logFormat.value === 'novatel' || isSbp.value;
+                return logFormat.value === 'novatel' || sbpHasTrack.value;
             }
             case 'poses': {
                 return !!tumPreview.value?.trajectory.count;
@@ -819,12 +838,6 @@ const novatel = useNovatelSummary(
     computed(() => file.value?.size ?? 0),
 );
 
-const sbp = useSbpSummary(
-    sbpUrl,
-    computed(() => file.value?.size ?? 0),
-);
-const sbpFailed = computed(() => sbpUrlFailed.value || sbp.failed.value);
-
 /** Message types by count. */
 const sbpTopics = computed<TopicDto[]>(() =>
     (file.value?.topics ?? []).toSorted(
@@ -890,31 +903,24 @@ async function loadLogPreview(
 }
 
 // --- Init ---
-watch(
-    () => file.value,
-    async (currentFile) => {
-        if (currentFile?.uuid !== loadedFileUuid.value) {
-            loadedFileUuid.value = currentFile?.uuid;
-            yamlContent.value = undefined;
-            tumPreview.value = undefined;
-            textContent.value = undefined;
-            textTruncated.value = false;
-            svo2Url.value = undefined;
-            logUrl.value = undefined;
-            sbpUrl.value = undefined;
-            sbpUrlFailed.value = false;
-            logFormat.value = undefined;
-            documentUrl.value = undefined;
-            preview.reset();
-        }
-
-        if (currentFile?.state !== FileState.OK || preview.isReaderReady.value)
+watchFilePreview(
+    file,
+    () => {
+        yamlContent.value = undefined;
+        tumPreview.value = undefined;
+        textContent.value = undefined;
+        textTruncated.value = false;
+        svo2Url.value = undefined;
+        logUrl.value = undefined;
+        sbpUrl.value = undefined;
+        sbpUrlFailed.value = false;
+        logFormat.value = undefined;
+        documentUrl.value = undefined;
+        preview.reset();
+    },
+    async (currentFile, isStale) => {
+        if (currentFile.state !== FileState.OK || preview.isReaderReady.value)
             return;
-
-        // Navigating away mid-request must not let a late response overwrite
-        // the preview of the file now on screen.
-        const requestedUuid = currentFile.uuid;
-        const isStale = (): boolean => file.value?.uuid !== requestedUuid;
 
         try {
             const url = await downloadFile(currentFile.uuid, false, true);
@@ -961,7 +967,6 @@ watch(
             if (isSupportedBinary.value && !isStale()) preview.reset();
         }
     },
-    { immediate: true },
 );
 
 onUnmounted(() => {

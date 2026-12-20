@@ -61,7 +61,8 @@ Every template has an owner: you, an access group or a project. Its maintainers 
 the users with Write on the project) and administrators can save new versions of it, change its owner or visibility,
 or delete it. A new template belongs to you and only you see it until you give it to a group or project or make it
 visible to everyone. Set both when you create the template, or later with "Change owner" and "Change visibility" in
-its menu. If you want to change a template you do not maintain, save your changes as a new template with its own name.
+its menu. A template visible to everyone that belongs to a project you cannot read shows "Private project" as its owner.
+If you want to change a template you do not maintain, save your changes as a new template with its own name.
 See [Access Control for Actions](../access-control/action.md#action-template).
 
 Deleting a template removes it if it never ran. A template with executions is archived instead, so the executions keep

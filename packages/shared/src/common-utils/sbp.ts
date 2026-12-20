@@ -377,6 +377,21 @@ export interface SbpPosition {
     fixMode: number;
 }
 
+/** MSG_OBS: a header of 11 bytes, then 17 bytes per observed signal. */
+const OBS_HEADER_BYTES = 11;
+const OBS_SIGNAL_BYTES = 17;
+
+/**
+ * Signals a MSG_OBS carries, 0 while the receiver tracks no satellite;
+ * undefined for another message.
+ */
+export const sbpObsSignalCount = (frame: SbpFrame): number | undefined =>
+    frame.type === SBP_MSG_OBS && frame.payloadLength >= OBS_HEADER_BYTES
+        ? Math.floor(
+              (frame.payloadLength - OBS_HEADER_BYTES) / OBS_SIGNAL_BYTES,
+          )
+        : undefined;
+
 const isPosLlh = (frame: SbpFrame): boolean =>
     frame.type === SBP_MSG_POS_LLH && frame.payloadLength >= 34;
 

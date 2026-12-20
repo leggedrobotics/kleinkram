@@ -13,6 +13,10 @@ type OwnedTemplate = Pick<ActionTemplateDto, 'owner' | 'isSystem'>;
 export const isPersonalOwner = (owner: TemplateOwnerDto | null): boolean =>
     owner?.groupType === AccessGroupType.PRIMARY;
 
+/** The owner's name, or a placeholder for a project the caller cannot read. */
+const ownerName = (owner: TemplateOwnerDto): string =>
+    owner.name ?? 'a project you cannot access';
+
 export const ownerIcon = (owner: TemplateOwnerDto | null): string => {
     if (!owner) return 'sym_o_shield_person';
     if (owner.kind === TemplateOwnerKind.PROJECT) return 'sym_o_folder';
@@ -32,7 +36,8 @@ export const ownerIcon = (owner: TemplateOwnerDto | null): string => {
 /** The owner as one short label, e.g. in the template list. */
 export const ownerLabel = ({ owner, isSystem }: OwnedTemplate): string => {
     if (isSystem) return 'Kleinkram';
-    return owner?.name ?? 'Admins';
+    if (!owner) return 'Admins';
+    return owner.name ?? 'Private project';
 };
 
 export const templateOwnerIcon = ({
@@ -51,12 +56,12 @@ export const maintainersOf = (
 ): string => {
     if (!owner) return 'Only admins can change it.';
     if (owner.kind === TemplateOwnerKind.PROJECT)
-        return `Users with Write access to ${owner.name} can change it.`;
+        return `Users with Write access to ${ownerName(owner)} can change it.`;
     if (isPersonalOwner(owner))
         return you
             ? 'Only you can change it.'
-            : `Only ${owner.name} can change it.`;
-    return `Members of ${owner.name} can change it.`;
+            : `Only ${ownerName(owner)} can change it.`;
+    return `Members of ${ownerName(owner)} can change it.`;
 };
 
 /** The label of the `OWNER` visibility for templates of `owner`. */
@@ -66,9 +71,10 @@ export const ownerOnlyLabel = (
 ): string => {
     if (!owner) return 'Admins only';
     if (owner.kind === TemplateOwnerKind.PROJECT)
-        return `Users with access to ${owner.name}`;
-    if (isPersonalOwner(owner)) return you ? 'Only you' : `Only ${owner.name}`;
-    return `Members of ${owner.name}`;
+        return `Users with access to ${ownerName(owner)}`;
+    if (isPersonalOwner(owner))
+        return you ? 'Only you' : `Only ${ownerName(owner)}`;
+    return `Members of ${ownerName(owner)}`;
 };
 
 export const visibilityLabel = (

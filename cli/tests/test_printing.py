@@ -32,6 +32,14 @@ def test_format_bytes():
     assert format_bytes(10**15) == "1.00 PB"
 
 
+@pytest.mark.parametrize(
+    "size, expected",
+    [(999_994, "999.99 KB"), (999_999, "1.00 MB"), (999_999_000_000, "1.00 TB")],
+)
+def test_format_bytes_takes_the_next_unit_when_the_value_rounds_to_1000(size, expected):
+    assert format_bytes(size) == expected
+
+
 def test_add_placeholder_row():
     table = Table("foo", "bar")
     _add_placeholder_row(table, skipped=1)

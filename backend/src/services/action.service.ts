@@ -1,6 +1,6 @@
 import { addAccessConstraints } from '@/endpoints/auth/auth-helper';
 import { isAdmin } from '@/endpoints/auth/key-scope';
-import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
+import { actionKeyOf, AuthHeader } from '@/endpoints/auth/parameter-decorator';
 import { actionEntityToDto } from '@/serialization/action';
 import {
     ActionDto,
@@ -361,6 +361,14 @@ export class ActionService {
         // Security
         if (!callerIsAdmin) {
             addAccessConstraints(qb, auth.user.uuid);
+        }
+        // an action lists only the actions of its own mission, like its
+        // triggers, missions and files
+        const actionKey = actionKeyOf(auth);
+        if (actionKey) {
+            qb.andWhere('mission.uuid = :actionKeyMissionUuid', {
+                actionKeyMissionUuid: actionKey.mission.uuid,
+            });
         }
 
         const [actions, count] = await qb

@@ -183,7 +183,7 @@ services:
                 kleinkram-base: service:base
 
         ports:
-            - '8003:8003'
+            - '127.0.0.1:8003:8003'
 
         volumes:
             - ./frontend:/app/frontend
@@ -464,7 +464,7 @@ services:
         environment:
             DEVBUILD: 'true'
         ports:
-            - '4000:4000'
+            - '127.0.0.1:4000:4000'
         volumes:
             - ./docs:/app/docs
             - vitepress_dist:/app/docs/.vitepress/dist

@@ -5,6 +5,7 @@ import type {
     DeviceTokenDto,
 } from '@kleinkram/api-dto';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
+import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { UserRole } from '@kleinkram/shared';
 import jwt from 'jsonwebtoken';
 import { IsNull } from 'typeorm';
@@ -262,6 +263,39 @@ describe('CLI Device Login', () => {
         expect(change.status).toBe(200);
 
         expect(await pollStatus(deviceCode)).toBe('denied');
+    });
+
+    test('if an admin sign-out runs after a later one was stored, should keep the later cutoff', async () => {
+        const user = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'device-cutoff@leggedrobotics.com',
+                'Device Cutoff User',
+                UserRole.USER,
+            ),
+        );
+        const admin = await getUserFromDatabase(
+            await mockDatabaseUser(
+                'device-admin-4@leggedrobotics.com',
+                'Device Admin',
+                UserRole.ADMIN,
+            ),
+        );
+        const later = new Date(Date.now() + 60 * 60 * 1000);
+        await database
+            .getRepository(UserEntity)
+            .update({ uuid: user.uuid }, { sessionsRevokedAt: later });
+
+        const revoke = await fetch(
+            `${DEFAULT_URL}/users/${user.uuid}/sessions/revoke`,
+            { method: 'POST', headers: getAuthHeaders(admin) },
+        );
+        expect(revoke.status).toBe(200);
+
+        const stored = await database.getRepository(UserEntity).findOne({
+            where: { uuid: user.uuid },
+            select: { uuid: true, sessionsRevokedAt: true },
+        });
+        expect(stored?.sessionsRevokedAt?.getTime()).toBe(later.getTime());
     });
 
     test('if the user signs out before polling, should still hand out the approved login', async () => {

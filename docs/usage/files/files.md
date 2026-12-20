@@ -89,10 +89,12 @@ The file page shows on the **Messages** tab:
 - **Track**: the length of the `MSG_POS_LLH` track.
 - **Raw observations**: whether the log holds `MSG_OBS` and the broadcast ephemerides (`MSG_EPHEMERIS_GPS`,
   `MSG_EPHEMERIS_GAL`, …) that a single-point solution can be computed again from offline, without the receiver's
-  corrections. That needs the ephemerides of GPS or Galileo.
+  corrections. That needs the ephemerides of GPS or Galileo. When every `MSG_OBS` is empty, the receiver tracked no
+  satellite, which explains a log without a fix: check the antenna and its sky view.
 
-The **Track** tab shows the `MSG_POS_LLH` positions on a map, colored by fix mode. The solution shares and the track are
-read in the browser: the first 4 MB in full, and a larger file in windows sampled across its length.
+The **Track** tab shows the `MSG_POS_LLH` positions on a map, colored by fix mode; a log without any position has no
+**Track** tab. A log in which the receiver never had a valid GPS time has no recording time. The solution shares and
+the track are read in the browser: the first 4 MB in full, and a larger file in windows sampled across its length.
 
 ## TUM Trajectories
 
@@ -158,6 +160,7 @@ Editing the README of a mission in the web interface also creates a version.
 - With more than one version, the file page shows a **Versions** tab to download, restore, keep or delete them. They are
   downloaded as `name.v1.mcap`.
 - **Restore** copies an older version and makes the copy the current one. No other version is removed.
+  The open file page reloads the preview when a restored or uploaded version becomes current.
 - **Versions that are not current are deleted after 30 days**, unless you select **Keep forever**. The tab shows how many
   days are left. Deselecting it starts another 30 days.
 - The current version is never deleted automatically, and cannot be deleted on its own. Deleting a file deletes all of its
@@ -172,8 +175,9 @@ as deleting the file, see [File access](../access-control/file.md).
 ## Audit Log
 
 The **Audit log** tab of a file lists who uploaded, downloaded, renamed, moved, restored or deleted what and when, grouped
-by day. Filter it for changes or downloads. Rows that stand for several events, such as repeated downloads, can be
-expanded. Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
+by day. It shows the newest 100 events; **Show older events** loads the next 100. Filter it for changes or downloads.
+Rows that stand for several events, such as repeated downloads, can be expanded.
+Moves name the missions you can read; others are shown as "another mission" or "deleted mission".
 Changes made with a [personal API key](../access-control/api-keys.md) name the key next to the user. Changes made by
 an action run name its template, also after the run was deleted; only the link to the run is gone then.
 Expanding a row shows how each event was made, e.g. "via web app sign-in", "via CLI sign-in" or "via personal API key
@@ -193,14 +197,15 @@ you are not signed in (`curl -LO <link>`, `wget --content-disposition <link>`).
 - The link always serves the version that was current when you created it, also after a new version is uploaded.
 - It stops working when it expires, when it is revoked, or when the file or that version is deleted.
 - Every download through the link is written to the [audit log](#audit-log) of the file, with the IP address and user
-  agent of whoever used it. Uses from the same address within an hour are one entry that counts them and keeps the user
-  agent of the first. You see the address and user agent on the links you created; admins see them on every link.
-- One address can open download links at most 60 times a minute. Further requests get `429 Too Many Requests` with a
+  agent of whoever used it. Uses from the same client within an hour are one entry that counts them and keeps the
+  address and user agent of the first. A client is one IPv4 address or one IPv6 `/64` network. You see the address and
+  user agent on the links you created; admins see them on every link.
+- One client can open download links at most 60 times a minute. Further requests get `429 Too Many Requests` with a
   `Retry-After` header that says how many seconds to wait.
 
 To revoke a link before it expires, expand its row in the audit log and choose **Revoke link**. Anyone who opens it
-afterwards gets an error; downloads that already started are not stopped. You can revoke the links you created, and
-users with write access to the file can revoke anyone's.
+afterwards gets an error; downloads that already started are not stopped. You can revoke the links you created while
+you can still read the file, and users with write access to the file can revoke anyone's.
 
 Creating a link needs the same rights as downloading the file, see [File access](../access-control/file.md).
 
@@ -330,7 +335,8 @@ Select files in the file table of a mission and click **Download**.
   files, Kleinkram asks first and offers the equivalent `klein download` command.
 
 For large selections or whole missions, use `klein download`: run again, it skips files already downloaded with the
-right hash (see the [CLI reference](../python/cli.md#downloading-resources)).
+right hash, or with the same size when the server has no hash for the file (see the
+[CLI reference](../python/cli.md#downloading-resources)).
 
 ## Moving and Copying Files
 

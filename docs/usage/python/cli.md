@@ -91,10 +91,11 @@ What counts as handled:
 - **`upload`**: the file is in the mission, either uploaded now or already there with the same content. A file whose
   upload failed, or whose name is taken by a file with different content (or content that cannot be compared yet), is
   not.
-- **`download`**: the file is in the destination, either downloaded now or already there with the right hash. Files
-  that are skipped because a local file with the same name differs (use `--overwrite`), because the remote file is
-  corrupted (use `--include-corrupt-files`) or not in a downloadable state, or that fail the hash check, are not. Non-`.mcap`
-  files skipped by `--topics` / `--start-time` / `--end-time` only get a warning.
+- **`download`**: the file is in the destination, either downloaded now or already there with the right hash (or with
+  the same size, when the server has no hash for the file). Files that are skipped because a local file with the same
+  name differs (use `--overwrite`), because the remote file is corrupted (use `--include-corrupt-files`) or not in a
+  downloadable state, or that fail the hash check, are not. Non-`.mcap` files skipped by `--topics` / `--start-time` /
+  `--end-time` only get a warning.
 - **`verify`**: the file is in the mission with the same size and hash. A file that is still being uploaded or
   processed is not verified yet: run `klein verify` again later.
 
@@ -191,9 +192,13 @@ the recording times of its files.
 | `--recorded-before <time>` | Only missions or files whose recording starts at or before this.                                                                                                                              |
 | `--sort <key>`             | Sort by `name` (A to Z), `recorded`, `created`, `size` or, for files, `uploaded` (newest or largest first). Missions and files without a recording time come last. `-n` keeps the first ones. |
 
-A time is a date (`2024-03-14`), which covers that whole day in UTC, or an ISO 8601 time with an offset
-(`2024-03-14T10:00+01:00`); a time without an offset is UTC. Both options together list what was recorded in that
-range, also when it started before or ended after it. They never list missions or files without a recording time.
+A date covers a whole UTC day (`2024-03-14`, `20240314` or `2024-074`), week (`2024-W11`, Monday through Sunday),
+month (`2024-03`) or year (`2024`). `--recorded-after` uses the start of the period and `--recorded-before` uses its
+end. For example, using `2024-03` for both bounds lists recordings that overlap March, including those that start
+before March or end after it.
+
+An ISO 8601 timestamp (`2024-03-14T10:00+01:00`) specifies an exact instant. Times without an offset are UTC.
+Both filters exclude missions and files without a recording time.
 Without `--sort`, a table groups the entries by project and mission.
 
 ```bash
@@ -365,6 +370,9 @@ klein download -p testProject -m testMission --dest ./downloaded_data --nested
 
 A file that already exists in the destination is kept if its hash matches. If it differs, it is skipped and the
 command exits with code 1; pass `--overwrite` to replace it. See [Exit Codes](#exit-codes).
+When the server has no hash for a file, an existing file of the same size is kept and counted as done; the summary
+counts it as already present "(size only)", since its content was not compared. Pass `--overwrite` to download it
+again.
 
 Each file is fetched in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
 are shared by all files, including `--topics`, `--start-time` and `--end-time` downloads: a large file uses all of them,
@@ -465,10 +473,11 @@ experiment_date: 2023-02-12
 
 `--meta name=value` (`-M`) sets one field on the command line, for `klein mission create`, `klein mission update` and
 `klein upload --create`. Repeat it for several fields. Together with `--metadata`, it wins over the same field in the
-file. A date field takes a date like `2023-02-12`; `klein mission info` shows it the same way.
+file. A date field takes a date like `2023-02-12`. The `klein mission info` command displays dates in that format and
+leaves empty numeric and date fields blank.
 
-Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
-defined on the project page in the web UI (**Metadata fields**). A name the project does not have fails before
+Field names match the project's **Metadata fields** in the web UI regardless of case. For example,
+`--meta Robot=anymal` satisfies a required field named `robot`. A name the project does not have fails before
 anything is changed:
 
 ```text

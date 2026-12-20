@@ -183,3 +183,13 @@ def test_ctrl_c_during_the_wait_cancels_the_upload(upload, monkeypatch) -> None:
     assert state == (UploadState.CANCELED, 0)
     assert calls["s3"] == 1
     confirm.assert_not_called()
+
+
+def test_s3_client_tries_each_request_s3_max_attempts_times() -> None:
+    credentials = file_transfer.UploadCredentials(
+        access_key="k", secret_key="s", session_token="t", file_id=uuid4(), bucket="bucket"
+    )
+
+    client = file_transfer.S3Uploads().client("http://127.0.0.1:1", credentials)
+
+    assert client.meta.config.retries["total_max_attempts"] == file_transfer.S3_MAX_ATTEMPTS

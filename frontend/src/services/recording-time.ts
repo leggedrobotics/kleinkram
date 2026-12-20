@@ -31,6 +31,7 @@ export function missingRecordingReason(
     ) {
         return 'Waiting for indexing';
     }
+    if (file.type === FileType.SBP) return 'No valid GPS time in the log';
     if (file.durationSeconds !== null && file.durationSeconds !== undefined) {
         return 'No wall-clock timestamp';
     }

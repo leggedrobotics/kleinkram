@@ -1,6 +1,6 @@
 {
     "name": "kleinkram",
-    "version": "0.71.0",
+    "version": "0.71.3",
     "main": "index.js",
     "repository": "git@github.com:leggedrobotics/kleinkram.git",
     "author": "Johann Schwabe <johann@schwabe.dev>",
@@ -82,6 +82,7 @@
             "got@<11.8.5": ">=11.8.5",
             "js-yaml@>=4.0.0 <4.1.1": ">=4.1.1",
             "tmp@<=0.2.3": ">=0.2.4",
+            "vite@<6.4.6": "^6.4.6",
             "webpack": "5.111.1"
         }
     },

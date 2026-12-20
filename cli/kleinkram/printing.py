@@ -270,7 +270,7 @@ def format_bytes(size: int) -> str:
     index = 0
 
     fsize: float = size
-    while fsize >= 1000 and index < len(units) - 1:
+    while round(fsize, 2) >= 1000 and index < len(units) - 1:
         fsize /= 1000.0
         index += 1
 
@@ -285,6 +285,8 @@ MetadataValueInternalType = Union[str, float, bool, date]
 
 
 def parse_metadata_value(value: MetadataValue) -> MetadataValueInternalType:
+    if value.value == "" and value.type_ in (MetadataValueType.NUMBER, MetadataValueType.DATE):
+        return value.value
     if value.type_ in [
         MetadataValueType.STRING,
         MetadataValueType.LINK,

@@ -240,6 +240,42 @@ describe('Google hosted domain in the access config', () => {
             expect(await storedHostedDomainOf(user.uuid)).toBeNull();
         });
 
+        test('if a Google login no longer has the hosted domain, it should leave the groups of the entry', async () => {
+            const authService = authServiceFor(workspaceConfig);
+            const user = await authService.validateAndCreateUserByGoogle(
+                googleProfile(
+                    'google-left-workspace',
+                    'erin@roboticscorp.com',
+                    'roboticscorp.com',
+                ),
+            );
+            expect(await groupUuidsOf(user.uuid)).toEqual([WORKSPACE_GROUP]);
+
+            await authService.validateAndCreateUserByGoogle(
+                googleProfile('google-left-workspace', 'erin@roboticscorp.com'),
+            );
+
+            expect(await groupUuidsOf(user.uuid)).toEqual([]);
+        });
+
+        test('if a Google login regains the hosted domain, it should join the groups of the entry again', async () => {
+            const authService = authServiceFor(workspaceConfig);
+            const user = await authService.validateAndCreateUserByGoogle(
+                googleProfile('google-rejoined', 'frank@roboticscorp.com'),
+            );
+            expect(await groupUuidsOf(user.uuid)).toEqual([]);
+
+            await authService.validateAndCreateUserByGoogle(
+                googleProfile(
+                    'google-rejoined',
+                    'frank@roboticscorp.com',
+                    'roboticscorp.com',
+                ),
+            );
+
+            expect(await groupUuidsOf(user.uuid)).toEqual([WORKSPACE_GROUP]);
+        });
+
         test('should pass the hd of a fake OAuth user on like a Google login', async () => {
             const user = await authServiceFor(
                 workspaceConfig,

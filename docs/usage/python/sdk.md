@@ -257,14 +257,17 @@ kleinkram.upload(project_name="testProject", mission_name="testMission", files=[
 
 ### Verifying Files
 
-Check the verification status of your uploaded files.
+Compare local files with the files of a mission. `files` takes the paths of the local files, as strings or
+`pathlib.Path` objects.
 
 ```python
+from pathlib import Path
+
 # Verify if files were successfully uploaded and processed
 status = kleinkram.verify(
     project_name="testProject",
     mission_name="testMission",
-    files=["data.bag"]
+    files=["data.bag", Path("logs") / "run.mcap"]
 )
 ```
 

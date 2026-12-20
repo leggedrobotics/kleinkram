@@ -478,10 +478,12 @@ def _check_existing_files(
 
 
 def _check_required_metadata(required_metadata_types: Optional[List[str]], metadata: Mapping[str, Any]) -> None:
-    if required_metadata_types and not set(required_metadata_types).issubset(metadata.keys()):
-        raise kleinkram.errors.InvalidMissionMetadata(
-            f"Mission metadata `{required_metadata_types}` is required but missing from metadata: {metadata}"
-        )
+    if not required_metadata_types:
+        return
+    supplied = {name.lower() for name in metadata}
+    missing = [name for name in required_metadata_types if name.lower() not in supplied]
+    if missing:
+        raise kleinkram.errors.InvalidMissionMetadata(f"Missing required mission metadata: {', '.join(missing)}")
 
 
 def _planned_action(path: Path, remote_file: Optional[kleinkram.models.File], *, new_version: bool = False) -> UploadAction:
@@ -1657,7 +1659,7 @@ def _get_project_metadata_fields(client: AuthenticatedClient, project_id: UUID) 
     """
     resp = client.get(kleinkram.api.routes.PROJECT_METADATA_TYPES.format(project_id))
     resp.raise_for_status()
-    return {str(field["name"]).lower(): (UUID(field["uuid"], version=4), str(field["datatype"])) for field in resp.json()}
+    return {str(field["name"]).lower(): (UUID(field["uuid"]), str(field["datatype"])) for field in resp.json()}
 
 
 def _get_metadata_map(

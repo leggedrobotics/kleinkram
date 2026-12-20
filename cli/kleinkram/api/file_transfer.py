@@ -86,7 +86,8 @@ UPLOAD_CONNECTIONS_PER_FILE = 10
 UPLOAD_PART_SIZE = 1024 * 1024 * 8
 ATTACHMENTS_URL = "/files/{}/attachments"
 
-S3_MAX_RETRIES = 60  # same as frontend
+# per S3 request, the first one included; rides out a network outage of several minutes
+S3_MAX_ATTEMPTS = 60
 S3_READ_TIMEOUT = 60 * 5  # 5 minutes
 
 # Requests to the Kleinkram API that are safe to repeat.
@@ -103,7 +104,7 @@ UPLOAD_CREDENTIALS_RETRY = RetryPolicy(max_attempts=5, retry_on=is_unsent)
 def _is_worth_restarting_upload(e: BaseException) -> bool:
     """Whether to start an upload again, with fresh credentials, after boto3 gave up.
 
-    boto3 already retries network and server errors itself (`S3_MAX_RETRIES`),
+    boto3 already retries network and server errors itself (`S3_MAX_ATTEMPTS`),
     so this sees what is left: mostly problems a new attempt with new
     credentials can fix (they expired during a very long upload, the storage
     backend restarted). That is why this lists what *not* to restart rather
@@ -187,7 +188,7 @@ def _get_upload_creditials(
     data = resp.json()["data"][0]
 
     bucket = data[BUCKET_FIELD]
-    file_id = UUID(data[FILE_ID_FIELD], version=4)
+    file_id = UUID(data[FILE_ID_FIELD])
 
     creds = data[CREDENTIALS_FIELD]
     access_key = creds[ACCESS_KEY_FIELD]
@@ -216,7 +217,7 @@ class S3Uploads:
         self._session = boto3.session.Session()
         self._lock = threading.Lock()
         self._config = botocore.config.Config(
-            retries={"max_attempts": S3_MAX_RETRIES},
+            retries={"total_max_attempts": S3_MAX_ATTEMPTS},
             read_timeout=S3_READ_TIMEOUT,
             max_pool_connections=workers * UPLOAD_CONNECTIONS_PER_FILE,
         )
@@ -1014,6 +1015,9 @@ class DownloadState(Enum):
     SKIPPED_NOT_SLICEABLE = 13
     SKIPPED_SLICE_EXISTS = 14
     CANCELED = 15
+    # same size as the remote file, which has no hash to compare the content with
+    SKIPPED_UNVERIFIED = 16
+    SKIPPED_CORRUPTED_LOCAL_UNVERIFIED = 17
 
 
 def download_file(
@@ -1074,19 +1078,23 @@ def download_file(
 
         # compare file size
         if file.size == path.stat().st_size:
-            try:
-                local_hash = b64_md5(path, cancel_event=cancel_event)
-            except TransferCanceledError:
-                return DownloadState.CANCELED, 0
-            if local_hash != file.hash and not overwrite and file.hash is not None:
-                return DownloadState.SKIPPED_INVALID_HASH, 0
-
-            elif local_hash == file.hash:
-                if is_corrupted:
-                    return DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
-                return DownloadState.SKIPPED_OK, 0
-
-            elif overwrite:
+            if file.hash is None:
+                if not overwrite:
+                    if is_corrupted:
+                        return DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED, 0
+                    return DownloadState.SKIPPED_UNVERIFIED, 0
+                was_overwritten = True
+            else:
+                try:
+                    local_hash = b64_md5(path, cancel_event=cancel_event)
+                except TransferCanceledError:
+                    return DownloadState.CANCELED, 0
+                if local_hash == file.hash:
+                    if is_corrupted:
+                        return DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
+                    return DownloadState.SKIPPED_OK, 0
+                if not overwrite:
+                    return DownloadState.SKIPPED_INVALID_HASH, 0
                 was_overwritten = True
 
         elif not overwrite and file.size is not None:
@@ -1229,6 +1237,16 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
         ),
         DownloadState.SKIPPED_CORRUPTED_LOCAL_OK: (
             f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; " "treat as potentially harmful",
+            True,
+        ),
+        DownloadState.SKIPPED_UNVERIFIED: (
+            f"skipped {path}, already present with the same size; the remote file has no hash to compare the content "
+            "with (use --overwrite to download it again)",
+            False,
+        ),
+        DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED: (
+            f"skipped {path}, already present with the same size but remote file is CORRUPTED and has no hash to "
+            "compare the content with; treat as potentially harmful",
             True,
         ),
         DownloadState.CANCELED: (f"canceled {path} download", False),

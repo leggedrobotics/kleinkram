@@ -89,6 +89,11 @@
         <div class="pdf-viewer__frame">
             <div ref="container" class="pdf-viewer__pages pdfViewer" />
             <div
+                ref="viewport"
+                class="pdf-viewer__viewport"
+                aria-hidden="true"
+            />
+            <div
                 v-if="loading"
                 class="pdf-viewer__overlay column flex-center text-grey-7"
             >
@@ -144,6 +149,8 @@ const SCALE_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const root = ref<HTMLDivElement>();
 const bar = ref<HTMLDivElement>();
 const container = ref<HTMLDivElement>();
+/** Covers the window, so a resize observer sees its height change. */
+const viewport = ref<HTMLDivElement>();
 const fullscreen = ref(false);
 const loading = ref(true);
 const error = ref('');
@@ -240,6 +247,27 @@ function toggleFullscreen(): void {
     else void root.value?.requestFullscreen();
 }
 
+/**
+ * A fitted scale is recomputed when the column changes width or the part of
+ * it on screen changes height. The column itself grows taller as pages
+ * change size, which must not refit.
+ */
+let fittedSize = { width: 0, height: 0 };
+function refit(): void {
+    const area = visibleArea();
+    const size = {
+        width: container.value?.clientWidth ?? 0,
+        height: area.bottom - area.top,
+    };
+    const widthChanged = size.width !== fittedSize.width;
+    const heightChanged = size.height !== fittedSize.height;
+    fittedSize = size;
+    const value = scaleValue.value;
+    if (typeof value !== 'string') return;
+    if (widthChanged || (heightChanged && value !== 'page-width'))
+        column?.setScale(value);
+}
+
 function onFullscreenChange(): void {
     const current = page.value;
     fullscreen.value = document.fullscreenElement === root.value;
@@ -247,6 +275,7 @@ function onFullscreenChange(): void {
     // The pages move between scrolling inside the viewer and with the
     // document, so the reader is taken back to the page they were on.
     requestAnimationFrame(() => {
+        refit();
         column?.goToPage(current);
     });
 }
@@ -343,17 +372,9 @@ onMounted(() => {
     });
     const from = source();
     if (from) void open(from);
-    // A fitted scale is recomputed when the column changes width; the
-    // column also grows taller as pages change size, which must not refit.
-    let width = 0;
-    resizeObserver = new ResizeObserver(([entry]) => {
-        const changed = entry?.contentRect.width ?? width;
-        if (changed === width) return;
-        width = changed;
-        if (typeof scaleValue.value === 'string')
-            column?.setScale(scaleValue.value);
-    });
+    resizeObserver = new ResizeObserver(refit);
     if (container.value) resizeObserver.observe(container.value);
+    if (viewport.value) resizeObserver.observe(viewport.value);
 });
 
 onBeforeUnmount(() => {
@@ -367,6 +388,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.pdf-viewer__viewport {
+    position: fixed;
+    inset: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
 .pdf-viewer {
     border: 1px solid #e0e0e0;
     background: white;
