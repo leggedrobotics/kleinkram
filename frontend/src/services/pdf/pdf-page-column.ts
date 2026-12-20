@@ -277,6 +277,7 @@ export class PdfPageColumn {
      */
     goToPage(pageNumber: number, destination?: unknown[]): void {
         this.#navigation++;
+        this.#pendingLink = undefined;
         this.#goTo(pageNumber, destination, this.#navigation);
     }
 
