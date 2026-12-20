@@ -102,7 +102,7 @@ def split_args(args: Sequence[str]) -> Tuple[List[UUID], List[str]]:
     names = []
     for arg in args:
         if is_valid_uuid4(arg):
-            uuids.append(UUID(arg, version=4))
+            uuids.append(UUID(arg))
         else:
             names.append(arg)
     return uuids, names
@@ -162,7 +162,7 @@ def styled_string(*objects: Any, **kwargs: Any) -> str:
 
 def is_valid_uuid4(uuid: str) -> bool:
     try:
-        UUID(uuid, version=4)
+        UUID(uuid)
         return True
     except ValueError:
         return False

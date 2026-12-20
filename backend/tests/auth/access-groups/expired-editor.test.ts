@@ -156,4 +156,84 @@ describe('Expired group editors', () => {
             ),
         ).toBe(200);
     });
+
+    test('if the only editor sets their own expiration date in the past, the request fails with 409 and the membership stays active', async () => {
+        const { user: creator } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: 'last_editor_expire_self' },
+            creator,
+            [creator],
+        );
+
+        expect(
+            await request(
+                creator,
+                'PUT',
+                `/access-groups/${groupUuid}/users/${creator.uuid}/expiration`,
+                { expireDate: new Date(Date.now() - 60_000).toISOString() },
+            ),
+        ).toBe(409);
+        const membership = await database
+            .getRepository(GroupMembershipEntity)
+            .findOneOrFail({
+                where: {
+                    accessGroup: { uuid: groupUuid },
+                    user: { uuid: creator.uuid },
+                },
+            });
+        expect(membership.expirationDate).toBeNull();
+    });
+
+    test('if the only editor sets their own expiration date in the future, the request succeeds', async () => {
+        const { user: creator } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: 'last_editor_expire_future' },
+            creator,
+            [creator],
+        );
+
+        expect(
+            await request(
+                creator,
+                'PUT',
+                `/access-groups/${groupUuid}/users/${creator.uuid}/expiration`,
+                {
+                    expireDate: new Date(
+                        Date.now() + 24 * 60 * 60 * 1000,
+                    ).toISOString(),
+                },
+            ),
+        ).toBe(200);
+    });
+
+    test('if the only editor expires a member without edit rights in the past, the request succeeds', async () => {
+        const { user: creator } = await generateAndFetchDatabaseUser(
+            'internal',
+            'user',
+        );
+        const { user: member } = await generateAndFetchDatabaseUser(
+            'external',
+            'user',
+        );
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: 'last_editor_expire_member' },
+            creator,
+            [creator, member],
+        );
+
+        expect(
+            await request(
+                creator,
+                'PUT',
+                `/access-groups/${groupUuid}/users/${member.uuid}/expiration`,
+                { expireDate: new Date(Date.now() - 60_000).toISOString() },
+            ),
+        ).toBe(200);
+    });
 });

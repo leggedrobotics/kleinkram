@@ -638,7 +638,7 @@ def _create_trigger(
     resp = client.post("/triggers", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _launch_execution(client: AuthenticatedClient, mission_uuid: UUID, template_uuid: UUID) -> UUID:
@@ -740,7 +740,7 @@ def _create_template_version(
     resp = client.post(f"/templates/{template_id}/versions", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _create_template(
@@ -782,7 +782,7 @@ def _create_template(
     resp = client.post("/templates", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _owner_payload(owner: TemplateOwner) -> Dict[str, str]:
@@ -828,7 +828,7 @@ def _create_mission(
     resp = client.post(CREATE_MISSION, json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _create_project(client: AuthenticatedClient, project_name: str, description: str) -> UUID:
@@ -836,7 +836,7 @@ def _create_project(client: AuthenticatedClient, project_name: str, description:
     resp = client.post(CREATE_PROJECT, json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
     # TODO: add check for LOCATION metadata datatype
 

@@ -67,8 +67,6 @@ export class AccessModificationService {
         private userRepository: Repository<UserEntity>,
         @InjectRepository(AccessGroupEntity)
         private accessGroupRepository: Repository<AccessGroupEntity>,
-        @InjectRepository(GroupMembershipEntity)
-        private groupMembershipRepository: Repository<GroupMembershipEntity>,
         @InjectRepository(ProjectEntity)
         private projectRepository: Repository<ProjectEntity>,
         private readonly entityManager: EntityManager,
@@ -1178,25 +1176,55 @@ export class AccessModificationService {
         expireDate: Date | 'never',
         auth?: AuthHeader,
     ): Promise<GroupMembershipDto> {
-        const agu = await this.groupMembershipRepository.findOneOrFail({
-            where: {
-                accessGroup: { uuid },
-                user: { uuid: userUuid },
-            },
-        });
-        // @ts-ignore
-        agu.expirationDate = expireDate === 'never' ? null : expireDate;
-        const { uuid: membershipUuid } =
-            await this.groupMembershipRepository.save(agu);
+        const expirationDate = expireDate === 'never' ? null : expireDate;
+        const savedMembership = await this.entityManager.transaction(
+            async (transaction) => {
+                await this.lockGroupForMembershipChange(transaction, uuid);
 
-        // fetch the saved membership to get the updated expirationDate
-        const savedMembership =
-            await this.groupMembershipRepository.findOneOrFail({
-                where: { uuid: membershipUuid },
-                relations: {
-                    user: true,
-                },
-            });
+                const agu = await transaction.findOneOrFail(
+                    GroupMembershipEntity,
+                    {
+                        where: {
+                            accessGroup: { uuid },
+                            user: { uuid: userUuid },
+                        },
+                    },
+                );
+
+                const expiresNow =
+                    expirationDate !== null &&
+                    expirationDate.getTime() <= Date.now();
+                if (agu.canEditGroup && expiresNow) {
+                    const otherEditors = await transaction.count(
+                        GroupMembershipEntity,
+                        {
+                            where: {
+                                accessGroup: { uuid },
+                                user: { uuid: Not(userUuid) },
+                                canEditGroup: true,
+                                expirationDate: notExpired(),
+                            },
+                        },
+                    );
+                    if (otherEditors === 0) {
+                        throw new ConflictException(
+                            'Cannot expire the last user with edit rights',
+                        );
+                    }
+                }
+
+                // @ts-ignore
+                agu.expirationDate = expirationDate;
+                await transaction.save(agu);
+
+                return transaction.findOneOrFail(GroupMembershipEntity, {
+                    where: { uuid: agu.uuid },
+                    relations: {
+                        user: true,
+                    },
+                });
+            },
+        );
 
         void this.accessGroupAuditService.log(
             uuid,

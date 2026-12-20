@@ -183,7 +183,7 @@ def _get_upload_creditials(
     data = resp.json()["data"][0]
 
     bucket = data[BUCKET_FIELD]
-    file_id = UUID(data[FILE_ID_FIELD], version=4)
+    file_id = UUID(data[FILE_ID_FIELD])
 
     creds = data[CREDENTIALS_FIELD]
     access_key = creds[ACCESS_KEY_FIELD]
