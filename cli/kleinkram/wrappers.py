@@ -32,6 +32,7 @@ import kleinkram.naming
 import kleinkram.utils
 from kleinkram.api.client import AuthenticatedClient
 from kleinkram.api.file_transfer import DOWNLOAD_CONNECTIONS
+from kleinkram.api.file_transfer import UPLOAD_WORKERS
 from kleinkram.api.file_transfer import DownloadResult
 from kleinkram.api.file_transfer import McapSlice
 from kleinkram.api.file_transfer import OnFileProgressCb
@@ -411,6 +412,7 @@ def upload(
     create: bool = False,
     fix_filenames: bool = False,
     new_version: bool = False,
+    workers: int = UPLOAD_WORKERS,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -429,6 +431,7 @@ def upload(
     create: Literal[False] = False,
     fix_filenames: bool = False,
     new_version: bool = False,
+    workers: int = UPLOAD_WORKERS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -446,6 +449,7 @@ def upload(
     create: bool = False,
     fix_filenames: bool = False,
     new_version: bool = False,
+    workers: int = UPLOAD_WORKERS,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -466,6 +470,7 @@ def upload(
     create: bool = False,
     fix_filenames: bool = False,
     new_version: bool = False,
+    workers: int = UPLOAD_WORKERS,
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
@@ -484,6 +489,8 @@ def upload(
 
     With `new_version`, such a file is uploaded as a new version of the file in
     the mission instead. Files with unchanged content are still skipped.
+
+    `workers` is how many files are uploaded at once.
 
     On Ctrl+C, running uploads stop and are canceled on the server, and
     `KeyboardInterrupt` is re-raised. What finished before the interrupt is
@@ -510,6 +517,7 @@ def upload(
         create=create,
         fix_filenames=fix_filenames,
         new_version=new_version,
+        workers=workers,
         metadata=metadata,
         ignore_missing_metadata=ignore_missing_metadata,
         on_overall_progress_cb=on_overall_progress_cb,
