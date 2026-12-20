@@ -255,14 +255,17 @@ kleinkram.upload(project_name="testProject", mission_name="testMission", files=[
 
 ### Verifying Files
 
-Pass a sequence of file names to `verify`. You can mix strings and `pathlib.Path` objects in the same list.
+Compare local files with the files of a mission. `files` takes the paths of the local files, as strings or
+`pathlib.Path` objects.
 
 ```python
+from pathlib import Path
+
 # Verify if files were successfully uploaded and processed
 status = kleinkram.verify(
     project_name="testProject",
     mission_name="testMission",
-    files=["data.bag"]
+    files=["data.bag", Path("logs") / "run.mcap"]
 )
 ```
 
