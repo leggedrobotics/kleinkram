@@ -39,6 +39,19 @@ describe('Database Error Mapping', () => {
         expect(mapped?.message).toBe('Still in use');
     });
 
+    test('should map a restrict violation on delete to 409 Still in use', () => {
+        const mapped = mapDatabaseError(
+            queryFailed(
+                '23001',
+                'update or delete on table "access_group" violates RESTRICT setting of foreign key constraint',
+                'Key (uuid)=(…) is referenced from table "project_access".',
+            ),
+        );
+
+        expect(mapped?.status).toBe(409);
+        expect(mapped?.message).toBe('Still in use');
+    });
+
     test('should map a foreign key violation on insert to 400', () => {
         const mapped = mapDatabaseError(
             queryFailed(
