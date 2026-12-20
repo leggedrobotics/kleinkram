@@ -1,7 +1,7 @@
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { TOPIC_STATS_VERSION } from '@kleinkram/backend-common/services/topic-stats-backfill';
 import { FileType } from '@kleinkram/shared';
 import { McapWriter, TempBuffer } from '@mcap/core';
@@ -460,12 +460,12 @@ function fakeDatabase(file: FakeFile, topics: FakeTopic[]) {
 
 const storageServing = (
     name: string,
-): { storage: IStorageBucket; presign: jest.Mock } => {
+): { storage: StoragePort; presign: jest.Mock } => {
     const presign = jest.fn(() => Promise.resolve(server.url(name)));
     return {
         storage: {
             getInternalPresignedDownloadUrl: presign,
-        } as unknown as IStorageBucket,
+        } as unknown as StoragePort,
         presign,
     };
 };

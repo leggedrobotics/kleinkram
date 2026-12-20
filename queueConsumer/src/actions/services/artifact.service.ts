@@ -1,8 +1,8 @@
 import { ActionEntity, environment } from '@kleinkram/backend-common';
 import { ActionDiagnosticEntity } from '@kleinkram/backend-common/entities/action/action-diagnostic.entity';
 import {
-    IStorageBucket,
     StorageCredentials,
+    StoragePort,
 } from '@kleinkram/backend-common/modules/storage/types';
 import {
     ACTION_DIAGNOSTIC_LIMIT,
@@ -37,7 +37,7 @@ export class ArtifactService {
         private diagnosticRepository: Repository<ActionDiagnosticEntity>,
         private readonly dockerDaemon: DockerDaemon,
         @Inject('ArtifactStorageBucket')
-        private readonly artifactStorage: IStorageBucket,
+        private readonly artifactStorage: StoragePort,
     ) {}
 
     /**

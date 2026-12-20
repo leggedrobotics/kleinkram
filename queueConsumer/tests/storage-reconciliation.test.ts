@@ -1,5 +1,5 @@
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
 import { randomUUID } from 'node:crypto';
 import { FindOperator, Repository } from 'typeorm';
@@ -94,7 +94,7 @@ const fakeStorage = (
     tagsByObject: Record<string, Record<string, string>>,
     /** objects that arrive after the listing was taken */
     lateObjects: string[] = [],
-): IStorageBucket & { written: string[] } => {
+): StoragePort & { written: string[] } => {
     const written: string[] = [];
     return {
         written,
@@ -124,7 +124,7 @@ const fakeStorage = (
             tagsByObject[name] = tags;
             return Promise.resolve();
         },
-    } as unknown as IStorageBucket & { written: string[] };
+    } as unknown as StoragePort & { written: string[] };
 };
 
 const tagsOf = (file: FakeFile): Record<string, string> => ({

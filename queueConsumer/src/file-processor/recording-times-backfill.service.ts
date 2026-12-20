@@ -1,7 +1,7 @@
 import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { recomputeRecordingRangeOfFiles } from '@kleinkram/backend-common/services/mission-recording-range';
 import { FileType } from '@kleinkram/shared';
 import { Inject, Injectable } from '@nestjs/common';
@@ -31,7 +31,7 @@ export class RecordingTimesBackfillService {
         @InjectRepository(FileEntity)
         private readonly fileRepo: Repository<FileEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly mcapMetadataService: McapMetadataService,
         private readonly rosBagMetadataService: RosBagMetadataService,
         private readonly db3MetadataService: Db3MetadataService,

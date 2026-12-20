@@ -1,6 +1,6 @@
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { toObjectTagValue } from '@kleinkram/backend-common/modules/storage/object-tags';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
 import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
 
@@ -113,7 +113,7 @@ const forEachLimited = async <T>(
  *   person
  */
 export const reconcileStorage = async (
-    dataStorage: IStorageBucket,
+    dataStorage: StoragePort,
     versionRepository: Repository<FileVersionEntity>,
     log: { warn: (message: string) => void },
     /** Which of these objects belong to an upload that is not confirmed yet. */

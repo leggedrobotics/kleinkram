@@ -2,7 +2,7 @@ import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.ser
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     FileCopyJob,
     fileCopyJobId,
@@ -210,7 +210,7 @@ const setup = (overrides: Partial<Row> = {}) => {
     };
     const service = new FileCopyService(
         fakeRepository(rows, events),
-        storage as unknown as IStorageBucket,
+        storage as unknown as StoragePort,
         audit as unknown as FileAuditService,
         triggerQueue as unknown as Queue,
     );

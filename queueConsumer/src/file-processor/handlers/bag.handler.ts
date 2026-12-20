@@ -27,7 +27,7 @@ import {
 import logger from '../../logger';
 
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { TOPIC_STATS_VERSION } from '@kleinkram/backend-common/services/topic-stats-backfill';
 import { calculateFileHash } from '../helper/hash-helper';
 import { toStateComment } from '../helper/state-comment';
@@ -45,7 +45,7 @@ export class RosBagHandler implements FileHandler {
         @InjectRepository(FileEventEntity)
         private fileEventRepo: Repository<FileEventEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly mcapMetadataService: McapMetadataService,
         private readonly rosBagMetadataService: RosBagMetadataService,
     ) {}

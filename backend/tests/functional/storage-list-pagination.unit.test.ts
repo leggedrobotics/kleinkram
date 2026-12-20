@@ -1,5 +1,5 @@
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { S3StorageBucket } from '@kleinkram/backend-common/modules/storage/s3-storage-bucket';
+import { S3CompatibleAdapter } from '@kleinkram/backend-common/modules/storage/s3-compatible-adapter';
 
 /** One `ListObjectsV2` page of `count` objects named `<prefix>-<n>`. */
 const page = (prefix: string, count: number, next?: string) => ({
@@ -25,9 +25,9 @@ describe('Storage Listing', () => {
         });
         // only the parts `listFiles` uses
         const bucket = Object.assign(
-            Object.create(S3StorageBucket.prototype) as object,
+            Object.create(S3CompatibleAdapter.prototype) as object,
             { bucketName: 'data', clients: { internal: { send } } },
-        ) as unknown as S3StorageBucket;
+        ) as unknown as S3CompatibleAdapter;
 
         const objects = await bucket.listFiles();
 

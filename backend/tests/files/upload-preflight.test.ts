@@ -15,7 +15,7 @@ import {
 } from '@kleinkram/backend-common';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { Counter } from 'prom-client';
 import { DataSource, Repository } from 'typeorm';
@@ -25,7 +25,7 @@ import { TriggerService } from '../../src/services/trigger.service';
 
 describe('File Upload Pre-Flight Capacity Check', () => {
     let service: FileLifecycleService;
-    let mockGetSystemMetrics: jest.Mock;
+    let mockCapacity: jest.Mock;
     let mockSkippedCounterInc: jest.Mock;
     let mockMissionRepo: jest.Mocked<Repository<MissionEntity>>;
     let mockUserRepo: jest.Mocked<Repository<UserEntity>>;
@@ -33,7 +33,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
 
     beforeEach(() => {
         mockSkippedCounterInc = jest.fn();
-        mockGetSystemMetrics = jest.fn().mockResolvedValue({
+        mockCapacity = jest.fn().mockResolvedValue({
             usedBytes: 800,
             totalBytes: 1000, // 200 free bytes
         });
@@ -50,9 +50,9 @@ describe('File Upload Pre-Flight Capacity Check', () => {
         } as unknown as jest.Mocked<Repository<UserEntity>>;
 
         const mockDataStorage = {
-            getSystemMetrics: mockGetSystemMetrics,
+            capacity: mockCapacity,
             generateTemporaryCredential: jest.fn().mockResolvedValue({}),
-        } as unknown as jest.Mocked<IStorageBucket>;
+        } as unknown as jest.Mocked<StoragePort>;
 
         const nestedManager = {
             create: jest.fn((_entity: unknown, data: object) => data),
@@ -120,7 +120,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             [150], // 150 bytes requested < 200 free bytes
         );
         expect(result).toBeDefined();
-        expect(mockGetSystemMetrics).toHaveBeenCalledTimes(1);
+        expect(mockCapacity).toHaveBeenCalledTimes(1);
     });
 
     it('should allow upload when requested size exactly equals free space', async () => {
@@ -133,7 +133,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             [200], // exactly 200 free bytes
         );
         expect(result).toBeDefined();
-        expect(mockGetSystemMetrics).toHaveBeenCalledTimes(1);
+        expect(mockCapacity).toHaveBeenCalledTimes(1);
     });
 
     it('should throw INSUFFICIENT_STORAGE if requested size exceeds free space', async () => {
@@ -174,7 +174,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
     });
 
     it('if the storage figures cannot be read, should let the upload through and count the skipped check', async () => {
-        mockGetSystemMetrics.mockRejectedValue(
+        mockCapacity.mockRejectedValue(
             new Error('Failed to fetch storage metrics'),
         );
 
@@ -192,7 +192,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
     });
 
     it('if the storage reports a capacity of 0 bytes, should let the upload through and count the skipped check', async () => {
-        mockGetSystemMetrics.mockResolvedValue({ usedBytes: 0, totalBytes: 0 });
+        mockCapacity.mockResolvedValue({ usedBytes: 0, totalBytes: 0 });
 
         const result = await service.getTemporaryAccess(
             ['test.bag'],
@@ -217,7 +217,7 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             // no fileSizes argument
         );
         expect(result).toBeDefined();
-        expect(mockGetSystemMetrics).not.toHaveBeenCalled();
+        expect(mockCapacity).not.toHaveBeenCalled();
     });
 
     it('should skip capacity check when fileSizes is an empty array', async () => {
@@ -230,42 +230,13 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             [],
         );
         expect(result).toBeDefined();
-        expect(mockGetSystemMetrics).not.toHaveBeenCalled();
+        expect(mockCapacity).not.toHaveBeenCalled();
     });
 
-    it('should skip capacity check if getSystemMetrics is not implemented on the storage bucket', async () => {
-        // Create a custom service instance where the storage bucket does not have getSystemMetrics
-        const mockDataStorageNoMetrics = {
-            generateTemporaryCredential: jest.fn().mockResolvedValue({}),
-        } as unknown as jest.Mocked<IStorageBucket>;
+    it('if the storage has no capacity of its own, should skip the check without counting it', async () => {
+        mockCapacity.mockResolvedValue(null);
 
-        const serviceNoMetrics = new FileLifecycleService(
-            {} as unknown as jest.Mocked<Repository<FileEntity>>,
-            mockMissionRepo, // reuse the mocked repo
-            mockUserRepo, // reuse the mocked repo
-            {} as unknown as jest.Mocked<Repository<CategoryEntity>>,
-            mockDataStorageNoMetrics,
-            mockDataSource, // reuse the mocked dataSource
-            {
-                log: jest.fn(),
-                logInTransaction: jest.fn(),
-            } as unknown as jest.Mocked<FileAuditService>,
-            {
-                addFileEvent: jest.fn(),
-            } as unknown as jest.Mocked<TriggerService>,
-            {
-                canAccessMission: jest.fn().mockResolvedValue(true),
-            } as unknown as jest.Mocked<MissionGuardService>,
-            {
-                findOne: jest.fn(),
-            } as unknown as Repository<ActionTemplateEntity>,
-            {
-                dispatch: jest.fn(),
-            } as unknown as ActionDispatcherService,
-            { inc: mockSkippedCounterInc } as unknown as Counter,
-        );
-
-        const result = await serviceNoMetrics.getTemporaryAccess(
+        const result = await service.getTemporaryAccess(
             ['test.bag'],
             'mission-uuid',
             'user-uuid',
@@ -273,6 +244,8 @@ describe('File Upload Pre-Flight Capacity Check', () => {
             'CLI',
             [150],
         );
+
         expect(result).toBeDefined();
+        expect(mockSkippedCounterInc).not.toHaveBeenCalled();
     });
 });

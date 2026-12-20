@@ -15,8 +15,8 @@ import {
     contentDisposition,
 } from '@kleinkram/backend-common/modules/storage/response-headers';
 import {
-    IStorageBucket,
     StorageItem,
+    StoragePort,
 } from '@kleinkram/backend-common/modules/storage/types';
 import { FileEventType, FileState } from '@kleinkram/shared';
 import {
@@ -53,7 +53,7 @@ export class FileStorageService {
         @InjectRepository(FileEntity)
         private fileRepository: Repository<FileEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly auditService: FileAuditService,
     ) {}
 
@@ -204,7 +204,7 @@ export class FileStorageService {
     }
 
     async getStorage(): Promise<StorageOverviewDto> {
-        const metrics = await this.dataStorage.getSystemMetrics?.();
+        const metrics = await this.dataStorage.capacity();
         if (!metrics) {
             return {
                 usedBytes: 0,

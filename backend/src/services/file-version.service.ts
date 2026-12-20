@@ -12,7 +12,7 @@ import {
 } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { FileEventType, TriggerEvent } from '@kleinkram/shared';
 import {
     ConflictException,
@@ -29,7 +29,7 @@ export class FileVersionService {
     constructor(
         private readonly dataSource: DataSource,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly auditService: FileAuditService,
         private readonly triggerService: TriggerService,
     ) {}

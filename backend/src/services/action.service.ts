@@ -28,7 +28,7 @@ import {
     contentDisposition,
     OPAQUE_CONTENT_TYPE,
 } from '@kleinkram/backend-common/modules/storage/response-headers';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     ActionTriggerSource,
     ArtifactState,
@@ -96,9 +96,9 @@ export class ActionService {
 
         private readonly actionDispatcher: ActionDispatcherService,
         @Inject('ArtifactStorageBucket')
-        private readonly artifactStorage: IStorageBucket,
+        private readonly artifactStorage: StoragePort,
         @Inject('ScriptStorageBucket')
-        private readonly scriptStorage: IStorageBucket,
+        private readonly scriptStorage: StoragePort,
     ) {}
 
     async submit(

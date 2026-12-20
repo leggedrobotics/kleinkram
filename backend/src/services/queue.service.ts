@@ -26,7 +26,7 @@ import {
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import {
     findFilesMissingRecordingTimes,
     RECORDING_TIMES_BACKFILL_JOB,
@@ -150,7 +150,7 @@ export class QueueService implements OnModuleInit {
         private failedJobs: Gauge,
         private readonly triggerService: TriggerService,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
     ) {}
 
     onModuleInit(): void {

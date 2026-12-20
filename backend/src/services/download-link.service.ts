@@ -20,7 +20,7 @@ import {
     OPAQUE_CONTENT_TYPE,
     contentDisposition,
 } from '@kleinkram/backend-common/modules/storage/response-headers';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { AccessGroupRights, FileEventType } from '@kleinkram/shared';
 import {
     ForbiddenException,
@@ -68,7 +68,7 @@ export class DownloadLinkService {
         @InjectRepository(FileEntity)
         private readonly fileRepository: Repository<FileEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly auditService: FileAuditService,
         private readonly fileGuardService: FileGuardService,
     ) {}

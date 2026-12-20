@@ -1,4 +1,4 @@
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { FileState } from '@kleinkram/shared';
 import logger from '../logger';
 
@@ -29,7 +29,7 @@ interface TaggableFile {
  * the nightly storage reconciliation takes care of the older ones.
  */
 export const updateStorageTags = async (
-    dataStorage: IStorageBucket,
+    dataStorage: StoragePort,
     file: TaggableFile,
     tags: Record<string, string>,
 ): Promise<void> => {

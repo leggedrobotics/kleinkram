@@ -1,7 +1,7 @@
 import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
-import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import { StoragePort } from '@kleinkram/backend-common/modules/storage/types';
 import { ATTACHMENT_INDEX_BACKFILL_JOB } from '@kleinkram/backend-common/services/attachment-index-backfill';
 import { RECORDING_TIMES_BACKFILL_JOB } from '@kleinkram/backend-common/services/recording-times-backfill';
 import { TOPIC_STATS_BACKFILL_JOB } from '@kleinkram/backend-common/services/topic-stats-backfill';
@@ -31,7 +31,7 @@ export class FileQueueProcessorProvider {
         @InjectRepository(FileEntity)
         private fileRepo: Repository<FileEntity>,
         @Inject('DataStorageBucket')
-        private readonly dataStorage: IStorageBucket,
+        private readonly dataStorage: StoragePort,
         private readonly fileIngestionService: FileIngestionService,
         private readonly driveStrategy: GoogleDriveStrategy,
         private readonly s3Strategy: S3Strategy,

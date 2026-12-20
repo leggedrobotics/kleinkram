@@ -3,13 +3,27 @@ import { FileEventEntity } from '@backend-common/entities/file/file-event.entity
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import environment from '@backend-common/environment';
-import { Module } from '@nestjs/common';
+import { FactoryProvider, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { S3StorageBucket } from './s3-storage-bucket';
+import { SeaweedFsAdapter } from './seaweedfs-adapter';
 import { StorageAuthService } from './storage-auth.service';
 import { S3ClientContainer, S3ClientFactory } from './storage-config.factory';
 import { StorageMetricsService } from './storage-metrics.service';
-import { StorageService } from './storage.service';
+import { StorageSetupService } from './storage-setup.service';
+import { StoragePort } from './types';
+
+const bucketProvider = (
+    token: string,
+    bucketName: () => string,
+): FactoryProvider<StoragePort> => ({
+    provide: token,
+    useFactory: (
+        clients: S3ClientContainer,
+        auth: StorageAuthService,
+        metrics: StorageMetricsService,
+    ) => new SeaweedFsAdapter(bucketName(), clients, auth, metrics),
+    inject: ['S3_CLIENTS', StorageAuthService, StorageMetricsService],
+});
 
 @Module({
     imports: [
@@ -20,55 +34,25 @@ import { StorageService } from './storage.service';
         S3ClientFactory,
         StorageMetricsService,
         StorageAuthService,
-        StorageService,
-        {
-            provide: 'DataStorageBucket',
-            useFactory: (
-                clients: S3ClientContainer,
-                auth: StorageAuthService,
-                metrics: StorageMetricsService,
-            ) =>
-                new S3StorageBucket(
-                    environment.S3_DATA_BUCKET_NAME,
-                    clients,
-                    auth,
-                    metrics,
-                ),
-            inject: ['S3_CLIENTS', StorageAuthService, StorageMetricsService],
-        },
-        {
-            provide: 'ArtifactStorageBucket',
-            useFactory: (
-                clients: S3ClientContainer,
-                auth: StorageAuthService,
-            ) =>
-                new S3StorageBucket(
-                    environment.S3_ARTIFACTS_BUCKET_NAME,
-                    clients,
-                    auth,
-                ),
-            inject: ['S3_CLIENTS', StorageAuthService],
-        },
-        {
-            provide: 'ScriptStorageBucket',
-            useFactory: (
-                clients: S3ClientContainer,
-                auth: StorageAuthService,
-            ) =>
-                new S3StorageBucket(
-                    environment.S3_SCRIPTS_BUCKET_NAME,
-                    clients,
-                    auth,
-                ),
-            inject: ['S3_CLIENTS', StorageAuthService],
-        },
+        bucketProvider(
+            'DataStorageBucket',
+            () => environment.S3_DATA_BUCKET_NAME,
+        ),
+        bucketProvider(
+            'ArtifactStorageBucket',
+            () => environment.S3_ARTIFACTS_BUCKET_NAME,
+        ),
+        bucketProvider(
+            'ScriptStorageBucket',
+            () => environment.S3_SCRIPTS_BUCKET_NAME,
+        ),
+        StorageSetupService,
     ],
     exports: [
         FileAuditService,
         'DataStorageBucket',
         'ArtifactStorageBucket',
         'ScriptStorageBucket',
-        StorageService,
     ],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
