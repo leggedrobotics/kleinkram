@@ -393,7 +393,8 @@ class _BackgroundHash:
         """Whether the file is no longer the one that was hashed; call after `result`."""
         try:
             return _file_version(os.stat(self._path)) != self._hashed_version
-        except FileNotFoundError:
+        except OSError:
+            # e.g. removed, or its directory no longer readable
             return True
 
 

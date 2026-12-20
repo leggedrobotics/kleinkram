@@ -166,7 +166,7 @@ def test_background_hash_should_stop_while_it_waits_for_the_upload(tmp_path: Pat
         file_hash.result()
 
 
-@pytest.mark.parametrize("change", ["rewrite", "replace", "delete"])
+@pytest.mark.parametrize("change", ["rewrite", "replace", "delete", "unreadable"])
 def test_if_the_file_changes_before_the_confirm_the_upload_should_fail(
     tmp_path: Path, server, monkeypatch, change: str
 ) -> None:
@@ -182,8 +182,10 @@ def test_if_the_file_changes_before_the_confirm_the_upload_should_fail(
         elif change == "replace":
             (tmp_path / "new.mcap").write_bytes(os.urandom(MIB))
             os.replace(tmp_path / "new.mcap", path)
-        else:
+        elif change == "delete":
             path.unlink()
+        else:
+            monkeypatch.setattr(file_transfer.os, "stat", MagicMock(side_effect=PermissionError()))
 
     monkeypatch.setattr(file_transfer, "_s3_upload", s3_upload)
 
