@@ -8,6 +8,7 @@
  * Sampling and the exporter endpoint follow the standard `OTEL_*` environment
  * variables, see `docs/development/environment-variables.md`.
  */
+import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
 import { serializeRedisCommand } from '@kleinkram/backend-common/tracing/redis-statement';
 import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -23,7 +24,11 @@ import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { BatchSpanProcessor } from '@opentelemetry/sdk-trace';
+import {
+    BatchSpanProcessor,
+    type Span,
+    type SpanProcessor,
+} from '@opentelemetry/sdk-trace';
 import type { IncomingMessage } from 'node:http';
 
 /** Polled every few seconds; tracing them only adds noise. */
@@ -62,6 +67,28 @@ const httpInstrumentation = new HttpInstrumentation({
     },
 });
 
+const URL_ATTRIBUTES = ['url.path', 'url.full', 'http.target', 'http.url'];
+
+/**
+ * Masks the signed token of download links in the URL attributes the HTTP and
+ * Nest instrumentations set when they start a span.
+ */
+const downloadTokenMasker: SpanProcessor = {
+    onStart: (span: Span) => {
+        for (const key of URL_ATTRIBUTES) {
+            const value = span.attributes[key];
+            if (typeof value === 'string') {
+                span.setAttribute(key, maskDownloadToken(value));
+            }
+        }
+    },
+    onEnd: () => {
+        // the attributes are masked when the span starts
+    },
+    forceFlush: () => Promise.resolve(),
+    shutdown: () => Promise.resolve(),
+};
+
 const exporter = new OTLPTraceExporter({
     url: tracesEndpoint,
     concurrencyLimit: 10,
@@ -70,6 +97,7 @@ const exporter = new OTLPTraceExporter({
 
 const sdk = new NodeSDK({
     spanProcessors: [
+        downloadTokenMasker,
         new BatchSpanProcessor({
             exporter,
             exportTimeoutMillis: 20_000,

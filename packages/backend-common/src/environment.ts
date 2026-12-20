@@ -25,6 +25,9 @@ const PLACEHOLDER_SECRETS = new Set([
     'password',
 ]);
 
+/** The `JWT_SECRET` of the `.env` in the repository. */
+const DEV_ONLY_JWT_SECRET = 'dev-only-jwt-secret-do-not-use-in-deployments';
+
 function assertNoPlaceholder(key: string, value: string): void {
     if (PLACEHOLDER_SECRETS.has(value.trim().toLowerCase())) {
         throw new Error(
@@ -53,17 +56,19 @@ export function asSecret(key: string, minLength = 32): string {
 }
 
 /**
- * Ensures extracted environment variable is a number
+ * Reads a number. The whole value must be one, so that `1,000` or `5s` is
+ * refused instead of read as 1 or 5.
  *
  * @param key - environment variable name
- * @returns environment variable as integer
+ * @returns environment variable as number
  */
 function asNumber(key: string): number {
     const stringValue = asString(key);
-    const numberValue = Number.parseFloat(stringValue);
+    // Number() reads an empty or blank string as 0
+    const numberValue = stringValue.trim() === '' ? NaN : Number(stringValue);
 
-    if (Number.isNaN(numberValue)) {
-        const message = `The environment variable "${key}" has to hold a stringified number value - not ${stringValue}`;
+    if (!Number.isFinite(numberValue)) {
+        const message = `The environment variable "${key}" has to hold a number - not "${stringValue}"`;
         throw new Error(message);
     }
 
@@ -312,7 +317,17 @@ export default {
      * Foxglove links are derived. Changing it signs every user out.
      */
     get JWT_SECRET(): string {
-        return asSecret('JWT_SECRET');
+        const secret = asSecret('JWT_SECRET');
+        // the tracked .env is public, so its secret only serves local stacks
+        if (
+            secret.trim() === DEV_ONLY_JWT_SECRET &&
+            process.env.DEV !== 'true'
+        ) {
+            throw new Error(
+                'The environment variable "JWT_SECRET" holds the development secret of the repository, which only works with DEV=true. Set it to the output of `openssl rand -hex 32`.',
+            );
+        }
+        return secret;
     },
 
     get FRONTEND_URL(): string {

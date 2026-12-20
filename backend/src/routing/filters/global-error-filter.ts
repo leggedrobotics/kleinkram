@@ -1,6 +1,7 @@
 import { appVersion } from '@/app-version';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import env from '@kleinkram/backend-common/environment';
+import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
 import {
     ArgumentsHost,
     BadRequestException,
@@ -148,6 +149,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
         //////////////////////////////
 
         const request: Request = host.switchToHttp().getRequest();
+        const url = maskDownloadToken(request.url);
 
         if (exception instanceof ConflictException) {
             const resp: unknown = exception.getResponse();
@@ -163,7 +165,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
                     ? resp.errors
                     : exception.message;
             logger.warn(
-                `ConflictException: user="${userLabel}" endpoint="${request.method} ${request.url}" reason=${JSON.stringify(details)}`,
+                `ConflictException: user="${userLabel}" endpoint="${request.method} ${url}" reason=${JSON.stringify(details)}`,
             );
             response.status(409).json({
                 statusCode: 409,
@@ -188,7 +190,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
                 message: duplicateMessage,
             });
             logger.warn(
-                `Duplicate name: endpoint="${request.method} ${request.url}" reason=${duplicateMessage}`,
+                `Duplicate name: endpoint="${request.method} ${url}" reason=${duplicateMessage}`,
             );
             return;
         }
@@ -198,7 +200,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
         if (databaseError) {
             // caused by the request, not a server fault: no stack trace
             logger.warn(
-                `DatabaseError: endpoint="${request.method} ${request.url}" status=${databaseError.status.toString()} detail=${JSON.stringify(databaseError.logDetail)}`,
+                `DatabaseError: endpoint="${request.method} ${url}" status=${databaseError.status.toString()} detail=${JSON.stringify(databaseError.logDetail)}`,
             );
             response.status(databaseError.status).json({
                 statusCode: databaseError.status,
@@ -208,7 +210,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
         }
 
         logger.error(
-            `GlobalErrorFilter: ${exception.name} on kleinkram-version ${appVersion} on endpoint ${request.url} with method ${request.method}`,
+            `GlobalErrorFilter: ${exception.name} on kleinkram-version ${appVersion} on endpoint ${url} with method ${request.method}`,
         );
         logger.error(exception.message);
         logger.error(exception);
@@ -238,8 +240,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
             return;
         }
 
-        const route: { url: string } = host.getArgByIndex(0);
-        logger.error(`An error occurred on route ${route.url}!`);
+        logger.error(`An error occurred on route ${url}!`);
 
         logger.error(`exception of type ${exception.name}`);
         logger.error(exception.message);
@@ -273,7 +274,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
                 : DEFAULT_RETRY_AFTER_SECONDS;
 
         logger.warn(
-            `ServiceUnavailable: endpoint="${request.method} ${request.url}" reason="${exception.message}"`,
+            `ServiceUnavailable: endpoint="${request.method} ${maskDownloadToken(request.url)}" reason="${exception.message}"`,
         );
 
         response.header('Retry-After', retryAfterSeconds.toString());
