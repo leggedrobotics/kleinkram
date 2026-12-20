@@ -43,28 +43,53 @@ const uploadActions = (): string[] => [
 
 /**
  * The `AssumeRole` request for credentials that can upload exactly one
- * object. Without `S3_STS_ROLE_ARN` the role is left out, which SeaweedFS and
- * MinIO take as the role of the calling user.
+ * object, and with `createOnly` only create it. Without `S3_STS_ROLE_ARN` the
+ * role is left out, which SeaweedFS and MinIO take as the role of the calling
+ * user.
  */
 export const assumeRoleInput = (
     filename: string,
     bucketName: string,
+    createOnly = false,
 ): AssumeRoleCommandInput => {
-    const policy = {
-        Version: '2012-10-17',
-        Statement: [
-            {
-                Effect: 'Allow',
-                Action: uploadActions(),
-                // this one object, nothing that shares its prefix
-                Resource: [`arn:aws:s3:::${bucketName}/${filename}`],
-            },
-        ],
-    };
+    // this one object, nothing that shares its prefix
+    const object = [`arn:aws:s3:::${bucketName}/${filename}`];
+    const statements = createOnly
+        ? [
+              // writing the object only with `If-None-Match`, starting and
+              // uploading the parts of a multipart upload without, as in
+              // AWS's example for enforcing conditional writes
+              {
+                  Effect: 'Allow',
+                  Action: ['s3:PutObject'],
+                  Resource: object,
+                  Condition: { Null: { 's3:if-none-match': 'false' } },
+              },
+              {
+                  Effect: 'Allow',
+                  Action: ['s3:PutObject'],
+                  Resource: object,
+                  Condition: {
+                      Bool: { 's3:ObjectCreationOperation': 'false' },
+                  },
+              },
+              {
+                  Effect: 'Allow',
+                  Action: [
+                      's3:AbortMultipartUpload',
+                      's3:ListMultipartUploadParts',
+                  ],
+                  Resource: object,
+              },
+          ]
+        : [{ Effect: 'Allow', Action: uploadActions(), Resource: object }];
     return {
         RoleArn: environment.S3_STS_ROLE_ARN,
         RoleSessionName: `UploadSession-${crypto.randomUUID()}`,
-        Policy: JSON.stringify(policy),
+        Policy: JSON.stringify({
+            Version: '2012-10-17',
+            Statement: statements,
+        }),
         DurationSeconds: environment.S3_UPLOAD_CREDENTIALS_TTL_SECONDS,
     } as AssumeRoleCommandInput;
 };
@@ -90,9 +115,10 @@ export class StorageAuthService {
     async generateTemporaryCredential(
         filename: string,
         bucketName: string,
+        createOnly = false,
     ): Promise<StorageCredentials> {
         const command = new AssumeRoleCommand(
-            assumeRoleInput(filename, bucketName),
+            assumeRoleInput(filename, bucketName, createOnly),
         );
 
         try {
@@ -109,6 +135,7 @@ export class StorageAuthService {
                 secretKey: response.Credentials.SecretAccessKey ?? '',
                 sessionToken: response.Credentials.SessionToken ?? '',
                 region: environment.S3_REGION,
+                createOnly,
             };
         } catch (error: unknown) {
             this.logger.error(

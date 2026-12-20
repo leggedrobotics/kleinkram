@@ -59,6 +59,8 @@ const copyRequestOptions = (): { abortSignal: AbortSignal } => ({
  * beyond it, such as a rename without copying, extend this class.
  */
 export class S3CompatibleAdapter implements StoragePort {
+    readonly canRenameWithoutCopy: boolean = false;
+
     constructor(
         protected readonly bucketName: string,
         protected readonly clients: S3ClientContainer,
@@ -539,11 +541,13 @@ export class S3CompatibleAdapter implements StoragePort {
     }
 
     async generateTemporaryCredential(
-        filename: string, // This is usually the UUID/object name used for the ARN
+        filename: string,
+        options?: { createOnly?: boolean },
     ): Promise<StorageCredentials> {
         return this.authService.generateTemporaryCredential(
             filename,
             this.bucketName,
+            options?.createOnly ?? false,
         );
     }
 }

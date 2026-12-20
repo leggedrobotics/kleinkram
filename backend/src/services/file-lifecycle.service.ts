@@ -31,6 +31,7 @@ import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.ent
 import {
     findNewestUpload,
     resolveUploadedVersionUuid,
+    uploadsToVersionKey,
 } from '@kleinkram/backend-common/entities/file/upload.helpers';
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
@@ -1146,6 +1147,8 @@ export class FileLifecycleService implements OnModuleInit {
         // issued after commit, so a rollback never leaves valid credentials
         // behind and the STS calls don't hold a DB connection.
         const reservedVersions: FileVersionEntity[] = [];
+        const toVersionKey = uploadsToVersionKey(this.dataStorage);
+        const retriedVersionKeys: string[] = [];
         const entries = await this.dataSource.transaction(async (manager) => {
             // Deduplicate filenames to avoid self-collisions
             const uniqueFilenames = [...new Set(filenames)];
@@ -1153,6 +1156,7 @@ export class FileLifecycleService implements OnModuleInit {
                 bucket: string | null;
                 fileName: string;
                 fileUUID: string | null;
+                objectKey: string | null;
                 accessCredentials: StorageCredentials | null;
                 error?: string | null;
             }[] = [];
@@ -1175,6 +1179,7 @@ export class FileLifecycleService implements OnModuleInit {
                     bucket: string | null;
                     fileName: string;
                     fileUUID: string | null;
+                    objectKey: string | null;
                     accessCredentials: StorageCredentials | null;
                     error: string | null;
                     queueUUID?: string;
@@ -1183,6 +1188,7 @@ export class FileLifecycleService implements OnModuleInit {
                     fileName: filename,
 
                     fileUUID: null,
+                    objectKey: null,
 
                     accessCredentials: null,
 
@@ -1304,9 +1310,11 @@ export class FileLifecycleService implements OnModuleInit {
                             true,
                         );
 
-                        // The uploader only ever gets access to the key of
-                        // this attempt. Clients use `fileUUID` as the key to
-                        // upload to and to confirm or cancel the upload.
+                        // The uploader only ever gets access to one key,
+                        // `objectKey`: the key of this attempt, which the
+                        // confirm renames, or the key of the version, which
+                        // it can only create. Clients confirm or cancel the
+                        // upload with `fileUUID`.
                         const upload = await nestedManager.save(
                             UploadEntity,
                             nestedManager.create(UploadEntity, {
@@ -1315,10 +1323,16 @@ export class FileLifecycleService implements OnModuleInit {
                             }),
                         );
                         reservedVersions.push(version);
+                        if (toVersionKey && isRetry) {
+                            retriedVersionKeys.push(version.uuid);
+                        }
 
                         credentials.push({
                             bucket: env.S3_DATA_BUCKET_NAME,
                             fileUUID: upload.uuid,
+                            objectKey: toVersionKey
+                                ? version.uuid
+                                : upload.uuid,
                             fileName: filename,
                             accessCredentials: null,
                         });
@@ -1357,11 +1371,16 @@ export class FileLifecycleService implements OnModuleInit {
         });
 
         try {
+            // an object a canceled attempt left would make the retry's create fail
+            for (const key of retriedVersionKeys) {
+                await this.dataStorage.deleteFile(key);
+            }
             for (const entry of entries) {
-                if (entry.fileUUID === null) continue;
+                if (entry.objectKey === null) continue;
                 entry.accessCredentials =
                     await this.dataStorage.generateTemporaryCredential(
-                        entry.fileUUID,
+                        entry.objectKey,
+                        { createOnly: toVersionKey },
                     );
             }
         } catch (error: unknown) {

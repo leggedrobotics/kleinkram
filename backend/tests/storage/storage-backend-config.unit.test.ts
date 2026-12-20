@@ -143,6 +143,45 @@ describe('Storage Backend Configuration', () => {
             ]);
         });
 
+        it('if the credentials may only create the object, should allow writing it only with If-None-Match', () => {
+            process.env.STORAGE_BACKEND = 's3';
+
+            const policy = JSON.parse(
+                assumeRoleInput('key', 'data', true).Policy ?? '{}',
+            ) as {
+                Statement: {
+                    Action: string[];
+                    Resource: string[];
+                    Condition?: object;
+                }[];
+            };
+
+            expect(policy.Statement).toEqual([
+                {
+                    Effect: 'Allow',
+                    Action: ['s3:PutObject'],
+                    Resource: ['arn:aws:s3:::data/key'],
+                    Condition: { Null: { 's3:if-none-match': 'false' } },
+                },
+                {
+                    Effect: 'Allow',
+                    Action: ['s3:PutObject'],
+                    Resource: ['arn:aws:s3:::data/key'],
+                    Condition: {
+                        Bool: { 's3:ObjectCreationOperation': 'false' },
+                    },
+                },
+                {
+                    Effect: 'Allow',
+                    Action: [
+                        's3:AbortMultipartUpload',
+                        's3:ListMultipartUploadParts',
+                    ],
+                    Resource: ['arn:aws:s3:::data/key'],
+                },
+            ]);
+        });
+
         it('should hand out the region with the credentials', async () => {
             process.env.S3_REGION = 'eu-central-1';
             process.env.S3_ACCESS_KEY = 'key';
@@ -166,6 +205,7 @@ describe('Storage Backend Configuration', () => {
                 secretKey: 's',
                 sessionToken: 't',
                 region: 'eu-central-1',
+                createOnly: false,
             });
         });
     });
