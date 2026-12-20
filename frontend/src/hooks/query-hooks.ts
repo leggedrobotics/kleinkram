@@ -654,14 +654,26 @@ export const useAllMetadataTypes = (): UseQueryReturnType<
     });
 };
 
+/**
+ * The newest `take` events of a file. Each refresh loads all of them again, so
+ * events that changed since, such as the count of a repeated download, are
+ * current too.
+ */
 export const useFileEvents = (
     fileUuid: Ref<string | undefined>,
+    take: Ref<number>,
 ): UseQueryReturnType<FileEventsDto | undefined, Error> =>
     useQuery<FileEventsDto>({
-        queryKey: ['file-events', fileUuid],
-        queryFn: () => getFileEvents(unref(fileUuid) ?? ''),
+        queryKey: ['file-events', fileUuid, take],
+        queryFn: () => getFileEvents(unref(fileUuid) ?? '', take.value),
         enabled: () => !!fileUuid.value,
         refetchInterval: 5000,
+        // keeps the loaded events on screen while older ones of the same
+        // file load
+        placeholderData: (previous, previousQuery) =>
+            previousQuery?.queryKey[1] === fileUuid.value
+                ? previous
+                : undefined,
     });
 
 export const useCategories = (
