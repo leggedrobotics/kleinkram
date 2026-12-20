@@ -84,7 +84,8 @@ DOWNLOAD_URL = "/files/{}/download"
 UPLOAD_WORKERS = 4
 ATTACHMENTS_URL = "/files/{}/attachments"
 
-S3_MAX_RETRIES = 60  # same as frontend
+# per S3 request, the first one included; rides out a network outage of several minutes
+S3_MAX_ATTEMPTS = 60
 S3_READ_TIMEOUT = 60 * 5  # 5 minutes
 
 # Requests to the Kleinkram API that are safe to repeat.
@@ -101,7 +102,7 @@ UPLOAD_CREDENTIALS_RETRY = RetryPolicy(max_attempts=5, retry_on=is_unsent)
 def _is_worth_restarting_upload(e: BaseException) -> bool:
     """Whether to start an upload again, with fresh credentials, after boto3 gave up.
 
-    boto3 already retries network and server errors itself (`S3_MAX_RETRIES`),
+    boto3 already retries network and server errors itself (`S3_MAX_ATTEMPTS`),
     so this sees what is left: mostly problems a new attempt with new
     credentials can fix (they expired during a very long upload, the storage
     backend restarted). That is why this lists what *not* to restart rather
@@ -210,7 +211,7 @@ def _s3_upload(
 ) -> None:
     # configure boto3
     config = botocore.config.Config(
-        retries={"max_attempts": S3_MAX_RETRIES},
+        retries={"total_max_attempts": S3_MAX_ATTEMPTS},
         read_timeout=S3_READ_TIMEOUT,
     )
     client = boto3.client(
