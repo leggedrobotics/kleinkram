@@ -37,7 +37,11 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
-import { OidcAuthGuard, oidcSettingsFromEnvironment } from './oidc.strategy';
+import {
+    OidcAuthGuard,
+    OidcCallbackGuard,
+    oidcSettingsFromEnvironment,
+} from './oidc.strategy';
 import { UserOnly } from './roles.decorator';
 import { SignInCallbackGuard } from './sign-in-callback.guard';
 
@@ -93,13 +97,13 @@ export class AuthController {
     }
 
     @Get('oidc/callback')
-    @UseGuards(OidcAuthGuard)
+    @UseGuards(OidcCallbackGuard)
     @OutputDto(null)
     async oidcAuthCallback(
         @Req() request: Request,
         @Res() response: Response,
     ): Promise<void> {
-        await this.handleAuthRedirect(request, response);
+        await this.handleAuthRedirect(Providers.OIDC, request, response);
     }
 
     @Get('github/callback')

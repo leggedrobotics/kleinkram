@@ -1,3 +1,4 @@
+import { AuthAuditService, originOf } from '@/services/auth-audit.service';
 import { AuthService } from '@/services/auth.service';
 import {
     loginStateOptions,
@@ -21,7 +22,7 @@ import {
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import env from '@kleinkram/backend-common/environment';
-import { Providers } from '@kleinkram/shared';
+import { Providers, SignInFailureReason } from '@kleinkram/shared';
 import {
     ExecutionContext,
     HttpException,
@@ -281,6 +282,7 @@ export class OidcStrategy extends PassportStrategy(
                 done(
                     new AuthFlowException(
                         `${OIDC_LOGIN_FAILED_MESSAGE} (userinfo request failed)`,
+                        { reason: SignInFailureReason.PROVIDER_ERROR },
                     ),
                 );
             });
@@ -333,7 +335,9 @@ export class OidcLoginService implements OnModuleInit, OnApplicationBootstrap {
             logger.error(
                 `OIDC discovery for ${settings.issuer} failed: ${String(error)}`,
             );
-            throw new AuthFlowException(OIDC_UNAVAILABLE_MESSAGE);
+            throw new AuthFlowException(OIDC_UNAVAILABLE_MESSAGE, {
+                reason: SignInFailureReason.PROVIDER_ERROR,
+            });
         }
         // registers itself with passport under `Providers.OIDC`
         new OidcStrategy(
@@ -369,11 +373,44 @@ export class OidcAuthGuard extends AuthGuard(Providers.OIDC) {
             logger.warn(
                 `OIDC login failed: ${error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error'}`,
             );
-            throw new AuthFlowException(OIDC_LOGIN_FAILED_MESSAGE);
+            throw new AuthFlowException(OIDC_LOGIN_FAILED_MESSAGE, {
+                reason: SignInFailureReason.PROVIDER_ERROR,
+            });
         }
         if (user === false) {
-            throw new AuthFlowException(OIDC_LOGIN_CANCELED_MESSAGE);
+            throw new AuthFlowException(OIDC_LOGIN_CANCELED_MESSAGE, {
+                reason: SignInFailureReason.PROVIDER_DENIED,
+            });
         }
         return user;
+    }
+}
+
+/**
+ * `OidcAuthGuard` for the callback, which also records a refused sign-in in
+ * the audit log, as `SignInCallbackGuard` does for the other providers.
+ */
+@Injectable()
+export class OidcCallbackGuard extends OidcAuthGuard {
+    constructor(
+        oidcLogin: OidcLoginService,
+        private readonly authAudit: AuthAuditService,
+    ) {
+        super(oidcLogin);
+    }
+
+    override async canActivate(context: ExecutionContext): Promise<boolean> {
+        try {
+            return await super.canActivate(context);
+        } catch (error) {
+            if (!(error instanceof NotFoundException)) {
+                await this.authAudit.recordSignInFailure(
+                    Providers.OIDC,
+                    error,
+                    originOf(context.switchToHttp().getRequest<Request>()),
+                );
+            }
+            throw error;
+        }
     }
 }

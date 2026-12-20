@@ -34,7 +34,11 @@ import { AuthGuardService } from './auth-guard.service';
 import { FakeOauthStrategy } from './fake-oauth.strategy';
 import { GitHubStrategy } from './github.strategy';
 import { MissionGuardService } from './mission-guard.service';
-import { OidcAuthGuard, OidcLoginService } from './oidc.strategy';
+import {
+    OidcAuthGuard,
+    OidcCallbackGuard,
+    OidcLoginService,
+} from './oidc.strategy';
 
 @Global()
 @Module({
@@ -74,6 +78,7 @@ import { OidcAuthGuard, OidcLoginService } from './oidc.strategy';
         GitHubStrategy,
         OidcLoginService,
         OidcAuthGuard,
+        OidcCallbackGuard,
         FakeOauthStrategy,
         ProjectGuardService,
         MissionGuardService,

@@ -1,4 +1,5 @@
 import { AuthFlowException } from '@/types/auth-flow-exception';
+import { SignInFailureReason } from '@kleinkram/shared';
 
 /**
  * Checks for the generic OpenID Connect login (OpenID Connect Core 1.0 and
@@ -179,7 +180,9 @@ export const tokenRequest = (
 };
 
 const refuse = (reason: string): never => {
-    throw new AuthFlowException(`${OIDC_LOGIN_FAILED_MESSAGE} (${reason})`);
+    throw new AuthFlowException(`${OIDC_LOGIN_FAILED_MESSAGE} (${reason})`, {
+        reason: SignInFailureReason.PROVIDER_ERROR,
+    });
 };
 
 /**
