@@ -44,7 +44,7 @@
  * may give one: their own primary group ("Only you"), the groups they are a
  * member of and the projects they have Write on.
  */
-import type { TemplateOwnerDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
+import type { TemplateOwnerOptionDto } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import { AccessGroupType, TemplateOwnerKind } from '@kleinkram/shared';
 import { useTemplateOwnerOptions } from 'src/composables/use-actions-queries';
 import {
@@ -60,7 +60,7 @@ const { exclude, preselectPersonal } = defineProps<{
     /** Select "Only you" once the options have loaded */
     preselectPersonal?: boolean;
 }>();
-const model = defineModel<TemplateOwnerDto | null>({ required: true });
+const model = defineModel<TemplateOwnerOptionDto | null>({ required: true });
 
 const { data, isLoading } = useTemplateOwnerOptions();
 const options = computed(() =>
@@ -76,16 +76,16 @@ watch(
     { immediate: true },
 );
 
-const optionLabel = (owner: TemplateOwnerDto | null): string => {
+const optionLabel = (owner: TemplateOwnerOptionDto | null): string => {
     if (!owner) return '';
-    return isPersonalOwner(owner) ? 'Only you' : (owner.name ?? '');
+    return isPersonalOwner(owner) ? 'Only you' : owner.name;
 };
 
-const optionCaption = (owner: TemplateOwnerDto): string => {
+const optionCaption = (owner: TemplateOwnerOptionDto): string => {
     if (owner.kind === TemplateOwnerKind.PROJECT) return 'Project';
     switch (owner.groupType) {
         case AccessGroupType.PRIMARY: {
-            return owner.name ?? '';
+            return owner.name;
         }
         case AccessGroupType.AFFILIATION: {
             return 'Affiliation group';

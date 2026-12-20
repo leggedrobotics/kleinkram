@@ -9,6 +9,7 @@ import {
     CreateTemplateDto,
     DeleteTemplateResponseDto,
     TemplateOwnerDto,
+    TemplateOwnerOptionDto,
     TemplateOwnerOptionsDto,
     UpdateTemplateDto,
 } from '@kleinkram/api-dto';
@@ -412,7 +413,7 @@ export class TemplateService {
             )
             .getMany();
 
-        const groups: TemplateOwnerDto[] = memberships
+        const groups: TemplateOwnerOptionDto[] = memberships
             .flatMap((membership) =>
                 membership.accessGroup ? [membership.accessGroup] : [],
             )

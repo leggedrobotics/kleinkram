@@ -287,7 +287,7 @@
 <script setup lang="ts">
 import type {
     ActionTemplateDto,
-    TemplateOwnerDto,
+    TemplateOwnerOptionDto,
 } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import type { CreateTemplateDto } from '@kleinkram/api-dto/types/actions/create-template.dto';
 import type { UpdateTemplateDto } from '@kleinkram/api-dto/types/actions/update-template.dto';
@@ -381,7 +381,7 @@ const accessOptions = Object.keys(accessGroupRightsMap)
 const isEditing = computed(() => !!props.initialTemplate?.uuid);
 
 // owner and visibility of a new template
-const newOwner = ref<TemplateOwnerDto | null>(null);
+const newOwner = ref<TemplateOwnerOptionDto | null>(null);
 const newVisibility = ref(TemplateVisibility.OWNER);
 const visibilityOptions = computed(() => [
     {
@@ -505,11 +505,11 @@ watch(
 
 // --- Saving Logic ---
 
-function ownerFields(owner: TemplateOwnerDto | null): {
+function ownerFields(owner: TemplateOwnerOptionDto | null): {
     ownerGroupUuid?: string;
     ownerProjectUuid?: string;
 } {
-    if (!owner?.uuid) return {};
+    if (!owner) return {};
     if (owner.kind === TemplateOwnerKind.PROJECT) {
         return { ownerProjectUuid: owner.uuid };
     }

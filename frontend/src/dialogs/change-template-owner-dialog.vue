@@ -41,7 +41,7 @@
 <script setup lang="ts">
 import type {
     ActionTemplateDto,
-    TemplateOwnerDto,
+    TemplateOwnerOptionDto,
 } from '@kleinkram/api-dto/types/actions/action-template.dto';
 import { TemplateOwnerKind } from '@kleinkram/shared';
 import TemplateOwnerSelect from 'components/actions/template-owner-select.vue';
@@ -58,7 +58,7 @@ const { template } = defineProps<{ template: ActionTemplateDto }>();
 defineEmits([...useDialogPluginComponent.emits]);
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
-const newOwner = ref<TemplateOwnerDto | null>(null);
+const newOwner = ref<TemplateOwnerOptionDto | null>(null);
 const saving = ref(false);
 const errorMessage = ref('');
 const { mutateAsync: changeOwner } = useChangeTemplateOwner();
