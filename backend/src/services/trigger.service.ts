@@ -43,7 +43,7 @@ import Queue from 'bull';
 import { isUUID } from 'class-validator';
 import { EntityManager, Not, Repository } from 'typeorm';
 
-const MAX_WEBHOOK_PAYLOAD_SIZE = 100 * 1024; // 100KB
+const MAX_WEBHOOK_PAYLOAD_BYTES = 100 * 1024;
 
 @Injectable()
 export class TriggerService implements OnModuleInit {
@@ -382,9 +382,9 @@ export class TriggerService implements OnModuleInit {
         }
 
         const payloadSize = Buffer.byteLength(JSON.stringify(payload));
-        if (payloadSize > MAX_WEBHOOK_PAYLOAD_SIZE) {
+        if (payloadSize > MAX_WEBHOOK_PAYLOAD_BYTES) {
             throw new PayloadTooLargeException(
-                `Payload size ${payloadSize.toString()} exceeds limit of ${MAX_WEBHOOK_PAYLOAD_SIZE.toString()} bytes`,
+                `Payload size ${payloadSize.toString()} exceeds limit of ${MAX_WEBHOOK_PAYLOAD_BYTES.toString()} bytes`,
             );
         }
 

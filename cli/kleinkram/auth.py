@@ -32,7 +32,7 @@ from kleinkram.config import refuse_with_env_override
 from kleinkram.config import save_config
 from kleinkram.discovery import CLI_CONFIG_PATH
 from kleinkram.discovery import CLI_VERSION_HEADER
-from kleinkram.discovery import DISCOVERY_TIMEOUT
+from kleinkram.discovery import DISCOVERY_TIMEOUT_SECONDS
 from kleinkram.discovery import ServerInfo
 from kleinkram.discovery import canonical_url
 from kleinkram.discovery import discover
@@ -183,7 +183,7 @@ def _server_passes_nonce(api: str) -> bool:
     Anything else stops the login, which can simply be started again.
     """
     try:
-        with httpx.Client(timeout=DISCOVERY_TIMEOUT, headers={CLI_VERSION_HEADER: __version__}) as client:
+        with httpx.Client(timeout=DISCOVERY_TIMEOUT_SECONDS, headers={CLI_VERSION_HEADER: __version__}) as client:
             response = client.get(f"{api}{CLI_CONFIG_PATH}")
         if response.status_code == 404:
             return False
@@ -268,7 +268,7 @@ def _direct_oauth_auth(*, endpoint: str, provider: str, user: str) -> None:
 
 DEVICE_PATH = "/cli/device"
 DEVICE_TOKEN_PATH = "/cli/device/token"
-SLOW_DOWN_STEP = 5
+SLOW_DOWN_STEP_SECONDS = 5
 
 
 class LoginFailed(Exception): ...
@@ -437,7 +437,7 @@ def _device_auth(
             if status == "approved":
                 return Credentials(auth_token=result["authToken"], refresh_token=result["refreshToken"])
             if status == "slow_down":
-                interval += SLOW_DOWN_STEP
+                interval += SLOW_DOWN_STEP_SECONDS
             elif status == "denied":
                 raise LoginFailed("The login was denied in the browser.")
             elif status == "expired":

@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 WELL_KNOWN_PATH = "/.well-known/kleinkram.json"
 CLI_CONFIG_PATH = "/cli/config"
 CLI_VERSION_HEADER = "Kleinkram-Client-Version"
-DISCOVERY_TIMEOUT = 10.0
+DISCOVERY_TIMEOUT_SECONDS = 10.0
 
 _LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "0.0.0.0")
 
@@ -255,7 +255,7 @@ def discover(url: str, client: Optional[httpx.Client] = None) -> ServerInfo:
     own_client = client is None
     if client is None:
         client = httpx.Client(
-            timeout=DISCOVERY_TIMEOUT,
+            timeout=DISCOVERY_TIMEOUT_SECONDS,
             follow_redirects=True,
             headers={CLI_VERSION_HEADER: __version__},
         )
