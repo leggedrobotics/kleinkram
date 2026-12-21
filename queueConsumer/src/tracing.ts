@@ -1,3 +1,4 @@
+import { producerLinks } from '@kleinkram/backend-common/tracing/bullmq-trace-context';
 import {
     Exception,
     ROOT_CONTEXT,
@@ -208,6 +209,7 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
             `process ${queue} ${job.name}`,
             {
                 kind: SpanKind.CONSUMER,
+                links: producerLinks(job.opts),
                 /* eslint-disable @typescript-eslint/naming-convention -- OpenTelemetry attribute names */
                 attributes: {
                     'messaging.system': 'bullmq',
@@ -242,6 +244,13 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
  * job's trace. BullMQ calls it outside of any request, and the pg, Redis and
  * HTTP instrumentations only record inside a parent span, so a job without
  * this decorator leaves no trace of its queries and S3 calls.
+ *
+ * The span links to the span that queued the job (see
+ * `bullmq-trace-context.ts` in backend-common) instead of becoming its child:
+ * a job can wait, retry and run for hours, long after the request that queued
+ * it has ended, and every attempt is a trace of its own that links to the same
+ * request. The job is sampled on its own, so the link may point to a trace
+ * that was not kept.
  */
 export function TraceJob(): MethodDecorator {
     return traceJob;
