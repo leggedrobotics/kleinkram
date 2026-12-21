@@ -29,7 +29,11 @@ describe('Request ID', () => {
 
     test.each([
         ['401', () => new HeaderCreator().getHeaders(), 401],
-        ['426', () => new Headers(), 426],
+        [
+            '426',
+            () => new Headers({ 'kleinkram-client-version': '0.1.0' }),
+            426,
+        ],
     ])(
         'should return the same request ID in the header and the body of a %s',
         async (_name, headers, status) => {
@@ -55,6 +59,7 @@ describe('Request ID', () => {
                 expect.arrayContaining([
                     'x-request-id',
                     'kleinkram-version',
+                    'kleinkram-min-client-version',
                     'date',
                     'retry-after',
                 ]),
