@@ -324,6 +324,7 @@ A trace contains:
 - **The root span**: the HTTP request in the API (`GET /files/:uuid`), or the Bull job in the queue consumer
   (`process file-queue processS3File`). Every `@Process` handler carries the `@TraceJob()` decorator from
   `queueConsumer/src/tracing.ts`.
+- **Spans for queue consumer methods** wrapped with `@tracing()` or `traceWrapper` from the same file.
 - **One span per SQL statement** (`pg.query:SELECT …`), with the statement in `db.query.text`. Parameter values are not
   recorded: TypeORM sends them separately (`WHERE "uuid" = $1`), and the option that would record them
   (`enhancedDatabaseReporting`) is off. A query that builds values into its SQL text would show them, so pass values as
@@ -332,6 +333,10 @@ A trace contains:
   `packages/backend-common/src/tracing/redis-statement.ts`). The arguments are left out because Bull passes the job data
   to Redis as arguments.
 - **S3 and STS calls** (`S3.HeadObject`, `STS.AssumeRole`) and other outgoing HTTP requests.
+
+A job or wrapped method that throws records the exception on its span and sets the span status to `ERROR`, which
+Tempo's span metrics count as `status_code="STATUS_CODE_ERROR"`. In the API, the HTTP instrumentation does the same for
+responses with a 5xx status; 4xx responses stay unset.
 
 Database, Redis and outgoing HTTP spans are only recorded inside a request or a job. Work outside of both (cron jobs in
 the API, Bull's polling, sending logs to Loki, creating the buckets at startup) produces no spans or only a short trace

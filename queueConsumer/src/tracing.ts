@@ -4,6 +4,7 @@ import {
     SpanKind,
     SpanStatusCode,
     trace,
+    type Span,
 } from '@opentelemetry/api';
 import type { Job } from 'bull';
 
@@ -28,6 +29,18 @@ export const flushTraces = async (): Promise<void> => {
 };
 
 const tracer = trace.getTracer('queue-consumer');
+
+/**
+ * Tempo, its span metrics and the Traces Drilldown count a span as failed only
+ * by its status; the exception event alone leaves it unset.
+ */
+const recordFailure = (span: Span, error: unknown): void => {
+    span.recordException(error as Exception);
+    span.setStatus({
+        code: SpanStatusCode.ERROR,
+        ...(error instanceof Error && { message: error.message }),
+    });
+};
 
 /**
  *
@@ -88,15 +101,13 @@ export const traceWrapper =
                     if (result instanceof Promise)
                         result
                             .catch((error: unknown) => {
-                                span.recordException(error as Exception);
-                                span.setAttribute('error', true);
+                                recordFailure(span, error);
                             })
                             .finally(() => {
                                 span.end();
                             });
                 } catch (error) {
-                    span.recordException(error as Exception);
-                    span.setAttribute('error', true);
+                    recordFailure(span, error);
                     throw error;
                 } finally {
                     // @ts-expect-error result is intentionally possibly unassigned for Promise handling
@@ -217,8 +228,7 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
                 try {
                     return await Reflect.apply(handler, this, [job, ...rest]);
                 } catch (error) {
-                    span.recordException(error as Exception);
-                    span.setStatus({ code: SpanStatusCode.ERROR });
+                    recordFailure(span, error);
                     throw error;
                 } finally {
                     span.end();
