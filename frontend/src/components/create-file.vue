@@ -13,6 +13,7 @@
         />
 
         <q-tabs
+            v-if="driveImportEnabled"
             v-model="source"
             dense
             no-caps
@@ -233,6 +234,7 @@ import {
 } from '@kleinkram/validation/frontend';
 import { useQueryClient } from '@tanstack/vue-query';
 import ScopeSelector from 'components/common/scope-selector.vue';
+import { useSystemSettings } from 'src/composables/use-foxglove-preview';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import { createFileAction, driveUpload } from 'src/services/file-service';
 import { formatSize } from 'src/services/general-formatting';
@@ -308,6 +310,15 @@ const rawEntries = ref<FileEntry[]>(
 );
 const driveUrl = ref('');
 const source = ref<'device' | 'drive'>('device');
+
+// hidden until the settings say the operator turned the import on
+const { data: systemSettings } = useSystemSettings();
+const driveImportEnabled = computed(
+    () => systemSettings.value?.googleDriveImportEnabled === true,
+);
+watch(driveImportEnabled, (enabled) => {
+    if (!enabled) source.value = 'device';
+});
 
 const driveUrlRules = computed(() => [
     (value: string) =>

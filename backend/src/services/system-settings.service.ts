@@ -29,6 +29,7 @@ export class SystemSettingsService {
         const settings: SystemSettingsDto = {
             foxglovePreviewEnabled: DEFAULTS.foxglovePreviewEnabled,
             dockerHubNamespace: environment.DOCKER_HUB_NAMESPACE,
+            googleDriveImportEnabled: environment.GOOGLE_DRIVE_IMPORT_ENABLED,
         };
         for (const row of rows) {
             if (
