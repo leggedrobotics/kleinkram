@@ -1,3 +1,4 @@
+import { appVersion } from '@/app-version';
 import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/action-trigger.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
@@ -30,6 +31,7 @@ import {
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
 import {
+    createActionApiKey,
     createMockWorker,
     setupDatabaseHooks,
     setupTestEnvironment,
@@ -57,11 +59,25 @@ const send = async (
     };
 };
 
-const deleteMissions = (
+const liveFileCount = (missionUuids: string[]): Promise<number> =>
+    database
+        .getRepository(FileEntity)
+        .countBy({ mission: { uuid: In(missionUuids) } });
+
+/**
+ * Deletes the missions, confirming the files they hold now unless the test
+ * names another count.
+ */
+const deleteMissions = async (
     user: UserEntity,
     missionUUIDs: string[],
+    expectedFileCount?: number,
 ): Promise<{ status: number; json: unknown }> =>
-    send(user, 'DELETE', '/missions', { missionUUIDs });
+    send(user, 'DELETE', '/missions', {
+        missionUUIDs,
+        expectedFileCount:
+            expectedFileCount ?? (await liveFileCount(missionUUIDs)),
+    });
 
 const createMission = (
     user: UserEntity,
@@ -428,6 +444,42 @@ describe('Mission Bulk Deletion', () => {
         expect(await remainingMissions([missionUuid])).toBe(1);
     });
 
+    test('if the missions hold more files than the caller expects, should return 409 and delete none', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const files = await addFiles(user, missionUuid, 2);
+
+        const response = await deleteMissions(user, [missionUuid], 1);
+
+        expect(response.status).toBe(409);
+        expect((response.json as { message: string }).message).toBe(
+            'The missions contain 2 files, not 1 file. None were deleted. Check the files and try again.',
+        );
+        expect(await remainingMissions([missionUuid])).toBe(1);
+        expect(await remainingFiles(files)).toBe(2);
+    });
+
+    test('if the missions hold fewer files than the caller expects, should return 409 and delete none', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const files = await addFiles(user, missionUuid, 1);
+
+        const response = await deleteMissions(user, [missionUuid], 2);
+
+        expect(response.status).toBe(409);
+        expect(await remainingMissions([missionUuid])).toBe(1);
+        expect(await remainingFiles(files)).toBe(1);
+    });
+
+    test('if the request does not name the expected file count, should return 400', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+
+        const response = await send(user, 'DELETE', '/missions', {
+            missionUUIDs: [missionUuid],
+        });
+
+        expect(response.status).toBe(400);
+        expect(await remainingMissions([missionUuid])).toBe(1);
+    });
+
     test('if the request lists too many missions, should return 400', async () => {
         const { user, missionUuid } = await setupTestEnvironment();
         const listed = [
@@ -460,7 +512,7 @@ describe('Mission Bulk Deletion', () => {
         expect(response.status).toBe(409);
         expect(await remainingMissions([missionUuid])).toBe(1);
     });
-    test('if a file is added while the missions are deleted, should delete it as well', async () => {
+    test('if a file is added while the missions are deleted, should return 409 and delete nothing', async () => {
         const { user, missionUuid } = await setupTestEnvironment();
         const upload = await openTransaction();
         const { uuid: fileUuid } = await insertFile(
@@ -468,7 +520,25 @@ describe('Mission Bulk Deletion', () => {
             buildTestFile(user, missionUuid, 'late.bag'),
         );
 
-        const deletion = deleteMissions(user, [missionUuid]);
+        const deletion = deleteMissions(user, [missionUuid], 0);
+        await untilSomeoneWaitsForALock();
+        await upload.finish();
+
+        const { status } = await deletion;
+        expect(status).toBe(409);
+        expect(await remainingMissions([missionUuid])).toBe(1);
+        expect(await remainingFiles([fileUuid])).toBe(1);
+    });
+
+    test('if a file the caller counted is added while the missions are deleted, should delete it as well', async () => {
+        const { user, missionUuid } = await setupTestEnvironment();
+        const upload = await openTransaction();
+        const { uuid: fileUuid } = await insertFile(
+            upload.manager,
+            buildTestFile(user, missionUuid, 'late.bag'),
+        );
+
+        const deletion = deleteMissions(user, [missionUuid], 1);
         await untilSomeoneWaitsForALock();
         await upload.finish();
 
@@ -529,7 +599,8 @@ describe('Mission Bulk Deletion', () => {
             { mission: { uuid: target } },
         );
 
-        const deletion = deleteMissions(user, [missionUuid]);
+        // the caller sees the file in the target mission
+        const deletion = deleteMissions(user, [missionUuid], 0);
         await untilSomeoneWaitsForALock();
         await move.manager.query(
             `SELECT 1 FROM mission WHERE uuid = ANY($1::uuid[])
@@ -545,5 +616,120 @@ describe('Mission Bulk Deletion', () => {
             relations: { mission: true },
         });
         expect(file?.mission?.uuid).toBe(target);
+    });
+});
+
+const deleteWithKey = async (
+    key: string,
+    missionUUIDs: string[],
+): Promise<number> => {
+    const response = await fetch(`${DEFAULT_URL}/missions`, {
+        method: 'DELETE',
+        headers: {
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'Content-Type': 'application/json',
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'kleinkram-client-version': appVersion,
+            // eslint-disable-next-line @typescript-eslint/naming-convention
+            'x-api-key': key,
+        },
+        body: JSON.stringify({ missionUUIDs, expectedFileCount: 0 }),
+    });
+    return response.status;
+};
+
+describe('Mission Bulk Deletion with API keys', () => {
+    setupDatabaseHooks();
+
+    let owner: UserEntity;
+    let projectA: string;
+    let missionA1: string;
+    let missionA2: string;
+    let missionB: string;
+
+    beforeEach(async () => {
+        ({ user: owner } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        ));
+        const createProject = (name: string): Promise<string> =>
+            createProjectUsingPost(
+                { name, description: 'desc', requiredMetadataTypes: [] },
+                owner,
+            );
+        projectA = await createProject('key_project_a');
+        const projectB = await createProject('key_project_b');
+        missionA1 = await createMission(owner, projectA, 'mission_a1');
+        missionA2 = await createMission(owner, projectA, 'mission_a2');
+        missionB = await createMission(owner, projectB, 'mission_b');
+    });
+
+    const createPersonalKey = async (
+        scope: Record<string, unknown>,
+    ): Promise<string> => {
+        const response = await send(owner, 'POST', '/api-keys', {
+            name: 'bulk delete key',
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+            rights: AccessGroupRights.DELETE,
+            ...scope,
+        });
+        expect(response.status).toBe(201);
+        return (response.json as { key: string }).key;
+    };
+
+    test('if an action key lists a mission besides its own, should return 403 and delete none', async () => {
+        const { apikey } = await createActionApiKey({
+            missionUuid: missionA1,
+            userUuid: owner.uuid,
+            rights: AccessGroupRights.DELETE,
+        });
+
+        const status = await deleteWithKey(apikey, [missionA1, missionA2]);
+
+        expect(status).toBe(403);
+        expect(await remainingMissions([missionA1, missionA2])).toBe(2);
+    });
+
+    test('if an action key lists its own mission, should return 409 because its action runs', async () => {
+        const { apikey } = await createActionApiKey({
+            missionUuid: missionA1,
+            userUuid: owner.uuid,
+            rights: AccessGroupRights.DELETE,
+        });
+
+        const status = await deleteWithKey(apikey, [missionA1]);
+
+        expect(status).toBe(409);
+        expect(await remainingMissions([missionA1])).toBe(1);
+    });
+
+    test('if a personal key lists a mission outside its scope, should return 403 and delete none', async () => {
+        const key = await createPersonalKey({ projectUuids: [projectA] });
+
+        const status = await deleteWithKey(key, [missionA1, missionB]);
+
+        expect(status).toBe(403);
+        expect(await remainingMissions([missionA1, missionB])).toBe(2);
+    });
+
+    test('if a personal key lists only missions in its scope, should delete them', async () => {
+        const key = await createPersonalKey({ projectUuids: [projectA] });
+
+        const status = await deleteWithKey(key, [missionA1, missionA2]);
+
+        expect(status).toBe(200);
+        expect(await remainingMissions([missionA1, missionA2])).toBe(0);
+    });
+
+    test('if a personal key only reads, should return 403', async () => {
+        const key = await createPersonalKey({
+            allProjects: true,
+            rights: AccessGroupRights.READ,
+        });
+
+        const status = await deleteWithKey(key, [missionA1]);
+
+        expect(status).toBe(403);
+        expect(await remainingMissions([missionA1])).toBe(1);
     });
 });

@@ -64,7 +64,7 @@ import { useDialogPluginComponent } from 'quasar';
 import { useDialogAction } from 'src/composables/use-dialog-action';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import ROUTES from 'src/router/routes';
-import { getDialogError } from 'src/services/error-handling';
+import { getDialogError, getErrorStatus } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { deleteMissions } from 'src/services/mutations/mission';
 import { notify } from 'src/services/notify';
@@ -102,7 +102,11 @@ const phrase = computed(
 
 // The table rows can be older than the files in the missions, and the
 // confirmation has to name every file that is deleted.
-const { data: fresh, error: loadError } = useQuery({
+const {
+    data: fresh,
+    error: loadError,
+    refetch,
+} = useQuery({
     queryKey: ['missions', 'to-delete', missions.map(({ uuid }) => uuid)],
     queryFn: () => getMissions(missions.map(({ uuid }) => uuid)),
     staleTime: 0,
@@ -144,7 +148,23 @@ const missingConfirmation = computed(() => {
 const confirm = async (): Promise<void> => {
     if (!confirmed.value) return;
     await run(async () => {
-        await deleteMissions(missions.map((mission) => mission.uuid));
+        try {
+            await deleteMissions(
+                missions.map((mission) => mission.uuid),
+                fileCount.value,
+            );
+        } catch (error: unknown) {
+            // Files may have arrived since the dialog opened. The new count
+            // needs its own confirmation.
+            if (getErrorStatus(error) === 409) {
+                const confirmedCount = fileCount.value;
+                await refetch();
+                if (fileCount.value !== confirmedCount) {
+                    filesConfirmed.value = false;
+                }
+            }
+            throw error;
+        }
         notify.success(
             single.value
                 ? 'Mission deleted'

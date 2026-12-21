@@ -52,10 +52,16 @@ export const moveMission = async (missionUUID: string, projectUUID: string) => {
     return response.data;
 };
 
-/** Deletes the missions together with their files, all or none. */
-export const deleteMissions = async (missionUUIDs: string[]) => {
+/**
+ * Deletes the missions together with their files, all or none. Fails with 409
+ * if the missions hold a different number of files than `expectedFileCount`.
+ */
+export const deleteMissions = async (
+    missionUUIDs: string[],
+    expectedFileCount: number,
+) => {
     const response = await axios.delete('/missions', {
-        data: { missionUUIDs },
+        data: { missionUUIDs, expectedFileCount },
     });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return response.data;

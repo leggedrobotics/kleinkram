@@ -7,6 +7,7 @@ import { QueryUUID } from '@/validation/query-decorators';
 import {
     AuditLogPageQueryDto,
     CreateMission,
+    DeleteMissionsDto,
     FlatMissionDto,
     MinimumMissionsDto,
     MissionDownloadEntryDto,
@@ -19,7 +20,7 @@ import {
     UpdateMissionNameDto,
 } from '@kleinkram/api-dto';
 import { MAX_MISSIONS_PER_DELETE } from '@kleinkram/shared';
-import { BodyUUIDArray, toBoolean } from '@kleinkram/validation';
+import { toBoolean } from '@kleinkram/validation';
 import {
     Body,
     Controller,
@@ -157,20 +158,20 @@ export class MissionController {
     @CanDeleteMissions('missionUUIDs', MAX_MISSIONS_PER_DELETE)
     @ApiOperation({
         summary: 'Delete missions with their files',
-        description: `Deletes the missions together with their files, all or none. Needs DELETE rights on every mission; lists at most ${String(MAX_MISSIONS_PER_DELETE)} missions. Answers 409 while an action runs in one of them or their files are being changed.`,
+        description: `Deletes the missions together with their files, all or none. Needs DELETE rights on every mission; lists at most ${String(MAX_MISSIONS_PER_DELETE)} missions. Answers 409 while an action runs in one of them, while their files are being changed, or if they hold a different number of files than expectedFileCount.`,
     })
     @ApiOkResponse({
         description: 'Missions deleted',
         type: SuccessResponseDto,
     })
     async deleteMissions(
-        @BodyUUIDArray('missionUUIDs', 'UUIDs of the missions to delete')
-        missionUUIDs: string[],
+        @Body() body: DeleteMissionsDto,
         @AddUser() user: AuthHeader,
     ): Promise<SuccessResponseDto> {
         await this.missionService.deleteMissionsWithFiles(
-            missionUUIDs,
+            body.missionUUIDs,
             user.user,
+            { expectedFileCount: body.expectedFileCount },
         );
         return { success: true };
     }

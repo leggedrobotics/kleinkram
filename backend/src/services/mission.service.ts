@@ -72,6 +72,9 @@ import {
 } from '@kleinkram/backend-common/modules/storage/response-headers';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 
+const fileCount = (count: number): string =>
+    count === 1 ? '1 file' : `${count.toString()} files`;
+
 /** Postgres errors of a deletion that ran into another change. */
 const RAN_INTO_ANOTHER_CHANGE = new Set([
     '40P01', // deadlock detected
@@ -697,11 +700,17 @@ export class MissionService {
      * hidden together with the missions.
      *
      * With `requireEmpty`, a mission that has files is not deleted at all.
+     * With `expectedFileCount`, nothing is deleted unless the missions hold
+     * exactly that many files: the caller confirmed deleting those, not files
+     * that arrived since.
      */
     async deleteMissionsWithFiles(
         uuids: readonly string[],
         actor: UserEntity,
-        { requireEmpty = false }: { requireEmpty?: boolean } = {},
+        {
+            requireEmpty = false,
+            expectedFileCount,
+        }: { requireEmpty?: boolean; expectedFileCount?: number } = {},
     ): Promise<void> {
         const missionUuids = [...new Set(uuids)];
         missionUuids.sort();
@@ -740,6 +749,14 @@ export class MissionService {
                 if (requireEmpty && fileUuids.length > 0) {
                     throw new ConflictException(
                         'Mission cannot be deleted because it contains files',
+                    );
+                }
+                if (
+                    expectedFileCount !== undefined &&
+                    fileUuids.length !== expectedFileCount
+                ) {
+                    throw new ConflictException(
+                        `The missions contain ${fileCount(fileUuids.length)}, not ${fileCount(expectedFileCount)}. None were deleted. Check the files and try again.`,
                     );
                 }
                 // read again under the lock, so the events name the missions and
