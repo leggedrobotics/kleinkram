@@ -25,6 +25,12 @@ const REFRESH_AFTER_MS = 20_000;
  * up since.
  */
 const KEEP_FOR_MS = 5 * 60_000;
+/**
+ * How long a failed call stands for SeaweedFS's answer while there are no
+ * usable figures, so that uploads do not each wait for the deadline when the
+ * filer is down or absent.
+ */
+const RETRY_AFTER_MS = 30_000;
 
 /** The part of SeaweedFS's `filer.proto` that the storage capacity needs. */
 const FILER_PROTO: Parameters<typeof fromJSON>[0] = {
@@ -99,20 +105,20 @@ export class StorageMetricsService {
     private statistics?: StatisticsCall;
     private last?: { metrics: StorageSystemMetrics; at: number };
     private refreshing?: Promise<StorageSystemMetrics>;
+    private failedAt?: number;
 
     /**
      * Answers from the last figures and refreshes them in the background, so
      * an upload request waits for SeaweedFS only when there are no usable
-     * figures at all.
+     * figures at all, and then at most once per `RETRY_AFTER_MS`.
      */
     async getSystemMetrics(): Promise<StorageSystemMetrics> {
         const last = this.last;
         const age = last ? this.now() - last.at : Infinity;
         if (last && age < REFRESH_AFTER_MS) return last.metrics;
 
-        const refresh = this.refresh();
         if (last && age < KEEP_FOR_MS) {
-            refresh.catch((error: unknown) => {
+            this.refresh().catch((error: unknown) => {
                 Logger.warn(
                     `Refreshing the storage figures failed, keeping the last ones: ${String(error)}`,
                     'StorageMetricsService',
@@ -121,8 +127,17 @@ export class StorageMetricsService {
             return last.metrics;
         }
 
+        if (
+            this.failedAt !== undefined &&
+            this.now() - this.failedAt < RETRY_AFTER_MS
+        ) {
+            throw new InternalServerErrorException(
+                'Failed to fetch storage metrics',
+            );
+        }
+
         try {
-            return await refresh;
+            return await this.refresh();
         } catch (error) {
             throw new InternalServerErrorException(
                 'Failed to fetch storage metrics',
@@ -141,7 +156,12 @@ export class StorageMetricsService {
             .then((statistics) => {
                 const metrics = capacityFromStatistics(statistics);
                 this.last = { metrics, at: this.now() };
+                this.failedAt = undefined;
                 return metrics;
+            })
+            .catch((error: unknown) => {
+                this.failedAt = this.now();
+                throw error;
             })
             .finally(() => {
                 this.refreshing = undefined;
