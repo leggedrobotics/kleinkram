@@ -57,8 +57,8 @@ jest.mock(
 
 type ScheduledJobOf = TypedJob<ScheduledJobs>;
 
-const jobOf = (name: string, id: string): ScheduledJobOf =>
-    ({ name, id, data: {} }) as unknown as ScheduledJobOf;
+const jobOf = (name: string, id: string, processedOn = 1000): ScheduledJobOf =>
+    ({ name, id, processedOn, data: {} }) as unknown as ScheduledJobOf;
 
 const setup = (
     active: ScheduledJobOf[] = [],
@@ -111,13 +111,46 @@ describe('Maintenance Processor', () => {
 
     test('if the previous run of a task is still active, should skip this run', async () => {
         const previous = jobOf(ScheduledJob.RECONCILE_STORAGE, 'repeat:r:1');
-        const { processor, fileCleanup } = setup([previous]);
-
-        await processor.process(
-            jobOf(ScheduledJob.RECONCILE_STORAGE, 'repeat:r:2'),
+        const current = jobOf(
+            ScheduledJob.RECONCILE_STORAGE,
+            'repeat:r:2',
+            2000,
         );
+        const { processor, fileCleanup } = setup([previous, current]);
+
+        await processor.process(current);
 
         expect(fileCleanup.reconcileStorage).not.toHaveBeenCalled();
+    });
+
+    test('if two jobs of a task are active together, should run the task exactly once', async () => {
+        const recovered = jobOf(
+            ScheduledJob.APPLY_RETENTION,
+            'repeat:a:1',
+            2000,
+        );
+        const due = jobOf(ScheduledJob.APPLY_RETENTION, 'repeat:a:2', 1000);
+        const { processor, fileCleanup } = setup([recovered, due]);
+
+        await Promise.all([
+            processor.process(recovered),
+            processor.process(due),
+        ]);
+
+        expect(fileCleanup.applyRetention).toHaveBeenCalledTimes(1);
+    });
+
+    test('if two jobs of a task became active in the same millisecond, should run the task exactly once', async () => {
+        const first = jobOf(ScheduledJob.APPLY_RETENTION, 'repeat:a:1');
+        const second = jobOf(ScheduledJob.APPLY_RETENTION, 'repeat:a:2');
+        const { processor, fileCleanup } = setup([first, second]);
+
+        await Promise.all([
+            processor.process(first),
+            processor.process(second),
+        ]);
+
+        expect(fileCleanup.applyRetention).toHaveBeenCalledTimes(1);
     });
 
     test('should run a task while another task is active', async () => {

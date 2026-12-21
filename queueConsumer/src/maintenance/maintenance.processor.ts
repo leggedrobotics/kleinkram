@@ -34,6 +34,17 @@ const MAINTENANCE_CONCURRENCY = Object.keys(ScheduledJob).length;
 
 const KEEP_FINISHED_JOBS = 100;
 
+/** Orders by activation time, then by id for jobs activated in the same millisecond. */
+const startedBefore = (
+    a: Pick<TypedJob<ScheduledJobs>, 'id' | 'processedOn'>,
+    b: Pick<TypedJob<ScheduledJobs>, 'id' | 'processedOn'>,
+): boolean => {
+    const aStart = a.processedOn ?? 0;
+    const bStart = b.processedOn ?? 0;
+    if (aStart !== bStart) return aStart < bStart;
+    return (a.id ?? '') < (b.id ?? '');
+};
+
 /**
  * Runs the recurring jobs of the queue consumer. Each has a job scheduler in
  * the `maintenance` queue, so every run goes to one replica, however many
@@ -126,9 +137,18 @@ export class MaintenanceProcessor
 
     @TraceJob()
     async process(job: TypedJob<ScheduledJobs>): Promise<void> {
-        // A run that outlasts its interval is not started a second time.
+        // Of the active jobs of one task, the one that became active first
+        // runs it and the others skip, so one run of a task is in progress
+        // at a time.
         const active = await this.maintenanceQueue.getActive();
-        if (active.some(({ id, name }) => name === job.name && id !== job.id)) {
+        if (
+            active.some(
+                (other) =>
+                    other.name === job.name &&
+                    other.id !== job.id &&
+                    startedBefore(other, job),
+            )
+        ) {
             logger.debug(`${job.name} is still running, skipping this run`);
             return;
         }
