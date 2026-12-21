@@ -88,7 +88,7 @@ def transfer_progress(description: str, total: Optional[int] = None) -> Iterator
     file_tasks: Dict[Path, TaskID] = {}
     overall_task = overall_progress.add_task(description, total=total)
 
-    def on_file_start(path: Path, total_bytes: int) -> None:
+    def on_file_start(path: Path, total_bytes: Optional[int]) -> None:
         if path in file_tasks:
             file_progress.update(file_tasks[path], completed=0, total=total_bytes)
         else:

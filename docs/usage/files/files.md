@@ -336,7 +336,8 @@ Select files in the file table of a mission and click **Download**.
 
 For large selections or whole missions, use `klein download`: run again, it skips files already downloaded with the
 right hash, or with the same size when the server has no hash for the file (see the
-[CLI reference](../python/cli.md#downloading-resources)).
+[CLI reference](../python/cli.md#downloading-resources)). If a download fails the hash check, the CLI discards the
+incoming file and keeps any previous copy.
 
 ## Moving and Copying Files
 
