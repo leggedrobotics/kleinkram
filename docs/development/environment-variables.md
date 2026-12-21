@@ -37,13 +37,13 @@ reaches the API directly could otherwise name any address.
 
 These URLs are used for communication between services and for generating links.
 
-| Variable       | Description                                                  | Default                 |
-| :------------- | :----------------------------------------------------------- | :---------------------- |
-| `FRONTEND_URL` | The URL where the frontend application is accessible.        | `http://localhost:8003` |
-| `DOCS_URL`     | The URL where the documentation site is accessible.          | `http://localhost:4000` |
-| `BACKEND_URL`  | The URL where the backend API is accessible.                 | `http://localhost:3000` |
-| `REDIS_HOST`   | Optional. Hostname of the Redis server holding the queues.   | `localhost`             |
-| `LOKI_URL`     | Optional. Base URL of the Loki instance storing action logs. | `http://loki:3100`      |
+| Variable       | Description                                                                                                                                                                                                           | Default                 |
+| :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------- |
+| `FRONTEND_URL` | The URL where the frontend application is accessible. Its origin is the only one CORS and the cross-origin check accept for the web app, so it must match the address in the browser exactly (scheme, host and port). | `http://localhost:8003` |
+| `DOCS_URL`     | The URL where the documentation site is accessible.                                                                                                                                                                   | `http://localhost:4000` |
+| `BACKEND_URL`  | The URL where the backend API is accessible.                                                                                                                                                                          | `http://localhost:3000` |
+| `REDIS_HOST`   | Optional. Hostname of the Redis server holding the queues.                                                                                                                                                            | `localhost`             |
+| `LOKI_URL`     | Optional. Base URL of the Loki instance storing action logs.                                                                                                                                                          | `http://loki:3100`      |
 
 ::: warning Use https outside local development
 Except on `localhost`, Kleinkram must be served over https. The login cookies are always marked `Secure`, so

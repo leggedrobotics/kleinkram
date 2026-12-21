@@ -159,6 +159,9 @@ importers:
       '@opentelemetry/exporter-trace-otlp-http':
         specifier: ^0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation':
+        specifier: ^0.301.2
+        version: 0.301.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/instrumentation-aws-sdk':
         specifier: ^0.80.0
         version: 0.80.0(@opentelemetry/api@1.10.0)
@@ -619,6 +622,12 @@ importers:
       '@nestjs/schedule':
         specifier: ^12.0.4
         version: 12.0.4(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)
+      '@opentelemetry/api':
+        specifier: ^1.10.0
+        version: 1.10.0
+      '@opentelemetry/instrumentation':
+        specifier: ^0.301.2
+        version: 0.301.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/resources':
         specifier: ^3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)
@@ -781,6 +790,9 @@ importers:
       '@opentelemetry/exporter-trace-otlp-http':
         specifier: ^0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation':
+        specifier: ^0.301.2
+        version: 0.301.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/instrumentation-aws-sdk':
         specifier: ^0.80.0
         version: 0.80.0(@opentelemetry/api@1.10.0)
@@ -887,6 +899,12 @@ importers:
       '@nestjs/cli':
         specifier: ^12.0.15
         version: 12.0.15(@swc/core@1.16.30)(@types/node@26.6.12)(fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(prettier@3.10.2)(ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(tsconfig-paths-webpack-plugin@4.2.0)(webpack-node-externals@3.0.0)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+      '@opentelemetry/context-async-hooks':
+        specifier: ^3.1.1
+        version: 3.1.1(@opentelemetry/api@1.10.0)
+      '@opentelemetry/core':
+        specifier: ^3.1.2
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/dockerode':
         specifier: ^4.0.2
         version: 4.0.2

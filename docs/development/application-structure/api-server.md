@@ -68,7 +68,18 @@ Every request passes through these middlewares (`src/routing/middlewares/`):
   the response is sent; for a download it holds the size of the version the download handler served. Entries are
   appended in SQL, so concurrent requests keep all their entries.
 - `nul-character-middleware.service.ts` - Rejects requests whose query or JSON body contains a NUL character.
-- `version-checker-middleware.service.ts` - Rejects clients whose version is too old with `426 Upgrade Required`.
+- `cross-origin-protection-middleware.service.ts` - Rejects state-changing requests (any method but `GET`, `HEAD` and
+  `OPTIONS`) that a browser sends from a page other than the web app (`FRONTEND_URL`) or the API itself
+  (`BACKEND_URL`), with `403`. It decides by the `Sec-Fetch-Site` and `Origin` headers, like Go's
+  `http.CrossOriginProtection`. The session cookies are `SameSite=Strict`, but every subdomain of the site counts as
+  same-site and would send them. Clients that send neither header (CLI, SDK, actions, webhooks) are not browsers and
+  pass. Webhooks under `/hooks/` are exempt, since the secret in their URL authenticates them.
+- `version-checker-middleware.service.ts` - Rejects clients that name an unsupported version in
+  `kleinkram-client-version` with `426 Upgrade Required`.
+
+Every response carries `kleinkram-version` (the API version) and `kleinkram-min-client-version` (`MIN_CLIENT_VERSION`).
+The web app sends no version header, so its reads need no CORS preflight. It compares its build with these headers:
+an API older than the minimum shows a reload prompt, a newer API a banner that offers to reload.
 
 ## Development
 

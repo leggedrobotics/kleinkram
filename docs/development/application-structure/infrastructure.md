@@ -351,6 +351,14 @@ A trace contains:
   `packages/backend-common/src/tracing/redis-statement.ts`). The arguments are left out because BullMQ passes the job
   data to Redis as arguments.
 - **S3 and STS calls** (`S3.HeadObject`, `STS.AssumeRole`) and other outgoing HTTP requests.
+- **Queued jobs**: every `add` on a BullMQ queue inside a request or a job records a `send <queue>` span (kind
+  `PRODUCER`), for example `send files` under the upload request.
+
+A job is a trace of its own, not part of the request that queued it: it can wait in the queue and run for hours, and
+every retry is a new trace. Its root span carries a span link to the `send <queue>` span instead, so Grafana's trace view
+leads from the job to the request (or job) that queued it, and every retry links to the same span. The context travels
+in the job options under `traceContext` (W3C `traceparent`, see `packages/backend-common/src/tracing/`). Jobs queued
+outside a request, by a timer or at startup, have no link.
 
 A job or wrapped method that throws records the exception on its span and sets the span status to `ERROR`, which
 Tempo's span metrics count as `status_code="STATUS_CODE_ERROR"`. In the API, the HTTP instrumentation does the same for
@@ -364,7 +372,8 @@ not support NestJS 12 yet ([#2725](https://github.com/leggedrobotics/kleinkram/i
 A request records about 5 to 50 spans, mostly one per SQL statement. All traces are kept by default. On a busy
 instance, keep a share of them with `OTEL_TRACES_SAMPLER=parentbased_traceidratio` and `OTEL_TRACES_SAMPLER_ARG` (see
 [Environment Variables](../environment-variables.md#tracing)); where no OTLP receiver runs, `OTEL_SDK_DISABLED=true`
-turns tracing off.
+turns tracing off. The sampler decides for a job on its own, because the job starts a trace of its own, so a kept job
+can link to a request whose trace was dropped; the link's trace ID still finds the request's logs in Loki.
 
 ## Documentation
 

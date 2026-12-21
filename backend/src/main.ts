@@ -13,6 +13,10 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as fs from 'node:fs';
 import { register } from 'prom-client';
 import logger, { NestLoggerWrapper } from './logger';
+import {
+    MIN_CLIENT_VERSION_HEADER,
+    SERVER_VERSION_HEADER,
+} from './routing/client-version';
 import { GlobalErrorFilter } from './routing/filters/global-error-filter';
 import { GlobalResponseValidationInterceptor } from './routing/interceptors/output-validation';
 import { AddVersionInterceptor } from './routing/interceptors/version-injector';
@@ -112,7 +116,8 @@ async function bootstrap(): Promise<void> {
             exposedHeaders: isFoxgloveRoute
                 ? [REQUEST_ID_HEADER]
                 : [
-                      'kleinkram-version',
+                      SERVER_VERSION_HEADER,
+                      MIN_CLIENT_VERSION_HEADER,
                       'Date',
                       'Retry-After',
                       REQUEST_ID_HEADER,

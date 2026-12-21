@@ -1,31 +1,25 @@
-import { appVersion } from '@/app-version';
+import { setVersionHeaders } from '@/routing/client-version';
 import {
     CallHandler,
     ExecutionContext,
     Injectable,
     NestInterceptor,
 } from '@nestjs/common';
+import { Response } from 'express';
 import { Observable } from 'rxjs';
 
 @Injectable()
 export class AddVersionInterceptor implements NestInterceptor {
     /**
-     *
-     * Intercepts the request and adds the version of the application to the response headers.
-     *
-     * @param context
-     * @param next
+     * Adds the API version and the oldest client version it accepts to the
+     * response headers. Set before the handler runs, so they are included
+     * even if an error occurs.
      */
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-        const response = context.switchToHttp().getResponse();
-
-        // Set headers early, so they are included even if an error occurs
-
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-        response.header('kleinkram-version', appVersion);
-
+    intercept(
+        context: ExecutionContext,
+        next: CallHandler,
+    ): Observable<unknown> {
+        setVersionHeaders(context.switchToHttp().getResponse<Response>());
         return next.handle();
     }
 }
