@@ -156,7 +156,7 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
     ) {}
 
     onModuleInit(): void {
-        this.fileQueue = createQueue<FileJobs>(QueueName.FILES);
+        this.fileQueue = createQueue(QueueName.FILES);
         logger.debug('File Queue initialized');
     }
 

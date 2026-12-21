@@ -1,5 +1,4 @@
 import {
-    createQueue,
     enqueue,
     queueConnection,
     TriggerJob,
@@ -9,7 +8,7 @@ import {
 import { fileCopyTriggerJobId } from '@kleinkram/backend-common/queues/job-ids';
 import { fileCopyTriggerJobOptions } from '@kleinkram/backend-common/queues/job-options';
 import { TriggerEvent } from '@kleinkram/shared';
-import { Worker } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 
@@ -20,7 +19,10 @@ describe('Trigger job deduplication', () => {
     beforeEach(async () => {
         // A queue of its own, so no queue consumer takes the jobs.
         const name = `test-triggers-${randomUUID()}`;
-        triggerQueue = createQueue<TriggerJobs>(name);
+        triggerQueue = new Queue(
+            name,
+            queueConnection,
+        ) as TypedQueue<TriggerJobs>;
         worker = new Worker(name, () => Promise.resolve(), queueConnection);
         await triggerQueue.waitUntilReady();
         await worker.waitUntilReady();
