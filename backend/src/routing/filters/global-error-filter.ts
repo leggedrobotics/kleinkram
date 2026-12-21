@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { HttpException } from '@nestjs/common/exceptions/http.exception';
 import { ThrottlerException } from '@nestjs/throttler';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { EntityNotFoundError, QueryFailedError } from 'typeorm';
 import logger from '../../logger';
 import { mapDatabaseError } from './database-error-mapping';
@@ -149,7 +149,9 @@ export class GlobalErrorFilter implements ExceptionFilter {
         //////////////////////////////
 
         const request: Request = host.switchToHttp().getRequest();
-        const url = maskDownloadToken(request.url);
+        // a middleware sees `url` relative to its mount point; `originalUrl`
+        // keeps the path the client asked for
+        const url = maskDownloadToken(request.originalUrl);
 
         if (exception instanceof ConflictException) {
             const resp: unknown = exception.getResponse();
@@ -205,6 +207,19 @@ export class GlobalErrorFilter implements ExceptionFilter {
             response.status(databaseError.status).json({
                 statusCode: databaseError.status,
                 message: databaseError.message,
+            });
+            return;
+        }
+
+        // a request the API refused, e.g. an unknown route or a missing client
+        // version: the client's mistake, so one line without a stack trace
+        if (exception instanceof HttpException && exception.getStatus() < 500) {
+            logger.warn(
+                `ClientError: endpoint="${request.method} ${url}" status=${exception.getStatus().toString()} reason=${JSON.stringify(exception.message)}`,
+            );
+            response.status(exception.getStatus()).json({
+                statusCode: exception.getStatus(),
+                message: exception.message,
             });
             return;
         }
@@ -274,7 +289,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
                 : DEFAULT_RETRY_AFTER_SECONDS;
 
         logger.warn(
-            `ServiceUnavailable: endpoint="${request.method} ${maskDownloadToken(request.url)}" reason="${exception.message}"`,
+            `ServiceUnavailable: endpoint="${request.method} ${maskDownloadToken(request.originalUrl)}" reason="${exception.message}"`,
         );
 
         response.header('Retry-After', retryAfterSeconds.toString());
