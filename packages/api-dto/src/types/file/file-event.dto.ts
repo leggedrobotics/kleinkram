@@ -1,5 +1,7 @@
+import { AuditCredentialDto } from '@api-dto/audit-credential.dto';
 import { UserDto } from '@api-dto/user/user.dto';
 import { FileEventType } from '@kleinkram/shared';
+import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
     IsArray,
@@ -14,8 +16,10 @@ import {
 } from 'class-validator';
 
 export class FileEventActionDto {
+    /** Null once the action run was deleted; `name` still names it. */
+    @IsOptional()
     @IsUUID()
-    uuid!: string;
+    uuid!: string | null;
 
     @IsOptional()
     @IsString()
@@ -97,6 +101,17 @@ export class FileEventDto {
     @Type(() => FileEventApiKeyDto)
     apiKey?: FileEventApiKeyDto;
 
+    @ApiProperty({
+        nullable: true,
+        type: AuditCredentialDto,
+        description:
+            'What the request behind the event authenticated with; null if not known',
+    })
+    @IsOptional()
+    @ValidateNested()
+    @Type(() => AuditCredentialDto)
+    credential!: AuditCredentialDto | null;
+
     @IsOptional()
     @ValidateNested()
     @Type(() => FileEventFileDto)
@@ -113,6 +128,28 @@ export class FileEventDto {
     @ValidateNested()
     @Type(() => FileEventMissionDto)
     toMission?: FileEventMissionDto;
+
+    @ApiProperty({
+        required: false,
+        nullable: true,
+        type: String,
+        description:
+            'Client address of the request that caused the event. Null if the worker or a background job caused it; missing unless the reader is an admin or the actor of the event',
+    })
+    @IsOptional()
+    @IsString()
+    ipAddress?: string | null;
+
+    @ApiProperty({
+        required: false,
+        nullable: true,
+        type: String,
+        description:
+            'User agent of the request that caused the event, at most 512 characters. Null and missing like `ipAddress`',
+    })
+    @IsOptional()
+    @IsString()
+    userAgent?: string | null;
 }
 
 export class FileEventsDto {
@@ -121,6 +158,10 @@ export class FileEventsDto {
     @Type(() => FileEventDto)
     data!: FileEventDto[];
 
+    @ApiProperty({
+        description:
+            'Number of all matching events, including those not in `data`',
+    })
     @IsNumber()
     count!: number;
 }

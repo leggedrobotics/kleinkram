@@ -6,6 +6,8 @@ The valid operations that can be performed on a file are:
 | ------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | view          | View an existing File                  | <Read />                                                                                                |
 | download      | Download a File                        | <Read />                                                                                                |
+| share         | Create a download link                 | <Read />                                                                                                |
+| revoke link   | Revoke a download link                 | <Write /> <Creator hint="Whoever created the link"/>                                                    |
 | create        | Create a new File                      | <Create />                                                                                              |
 | new version   | Upload, restore or keep a version      | <Write /> <Creator/>                                                                                    |
 | rename        | Rename a File                          | <Write /> <Creator/>                                                                                    |
@@ -21,6 +23,10 @@ Moving a file takes it out of its mission, so it needs <Delete/> there, also for
 <Create/> on the mission it is moved to.
 
 Files written by an action belong to the user who launched it.
+
+A [download link](../files/files.md#download-links) lets anyone who has it download the file, without an account, until
+it expires or is revoked. Whoever can read the file can create one. The user who created a link can revoke it, and so can
+anyone with <Write/> on the file.
 
 ### Example
 

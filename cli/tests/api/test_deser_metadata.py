@@ -15,6 +15,7 @@ import pytest
 from kleinkram.api.deser import _parse_mission
 from kleinkram.api.deser import _parse_project
 from kleinkram.api.routes import _create_mission
+from kleinkram.printing import mission_info_table
 from kleinkram.printing import print_project_info
 
 NOW = "2026-01-01T00:00:00.000Z"
@@ -62,6 +63,17 @@ def test_parse_mission_falls_back_to_legacy_tags():
 def test_parse_mission_prefers_metadata_over_legacy_tags():
     mission = _parse_mission(_mission(metadata=_metadata("robot", "new"), tags=_metadata("robot", "old")))
     assert mission.metadata["robot"].value == "new"
+
+
+@pytest.mark.parametrize("datatype", ["NUMBER", "DATE"])
+@pytest.mark.parametrize("value", ["", None])
+def test_mission_info_shows_empty_metadata_without_parsing_it(datatype, value):
+    mission = _parse_mission(_mission(metadata=[{"name": "unset", "datatype": datatype, "value": value}]))
+
+    _, metadata_table = mission_info_table(mission)
+
+    assert list(metadata_table.columns[0].cells) == ["unset"]
+    assert list(metadata_table.columns[1].cells) == [""]
 
 
 def test_parse_project_reads_required_metadata_types():

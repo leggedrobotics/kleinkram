@@ -3,10 +3,20 @@ import { ApiKeyEntity } from '@backend-common/entities/auth/api-key.entity';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { FileEventType } from '@kleinkram/shared';
-import { Column, CreateDateColumn, Entity, Index, ManyToOne } from 'typeorm';
+import { AuditCredentialKind, FileEventType } from '@kleinkram/shared';
+import {
+    BeforeInsert,
+    Column,
+    CreateDateColumn,
+    Entity,
+    Index,
+    ManyToOne,
+} from 'typeorm';
 
 @Entity({ name: 'file_event' })
+// the audit log of a file, newest first, and the repeated uses of a download
+// link are both read by file and time
+@Index(['file', 'createdAt'])
 export class FileEventEntity {
     @Column({ primary: true, generated: 'uuid' })
     uuid!: string;
@@ -32,36 +42,83 @@ export class FileEventEntity {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     details!: Record<string, any>;
 
-    /**
-     * Snapshot of the filename at the time of the event.
-     * Useful if the FileEntity is deleted later.
-     */
+    /** The filename when the event was written. */
     @Column()
     filenameSnapshot!: string;
 
-    @ManyToOne(() => UserEntity, { nullable: true })
+    /**
+     * The name of the mission the file was in, so the event still names it
+     * after the mission is deleted.
+     */
+    @Column({ type: 'varchar', nullable: true })
+    missionName!: string | null;
+
+    /**
+     * The template name of the action run that caused the event, so the event
+     * still names it after the run is deleted.
+     */
+    @Column({ type: 'varchar', nullable: true })
+    actionName!: string | null;
+
+    /*
+     * Every reference is SET NULL: the audit log outlives the user, file,
+     * mission and action run it names.
+     */
+
+    @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
     actor?: UserEntity;
 
-    /**
-     * Relation to the file.
-     * CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.
-     */
-    @ManyToOne(() => FileEntity, { nullable: true, onDelete: 'CASCADE' })
+    @ManyToOne(() => FileEntity, { nullable: true, onDelete: 'SET NULL' })
     file?: FileEntity;
 
-    /**
-     * Relation to Mission. Useful for filtering logs by mission
-     * even if the file is gone.
-     */
-    @ManyToOne(() => MissionEntity, { nullable: true, onDelete: 'CASCADE' })
+    /** The mission the event happened in; the file may have moved since. */
+    @ManyToOne(() => MissionEntity, { nullable: true, onDelete: 'SET NULL' })
     @Index()
     mission?: MissionEntity;
 
-    @ManyToOne(() => ActionEntity, { nullable: true, onDelete: 'CASCADE' })
+    @ManyToOne(() => ActionEntity, { nullable: true, onDelete: 'SET NULL' })
     action?: ActionEntity;
 
-    /** The personal API key the actor used. */
+    /** What the request that caused the event authenticated with. */
+    @Column({
+        type: 'enum',
+        enum: AuditCredentialKind,
+        enumName: 'audit_credential_kind',
+        nullable: true,
+    })
+    credentialKind?: AuditCredentialKind | null;
+
+    /** The personal API key the request authenticated with. */
     @ManyToOne(() => ApiKeyEntity, { nullable: true, onDelete: 'SET NULL' })
     @Index()
     apiKey?: ApiKeyEntity | null;
+
+    @Column({ type: 'uuid', nullable: true })
+    apiKeyUuid?: string | null;
+
+    /** The name of {@link apiKey} when the event was written; kept when the key is deleted. */
+    @Column({ type: 'varchar', length: 100, nullable: true })
+    apiKeyName?: string | null;
+
+    /**
+     * The client address of the HTTP request that caused the event, as
+     * reported by a trusted proxy. Null for events of the worker and of
+     * background jobs.
+     */
+    @Column({ type: 'varchar', length: 64, nullable: true })
+    ipAddress!: string | null;
+
+    /** The `User-Agent` of that request, cut to 512 characters. */
+    @Column({ type: 'varchar', length: 512, nullable: true })
+    userAgent!: string | null;
+
+    /**
+     * Takes the names from the relations the writer loaded. An action run
+     * passed without its template gets its name when the run is deleted.
+     */
+    @BeforeInsert()
+    snapshotNames(): void {
+        this.missionName ??= this.mission?.name ?? null;
+        this.actionName ??= this.action?.template?.name ?? null;
+    }
 }

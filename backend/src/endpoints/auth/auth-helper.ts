@@ -8,7 +8,11 @@ import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/
 import { UserRole } from '@kleinkram/shared';
 import { Brackets, SelectQueryBuilder } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
-import { addKeyScopeToQuery, currentKeyScope } from './key-scope';
+import {
+    addKeyScopeToQuery,
+    orActionKeyGrant,
+    requestUsesApiKey,
+} from './key-scope';
 
 export const projectAccessUUIDQuery = (
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -77,8 +81,8 @@ export const getUserIsAdminSubQuery = (
     subQuery.andWhere(`user.role = :adminRole_${tok}`, {
         [`adminRole_${tok}`]: UserRole.ADMIN,
     });
-    // see `isAdmin`: a request made with an API key is never an admin's
-    if (currentKeyScope() !== undefined) subQuery.andWhere('FALSE');
+    // see `isAdmin`
+    if (requestUsesApiKey()) subQuery.andWhere('FALSE');
     return subQuery;
 };
 
@@ -94,6 +98,7 @@ export const addAccessConstraintsToProjectQuery = (
         new Brackets((qb) => {
             qb.where(`EXISTS (${userIsAdminSubQuery.getQuery()})`);
             qb.orWhere(`project.uuid IN (${projectUUIDQuery.getQuery()})`);
+            orActionKeyGrant(qb, 'project.uuid');
         }),
     );
 
@@ -123,6 +128,7 @@ export const addAccessConstraintsToMissionQuery = (
         new Brackets((qb) => {
             qb.where(`EXISTS (${userIsAdminSubQuery.getQuery()})`);
             qb.orWhere(accessBracket);
+            orActionKeyGrant(qb, 'project.uuid', 'mission.uuid');
         }),
     );
 
@@ -153,6 +159,7 @@ export const addAccessConstraintsToFileQuery = (
         new Brackets((qb) => {
             qb.where(`EXISTS (${userIsAdminSubQuery.getQuery()})`);
             qb.orWhere(accessBracket);
+            orActionKeyGrant(qb, 'project.uuid', 'mission.uuid');
         }),
     );
 
@@ -182,6 +189,7 @@ export const addAccessConstraintsToTriggerQuery = (
         new Brackets((qb) => {
             qb.where(`EXISTS (${userIsAdminSubQuery.getQuery()})`);
             qb.orWhere(accessBracket);
+            orActionKeyGrant(qb, 'project.uuid', 'mission.uuid');
         }),
     );
 
@@ -241,6 +249,7 @@ export function addAccessConstraints(
             _qb.where('"missionAccess"."missionuuid" IS NOT NULL').orWhere(
                 '"projectAccess"."projectuuid" IS NOT NULL',
             );
+            orActionKeyGrant(_qb, '"project"."uuid"', '"mission"."uuid"');
         }),
     );
 

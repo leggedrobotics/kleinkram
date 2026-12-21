@@ -21,7 +21,12 @@ import { MetadataTypeEntity } from '@kleinkram/backend-common/entities/metadata/
 import { MissionEntity } from '@kleinkram/backend-common/entities/mission/mission.entity';
 import { ProjectEntity } from '@kleinkram/backend-common/entities/project/project.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { ActionState, DataType, DateField } from '@kleinkram/shared';
+import {
+    ActionState,
+    DataType,
+    DateField,
+    ProjectEventType,
+} from '@kleinkram/shared';
 import {
     BadRequestException,
     ConflictException,
@@ -35,6 +40,7 @@ import { Brackets, ILike, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
 import { isEmptyMetadataValue } from './metadata-values';
 import { MetadataService } from './metadata.service';
+import { ProjectAuditService } from './project-audit.service';
 import { updateStorageTags } from './storage-tags';
 import { UserService } from './user.service';
 import {
@@ -142,6 +148,7 @@ export class MissionService {
         private metadataService: MetadataService,
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     async create(
@@ -232,6 +239,23 @@ export class MissionService {
                 );
             }),
         );
+        const fieldNames = new Map(
+            (project.metadataTypes ?? []).map((type) => [type.uuid, type.name]),
+        );
+        await this.projectAudit.log({
+            type: ProjectEventType.MISSION_CREATED,
+            project,
+            mission: newMission,
+            actor: creator,
+            details: {
+                metadata: Object.fromEntries(
+                    Object.entries(metadata).map(([uuid, value]) => [
+                        fieldNames.get(uuid) ?? uuid,
+                        value,
+                    ]),
+                ),
+            },
+        });
         return this.missionRepository
             .findOneOrFail({
                 where: { uuid: newMission.uuid },
@@ -591,7 +615,11 @@ export class MissionService {
         };
     }
 
-    async moveMission(missionUUID: string, projectUUID: string): Promise<void> {
+    async moveMission(
+        missionUUID: string,
+        projectUUID: string,
+        actor: UserEntity,
+    ): Promise<void> {
         // Validate that the target project exists
         const projectExists = await this.projectRepository.exists({
             where: { uuid: projectUUID },
@@ -621,6 +649,7 @@ export class MissionService {
         await this.metadataService.moveMissionToProject(
             missionUUID,
             projectUUID,
+            actor,
         );
 
         if (mission.files === undefined) throw new Error('Files not loaded');
@@ -637,12 +666,10 @@ export class MissionService {
         );
     }
 
-    async deleteMission(uuid: string): Promise<void> {
+    async deleteMission(uuid: string, actor: UserEntity): Promise<void> {
         const mission = await this.missionRepository.findOneOrFail({
             where: { uuid },
-            relations: {
-                files: true,
-            },
+            relations: { files: true },
         });
         if (mission.files === undefined) throw new Error('Files not loaded');
 
@@ -660,6 +687,12 @@ export class MissionService {
                 where: { uuid },
                 select: { uuid: true },
                 lock: { mode: 'pessimistic_write' },
+            });
+            // read again under the lock, so the event names the mission and
+            // project as they are when it is deleted
+            const locked = await manager.findOneOrFail(MissionEntity, {
+                where: { uuid },
+                relations: { project: true },
             });
             // a running action would keep working on a deleted mission
             // An action counts as running while its state says so, or while
@@ -711,7 +744,15 @@ export class MissionService {
             await manager.softDelete(ActionTriggerEntity, {
                 mission: { uuid },
             });
-            await manager.softRemove(mission);
+            await manager.softRemove(locked);
+            if (locked.project) {
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.MISSION_DELETED,
+                    project: locked.project,
+                    mission: locked,
+                    actor,
+                });
+            }
         });
     }
 
@@ -789,7 +830,11 @@ export class MissionService {
         );
     }
 
-    async updateName(uuid: string, name: string): Promise<MissionEntity> {
+    async updateName(
+        uuid: string,
+        name: string,
+        actor: UserEntity,
+    ): Promise<MissionEntity> {
         const exists = await this.missionRepository.exists({
             where: { name: ILike(name), uuid: Not(uuid) },
         });
@@ -798,8 +843,23 @@ export class MissionService {
                 'Mission with that name already exists',
             );
         }
-        await this.missionRepository.update(uuid, {
-            name: name,
+        await this.missionRepository.manager.transaction(async (manager) => {
+            const before = await manager.findOneOrFail(MissionEntity, {
+                where: { uuid },
+                lock: { mode: 'pessimistic_write' },
+            });
+            await manager.update(MissionEntity, uuid, { name });
+            const project = await manager.findOne(ProjectEntity, {
+                where: { missions: { uuid } },
+            });
+            if (before.name === name || !project) return;
+            await this.projectAudit.record(manager, {
+                type: ProjectEventType.MISSION_RENAMED,
+                project,
+                mission: { uuid, name },
+                actor,
+                details: { name: { before: before.name, after: name } },
+            });
         });
         return this.missionRepository.findOneOrFail({
             where: { uuid },

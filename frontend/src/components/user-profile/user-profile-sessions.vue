@@ -12,7 +12,9 @@
                 no-caps
                 class="button-border"
                 label="Sign out all other sessions"
-                :disable="otherSessions.length === 0"
+                :disable="
+                    otherSessions.length === 0 && !(activeKeys?.count ?? 0)
+                "
                 :loading="isRevokingOthers"
                 @click="confirmRevokeOthers"
             />
@@ -164,6 +166,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { QTableColumn } from 'quasar';
 import { Dialog } from 'quasar';
 import SignOutOtherSessionsDialog from 'src/dialogs/sign-out-other-sessions-dialog.vue';
+import { useActivePersonalKeyCount } from 'src/hooks/query-hooks';
 import { logout } from 'src/services/auth';
 import { formatDate } from 'src/services/date-formating';
 import { notify } from 'src/services/notify';
@@ -181,6 +184,14 @@ const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryFn: getMySessions,
 });
 
+// signing out writes an entry to the recent sign-ins below
+const invalidateSessionQueries = async (): Promise<void> => {
+    await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['my-sessions'] }),
+        queryClient.invalidateQueries({ queryKey: ['my-sign-ins'] }),
+    ]);
+};
+
 const retry = (): void => {
     void refetch();
 };
@@ -189,6 +200,7 @@ const sessions = computed(() => data.value?.sessions ?? []);
 const otherSessions = computed(() =>
     sessions.value.filter((session) => !session.current),
 );
+const activeKeys = useActivePersonalKeyCount();
 
 const deviceName = (session: SessionDto): string =>
     session.name ??
@@ -253,18 +265,32 @@ const signOut = async (session: SessionDto): Promise<void> => {
         notifyError(error);
     } finally {
         revoking.value = undefined;
-        await queryClient.invalidateQueries({ queryKey: ['my-sessions'] });
+        await invalidateSessionQueries();
     }
 };
 
 // a failure is shown in the confirm dialog, which stays open
+const apiKeyCount = (count: number): string =>
+    count === 1 ? '1 personal API key' : `${String(count)} personal API keys`;
+
 const { mutateAsync: revokeOthers, isPending: isRevokingOthers } = useMutation({
     mutationFn: revokeMyOtherSessions,
-    onSuccess: () => {
-        notify.success('Signed out all other sessions');
+    onSuccess: (result) => {
+        const keys = apiKeyCount(result.apiKeyCount);
+        if (result.apiKeyCount === 0) {
+            notify.success('Signed out all other sessions');
+        } else if (result.sessionCount === 0) {
+            notify.success(`Revoked ${keys}`);
+        } else {
+            notify.success(`Signed out all other sessions and revoked ${keys}`);
+        }
     },
-    onSettled: () =>
-        queryClient.invalidateQueries({ queryKey: ['my-sessions'] }),
+    onSettled: async () => {
+        await invalidateSessionQueries();
+        await queryClient.invalidateQueries({
+            queryKey: ['personal-api-keys'],
+        });
+    },
 });
 
 const confirmRevokeOthers = (): void => {
@@ -272,7 +298,7 @@ const confirmRevokeOthers = (): void => {
         component: SignOutOtherSessionsDialog,
         componentProps: {
             count: otherSessions.value.length,
-            action: () => revokeOthers(),
+            action: (revokeApiKeys: boolean) => revokeOthers(revokeApiKeys),
         },
     });
 };

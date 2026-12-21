@@ -20,6 +20,7 @@ import {
     ProjectEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import {
     AccessGroupRights,
     API_KEY_INACTIVE_LISTED_DAYS,
@@ -35,6 +36,7 @@ import {
     ForbiddenException,
     Injectable,
     NotFoundException,
+    UnauthorizedException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
@@ -42,6 +44,7 @@ import {
     DataSource,
     EntityManager,
     In,
+    IsNull,
     LessThan,
     Repository,
     SelectQueryBuilder,
@@ -67,6 +70,33 @@ export interface ApiKeyRequestRecord {
     status: number;
     ip: string | null;
 }
+
+/**
+ * Takes a share lock on the owner of a new key and checks that the session
+ * of the request is still active. An email change or admin sign-out of the
+ * owner holds the row lock while it ends the sessions and revokes the keys,
+ * so a key written here either exists before it and gets revoked, or is
+ * refused because the session ended.
+ *
+ * Taken first in the transaction, so it is acquired in the same order as by
+ * the email change, which locks the user before the keys.
+ */
+const lockOwnerWithSession = async (
+    manager: EntityManager,
+    user: Pick<UserEntity, 'uuid'>,
+    sessionUuid: string | undefined,
+): Promise<void> => {
+    await manager.findOne(UserEntity, {
+        where: { uuid: user.uuid },
+        select: { uuid: true },
+        lock: { mode: 'pessimistic_read' },
+    });
+    if (sessionUuid === undefined) return;
+    const active = await manager.exists(SessionEntity, {
+        where: { uuid: sessionUuid, revokedAt: IsNull() },
+    });
+    if (!active) throw new UnauthorizedException('Session ended');
+};
 
 /**
  * Revokes the key unless another request already did. A concurrent request
@@ -137,8 +167,13 @@ export class ApiKeyService {
         };
     }
 
+    /**
+     * @param sessionUuid - the session of the request, which must still be
+     *   active once the key is written
+     */
     async create(
         user: UserEntity,
+        sessionUuid: string | undefined,
         body: CreatePersonalApiKeyDto,
     ): Promise<CreatedPersonalApiKeyDto> {
         checkExpiry(body.expiresAt);
@@ -167,8 +202,9 @@ export class ApiKeyService {
         const projects = await this.readableProjects(user, projectUuids);
         const missions = await this.readableMissions(user, missionUuids);
 
-        return this.dataSource.transaction(async (manager) =>
-            this.issue(
+        return this.dataSource.transaction(async (manager) => {
+            await lockOwnerWithSession(manager, user, sessionUuid);
+            return this.issue(
                 manager,
                 user,
                 {
@@ -180,8 +216,8 @@ export class ApiKeyService {
                     rights: body.rights,
                 },
                 SystemEventType.API_KEY_CREATED,
-            ),
-        );
+            );
+        });
     }
 
     async rename(
@@ -192,7 +228,31 @@ export class ApiKeyService {
         const key = await this.findOwnKey(user, uuid);
         if (key.deletedAt) throw new NotFoundException('API key not found');
         key.name = name.trim();
-        await this.apiKeyRepository.update({ uuid }, { name: key.name });
+        await this.dataSource.transaction(async (manager) => {
+            // Locked, so concurrent renames queue up and each event names
+            // the name it replaced.
+            const locked = await manager.findOne(ApiKeyEntity, {
+                where: { uuid },
+                select: { uuid: true, name: true },
+                loadEagerRelations: false,
+                lock: { mode: 'pessimistic_write' },
+            });
+            if (!locked) throw new NotFoundException('API key not found');
+            const previousName = locked.name ?? '';
+            if (key.name === previousName) return;
+            await manager.update(ApiKeyEntity, { uuid }, { name: key.name });
+            await this.systemAuditLogService.recordApiKeyEvent(
+                SystemEventType.API_KEY_RENAMED,
+                user,
+                {
+                    apiKeyUuid: key.uuid,
+                    name: key.name ?? '',
+                    previousName,
+                    displayHint: key.displayHint,
+                },
+                manager,
+            );
+        });
         return toDto(key);
     }
 
@@ -203,6 +263,7 @@ export class ApiKeyService {
      */
     async regenerate(
         user: UserEntity,
+        sessionUuid: string | undefined,
         uuid: string,
         expiresAt: Date,
     ): Promise<CreatedPersonalApiKeyDto> {
@@ -211,6 +272,7 @@ export class ApiKeyService {
         if (old.deletedAt) throw new NotFoundException('API key not found');
 
         return this.dataSource.transaction(async (manager) => {
+            await lockOwnerWithSession(manager, user, sessionUuid);
             if (!(await endKey(manager, old.uuid))) {
                 throw new NotFoundException('API key not found');
             }

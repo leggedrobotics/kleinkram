@@ -1,3 +1,4 @@
+import { AuthAuditService } from '@/services/auth-audit.service';
 import {
     AccessGroupEntity,
     AccountEntity,
@@ -7,6 +8,7 @@ import {
     loadAccessConfig,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import { Providers, SessionKind, UserRole } from '@kleinkram/shared';
 import { ConfigService } from '@nestjs/config';
@@ -54,6 +56,7 @@ class TestSessionSubscriber implements EntitySubscriberInterface<UserEntity> {
             event.manager.getRepository(SessionEntity),
             new JwtService({ secret: signingKey('access-token') }),
             new ConfigService(),
+            new AuthAuditService(event.manager.getRepository(AuthEventEntity)),
         );
         const { session } = await sessionService.create(event.entity, {
             kind: SessionKind.WEB,

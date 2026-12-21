@@ -58,8 +58,8 @@
                                 @click="handleCopyFoxglove"
                             />
                             <menu-item
-                                icon="sym_o_content_copy"
-                                label="Copy public link"
+                                icon="sym_o_link"
+                                label="Copy download link"
                                 :disable="isInvalid"
                                 @click="handleCopyLink"
                             />

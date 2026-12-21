@@ -143,7 +143,8 @@ callback port with one specific provider instead, pass it explicitly:
 klein login --oauth-provider github
 ```
 
-Supported providers are `google`, `github` and, for local development, `fake-oauth` (see the
+Supported providers are `google`, `github`, `oidc` (the single sign-on provider of the instance) and, for local
+development, `fake-oauth` (see the
 [Developer Guide](../../development/getting-started.md#fake-oauth-provider)).
 
 The callback port listens on `127.0.0.1` only, so the browser has to run on the same machine as `klein`. On a remote
@@ -160,7 +161,12 @@ backup or on another machine) stops working as well. API keys are not logins and
 
 Every login is a session that you can see and end in the web app under **Profile → Sessions**: browsers and CLI
 logins (named after the machine, e.g. `anymal-d-042`), each with when and from which address it was last used.
-**Sign out** ends a session at once, for example on a lost laptop or a robot you no longer use. Admins can sign out all sessions of a user.
+**Sign out** ends a session at once, for example on a lost laptop or a robot you no longer use. **Sign out all other
+sessions** ends all but the current one and can revoke your personal API keys at the same time. Admins can sign out
+all sessions of a user (**Access control → Users**, ⋯ menu, **Sign out all logins**), optionally together with the
+user's personal API keys.
+_Recent sign-ins_ below the list shows the sign-ins of your account from the last 30 days, including refused ones and
+approved `klein login` codes.
 
 | Login   | Ends after this long without use | Ends at the latest after |
 | ------- | -------------------------------- | ------------------------ |

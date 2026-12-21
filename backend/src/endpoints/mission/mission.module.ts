@@ -9,6 +9,7 @@ import { ProjectEntity } from '@kleinkram/backend-common/entities/project/projec
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { SystemSettingsModule } from '../system/system-settings.module';
 import { MissionController } from './mission.controller';
 
 @Module({
@@ -21,6 +22,7 @@ import { MissionController } from './mission.controller';
             MetadataEntity,
             MetadataTypeEntity,
         ]),
+        SystemSettingsModule,
         StorageModule,
     ],
     providers: [MissionService, MetadataService],

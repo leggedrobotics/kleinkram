@@ -3,6 +3,7 @@ import { MetadataService } from '@/services/metadata.service';
 import { DeleteMetadataDto } from '@kleinkram/api-dto';
 import { Controller, Delete } from '@nestjs/common';
 import { ParameterUuid } from '../../validation/parameter-decorators';
+import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import { CanDeleteMetadata } from '../auth/roles.decorator';
 
 @Controller('metadata')
@@ -16,7 +17,8 @@ export class MetadataController {
     })
     async deleteMetadata(
         @ParameterUuid('uuid') uuid: string,
+        @AddUser() user: AuthHeader,
     ): Promise<DeleteMetadataDto> {
-        return this.metadataService.deleteMetadata(uuid);
+        return this.metadataService.deleteMetadata(uuid, user.user);
     }
 }

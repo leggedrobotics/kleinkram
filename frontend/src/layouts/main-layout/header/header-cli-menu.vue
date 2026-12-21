@@ -1,13 +1,10 @@
 <template>
     <div style="margin: auto 0">
-        <q-btn
-            round
-            flat
-            color="grey-8"
+        <header-icon-button
             icon="sym_o_terminal"
-            aria-label="Use Kleinkram from the terminal"
+            label="Use Kleinkram from the terminal"
+            tooltip="Use from terminal"
         >
-            <q-tooltip>Use from terminal</q-tooltip>
             <q-menu
                 :offset="[0, 12]"
                 anchor="bottom right"
@@ -60,13 +57,14 @@
                     </div>
                 </div>
             </q-menu>
-        </q-btn>
+        </header-icon-button>
     </div>
 </template>
 
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query';
 import CopyCommand from 'components/common/copy-command.vue';
+import HeaderIconButton from 'layouts/main-layout/header/header-icon-button.vue';
 import { useQuasar } from 'quasar';
 import { getCliConfig } from 'src/services/queries/cli';
 import { computed } from 'vue';

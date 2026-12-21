@@ -106,7 +106,7 @@
             :virtual-scroll-item-size="20"
             class="log-output"
             :class="{ 'log-output--nowrap': !wrapLines }"
-            style="max-height: 600px"
+            style="max-height: var(--preview-stage-height, 600px)"
         >
             <template #default="{ item }">
                 <div

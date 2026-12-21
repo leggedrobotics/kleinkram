@@ -2,14 +2,28 @@
     <title-section title="Projects" />
 
     <div :class="$q.screen.xs ? 'q-my-md' : 'q-my-lg'">
-        <project-list-filter-options v-model="scope" />
+        <project-list-filter-options
+            v-show="selected.length === 0"
+            v-model="scope"
+        />
+        <table-selection-bar
+            replaces-search-panel
+            noun="project"
+            :count="selected.length"
+            @clear="clearSelection"
+        />
 
-        <div style="padding-top: 10px">
-            <explorer-page-project-table :scope="scope" />
+        <div class="q-mt-lg">
+            <explorer-page-project-table
+                v-model:selected="selected"
+                :scope="scope"
+            />
         </div>
     </div>
 </template>
 <script setup lang="ts">
+import type { ProjectWithMissionCountDto } from '@kleinkram/api-dto/types/project/project-with-mission-count.dto';
+import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import ExplorerPageProjectTable from 'components/explorer-page/explorer-page-project-table.vue';
 import ProjectListFilterOptions from 'components/explorer-page/project-list-filter-options.vue';
 import TitleSection from 'components/title-section.vue';
@@ -31,4 +45,9 @@ const route = useRoute();
  * at the cost of not being restored on a reload.
  */
 const scope = ref<ProjectScope>(parseProjectScope(route.query.scope));
+const selected = ref<ProjectWithMissionCountDto[]>([]);
+
+function clearSelection(): void {
+    selected.value = [];
+}
 </script>

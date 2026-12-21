@@ -33,7 +33,7 @@ import logger from '../logger';
  * Superseded versions are downloaded under a suffixed name so that several
  * versions of the same file do not overwrite each other on disk.
  */
-const downloadFilename = (
+export const downloadFilename = (
     file: FileEntity,
     version?: FileVersionEntity,
 ): string => {

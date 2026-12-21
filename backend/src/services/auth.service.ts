@@ -1,3 +1,4 @@
+import { OidcProfile } from '@/services/oidc';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import {
     AffiliationGroupService,
@@ -8,7 +9,12 @@ import {
 } from '@kleinkram/backend-common';
 import { AccountEntity } from '@kleinkram/backend-common/entities/auth/account.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
-import { AccessGroupConfig, Providers, UserRole } from '@kleinkram/shared';
+import {
+    AccessGroupConfig,
+    Providers,
+    SignInFailureReason,
+    UserRole,
+} from '@kleinkram/shared';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -37,6 +43,13 @@ const hostedDomainOf = (json: any): string | null => {
     return typeof hd === 'string' && hd !== '' ? hd : null;
 };
 
+/** Users whose OAuth account was created by the sign-in of this request. */
+const newAccounts = new WeakSet<UserEntity>();
+
+/** Whether the sign-in that returned this user created its OAuth account. */
+export const isNewAccount = (user: UserEntity): boolean =>
+    newAccounts.has(user);
+
 /** An email address as an OAuth provider reports it. */
 export interface ProviderEmail {
     value: string;
@@ -49,7 +62,7 @@ export const EXTERNAL_LOGIN_REFUSED_MESSAGE =
     'This Kleinkram instance only accepts accounts with a verified email address of an allowed domain. Contact your administrator if you think this is wrong.';
 
 export const UNVERIFIED_EMAIL_MESSAGE =
-    'Your login provider has not verified any email address of your account. Verify your email address with your provider (GitHub or Google) and try again.';
+    'Your login provider has not verified any email address of your account. Verify your email address with your provider and try again.';
 
 const isVerified = (email: ProviderEmail): boolean =>
     email.verified === true || email.verified === 'true';
@@ -58,7 +71,7 @@ export const EMAIL_CHANGED_DURING_LOGIN_MESSAGE =
     'The email address of your Kleinkram account changed while you were signing in. Sign in again.';
 
 export const STORED_EMAIL_UNVERIFIED_MESSAGE =
-    'Your login provider has not verified the email address of your Kleinkram account. Verify it with your provider (GitHub or Google) and try again, or contact your administrator if you no longer use that address.';
+    'Your login provider has not verified the email address of your Kleinkram account. Verify it with your provider and try again, or contact your administrator if you no longer use that address.';
 
 const isVerifiedBy = (emails: ProviderEmail[], address: string): boolean =>
     emails.some(
@@ -180,6 +193,26 @@ export class AuthService implements OnModuleInit {
         });
     }
 
+    async validateAndCreateUserByOidc(
+        profile: OidcProfile,
+    ): Promise<UserEntity> {
+        return this.validateAndCreateUser(Providers.OIDC, {
+            oauthID: profile.oauthID,
+            emails:
+                profile.email === undefined
+                    ? []
+                    : [
+                          {
+                              value: profile.email,
+                              verified: profile.emailVerified,
+                          },
+                      ],
+            username: profile.name,
+            picture: profile.picture,
+            hostedDomain: null,
+        });
+    }
+
     /**
      * Signs in the user of an OAuth account, creating the user on the first
      * login. Only users with an email the provider verified get in; with
@@ -207,6 +240,7 @@ export class AuthService implements OnModuleInit {
             logger.error('Account exists but has no linked user!');
             throw new AuthFlowException(
                 'Account exists but has no linked user!',
+                { reason: SignInFailureReason.OTHER, subject: profile.oauthID },
             );
         }
 
@@ -229,21 +263,33 @@ export class AuthService implements OnModuleInit {
             profile.hostedDomain,
         );
         if (email === undefined) {
+            const attempt = {
+                email: profile.emails[0]?.value,
+                subject: profile.oauthID,
+                userUuid: account?.user?.uuid,
+            };
             if (externalUsersAllowed(this.config)) {
                 if (profile.emails.length === 0) {
                     throw new AuthFlowException(
                         'The login provider did not share an email address.',
+                        { reason: SignInFailureReason.NO_EMAIL, ...attempt },
                     );
                 }
                 logger.info(
                     `Refused ${provider} login of account ${profile.oauthID}: no verified email`,
                 );
-                throw new AuthFlowException(UNVERIFIED_EMAIL_MESSAGE);
+                throw new AuthFlowException(UNVERIFIED_EMAIL_MESSAGE, {
+                    reason: SignInFailureReason.EMAIL_NOT_VERIFIED,
+                    ...attempt,
+                });
             }
             logger.info(
                 `Refused ${provider} login of account ${profile.oauthID}: no verified email on an allowed domain`,
             );
-            throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+            throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE, {
+                reason: SignInFailureReason.DOMAIN_NOT_ALLOWED,
+                ...attempt,
+            });
         }
 
         if (account?.user !== undefined) {
@@ -298,7 +344,12 @@ export class AuthService implements OnModuleInit {
                 logger.info(
                     `Refused ${provider} login of user ${user.uuid}: email not on an allowed domain`,
                 );
-                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+                throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE, {
+                    reason: SignInFailureReason.DOMAIN_NOT_ALLOWED,
+                    email: stored?.email,
+                    subject: account.oauthID,
+                    userUuid: user.uuid,
+                });
             }
             // the stored email keeps deciding the affiliation groups (also
             // on every start), so the provider must still vouch for it
@@ -309,7 +360,12 @@ export class AuthService implements OnModuleInit {
                 logger.info(
                     `Refused ${provider} login of user ${user.uuid}: stored email not verified by the provider`,
                 );
-                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE);
+                throw new AuthFlowException(STORED_EMAIL_UNVERIFIED_MESSAGE, {
+                    reason: SignInFailureReason.STORED_EMAIL_NOT_VERIFIED,
+                    email: stored.email,
+                    subject: account.oauthID,
+                    userUuid: user.uuid,
+                });
             }
             if (hostedDomainChanged && profile.hostedDomain !== null) {
                 await manager.update(
@@ -319,10 +375,12 @@ export class AuthService implements OnModuleInit {
                 );
             }
             const groupEmail = stored?.email ?? selectedEmail;
-            await this.affiliationGroupService.addToAffiliationGroups(
+            // the account holds the hosted domain of this login by now, so
+            // the memberships end up as the next start-up sync leaves them
+            await this.affiliationGroupService.syncUserAffiliationGroups(
                 this.config,
-                user,
-                { email: groupEmail, googleHostedDomain: profile.hostedDomain },
+                user.uuid,
+                groupEmail,
                 manager,
             );
             // the session created next checks that this is still the email
@@ -398,7 +456,11 @@ export const createNewUser = async (
         googleHostedDomain: options.hostedDomain ?? null,
     };
     if (!isLoginAllowedToSignIn(config, login)) {
-        throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE);
+        throw new AuthFlowException(EXTERNAL_LOGIN_REFUSED_MESSAGE, {
+            reason: SignInFailureReason.DOMAIN_NOT_ALLOWED,
+            email: options.email,
+            subject: options.oauthID,
+        });
     }
 
     const existingUser = await userRepository.findOne({
@@ -412,6 +474,12 @@ export const createNewUser = async (
     if (!!existingUser && existingUser.account) {
         throw new AuthFlowException(
             'User already exists and has a linked account! Please use a different OAuth provider.',
+            {
+                reason: SignInFailureReason.ACCOUNT_LINKED_ELSEWHERE,
+                email: options.email,
+                subject: options.oauthID,
+                userUuid: existingUser.uuid,
+            },
         );
     }
 
@@ -435,6 +503,7 @@ export const createNewUser = async (
             existingUser,
             login,
         );
+        newAccounts.add(existingUser);
         return existingUser;
     }
 
@@ -475,7 +544,7 @@ export const createNewUser = async (
 
     await affiliationGroupService.addToAffiliationGroups(config, user, login);
 
-    return await userRepository.findOneOrFail({
+    const created = await userRepository.findOneOrFail({
         where: { uuid: user.uuid },
         relations: {
             memberships: true,
@@ -488,4 +557,6 @@ export const createNewUser = async (
             avatarUrl: true,
         },
     });
+    newAccounts.add(created);
+    return created;
 };

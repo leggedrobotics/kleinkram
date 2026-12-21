@@ -36,13 +36,14 @@ const toRecordingAttachment = (
  */
 export function useStoredAttachments(
     fileUuid: Ref<string | undefined>,
+    versionUuid: Ref<string | undefined>,
     isMcap: Ref<boolean>,
     fallback: {
         attachments: ComputedRef<RecordingAttachment[]>;
         read: (index: number) => Promise<Uint8Array | undefined>;
     },
 ): AttachmentSource {
-    const { data } = useMcapAttachments(fileUuid, isMcap);
+    const { data } = useMcapAttachments(fileUuid, versionUuid, isMcap);
     const stored = computed(() =>
         data.value?.indexed ? data.value : undefined,
     );

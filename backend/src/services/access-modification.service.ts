@@ -22,6 +22,8 @@ import {
     AccessGroupEventType,
     AccessGroupRights,
     AccessGroupType,
+    ProjectEventType,
+    PUBLIC_ACCESS_GROUP,
 } from '@kleinkram/shared';
 import {
     BadRequestException,
@@ -35,6 +37,7 @@ import { EntityManager, In, Not, QueryFailedError, Repository } from 'typeorm';
 import { AccessQueryService } from './access-query.service';
 import { notExpired } from './membership-filters';
 import { ownerGrant } from './owner-grant';
+import { ProjectAuditService } from './project-audit.service';
 import { ProjectGuardService } from './project-guard.service';
 import {
     assertGrantableAccessRights,
@@ -50,6 +53,9 @@ const accessGroupNameTaken = (name: string): ConflictException =>
 /** Rolls back a group deletion that has to start over, see `deleteAccessGroup`. */
 class RetryAccessGroupDeletion extends Error {}
 
+const visibility = (isPublic: boolean): string =>
+    isPublic ? 'public' : 'restricted';
+
 /** Whether a project access entry's end date has passed. */
 const hasEnded = (access: ProjectAccessEntity): boolean =>
     !!access.expirationDate && access.expirationDate.getTime() <= Date.now();
@@ -61,14 +67,13 @@ export class AccessModificationService {
         private userRepository: Repository<UserEntity>,
         @InjectRepository(AccessGroupEntity)
         private accessGroupRepository: Repository<AccessGroupEntity>,
-        @InjectRepository(GroupMembershipEntity)
-        private groupMembershipRepository: Repository<GroupMembershipEntity>,
         @InjectRepository(ProjectEntity)
         private projectRepository: Repository<ProjectEntity>,
         private readonly entityManager: EntityManager,
         private readonly accessGroupAuditService: AccessGroupAuditService,
         private readonly accessQueryService: AccessQueryService,
         private readonly projectGuardService: ProjectGuardService,
+        private readonly projectAudit: ProjectAuditService,
     ) {}
 
     async createAccessGroup(
@@ -482,6 +487,17 @@ export class AccessModificationService {
                         auth,
                     );
                     if (event !== undefined) changes.push({ event, ...entry });
+                    if (
+                        event === AccessGroupEventType.ADD_PROJECT &&
+                        isPublicAccessGroup(accessGroup.uuid)
+                    ) {
+                        await this.recordVisibilityChange(
+                            transaction,
+                            entry.projectUuid,
+                            false,
+                            auth.user,
+                        );
+                    }
                 }
                 return changes;
             },
@@ -600,7 +616,7 @@ export class AccessModificationService {
                 );
             }
 
-            await transaction.delete(ProjectAccessEntity, {
+            const removed = await transaction.delete(ProjectAccessEntity, {
                 project: { uuid: projectUUID },
                 accessGroup: { uuid: accessGroupUUID },
             });
@@ -609,6 +625,15 @@ export class AccessModificationService {
                 transaction,
                 projectUUID,
             );
+
+            if (isPublicAccessGroup(accessGroupUUID) && removed.affected) {
+                await this.recordVisibilityChange(
+                    transaction,
+                    projectUUID,
+                    true,
+                    auth.user,
+                );
+            }
         });
 
         void this.accessGroupAuditService.log(
@@ -774,6 +799,41 @@ export class AccessModificationService {
                 })),
             memberCount,
         };
+    }
+
+    private async isPublic(
+        transaction: EntityManager,
+        projectUuid: string,
+    ): Promise<boolean> {
+        return transaction.exists(ProjectAccessEntity, {
+            where: {
+                project: { uuid: projectUuid },
+                accessGroup: { uuid: PUBLIC_ACCESS_GROUP.uuid },
+            },
+        });
+    }
+
+    /** Records that the project became public, or restricted again. */
+    private async recordVisibilityChange(
+        transaction: EntityManager,
+        projectUuid: string,
+        wasPublic: boolean,
+        actor: UserEntity,
+    ): Promise<void> {
+        const project = await transaction.findOneByOrFail(ProjectEntity, {
+            uuid: projectUuid,
+        });
+        await this.projectAudit.record(transaction, {
+            type: ProjectEventType.PROJECT_VISIBILITY_CHANGED,
+            project,
+            actor,
+            details: {
+                visibility: {
+                    before: visibility(wasPublic),
+                    after: visibility(!wasPublic),
+                },
+            },
+        });
     }
 
     private async uncheckedProjectAccessTransactionalUpdate(
@@ -1061,6 +1121,11 @@ export class AccessModificationService {
                     authHeader,
                 );
 
+                const wasPublic = await this.isPublic(
+                    transactionalEntityManager,
+                    projectUuid,
+                );
+
                 await this.uncheckedProjectAccessTransactionalUpdate(
                     transactionalEntityManager,
                     projectUuid,
@@ -1071,6 +1136,18 @@ export class AccessModificationService {
                     transactionalEntityManager,
                     projectUuid,
                 );
+
+                const isPublic = newProjectAccess.some((access) =>
+                    isPublicAccessGroup(access.uuid),
+                );
+                if (wasPublic !== isPublic) {
+                    await this.recordVisibilityChange(
+                        transactionalEntityManager,
+                        projectUuid,
+                        wasPublic,
+                        authHeader.user,
+                    );
+                }
             },
         );
 
@@ -1099,25 +1176,55 @@ export class AccessModificationService {
         expireDate: Date | 'never',
         auth?: AuthHeader,
     ): Promise<GroupMembershipDto> {
-        const agu = await this.groupMembershipRepository.findOneOrFail({
-            where: {
-                accessGroup: { uuid },
-                user: { uuid: userUuid },
-            },
-        });
-        // @ts-ignore
-        agu.expirationDate = expireDate === 'never' ? null : expireDate;
-        const { uuid: membershipUuid } =
-            await this.groupMembershipRepository.save(agu);
+        const expirationDate = expireDate === 'never' ? null : expireDate;
+        const savedMembership = await this.entityManager.transaction(
+            async (transaction) => {
+                await this.lockGroupForMembershipChange(transaction, uuid);
 
-        // fetch the saved membership to get the updated expirationDate
-        const savedMembership =
-            await this.groupMembershipRepository.findOneOrFail({
-                where: { uuid: membershipUuid },
-                relations: {
-                    user: true,
-                },
-            });
+                const agu = await transaction.findOneOrFail(
+                    GroupMembershipEntity,
+                    {
+                        where: {
+                            accessGroup: { uuid },
+                            user: { uuid: userUuid },
+                        },
+                    },
+                );
+
+                const expiresNow =
+                    expirationDate !== null &&
+                    expirationDate.getTime() <= Date.now();
+                if (agu.canEditGroup && expiresNow) {
+                    const otherEditors = await transaction.count(
+                        GroupMembershipEntity,
+                        {
+                            where: {
+                                accessGroup: { uuid },
+                                user: { uuid: Not(userUuid) },
+                                canEditGroup: true,
+                                expirationDate: notExpired(),
+                            },
+                        },
+                    );
+                    if (otherEditors === 0) {
+                        throw new ConflictException(
+                            'Cannot expire the last user with edit rights',
+                        );
+                    }
+                }
+
+                // @ts-ignore
+                agu.expirationDate = expirationDate;
+                await transaction.save(agu);
+
+                return transaction.findOneOrFail(GroupMembershipEntity, {
+                    where: { uuid: agu.uuid },
+                    relations: {
+                        user: true,
+                    },
+                });
+            },
+        );
 
         void this.accessGroupAuditService.log(
             uuid,

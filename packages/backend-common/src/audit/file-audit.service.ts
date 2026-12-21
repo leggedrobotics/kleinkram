@@ -1,4 +1,4 @@
-import { currentKeyScope } from '@backend-common/auth/key-scope-context';
+import { currentRequestOrigin } from '@backend-common/audit/request-origin-context';
 import { FileEventEntity } from '@backend-common/entities/file/file-event.entity';
 import { FileEntity } from '@backend-common/entities/file/file.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
@@ -50,7 +50,7 @@ export class FileAuditService {
         isSuccess: boolean,
     ): Promise<void> {
         if (files.length === 0) return;
-        const apiKeyUuid = currentKeyScope()?.apiKeyUuid;
+        const origin = currentRequestOrigin();
         try {
             await this.eventRepo.save(
                 files.map((file) =>
@@ -59,12 +59,10 @@ export class FileAuditService {
                         file,
                         filenameSnapshot: file.filename,
                         details: { ...context.details, success: isSuccess },
+                        ...origin,
                         ...(file.mission ? { mission: file.mission } : {}),
                         ...(context.actor ? { actor: context.actor } : {}),
                         ...(context.action ? { action: context.action } : {}),
-                        ...(apiKeyUuid === undefined
-                            ? {}
-                            : { apiKey: { uuid: apiKeyUuid } }),
                     }),
                 ),
             );
@@ -78,8 +76,8 @@ export class FileAuditService {
 
     /**
      * Like {@link log}, but as part of the caller's transaction: the event is
-     * only stored if the transaction commits, and a failure is thrown so the
-     * transaction rolls back.
+     * only stored if the transaction commits, and a failure, including a file
+     * that is gone, is thrown so the transaction rolls back.
      */
     async logInTransaction(
         manager: EntityManager,
@@ -87,16 +85,21 @@ export class FileAuditService {
         context: AuditContext,
         isSuccess: boolean,
     ): Promise<void> {
-        await this.write(manager, action, context, isSuccess);
+        const written = await this.write(manager, action, context, isSuccess);
+        if (!written)
+            throw new Error(
+                `Audit event ${action} not written: file ${String(context.fileUuid)} not found`,
+            );
     }
 
+    /** @returns whether the event was written */
     private async write(
         manager: EntityManager,
         action: AuditActionType,
         context: AuditContext,
         isSuccess: boolean,
         error?: string,
-    ): Promise<void> {
+    ): Promise<boolean> {
         // Resolve File and Mission Relations
         let file: FileEntity | undefined;
         let mission: MissionEntity | undefined;
@@ -124,10 +127,9 @@ export class FileAuditService {
             this.logger.warn(
                 `Dropped audit event ${action}: file ${String(context.fileUuid)} not found`,
             );
-            return;
+            return false;
         }
 
-        const apiKeyUuid = currentKeyScope()?.apiKeyUuid;
         // Construct the Event
         const event = manager.create(FileEventEntity, {
             type: action, // Ensure this matches your FileEventType enum
@@ -140,14 +142,13 @@ export class FileAuditService {
                 success: isSuccess,
                 error,
             },
+            ...currentRequestOrigin(),
             ...(mission ? { mission } : {}),
             ...(context.actor ? { actor: context.actor } : {}),
             ...(context.action ? { action: context.action } : {}),
-            ...(apiKeyUuid === undefined
-                ? {}
-                : { apiKey: { uuid: apiKeyUuid } }),
         });
 
         await manager.save(FileEventEntity, event);
+        return true;
     }
 }

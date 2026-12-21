@@ -1,4 +1,8 @@
-import { loadAccessConfig } from '@kleinkram/backend-common';
+import { RequestContextMiddleware } from '@/routing/middlewares/request-context-middleware.service';
+import {
+    AuditCredentialSubscriber,
+    loadAccessConfig,
+} from '@kleinkram/backend-common';
 import env from '@kleinkram/backend-common/environment';
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
 import configuration from '@kleinkram/backend-common/typeorm-config';
@@ -34,6 +38,7 @@ import { WorkerModule } from './endpoints/worker/worker.module';
 import { APIKeyResolverMiddleware } from './routing/middlewares/api-key-resolver-middleware.service';
 import { AuditLoggerMiddleware } from './routing/middlewares/audit-logger-middleware.service';
 import { NulCharacterMiddleware } from './routing/middlewares/nul-character-middleware.service';
+import { RequestOriginMiddleware } from './routing/middlewares/request-origin-middleware.service';
 import { VersionCheckerMiddlewareService } from './routing/middlewares/version-checker-middleware.service';
 
 @Module({
@@ -72,6 +77,7 @@ import { VersionCheckerMiddlewareService } from './routing/middlewares/version-c
                 poolSize: env.DB_POOL_SIZE ?? 20,
                 entities: configService.getOrThrow('entities'),
                 synchronize: env.DEV,
+                subscribers: [AuditCredentialSubscriber],
                 logging: ['warn', 'error'],
             }),
             inject: [ConfigService],
@@ -113,6 +119,8 @@ export class AppModule implements NestModule {
     configure(consumer: MiddlewareConsumer): void {
         consumer
             .apply(
+                RequestContextMiddleware,
+                RequestOriginMiddleware,
                 APIKeyResolverMiddleware,
                 AuditLoggerMiddleware,
                 NulCharacterMiddleware,
@@ -125,6 +133,7 @@ export class AppModule implements NestModule {
                 '/auth/{*path}', // excludes auth endpoints
                 '/integrations/{*path}', // excludes integration endpoints
                 '/hooks/{*path}', // excludes hook endpoints
+                '/download/{*path}', // download links are opened by any client
                 '/api/health', // excludes health check
                 '/metrics', // Prometheus scrapes without a client version
                 '/cli/config', // lets any CLI version discover the instance

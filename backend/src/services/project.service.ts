@@ -30,6 +30,7 @@ import {
     SelectQueryBuilder,
 } from 'typeorm';
 import { ownerGrant } from './owner-grant';
+import { changedFields, ProjectAuditService } from './project-audit.service';
 import {
     assertGrantableAccessRights,
     assertValidPublicAccessRights,
@@ -67,6 +68,8 @@ import {
     AccessGroupConfig,
     AccessGroupRights,
     AccessGroupType,
+    ProjectEventType,
+    PUBLIC_ACCESS_GROUP,
     RECOVER_MCAP_TEMPLATE_UUID,
     RECOVER_MCAP_TRIGGER_NAME,
     TriggerType,
@@ -118,6 +121,7 @@ export class ProjectService {
         private projectStarRepository: Repository<ProjectStarEntity>,
         private configService: ConfigService,
         private readonly dataSource: DataSource,
+        private readonly projectAudit: ProjectAuditService,
     ) {
         // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
         const config = this.configService.get('accessConfig');
@@ -737,6 +741,22 @@ export class ProjectService {
                         'There must be at least one group with delete rights that do not end',
                     );
                 }
+                const isPublic = await manager.exists(ProjectAccessEntity, {
+                    where: {
+                        project: { uuid: savedProject.uuid },
+                        accessGroup: { uuid: PUBLIC_ACCESS_GROUP.uuid },
+                    },
+                });
+                await this.projectAudit.record(manager, {
+                    type: ProjectEventType.PROJECT_CREATED,
+                    project: savedProject,
+                    actor: creator,
+                    details: {
+                        description: savedProject.description,
+                        visibility: isPublic ? 'public' : 'restricted',
+                        metadataTypes: metadataTypes.map((type) => type.name),
+                    },
+                });
                 return savedProject;
             },
         );
@@ -820,9 +840,47 @@ export class ProjectService {
         );
 
         await this.dataSource.transaction(async (manager) => {
+            // the values the change replaces, read under the lock
+            const before = await manager.findOneOrFail(ProjectEntity, {
+                where: { uuid },
+                lock: { mode: 'pessimistic_write' },
+            });
             if (Object.keys(changes).length > 0) {
                 await manager.update(ProjectEntity, uuid, changes);
             }
+            const { name: renamed, ...updated } = changedFields(
+                before,
+                changes,
+            );
+            const actor = { uuid: userUuid };
+            await this.projectAudit.record(
+                manager,
+                ...(renamed
+                    ? [
+                          {
+                              type: ProjectEventType.PROJECT_RENAMED,
+                              project: { uuid, name: before.name },
+                              actor,
+                              details: { name: renamed },
+                          },
+                      ]
+                    : []),
+                ...(Object.keys(updated).length > 0
+                    ? [
+                          {
+                              type: ProjectEventType.PROJECT_UPDATED,
+                              project: {
+                                  uuid,
+                                  name:
+                                      (renamed?.after as string | undefined) ??
+                                      before.name,
+                              },
+                              actor,
+                              details: updated,
+                          },
+                      ]
+                    : []),
+            );
             // The trigger is what dispatches, the column only remembers the
             // choice: both change together.
             if (project.autoRecoverMcap !== undefined) {
@@ -921,9 +979,14 @@ export class ProjectService {
         return fields;
     }
 
-    async deleteProject(uuid: string): Promise<void> {
+    async deleteProject(uuid: string, actor: UserEntity): Promise<void> {
         await this.dataSource.transaction(
             async (transactionalEntityManager) => {
+                const project = await transactionalEntityManager.findOne(
+                    ProjectEntity,
+                    { where: { uuid }, lock: { mode: 'pessimistic_write' } },
+                );
+
                 // Check if there are any missions with that project
                 const missionCount = await transactionalEntityManager.count(
                     MissionEntity,
@@ -949,11 +1012,16 @@ export class ProjectService {
                     });
 
                 // If no rows were affected, the project UUID didn't exist.
-                if (deleteResult.affected === 0) {
+                if (deleteResult.affected === 0 || !project) {
                     throw new NotFoundException(
                         `Project with UUID ${uuid} not found.`,
                     );
                 }
+                await this.projectAudit.record(transactionalEntityManager, {
+                    type: ProjectEventType.PROJECT_DELETED,
+                    project,
+                    actor,
+                });
             },
         );
     }

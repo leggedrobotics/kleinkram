@@ -24,11 +24,22 @@
                         :entry="entry"
                         :unreadable-versions="unreadableVersions"
                         :hide-action="hideAction"
+                        :file-uuid="fileUuid"
+                        :can-revoke-links="canRevokeLinks"
                     />
                 </div>
             </section>
         </template>
         <div v-else class="text-grey-7 q-pa-md text-center">No events</div>
+        <q-btn
+            v-if="hasOlder"
+            flat
+            no-caps
+            color="primary"
+            label="Show older events"
+            class="q-mt-sm"
+            @click="loadOlder"
+        />
     </div>
 </template>
 
@@ -50,13 +61,28 @@ const {
     events,
     versions = [],
     hideAction,
+    fileUuid,
+    canRevokeLinks,
+    hasOlder,
 } = defineProps<{
     events: FileEventsDto;
     /** The versions of the file, if the events are those of one file */
     versions?: FileVersionDto[];
     /** Every event is from the same action */
     hideAction?: boolean;
+    /** The file the events belong to, if they all belong to one */
+    // eslint-disable-next-line vue/require-default-prop
+    fileUuid?: string | undefined;
+    /** The user may revoke download links created by others */
+    canRevokeLinks?: boolean;
+    /** Older events exist than those given */
+    hasOlder?: boolean;
 }>();
+
+const emit = defineEmits<{ loadOlder: [] }>();
+const loadOlder = (): void => {
+    emit('loadOlder');
+};
 
 const filter = ref<AuditLogFilter>('all');
 const filterOptions: { label: string; value: AuditLogFilter }[] = [
@@ -77,6 +103,7 @@ const days = computed(() =>
                 events.data,
                 hasBothKinds.value ? filter.value : 'all',
             ),
+            !hideAction,
         ),
     ),
 );

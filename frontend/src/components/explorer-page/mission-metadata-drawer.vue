@@ -3,8 +3,10 @@
         v-model="isOpen"
         side="right"
         bordered
-        :behavior="$q.screen.xs ? 'mobile' : 'desktop'"
-        :width="drawerWidth"
+        :behavior="behavior"
+        :overlay="overlay"
+        persistent
+        :width="panelWidth"
     >
         <drawer-header title="Metadata" @close="closeDrawer">
             <template v-if="hasFields" #caption>
@@ -125,6 +127,7 @@ import AppCalendarDate from 'components/common/app-calendar-date.vue';
 import DrawerHeader from 'components/common/drawer-header.vue';
 import NoMetadataFields from 'components/no-metadata-fields.vue';
 import { copyToClipboard, useQuasar } from 'quasar';
+import { useSidePanelLayout } from 'src/composables/use-side-panel-layout';
 import ModifyMissionMetadataDialog from 'src/dialogs/modify-mission-metadata-dialog.vue';
 import {
     canModifyMission,
@@ -155,7 +158,7 @@ const closeDrawer = () => {
 const $q = useQuasar();
 
 /** The drawer covers the full viewport on phones. */
-const drawerWidth = computed(() => ($q.screen.xs ? $q.screen.width : 600));
+const { panelWidth, behavior, overlay } = useSidePanelLayout(600);
 
 const { data: permissions } = usePermissionsQuery();
 

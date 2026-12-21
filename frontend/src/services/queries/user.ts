@@ -2,6 +2,8 @@ import type { PermissionsDto } from '@kleinkram/api-dto/types/permissions.dto';
 import type { ApiKeysDto } from '@kleinkram/api-dto/types/user/api-keys.dto';
 import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-api-user.dto';
 import type { SessionsDto } from '@kleinkram/api-dto/types/user/session.dto';
+import type { SignInEventsDto } from '@kleinkram/api-dto/types/user/sign-in-event.dto';
+import type { SignedOutDto } from '@kleinkram/api-dto/types/user/sign-out-user.dto';
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
 import { AxiosResponse } from 'axios';
 import axios from 'src/api/axios';
@@ -61,12 +63,35 @@ export const getMySessions = async (): Promise<SessionsDto> => {
     return response.data;
 };
 
+export const getMySignIns = async (): Promise<SignInEventsDto> => {
+    const response = await axios.get<SignInEventsDto>('/users/me/sign-ins');
+    return response.data;
+};
+
 export const revokeMySession = async (uuid: string): Promise<void> => {
     await axios.delete(`/users/me/sessions/${encodeURIComponent(uuid)}`);
 };
 
-export const revokeMyOtherSessions = async (): Promise<void> => {
-    await axios.post('/users/me/sessions/revoke-others');
+export const revokeMyOtherSessions = async (
+    revokeApiKeys: boolean,
+): Promise<SignedOutDto> => {
+    const response = await axios.post<SignedOutDto>(
+        '/users/me/sessions/revoke-others',
+        { revokeApiKeys },
+    );
+    return response.data;
+};
+
+/** Admins only: ends every session of the user, and the personal API keys if asked. */
+export const signOutUser = async (
+    uuid: string,
+    revokeApiKeys: boolean,
+): Promise<SignedOutDto> => {
+    const response = await axios.post<SignedOutDto>(
+        `/users/${encodeURIComponent(uuid)}/sessions/revoke`,
+        { revokeApiKeys },
+    );
+    return response.data;
 };
 
 export const changeUserEmail = async (

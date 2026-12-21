@@ -146,3 +146,57 @@ export const createActionApiKey = async (options: {
     // the plaintext is not stored, so the caller gets it next to the entity
     return Object.assign(saved, { apikey: issued.plaintext });
 };
+
+/** Waits until some query waits for a row lock. */
+export const waitForBlockedQuery = async (): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+        const rows = (await database.query(
+            'SELECT 1 FROM pg_locks WHERE NOT granted',
+        )) as unknown[];
+        if (rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('no query waited for the lock');
+};
+
+/**
+ * Runs `action` while another transaction takes the locks of a rename of the
+ * API key: first the row of the key, then, once `action` waits, the key share
+ * lock on the owner that the insert of its audit event needs.
+ *
+ * @returns the outcome of `action`, or the error of the lock on the owner
+ */
+export const runDuringKeyRename = async <T>(
+    key: { uuid: string; ownerUuid: string },
+    action: () => Promise<T>,
+): Promise<{ result: T } | { error: unknown }> => {
+    const rename = database.createQueryRunner();
+    await rename.connect();
+    await rename.startTransaction();
+    try {
+        await rename.query(
+            'SELECT uuid FROM apikey WHERE uuid = $1 FOR UPDATE',
+            [key.uuid],
+        );
+        const outcome = action()
+            .then((result): { result: T } | { error: unknown } => ({ result }))
+            .catch((error: unknown) => ({ error }));
+        await Promise.race([waitForBlockedQuery(), outcome]);
+        try {
+            await rename.query(
+                'SELECT uuid FROM "user" WHERE uuid = $1 FOR KEY SHARE',
+                [key.ownerUuid],
+            );
+        } catch (error: unknown) {
+            await rename.rollbackTransaction();
+            await outcome;
+            return { error };
+        }
+        await rename.commitTransaction();
+        return await outcome;
+    } finally {
+        if (rename.isTransactionActive) await rename.rollbackTransaction();
+        await rename.release();
+    }
+};

@@ -1,5 +1,6 @@
 import { SessionService } from '@/services/session.service';
 import { SystemAuditLogService } from '@/services/system-audit-log.service';
+import { UserSignOutService } from '@/services/user-sign-out.service';
 import {
     AccountEntity,
     AffiliationGroupService,
@@ -35,6 +36,7 @@ export class UserEmailService {
         private readonly systemAuditLogService: SystemAuditLogService,
         private readonly sessionService: SessionService,
         private readonly configService: ConfigService,
+        private readonly userSignOutService: UserSignOutService,
     ) {}
 
     private get accessConfig(): AccessGroupConfig {
@@ -44,7 +46,8 @@ export class UserEmailService {
     /**
      * Sets the email of a user, moves the user into the affiliation groups of
      * the new address (and out of the others), records the change in the
-     * audit log and signs the user out everywhere.
+     * audit log, signs the user out everywhere and revokes the personal API
+     * keys: they were made by the person behind the old address.
      */
     async changeEmail(
         admin: UserEntity,
@@ -66,7 +69,8 @@ export class UserEmailService {
                 const user = await users.findOne({
                     where: { uuid: userUuid },
                     select: { uuid: true, name: true, email: true },
-                    lock: { mode: 'pessimistic_write' },
+                    // see UserSignOutService.signOut
+                    lock: { mode: 'for_no_key_update' },
                 });
                 if (!user) throw new NotFoundException('User not found');
                 if (!externalUsersAllowed(config)) {
@@ -103,12 +107,6 @@ export class UserEmailService {
                     );
                 }
 
-                // the column is `update: false`, which keeps every other save
-                // from changing the address; this is the one place that may
-                await manager.query(
-                    'UPDATE "user" SET email = $1, "updatedAt" = now() WHERE uuid = $2',
-                    [email, userUuid],
-                );
                 await this.affiliationGroupService.syncUserAffiliationGroups(
                     config,
                     userUuid,
@@ -127,6 +125,21 @@ export class UserEmailService {
                     'admin',
                     undefined,
                     manager,
+                );
+                await this.userSignOutService.revokePersonalApiKeys(
+                    manager,
+                    admin,
+                    userUuid,
+                );
+                // Changing a unique column takes the full row lock, which
+                // waits for the key share locks of audit events; taken last,
+                // once the key rows are locked, it waits for no lock that
+                // waits on this transaction.
+                // The column is `update: false`, which keeps every other save
+                // from changing the address; this is the one place that may.
+                await manager.query(
+                    'UPDATE "user" SET email = $1, "updatedAt" = now() WHERE uuid = $2',
+                    [email, userUuid],
                 );
             });
         } catch (error: unknown) {

@@ -2,7 +2,11 @@
     <div
         v-if="count > 0"
         class="table-selection-bar"
-        :class="isPhone ? 'table-selection-bar--phone' : 'q-py-lg'"
+        :class="{
+            'table-selection-bar--phone': isPhone,
+            'q-py-lg': !isPhone && !replacesSearchPanel,
+            'table-selection-bar--panel': !isPhone && replacesSearchPanel,
+        }"
     >
         <!--
             Phones put the count and the way out on their own row and lay the
@@ -30,7 +34,7 @@
             </div>
         </template>
 
-        <button-group-overlay v-else>
+        <button-group-overlay v-else class="table-selection-bar__row">
             <template #start>
                 <div class="table-selection-bar__count">{{ label }}</div>
             </template>
@@ -70,6 +74,8 @@ const props = defineProps({
     count: { type: Number, required: true },
     /** Singular noun for the rows, e.g. `file`. */
     noun: { type: String, default: 'item' },
+    /** Takes the height of the `search-panel` it stands in for. */
+    replacesSearchPanel: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['clear']);
@@ -97,6 +103,13 @@ function onClear(): void {
     background: #0f62fe;
 }
 
+.table-selection-bar--panel {
+    padding-top: 16px;
+    padding-bottom: 16px;
+    border: 1px solid #0f62fe;
+    border-radius: 4px;
+}
+
 .table-selection-bar--phone {
     padding: 8px 8px 8px 16px;
 }
@@ -118,6 +131,15 @@ function onClear(): void {
 .table-selection-bar__actions :deep(.q-btn .q-btn__content) {
     justify-content: flex-start;
     flex-wrap: nowrap;
+}
+
+/*
+ * Toolbars above tables hold 40px controls; a row of the same height keeps the
+ * table in place when the bar replaces the toolbar.
+ */
+.table-selection-bar__row {
+    min-height: 40px;
+    align-items: center;
 }
 
 .table-selection-bar__count {

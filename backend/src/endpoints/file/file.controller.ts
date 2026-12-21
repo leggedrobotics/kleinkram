@@ -5,6 +5,7 @@ import {
     OutputDto,
 } from '@/decorators';
 import { recordDownloadedVersion } from '@/routing/middlewares/audit-logger-middleware.service';
+import { DownloadLinkService } from '@/services/download-link.service';
 import { FileLifecycleService } from '@/services/file-lifecycle.service';
 import { FileQueryService } from '@/services/file-query.service';
 import { FileStorageService } from '@/services/file-storage.service';
@@ -29,8 +30,10 @@ import {
     CancelUploadResponseDto,
     ConfirmUploadDto,
     CopyFilesResponseDto,
+    CreateDownloadLinkDto,
     DeleteFileResponseDto,
     DeleteMissionResponseDto,
+    DownloadLinkDto,
     DownloadResponseDto,
     DriveCreate,
     DriveImportResponseDto,
@@ -53,12 +56,14 @@ import {
     McapAttachmentsDto,
     MoveFilesResponseDto,
     NoQueryParametersDto,
+    PaginatedQueryDto,
     RecalculateHashesResponseDto,
     ReextractTopicsResponseDto,
     StopJobResponseDto,
     StorageInsightsDto,
     StorageOverviewDto,
     StorageUploadersDto,
+    SuccessResponseDto,
     TemporaryAccessRequestDto,
     TemporaryFileAccessesDto,
     TransferFilesDto,
@@ -130,6 +135,7 @@ export class FileController {
         private readonly queueService: QueueService,
         private readonly foxgloveService: FoxgloveService,
         private readonly systemAuditLogService: SystemAuditLogService,
+        private readonly downloadLinkService: DownloadLinkService,
     ) {}
 
     @Get()
@@ -216,6 +222,47 @@ export class FileController {
         );
         recordDownloadedVersion(response, link.versionUuid);
         return { url: link.url };
+    }
+
+    @Post(':uuid/download-links')
+    @CanReadFile()
+    @ApiCreatedResponse({
+        description:
+            'A link that anyone who has it can download the file with for 7 days. Every download through it is written to the audit log of the file.',
+        type: DownloadLinkDto,
+    })
+    async createDownloadLink(
+        @ParameterUuid('uuid') uuid: string,
+        @Body() body: CreateDownloadLinkDto,
+        @AddUser() auth: AuthHeader,
+    ): Promise<DownloadLinkDto> {
+        return this.downloadLinkService.create(
+            uuid,
+            auth.user,
+            body.versionUuid,
+            auth.apiKey?.action,
+        );
+    }
+
+    @Delete(':uuid/download-links/:linkUuid')
+    @CanReadFile()
+    @ApiOkResponse({
+        description:
+            'Revokes a download link: it stops working at once. Allowed for the user who created the link and for users with write access to the file.',
+        type: SuccessResponseDto,
+    })
+    async revokeDownloadLink(
+        @ParameterUuid('uuid') uuid: string,
+        @ParameterUuid('linkUuid') linkUuid: string,
+        @AddUser() auth: AuthHeader,
+    ): Promise<SuccessResponseDto> {
+        await this.downloadLinkService.revoke(
+            uuid,
+            linkUuid,
+            auth.user,
+            actionKeyOf(auth),
+        );
+        return { success: true };
     }
 
     @Get(':uuid/attachments')
@@ -592,16 +639,19 @@ export class FileController {
     @Get(':uuid/events')
     @CanReadFile()
     @ApiOkResponse({
-        description: 'Get history/events for a file',
+        description: 'Get history/events for a file, newest first',
         type: FileEventsDto,
     })
     async getEvents(
         @ParameterUuid('uuid') uuid: string,
+        @Query() query: PaginatedQueryDto,
         @AddUser() auth: AuthHeader,
     ): Promise<FileEventsDto> {
         return this.fileQueryService.getFileEvents(
             uuid,
             auth.user,
+            query.skip,
+            query.take,
             actionKeyOf(auth),
         );
     }

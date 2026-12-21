@@ -1,4 +1,6 @@
-import { normalizeDockerNamespace } from '@kleinkram/validation';
+// The subpath keeps the decorators of the package root (and @nestjs/swagger)
+// out of every module that only reads the environment.
+import { normalizeDockerNamespace } from '@kleinkram/validation/docker-image.validation';
 
 /**
  * Ensures extracted environment variable is a string
@@ -22,6 +24,9 @@ const PLACEHOLDER_SECRETS = new Set([
     'secret',
     'password',
 ]);
+
+/** The `JWT_SECRET` of the `.env` in the repository. */
+const DEV_ONLY_JWT_SECRET = 'dev-only-jwt-secret-do-not-use-in-deployments';
 
 function assertNoPlaceholder(key: string, value: string): void {
     if (PLACEHOLDER_SECRETS.has(value.trim().toLowerCase())) {
@@ -51,17 +56,19 @@ export function asSecret(key: string, minLength = 32): string {
 }
 
 /**
- * Ensures extracted environment variable is a number
+ * Reads a number. The whole value must be one, so that `1,000` or `5s` is
+ * refused instead of read as 1 or 5.
  *
  * @param key - environment variable name
- * @returns environment variable as integer
+ * @returns environment variable as number
  */
 function asNumber(key: string): number {
     const stringValue = asString(key);
-    const numberValue = Number.parseFloat(stringValue);
+    // Number() reads an empty or blank string as 0
+    const numberValue = stringValue.trim() === '' ? NaN : Number(stringValue);
 
-    if (Number.isNaN(numberValue)) {
-        const message = `The environment variable "${key}" has to hold a stringified number value - not ${stringValue}`;
+    if (!Number.isFinite(numberValue)) {
+        const message = `The environment variable "${key}" has to hold a number - not "${stringValue}"`;
         throw new Error(message);
     }
 
@@ -227,6 +234,31 @@ export default {
     },
 
     /**
+     * How long the queue consumer may take to read the summary section of an
+     * MCAP, including the heads of its attachment records. The summary is a
+     * small part of even the largest recording, so the limit does not grow
+     * with the file.
+     *
+     * @returns the limit in milliseconds
+     */
+    get MCAP_SUMMARY_READ_TIMEOUT_MS(): number {
+        if (
+            asOptionalString('MCAP_SUMMARY_READ_TIMEOUT_SECONDS') === undefined
+        ) {
+            return 5 * 60 * 1000;
+        }
+        const seconds = asNumber('MCAP_SUMMARY_READ_TIMEOUT_SECONDS');
+        // Node fires timers above 2^31 - 1 ms after 1 ms instead.
+        const maxSeconds = Math.floor((2 ** 31 - 1) / 1000);
+        if (!(seconds > 0 && seconds <= maxSeconds)) {
+            throw new Error(
+                `The environment variable "MCAP_SUMMARY_READ_TIMEOUT_SECONDS" has to be a number of seconds above 0 and at most ${String(maxSeconds)} - not ${String(seconds)}`,
+            );
+        }
+        return seconds * 1000;
+    },
+
+    /**
      * @returns backend port for lambda functions
      */
     get SERVER_PORT(): number {
@@ -281,11 +313,62 @@ export default {
     },
 
     /**
+     * Issuer of the OpenID Connect provider, exactly as its discovery
+     * document states it. OIDC login is on when this, `OIDC_CLIENT_ID` and
+     * `OIDC_CLIENT_SECRET` are set.
+     */
+    get OIDC_ISSUER(): string | undefined {
+        return asOptionalString('OIDC_ISSUER');
+    },
+
+    get OIDC_CLIENT_ID(): string | undefined {
+        return asOptionalString('OIDC_CLIENT_ID');
+    },
+
+    get OIDC_CLIENT_SECRET(): string | undefined {
+        return asOptionalString('OIDC_CLIENT_SECRET');
+    },
+
+    /**
+     * How the API authenticates at the token endpoint of the OpenID Connect
+     * provider: `client_secret_basic` (default) or `client_secret_post`.
+     */
+    get OIDC_TOKEN_ENDPOINT_AUTH_METHOD(): string | undefined {
+        return asOptionalString('OIDC_TOKEN_ENDPOINT_AUTH_METHOD');
+    },
+
+    /** name of the provider on the login button */
+    get OIDC_DISPLAY_NAME(): string {
+        return asOptionalString('OIDC_DISPLAY_NAME') ?? 'SSO';
+    },
+
+    /**
+     * Whether an email without the `email_verified` claim counts as
+     * verified, for providers that only issue addresses they verified but
+     * do not send the claim. An `email_verified` of `false` never counts.
+     */
+    get OIDC_ASSUME_EMAIL_VERIFIED(): boolean {
+        return asOptionalString('OIDC_ASSUME_EMAIL_VERIFIED') === undefined
+            ? false
+            : asBoolean('OIDC_ASSUME_EMAIL_VERIFIED');
+    },
+
+    /**
      * Root secret from which the keys for access tokens, refresh tokens and
      * Foxglove links are derived. Changing it signs every user out.
      */
     get JWT_SECRET(): string {
-        return asSecret('JWT_SECRET');
+        const secret = asSecret('JWT_SECRET');
+        // the tracked .env is public, so its secret only serves local stacks
+        if (
+            secret.trim() === DEV_ONLY_JWT_SECRET &&
+            process.env.DEV !== 'true'
+        ) {
+            throw new Error(
+                'The environment variable "JWT_SECRET" holds the development secret of the repository, which only works with DEV=true. Set it to the output of `openssl rand -hex 32`.',
+            );
+        }
+        return secret;
     },
 
     get FRONTEND_URL(): string {

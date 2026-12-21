@@ -1,4 +1,5 @@
 import type { FileExistsResponseDto } from '@kleinkram/api-dto/types/file/access.dto';
+import type { DownloadLinkDto } from '@kleinkram/api-dto/types/file/download-link.dto';
 import type { DownloadResponseDto } from '@kleinkram/api-dto/types/file/download-response.dto';
 import type { FileEventsDto } from '@kleinkram/api-dto/types/file/file-event.dto';
 import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
@@ -257,13 +258,55 @@ export const existsFile = async (
     return response.data;
 };
 
-export const getFileEvents = async (
+/** A link that anyone who has it can download the file with for 7 days. */
+export const createDownloadLink = async (
     fileUuid: string,
-): Promise<FileEventsDto> => {
-    const response = await axios.get<FileEventsDto>(
-        `/files/${fileUuid}/events`,
+    versionUuid?: string,
+): Promise<DownloadLinkDto> => {
+    const response = await axios.post<DownloadLinkDto>(
+        `/files/${fileUuid}/download-links`,
+        versionUuid ? { versionUuid } : {},
     );
     return response.data;
+};
+
+/** How many events of a file the audit log loads at a time */
+export const FILE_EVENTS_PAGE = 100;
+
+/** Events per request, well below the server's limit on `take` */
+const FILE_EVENTS_PER_REQUEST = 1000;
+
+/**
+ * The newest `take` events of a file, in as many requests as it takes. An
+ * event logged between two requests moves the later ones down by one, so
+ * they may repeat an event, but never miss one.
+ */
+export const getFileEvents = async (
+    fileUuid: string,
+    take = FILE_EVENTS_PAGE,
+): Promise<FileEventsDto> => {
+    const data: FileEventsDto['data'] = [];
+    const seen = new Set<string>();
+    let count = 0;
+    for (let skip = 0; skip < take; skip += FILE_EVENTS_PER_REQUEST) {
+        const response = await axios.get<FileEventsDto>(
+            `/files/${fileUuid}/events`,
+            {
+                params: {
+                    skip,
+                    take: Math.min(FILE_EVENTS_PER_REQUEST, take - skip),
+                },
+            },
+        );
+        count = response.data.count;
+        for (const event of response.data.data) {
+            if (seen.has(event.uuid)) continue;
+            seen.add(event.uuid);
+            data.push(event);
+        }
+        if (skip + FILE_EVENTS_PER_REQUEST >= count) break;
+    }
+    return { data, count };
 };
 
 export async function getFoxgloveLink(fileUuid: string): Promise<string> {

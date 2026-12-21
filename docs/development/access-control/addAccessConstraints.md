@@ -15,6 +15,11 @@ Each helper takes the query builder and the UUID of the user, and restricts the 
 through the access views (`project_access_view_entity`, `mission_access_view_entity`). The first four let admins see
 every row. `addAccessConstraints` does not: skip it for admins.
 
+Decide who is an admin with `isAdmin` (`packages/backend-common/src/auth/key-scope-context.ts`): a request made with an
+API key never counts as an admin's. In a request made with an action key, every helper also admits the key's mission,
+and the project of that mission in `addAccessConstraintsToProjectQuery`, so the key works on its mission even when its
+creator's groups do not reach it.
+
 Both views ignore group memberships past their `expirationDate`, and the project
 view also ignores project grants past theirs (`mission_access` has no end date). Expired memberships stay in `group_membership` until the queue consumer's
 expiry job deletes them, so a query that reads memberships without the views has to filter them too (see

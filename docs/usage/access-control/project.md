@@ -10,6 +10,7 @@ The valid operations that can be performed on a project are:
 | edit README   | Set or delete the README of the project                             | <Write/>                                                                |
 | rename        | Rename the project                                                  | <Write/>                                                                |
 | delete        | Delete the project                                                  | <Delete/>                                                               |
+| audit log     | See who changed the project and its missions                        | <Write/>                                                                |
 
 ## Your Own Access
 
@@ -36,7 +37,9 @@ can never act above your own level: you need at least the rights the entry has *
   is always <Read/>.
 
 Your own level counts only memberships that have not expired. Project access cannot be set higher than <Delete/>, and
-every project keeps at least one access group with <Delete/> that does not end.
+every project keeps at least one access group with <Delete/> that does not end. While only one entry qualifies, the
+access list shows its rights with a lock and no remove button; give another user or group <Delete/> without an end date
+to change or remove it.
 
 ### Finding Users and Groups
 

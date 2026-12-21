@@ -24,42 +24,50 @@
     </title-section>
 
     <div class="q-my-lg">
-        <div class="flex justify-between items-center ag-toolbar">
-            <button-group class="ag-toolbar__filters">
-                <div
-                    v-if="tab === 'groups' && prefilterOptions.length > 1"
-                    class="self-stretch flex items-center scroll-x-nowrap"
-                >
-                    <q-btn-toggle
-                        v-model="prefilter"
-                        :options="prefilterOptions"
-                        unelevated
-                        no-caps
-                        toggle-color="grey-10"
-                        toggle-text-color="white"
-                        color="white"
-                        text-color="grey-7"
-                        style="border: 1px solid #e0e0e0; border-radius: 4px"
-                    />
-                </div>
-            </button-group>
-
-            <button-group class="ag-toolbar__actions">
-                <app-search-bar
-                    v-model="search"
-                    class="ag-toolbar__search"
-                    :placeholder="
-                        tab === 'groups' ? 'Search groups' : 'Search users'
-                    "
+        <search-panel v-if="selectedAccessGroups.length === 0">
+            <template
+                v-if="tab === 'groups' && prefilterOptions.length > 1"
+                #start
+            >
+                <q-btn-toggle
+                    v-model="prefilter"
+                    :options="prefilterOptions"
+                    unelevated
+                    no-caps
+                    toggle-color="grey-10"
+                    toggle-text-color="white"
+                    color="white"
+                    text-color="grey-7"
+                    class="scroll-x-nowrap"
+                    style="border: 1px solid #e0e0e0; border-radius: 4px"
                 />
+            </template>
 
+            <app-search-bar
+                v-model="search"
+                panel
+                :placeholder="
+                    tab === 'groups' ? 'Search groups' : 'Search users'
+                "
+            />
+
+            <template #actions>
                 <app-refresh-button @click="refetchAccessGroup" />
 
                 <CreateAccessGroupDialogOpener
                     v-if="tab === 'groups' && canCreate"
                 />
-            </button-group>
-        </div>
+            </template>
+        </search-panel>
+
+        <!-- TODO: bulk actions go in the default slot as they arrive -->
+        <table-selection-bar
+            v-else
+            replaces-search-panel
+            :noun="tab === 'groups' ? 'group' : 'user'"
+            :count="selectedAccessGroups.length"
+            @clear="deselectAccessGroups"
+        />
 
         <q-banner
             v-if="isMine && !canCreate"
@@ -75,14 +83,6 @@
             ask one of its <b>group editors</b>. Creating groups requires an
             affiliated account.
         </q-banner>
-
-        <!-- TODO: bulk actions go in the default slot as they arrive -->
-        <table-selection-bar
-            style="margin-top: 24px"
-            :noun="tab === 'groups' ? 'group' : 'user'"
-            :count="selectedAccessGroups.length"
-            @clear="deselectAccessGroups"
-        />
 
         <app-table
             v-model:pagination="pagination"
@@ -221,12 +221,23 @@
                                         <menu-item
                                             v-if="
                                                 tab === 'users' &&
-                                                canChangeEmail(props.row)
+                                                canManageUser(props.row)
                                             "
                                             icon="sym_o_alternate_email"
                                             label="Change email"
                                             @click="
                                                 () => openChangeEmail(props.row)
+                                            "
+                                        />
+                                        <menu-item
+                                            v-if="
+                                                tab === 'users' &&
+                                                canManageUser(props.row)
+                                            "
+                                            icon="sym_o_logout"
+                                            label="Sign out all logins"
+                                            @click="
+                                                () => openSignOut(props.row)
                                             "
                                         />
                                         <copy-menu-items
@@ -406,11 +417,19 @@
                             />
                             <menu-item
                                 v-if="
-                                    tab === 'users' && canChangeEmail(props.row)
+                                    tab === 'users' && canManageUser(props.row)
                                 "
                                 icon="sym_o_alternate_email"
                                 label="Change email"
                                 @click="() => openChangeEmail(props.row)"
+                            />
+                            <menu-item
+                                v-if="
+                                    tab === 'users' && canManageUser(props.row)
+                                "
+                                icon="sym_o_logout"
+                                label="Sign out all logins"
+                                @click="() => openSignOut(props.row)"
                             />
                             <copy-menu-items
                                 :name="props.row.name"
@@ -447,12 +466,12 @@ import type { ProjectWithMissionsDto } from '@kleinkram/api-dto/types/project/pr
 import { AccessGroupType, UserRole } from '@kleinkram/shared';
 import DeleteAccessGroup from 'components/button-wrapper/delete-access-group.vue';
 import CreateAccessGroupDialogOpener from 'components/button-wrapper/dialog-opener-create-access-group.vue';
-import ButtonGroup from 'components/buttons/button-group.vue';
 import AppRefreshButton from 'components/common/app-refresh-button.vue';
 import AppSearchBar from 'components/common/app-search-bar.vue';
 import AppStatusChip from 'components/common/app-status-chip.vue';
 import CopyMenuItems from 'components/common/copy-menu-items.vue';
 import MenuItem from 'components/common/menu-item.vue';
+import SearchPanel from 'components/common/search-panel.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import TitleSection from 'components/title-section.vue';
 import { useQuasar } from 'quasar';
@@ -460,6 +479,7 @@ import { useRouteTab } from 'src/composables/use-route-tab';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useUrlPagination } from 'src/composables/use-url-pagination';
 import ChangeUserEmailDialog from 'src/dialogs/change-user-email-dialog.vue';
+import SignOutUserDialog from 'src/dialogs/sign-out-user-dialog.vue';
 import {
     canCreateProject,
     usePermissionsQuery,
@@ -472,7 +492,7 @@ import {
     searchAccessGroups,
 } from 'src/services/queries/access';
 import { getAccessConfig } from 'src/services/queries/system';
-import { changeUserEmail } from 'src/services/queries/user';
+import { changeUserEmail, signOutUser } from 'src/services/queries/user';
 import { useRoute, useRouter } from 'vue-router';
 
 interface AccessGroupColumn {
@@ -510,8 +530,11 @@ const { tab } = useRouteTab(['groups', 'users'], 'groups', {
 });
 const isAdmin = computed(() => permissions.value?.role === UserRole.ADMIN);
 const { data: me } = useUser();
-/** Admins change the email of other users; their own needs another admin. */
-const canChangeEmail = (row: AccessGroupDto): boolean =>
+/**
+ * Admins change the email of other users and sign them out; their own email
+ * needs another admin, and they sign themselves out on their profile.
+ */
+const canManageUser = (row: AccessGroupDto): boolean =>
     isAdmin.value && row.memberships[0]?.user.uuid !== me.value?.uuid;
 
 const { data: accessConfig } = useQuery({
@@ -535,6 +558,29 @@ const openChangeEmail = (row: AccessGroupDto): void => {
     }).onOk(() => {
         notify.success('Email changed');
         void refetch();
+    });
+};
+
+const countOf = (count: number, noun: string): string =>
+    `${String(count)} ${noun}${count === 1 ? '' : 's'}`;
+
+const openSignOut = (row: AccessGroupDto): void => {
+    const user = row.memberships[0]?.user;
+    if (!user) return;
+    let summary = '';
+    $q.dialog({
+        component: SignOutUserDialog,
+        componentProps: {
+            user: { uuid: user.uuid, name: user.name },
+            action: async (revokeApiKeys: boolean) => {
+                const result = await signOutUser(user.uuid, revokeApiKeys);
+                summary = revokeApiKeys
+                    ? `Ended ${countOf(result.sessionCount, 'session')} and revoked ${countOf(result.apiKeyCount, 'personal API key')}`
+                    : `Ended ${countOf(result.sessionCount, 'session')}`;
+            },
+        },
+    }).onOk(() => {
+        notify.success(summary);
     });
 };
 const currentUser = useUser();
@@ -943,28 +989,5 @@ const setSort = (columnName: string): void => {
 
 .ag-card--selected {
     background-color: #e7efff;
-}
-
-/* below 1024px the toolbar stacks: search on its own row, buttons below */
-@media (max-width: 1023px) {
-    .ag-toolbar {
-        flex-direction: column;
-        align-items: stretch;
-        gap: 12px;
-    }
-
-    .ag-toolbar__actions {
-        order: -1;
-        flex-wrap: wrap;
-    }
-
-    .ag-toolbar__search {
-        flex: 1 0 100%;
-    }
-
-    .ag-toolbar :deep(.q-btn) {
-        min-height: 40px;
-        min-width: 40px;
-    }
 }
 </style>

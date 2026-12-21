@@ -100,6 +100,7 @@ FILE_EXTENSIONS = (
     ".jpeg",
     ".webp",
     ".svg",
+    ".sbp",
 )
 _FILE_NAME_REGEX = re.compile(
     rf"^(?![.-])[{NAME_ALLOWED_CHARACTERS}]{{{FILENAME_MIN_LENGTH},{FILENAME_MAX_LENGTH}}}"

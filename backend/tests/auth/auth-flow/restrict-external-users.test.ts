@@ -1,4 +1,5 @@
 import { JwtStrategy } from '@/endpoints/auth/jwt.strategy';
+import { AuthAuditService } from '@/services/auth-audit.service';
 import {
     AuthService,
     createNewUser,
@@ -6,22 +7,34 @@ import {
     STORED_EMAIL_UNVERIFIED_MESSAGE,
     UNVERIFIED_EMAIL_MESSAGE,
 } from '@/services/auth.service';
+import type { EmailLookupLimiter } from '@/services/email-lookup-limiter.service';
 import {
     InvalidSessionError,
     SessionService,
 } from '@/services/session.service';
 import { signingKey } from '@/services/signing-keys';
+import { UserService } from '@/services/user.service';
 import {
     AccessGroupEntity,
     AccountEntity,
     AffiliationGroupService,
+    ApiKeyEntity,
+    ApiKeyPrefix,
     GroupMembershipEntity,
+    issueApiKey,
+    MissionAccessViewEntity,
+    MissionEntity,
+    ProjectAccessViewEntity,
+    ProjectEntity,
     UserEntity,
 } from '@kleinkram/backend-common';
+import { AuthEventEntity } from '@kleinkram/backend-common/entities/auth/auth-event.entity';
 import { SessionEntity } from '@kleinkram/backend-common/entities/auth/session.entity';
 import {
     AccessGroupConfig,
+    AccessGroupRights,
     CookieNames,
+    KeyTypes,
     Providers,
     SessionKind,
     UserRole,
@@ -30,7 +43,10 @@ import { UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { database } from '../../utils/database-utilities';
-import { setupDatabaseHooks } from '../../utils/test-helpers';
+import {
+    createActionApiKey,
+    setupDatabaseHooks,
+} from '../../utils/test-helpers';
 
 const GROUP_UUID = '00000000-aaaa-bbbb-cccc-000000000001';
 
@@ -60,6 +76,7 @@ const sessionServiceFor = (config: AccessGroupConfig): SessionService =>
         database.getRepository(SessionEntity),
         jwtService,
         configServiceFor(config),
+        new AuthAuditService(database.getRepository(AuthEventEntity)),
     );
 
 /** validates the access token of a new session as the API does */
@@ -74,6 +91,35 @@ const validateSessionAccessToken = async (
         uuid: user.uuid,
         sid: session.uuid,
     });
+};
+
+const userServiceFor = (config: AccessGroupConfig): UserService =>
+    new UserService(
+        database.getRepository(UserEntity),
+        database.getRepository(ProjectAccessViewEntity),
+        database.getRepository(ApiKeyEntity),
+        database.getRepository(MissionAccessViewEntity),
+        {} as EmailLookupLimiter,
+        configServiceFor(config),
+    );
+
+/** a personal key of `user` that works for a day; returns the plaintext */
+const createPersonalKey = async (user: UserEntity): Promise<string> => {
+    const keys = database.getRepository(ApiKeyEntity);
+    const issued = issueApiKey(ApiKeyPrefix.PERSONAL);
+    await keys.save(
+        keys.create({
+            keyDigest: issued.keyDigest,
+            displayHint: issued.displayHint,
+            key_type: KeyTypes.PERSONAL,
+            user,
+            name: 'laptop',
+            rights: AccessGroupRights.READ,
+            allProjects: true,
+            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        }),
+    );
+    return issued.plaintext;
 };
 
 const googleProfile = (
@@ -436,6 +482,71 @@ describe('Restrict sign-in to internal users (allow_external_users)', () => {
 
             await expect(
                 validateSessionAccessToken(restrictedConfig, user),
+            ).resolves.toMatchObject({ user: { uuid: user.uuid } });
+        });
+    });
+
+    describe('API keys', () => {
+        test('should reject the personal key of a user with an email on another domain', async () => {
+            const user = await createExistingUser(
+                'google-key-external',
+                'nina@gmail.com',
+            );
+            const key = await createPersonalKey(user);
+
+            await expect(
+                userServiceFor(restrictedConfig).findUserByAPIKey(key),
+            ).rejects.toThrow(UnauthorizedException);
+        });
+
+        test('should accept the personal key of a user with an email on an allowed domain', async () => {
+            const user = await createExistingUser(
+                'google-key-internal',
+                'olga@leggedrobotics.com',
+            );
+            const key = await createPersonalKey(user);
+
+            await expect(
+                userServiceFor(restrictedConfig).findUserByAPIKey(key),
+            ).resolves.toMatchObject({ user: { uuid: user.uuid } });
+        });
+
+        test('if external users are allowed, should accept the personal key of a user with an email on another domain', async () => {
+            const user = await createExistingUser(
+                'google-key-unrestricted',
+                'paul@gmail.com',
+            );
+            const key = await createPersonalKey(user);
+
+            await expect(
+                userServiceFor(baseConfig).findUserByAPIKey(key),
+            ).resolves.toMatchObject({ user: { uuid: user.uuid } });
+        });
+
+        test('should accept the action key of a user with an email on another domain', async () => {
+            const user = await createExistingUser(
+                'google-key-action',
+                'quinn@gmail.com',
+            );
+            const project = await database.getRepository(ProjectEntity).save({
+                name: 'external_owner_project',
+                description: 'API key owner test project',
+                creator: user,
+            });
+            const mission = await database.getRepository(MissionEntity).save({
+                name: 'external_owner_mission',
+                project,
+                creator: user,
+                date: new Date(),
+            });
+            const key = await createActionApiKey({
+                missionUuid: mission.uuid,
+                userUuid: user.uuid,
+                rights: AccessGroupRights.READ,
+            });
+
+            await expect(
+                userServiceFor(restrictedConfig).findUserByAPIKey(key.apikey),
             ).resolves.toMatchObject({ user: { uuid: user.uuid } });
         });
     });

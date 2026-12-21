@@ -1,5 +1,9 @@
 <template>
-    <div class="message-viewer q-pa-sm rounded-borders">
+    <div
+        ref="root"
+        class="message-viewer q-pa-sm rounded-borders"
+        :class="{ 'preview-fullscreen--active': isFullscreen }"
+    >
         <div
             class="row justify-between items-center q-mb-sm message-viewer__header"
         >
@@ -27,6 +31,10 @@
                         keep the preview responsive.
                     </q-tooltip>
                 </q-badge>
+                <fullscreen-button
+                    :active="isFullscreen"
+                    @toggle="toggleFullscreen"
+                />
             </div>
         </div>
 
@@ -122,8 +130,10 @@
                 :sample-stride="sampleStride ?? 1"
                 :can-refine="canRefine ?? false"
                 :topic-message-count="topicMessageCount ?? 0"
+                :timeline="timeline ?? fallbackTimeline"
                 @load-required="loadRequired"
                 @load-more="loadMore"
+                @load-range="loadRange"
                 @load-window="loadWindow"
                 @pause-preview="emitPausePreview"
             />
@@ -146,7 +156,10 @@
 </template>
 
 <script setup lang="ts">
-import type { OpenProgressState } from 'src/composables/use-rosmsg-preview';
+import type {
+    OpenProgressState,
+    RangeRequest,
+} from 'src/composables/use-rosmsg-preview';
 import { formatSize } from 'src/services/general-formatting';
 import { computed, onErrorCaptured, ref, watch } from 'vue';
 import {
@@ -154,7 +167,10 @@ import {
     getViewerComponent,
     PreviewType,
 } from '../../services/message-factory';
+import FullscreenButton from './viewers/common/fullscreen-button.vue';
+import { usePreviewFullscreen } from './viewers/common/use-preview-fullscreen';
 import type { LoadingProgress } from './viewers/loading-progress';
+import type { TopicTimeline } from './viewers/timeline/topic-timeline';
 
 const properties = defineProps<{
     topicName: string;
@@ -174,14 +190,20 @@ const properties = defineProps<{
     topicMessageCount?: number;
     /** Download progress while a file that is read whole opens. */
     openProgress?: OpenProgressState | null;
+    /** What the preview knows about the whole topic before loading it. */
+    timeline?: TopicTimeline | undefined;
 }>();
 
 const emit = defineEmits([
     'load-more',
+    'load-range',
     'load-required',
     'pause-preview',
     'load-window',
 ]);
+
+const root = ref<HTMLElement | null>(null);
+const { isFullscreen, toggleFullscreen } = usePreviewFullscreen(root);
 
 const hasData = computed(
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
@@ -279,6 +301,17 @@ const loadRequired = (): void => {
 const loadMore = (): void => {
     emit('load-more');
 };
+
+const loadRange = (request: RangeRequest): void => {
+    emit('load-range', request);
+};
+
+/** A topic known only by its size: read front to back. */
+const fallbackTimeline = computed<TopicTimeline>(() => ({
+    total: properties.topicMessageCount ?? properties.totalCount,
+    covered: [],
+    gaps: [],
+}));
 
 const loadWindow = (
     from: bigint,

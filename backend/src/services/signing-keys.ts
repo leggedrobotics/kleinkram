@@ -2,7 +2,7 @@ import env from '@kleinkram/backend-common/environment';
 import { hkdfSync } from 'node:crypto';
 
 export type SigningKeyPurpose =
-    'access-token' | 'refresh-token' | 'foxglove-link';
+    'access-token' | 'refresh-token' | 'foxglove-link' | 'download-link';
 
 /**
  * Key for one purpose, derived from `JWT_SECRET`, so a value signed for one

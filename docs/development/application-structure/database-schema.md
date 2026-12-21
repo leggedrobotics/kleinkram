@@ -37,18 +37,25 @@ Defined in: `auth/access-group-event.entity.ts`
 | :------------------------------- |
 | Column `createdAt`: `@Index()`   |
 | Column `accessGroup`: `@Index()` |
+| Column `apiKey`: `@Index()`      |
 
 ### Columns
 
-| Column        | Type                                                 | Constraints                      | Description                                                                                                                                                                   |
-| :------------ | :--------------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `uuid`        | `uuid`                                               | PK, Not Null                     |                                                                                                                                                                               |
-| `createdAt`   | `timestamptz`                                        | Not Null                         |                                                                                                                                                                               |
-| `type`        | `enum`                                               | Not Null                         |                                                                                                                                                                               |
-| `details`     | `jsonb`                                              | Not Null                         | JSON payload for specific details. e.g. { projectUuid: "...", rights: 10 } Only store UUIDs here, names are resolved when the log is read.                                    |
-| `actor`       | [UserEntity](#userentity-user)                       | FK, On Delete SET NULL, Nullable |                                                                                                                                                                               |
-| `accessGroup` | [AccessGroupEntity](#accessgroupentity-access_group) | No FK, Not Null                  | Without a foreign key, so the log outlives the group. The relation loads as `null` once the group is deleted.                                                                 |
-| `groupName`   | `varchar`                                            | Nullable                         | The group's name when the event was written. Nullable so that a backend without this column can still write events while the migration that adds it runs ahead of the deploy. |
+| Column           | Type                                                 | Constraints                      | Description                                                                                                                                                                   |
+| :--------------- | :--------------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`           | `uuid`                                               | PK, Not Null                     |                                                                                                                                                                               |
+| `createdAt`      | `timestamptz`                                        | Not Null                         |                                                                                                                                                                               |
+| `type`           | `enum`                                               | Not Null                         |                                                                                                                                                                               |
+| `details`        | `jsonb`                                              | Not Null                         | JSON payload for specific details. e.g. { projectUuid: "...", rights: 10 } Only store UUIDs here, names are resolved when the log is read.                                    |
+| `actor`          | [UserEntity](#userentity-user)                       | FK, On Delete SET NULL, Nullable |                                                                                                                                                                               |
+| `accessGroup`    | [AccessGroupEntity](#accessgroupentity-access_group) | No FK, Not Null                  | Without a foreign key, so the log outlives the group. The relation loads as `null` once the group is deleted.                                                                 |
+| `groupName`      | `varchar`                                            | Nullable                         | The group's name when the event was written. Nullable so that a backend without this column can still write events while the migration that adds it runs ahead of the deploy. |
+| `credentialKind` | `enum`                                               | Nullable                         | What the request that caused the event authenticated with.                                                                                                                    |
+| `apiKey`         | [ApiKeyEntity](#apikeyentity-apikey) \| null         | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                                          |
+| `apiKeyUuid`     | `uuid`                                               | Nullable                         |                                                                                                                                                                               |
+| `apiKeyName`     | `varchar(100)`                                       | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                                                |
+| `ipAddress`      | `varchar(64)`                                        | Nullable                         | The client address of the HTTP request that caused the event, as reported by a trusted proxy. Null for events of the worker and of background jobs.                           |
+| `userAgent`      | `varchar(512)`                                       | Nullable                         | The `User-Agent` of that request, cut to 512 characters.                                                                                                                      |
 
 ---
 
@@ -65,7 +72,7 @@ The account is used to authenticate the user.
 | :------------- | :----------------------------- | :---------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `provider`     | `enum`                         | Not Null    |                                                                                                                                                                                                                                                                           |
 | `user`         | [UserEntity](#userentity-user) | OneToOne    |                                                                                                                                                                                                                                                                           |
-| `oauthID`      | `varchar`                      | Not Null    |                                                                                                                                                                                                                                                                           |
+| `oauthID`      | `varchar`                      | Not Null    | The ID of the account at the provider. For `oidc` the JSON array of issuer and `sub` claim, because `sub` is only unique at its issuer.                                                                                                                                   |
 | `hostedDomain` | `varchar`                      | Nullable    | The `hd` claim of the last Google login: the primary domain of the Google Workspace organization that manages the account. `null` for personal Google accounts and other providers. Stored so that the sync of the affiliation groups applies the same rule as the login. |
 
 ---
@@ -366,6 +373,38 @@ Rows older than `API_KEY_REQUEST_RETENTION_DAYS` are deleted every night.
 
 ---
 
+<h2 id="authevententity-auth_event">AuthEventEntity (auth_event)</h2>
+
+Defined in: `auth/auth-event.entity.ts`
+
+Sign-ins, sign-outs and CLI device logins. A table of its own keeps these
+frequent rows apart from the admin changes in `system_event`, so they can
+be pruned on their own. The system audit log reads both.
+
+### Indices
+
+| Index Definition                                                     |
+| :------------------------------------------------------------------- |
+| `@Index('idx_auth_event_actor_created', ['actorUuid', 'createdAt'])` |
+| `@Index('idx_auth_event_user_created', ['userUuid', 'createdAt'])`   |
+| Column `createdAt`: `@Index()`                                       |
+
+### Columns
+
+| Column      | Type                                   | Constraints                      | Description                                                                                                                                                                              |
+| :---------- | :------------------------------------- | :------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`      | `uuid`                                 | PK, Not Null                     |                                                                                                                                                                                          |
+| `createdAt` | `timestamptz`                          | Not Null                         |                                                                                                                                                                                          |
+| `type`      | `enum`                                 | Not Null                         |                                                                                                                                                                                          |
+| `actor`     | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable | Who acted: the user who signed in or out, or the admin who signed a user out. Null for refused sign-ins and for Kleinkram itself.                                                        |
+| `actorUuid` | `uuid`                                 | Nullable                         |                                                                                                                                                                                          |
+| `user`      | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable | The account the event is about, if Kleinkram knows it.                                                                                                                                   |
+| `userUuid`  | `uuid`                                 | Nullable                         |                                                                                                                                                                                          |
+| `identity`  | `varchar(320)`                         | Nullable                         | The email (or `provider:subject` without one) the sign-in was for, as it was then. Kept when the user is deleted, and the only trace of a refused sign-in of someone without an account. |
+| `details`   | `jsonb`                                | Not Null                         | e.g. `{ provider: 'google', client: 'web', newAccount: false }` or `{ provider: 'github', reason: 'DOMAIN_NOT_ALLOWED' }`. Never tokens, codes or secrets.                               |
+
+---
+
 <h2 id="baseentity-baseentity">BaseEntity (BaseEntity)</h2>
 
 Defined in: `base-entity.entity.ts`
@@ -409,6 +448,37 @@ Defined in: `category/category.entity.ts`
 | `project`     | [ProjectEntity](#projectentity-project) | FK, On Delete CASCADE, Nullable   |                                                                                                                     |
 | `files`       | [FileEntity](#fileentity-fileentity)[]  | ManyToMany                        |                                                                                                                     |
 | `creator`     | [UserEntity](#userentity-user)          | FK, On Delete NO ACTION, Nullable |                                                                                                                     |
+
+---
+
+<h2 id="downloadlinkentity-download_link">DownloadLinkEntity (download_link)</h2>
+
+Defined in: `file/download-link.entity.ts`
+
+A link that anyone who has it can download one version of a file with, until
+it expires. The link points at the API rather than at the storage, so every
+use passes through Kleinkram and is written to the audit log of the file.
+
+### Indices
+
+| Index Definition                    |
+| :---------------------------------- |
+| `@Index(['fileUuid', 'createdAt'])` |
+
+### Columns
+
+| Column          | Type                                                        | Constraints                      | Description                                                     |
+| :-------------- | :---------------------------------------------------------- | :------------------------------- | :-------------------------------------------------------------- |
+| `file`          | [FileEntity](#fileentity-fileentity)                        | FK, On Delete CASCADE, Nullable  |                                                                 |
+| `fileUuid`      | `uuid`                                                      | Not Null                         |                                                                 |
+| `version`       | [FileVersionEntity](#fileversionentity-file_version_entity) | FK, On Delete CASCADE, Nullable  | The version the link serves, whichever version is active later. |
+| `versionUuid`   | `uuid`                                                      | Not Null                         |                                                                 |
+| `createdBy`     | [UserEntity](#userentity-user) \| null                      | FK, On Delete SET NULL, Nullable |                                                                 |
+| `createdByUuid` | `uuid`                                                      | Nullable                         |                                                                 |
+| `expiresAt`     | `timestamptz`                                               | Not Null                         |                                                                 |
+| `revokedAt`     | `timestamptz`                                               | Nullable                         |                                                                 |
+| `revokedBy`     | [UserEntity](#userentity-user) \| null                      | FK, On Delete SET NULL, Nullable |                                                                 |
+| `revokedByUuid` | `uuid`                                                      | Nullable                         |                                                                 |
 
 ---
 
@@ -458,26 +528,34 @@ Defined in: `file/file-event.entity.ts`
 
 ### Indices
 
-| Index Definition               |
-| :----------------------------- |
-| Column `createdAt`: `@Index()` |
-| Column `mission`: `@Index()`   |
-| Column `apiKey`: `@Index()`    |
+| Index Definition                |
+| :------------------------------ |
+| `@Index(['file', 'createdAt'])` |
+| Column `createdAt`: `@Index()`  |
+| Column `mission`: `@Index()`    |
+| Column `apiKey`: `@Index()`     |
 
 ### Columns
 
-| Column             | Type                                         | Constraints                       | Description                                                                                                         |
-| :----------------- | :------------------------------------------- | :-------------------------------- | :------------------------------------------------------------------------------------------------------------------ |
-| `uuid`             | `uuid`                                       | PK, Not Null                      |                                                                                                                     |
-| `createdAt`        | `timestamptz`                                | Not Null                          |                                                                                                                     |
-| `type`             | `enum`                                       | Not Null                          |                                                                                                                     |
-| `details`          | `jsonb`                                      | Not Null                          | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" } |
-| `filenameSnapshot` | `varchar`                                    | Not Null                          | Snapshot of the filename at the time of the event. Useful if the FileEntity is deleted later.                       |
-| `actor`            | [UserEntity](#userentity-user)               | FK, On Delete NO ACTION, Nullable |                                                                                                                     |
-| `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete CASCADE, Nullable   | Relation to the file. CHANGED: onDelete set to CASCADE to delete this event if the file is deleted.                 |
-| `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete CASCADE, Nullable   | Relation to Mission. Useful for filtering logs by mission even if the file is gone.                                 |
-| `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete CASCADE, Nullable   |                                                                                                                     |
-| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable  | The personal API key the actor used.                                                                                |
+| Column             | Type                                         | Constraints                      | Description                                                                                                                                         |
+| :----------------- | :------------------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`             | `uuid`                                       | PK, Not Null                     |                                                                                                                                                     |
+| `createdAt`        | `timestamptz`                                | Not Null                         |                                                                                                                                                     |
+| `type`             | `enum`                                       | Not Null                         |                                                                                                                                                     |
+| `details`          | `jsonb`                                      | Not Null                         | JSON payload for specific details. e.g. { oldName: "foo.bag", newName: "bar.bag" } or { error: "Corrupted header" }                                 |
+| `filenameSnapshot` | `varchar`                                    | Not Null                         | The filename when the event was written.                                                                                                            |
+| `missionName`      | `varchar`                                    | Nullable                         | The name of the mission the file was in, so the event still names it after the mission is deleted.                                                  |
+| `actionName`       | `varchar`                                    | Nullable                         | The template name of the action run that caused the event, so the event still names it after the run is deleted.                                    |
+| `actor`            | [UserEntity](#userentity-user)               | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `file`             | [FileEntity](#fileentity-fileentity)         | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `mission`          | [MissionEntity](#missionentity-mission)      | FK, On Delete SET NULL, Nullable | The mission the event happened in; the file may have moved since.                                                                                   |
+| `action`           | [ActionEntity](#actionentity-action)         | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `credentialKind`   | `enum`                                       | Nullable                         | What the request that caused the event authenticated with.                                                                                          |
+| `apiKey`           | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                |
+| `apiKeyUuid`       | `uuid`                                       | Nullable                         |                                                                                                                                                     |
+| `apiKeyName`       | `varchar(100)`                               | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                      |
+| `ipAddress`        | `varchar(64)`                                | Nullable                         | The client address of the HTTP request that caused the event, as reported by a trusted proxy. Null for events of the worker and of background jobs. |
+| `userAgent`        | `varchar(512)`                               | Nullable                         | The `User-Agent` of that request, cut to 512 characters.                                                                                            |
 
 ---
 
@@ -506,8 +584,9 @@ Defined in: `file/file-version.entity.ts`
 | `recordingDurationSeconds` | `double precision`                     | Nullable                         | Length of the recording in seconds, from the raw message timestamps. Also known for recordings in simulation time, whose timestamps are no dates and leave `recordingStartDate` empty.                                                                                                                                                                          |
 | `recordingTimesCheckedAt`  | `timestamptz`                          | Nullable                         | When the recording window of this file was last looked for, whether or not one was found. It is what lets the backfill rotate through its backlog instead of retrying the same unreadable files forever.                                                                                                                                                        |
 | `topicStatsVersion`        | `integer`                              | Not Null                         | Version of the per-topic statistics (first and last seen, chunk count, coverage, frequency) the topics of this file version were computed with. 0 means never. The topic stats backfill recomputes everything below the current version, see `TOPIC_STATS_VERSION`. A file whose index could not be read still gets the version, with the statistics left null. |
-| `attachmentIndexVersion`   | `integer`                              | Not Null                         | Version of the MCAP attachment index stored for this file version, see `ATTACHMENT_INDEX_VERSION`. 0 means never looked at; the backfill reads every MCAP below the current version. A file whose summary could not be read still gets the version, without attachments.                                                                                        |
-| `unindexedAttachmentCount` | `integer`                              | Nullable                         | Attachments the file holds that its attachment index does not list: the statistics record counts more than the index has. Null when none are missing or the file has no statistics record.                                                                                                                                                                      |
+| `attachmentIndexVersion`   | `integer`                              | Not Null                         | Version of the MCAP attachment index stored for this file version, see `ATTACHMENT_INDEX_VERSION`. 0 means not indexed yet; the backfill reads every MCAP below the current version until its summary could be read.                                                                                                                                            |
+| `attachmentIndexFailures`  | `smallint`                             | Not Null                         | Failed attempts of the attachment index backfill to read the summary of this file version. The backfill gives up on a file after `MAX_ATTACHMENT_INDEX_FAILURES`.                                                                                                                                                                                               |
+| `unindexedAttachmentCount` | `integer`                              | Nullable                         | Attachments the file holds that are not listed: the statistics record counts more than the attachment index has, or an index entry does not lead to its record. Null when none are missing.                                                                                                                                                                     |
 | `size`                     | `bigint`                               | Not Null                         |                                                                                                                                                                                                                                                                                                                                                                 |
 | `type`                     | `enum`                                 | Not Null                         |                                                                                                                                                                                                                                                                                                                                                                 |
 | `state`                    | `enum`                                 | Not Null                         |                                                                                                                                                                                                                                                                                                                                                                 |
@@ -758,6 +837,48 @@ Defined in: `project/project.entity.ts`
 
 ---
 
+<h2 id="projectevententity-project_event">ProjectEventEntity (project_event)</h2>
+
+Defined in: `project/project-event.entity.ts`
+
+A change to a project, one of its missions or their metadata. Every
+reference is `SET NULL` and comes with a name snapshot, so the history
+stays readable after the project or mission is gone.
+
+### Indices
+
+| Index Definition                     |
+| :----------------------------------- |
+| `@Index(['project', 'createdAt'])`   |
+| `@Index(['mission', 'createdAt'])`   |
+| Column `createdAt`: `@Index()`       |
+| Column `actor`: `@Index()`           |
+| Column `apiKey`: `@Index()`          |
+| Column `previousProject`: `@Index()` |
+
+### Columns
+
+| Column            | Type                                            | Constraints                      | Description                                                                                                                                                                   |
+| :---------------- | :---------------------------------------------- | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`            | `uuid`                                          | PK, Not Null                     |                                                                                                                                                                               |
+| `createdAt`       | `timestamptz`                                   | Not Null                         |                                                                                                                                                                               |
+| `type`            | `enum`                                          | Not Null                         |                                                                                                                                                                               |
+| `details`         | `jsonb`                                         | Not Null                         | What changed, e.g. `{ name: { before: 'run 1', after: 'run 2' } }`; only the fields that changed. Long text such as a README is recorded by its length and hash, not as text. |
+| `ipAddress`       | `varchar(64)`                                   | Nullable                         | The client address of the HTTP request that caused the event, as reported by a trusted proxy. Null for events of the worker and of background jobs.                           |
+| `userAgent`       | `varchar(512)`                                  | Nullable                         | The `User-Agent` of that request, cut to 512 characters.                                                                                                                      |
+| `actor`           | [UserEntity](#userentity-user) \| null          | FK, On Delete SET NULL, Nullable |                                                                                                                                                                               |
+| `credentialKind`  | `enum`                                          | Nullable                         | What the request that caused the event authenticated with.                                                                                                                    |
+| `apiKey`          | [ApiKeyEntity](#apikeyentity-apikey) \| null    | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                                          |
+| `apiKeyUuid`      | `uuid`                                          | Nullable                         |                                                                                                                                                                               |
+| `apiKeyName`      | `varchar(100)`                                  | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                                                |
+| `project`         | [ProjectEntity](#projectentity-project) \| null | FK, On Delete SET NULL, Nullable | For a moved mission, the project it was moved to.                                                                                                                             |
+| `projectName`     | `varchar`                                       | Not Null                         |                                                                                                                                                                               |
+| `mission`         | [MissionEntity](#missionentity-mission) \| null | FK, On Delete SET NULL, Nullable | Null for events about the project itself.                                                                                                                                     |
+| `missionName`     | `varchar`                                       | Nullable                         |                                                                                                                                                                               |
+| `previousProject` | [ProjectEntity](#projectentity-project) \| null | FK, On Delete SET NULL, Nullable | For a moved mission, the project it was moved from.                                                                                                                           |
+
+---
+
 <h2 id="projectreadmeentity-project_readme">ProjectReadmeEntity (project_readme)</h2>
 
 Defined in: `project/project-readme.entity.ts`
@@ -872,16 +993,23 @@ Instance-wide changes by admins: settings, maintenance jobs and user email chang
 | Index Definition               |
 | :----------------------------- |
 | Column `createdAt`: `@Index()` |
+| Column `apiKey`: `@Index()`    |
 
 ### Columns
 
-| Column      | Type                                   | Constraints                      | Description                                                                                                                            |
-| :---------- | :------------------------------------- | :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| `uuid`      | `uuid`                                 | PK, Not Null                     |                                                                                                                                        |
-| `createdAt` | `timestamptz`                          | Not Null                         |                                                                                                                                        |
-| `type`      | `enum`                                 | Not Null                         |                                                                                                                                        |
-| `details`   | `jsonb`                                | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }` |
-| `actor`     | [UserEntity](#userentity-user) \| null | FK, On Delete SET NULL, Nullable |                                                                                                                                        |
+| Column           | Type                                         | Constraints                      | Description                                                                                                                                         |
+| :--------------- | :------------------------------------------- | :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uuid`           | `uuid`                                       | PK, Not Null                     |                                                                                                                                                     |
+| `createdAt`      | `timestamptz`                                | Not Null                         |                                                                                                                                                     |
+| `type`           | `enum`                                       | Not Null                         |                                                                                                                                                     |
+| `details`        | `jsonb`                                      | Not Null                         | e.g. `{ key: 'foxglovePreviewEnabled', from: true, to: false }`, `{ job: 'RECALCULATE_HASHES' }` or `{ userUuid, userName, from, to }`              |
+| `actor`          | [UserEntity](#userentity-user) \| null       | FK, On Delete SET NULL, Nullable |                                                                                                                                                     |
+| `credentialKind` | `enum`                                       | Nullable                         | What the request that caused the event authenticated with.                                                                                          |
+| `apiKey`         | [ApiKeyEntity](#apikeyentity-apikey) \| null | FK, On Delete SET NULL, Nullable | The personal API key the request authenticated with.                                                                                                |
+| `apiKeyUuid`     | `uuid`                                       | Nullable                         |                                                                                                                                                     |
+| `apiKeyName`     | `varchar(100)`                               | Nullable                         | The name of `apiKey` when the event was written; kept when the key is deleted.                                                                      |
+| `ipAddress`      | `varchar(64)`                                | Nullable                         | The client address of the HTTP request that caused the event, as reported by a trusted proxy. Null for events of the worker and of background jobs. |
+| `userAgent`      | `varchar(512)`                               | Nullable                         | The `User-Agent` of that request, cut to 512 characters.                                                                                            |
 
 ---
 
@@ -967,26 +1095,27 @@ Defined in: `user/user.entity.ts`
 
 ### Columns
 
-| Column             | Type                                                               | Constraints                       | Description                                                                                                                                                                                                           |
-| :----------------- | :----------------------------------------------------------------- | :-------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`             | `varchar`                                                          | Not Null                          | The name of the user. This is the name that will be displayed in the UI. The name gets automatically extracted from the oauth provider. @example 'John Doe'                                                           |
-| `email`            | `varchar`                                                          | Unique, Not Null                  | The email of the user. This is the email that will be displayed in the UI. The email gets automatically extracted from the oauth provider. @example 'john.doe@example.com' The email is unique and cannot be changed. |
-| `role`             | `enum`                                                             | Not Null                          | The role of the user. The role determines what the user can do in the application. @example 'USER' @see UserRole                                                                                                      |
-| `hidden`           | `boolean`                                                          | Not Null                          | A hidden user is not returned in any search queries. Hidden users may still be accessed by their UUID (e.g., when listing group memberships).                                                                         |
-| `avatarUrl`        | `varchar`                                                          | Nullable                          | The avatar url of the user. This is the url of the avatar that will be displayed in the UI. The avatar url gets automatically extracted from the oauth provider. @example 'https://example.com/avatar.jpg'            |
-| `account`          | [AccountEntity](#accountentity-account)                            | FK, On Delete NO ACTION, Nullable |                                                                                                                                                                                                                       |
-| `memberships`      | [GroupMembershipEntity](#groupmembershipentity-group_membership)[] | OneToMany                         |                                                                                                                                                                                                                       |
-| `projects`         | [ProjectEntity](#projectentity-project)[]                          | OneToMany                         |                                                                                                                                                                                                                       |
-| `starredProjects`  | [ProjectStarEntity](#projectstarentity-project_star)[]             | OneToMany                         |                                                                                                                                                                                                                       |
-| `missions`         | [MissionEntity](#missionentity-mission)[]                          | OneToMany                         |                                                                                                                                                                                                                       |
-| `files`            | [FileEntity](#fileentity-fileentity)[]                             | OneToMany                         |                                                                                                                                                                                                                       |
-| `queues`           | [IngestionJobEntity](#ingestionjobentity-ingestion_job)[]          | OneToMany                         |                                                                                                                                                                                                                       |
-| `submittedActions` | [ActionEntity](#actionentity-action)[]                             | OneToMany                         |                                                                                                                                                                                                                       |
-| `templates`        | [ActionTemplateEntity](#actiontemplateentity-action_template)[]    | OneToMany                         |                                                                                                                                                                                                                       |
-| `metadata`         | [MetadataEntity](#metadataentity-metadata)[]                       | OneToMany                         |                                                                                                                                                                                                                       |
-| `api_keys`         | [ApiKeyEntity](#apikeyentity-apikey)[]                             | OneToMany                         |                                                                                                                                                                                                                       |
-| `categories`       | [CategoryEntity](#categoryentity-category)[]                       | OneToMany                         |                                                                                                                                                                                                                       |
-| `triggers`         | [ActionTriggerEntity](#actiontriggerentity-action_trigger)[]       | OneToMany                         |                                                                                                                                                                                                                       |
+| Column              | Type                                                               | Constraints                       | Description                                                                                                                                                                                                           |
+| :------------------ | :----------------------------------------------------------------- | :-------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`              | `varchar`                                                          | Not Null                          | The name of the user. This is the name that will be displayed in the UI. The name gets automatically extracted from the oauth provider. @example 'John Doe'                                                           |
+| `email`             | `varchar`                                                          | Unique, Not Null                  | The email of the user. This is the email that will be displayed in the UI. The email gets automatically extracted from the oauth provider. @example 'john.doe@example.com' The email is unique and cannot be changed. |
+| `role`              | `enum`                                                             | Not Null                          | The role of the user. The role determines what the user can do in the application. @example 'USER' @see UserRole                                                                                                      |
+| `hidden`            | `boolean`                                                          | Not Null                          | A hidden user is not returned in any search queries. Hidden users may still be accessed by their UUID (e.g., when listing group memberships).                                                                         |
+| `avatarUrl`         | `varchar`                                                          | Nullable                          | The avatar url of the user. This is the url of the avatar that will be displayed in the UI. The avatar url gets automatically extracted from the oauth provider. @example 'https://example.com/avatar.jpg'            |
+| `sessionsRevokedAt` | `timestamptz`                                                      | Nullable                          | When an admin last signed the user out everywhere (or changed the email). CLI logins approved at or before this time get no session.                                                                                  |
+| `account`           | [AccountEntity](#accountentity-account)                            | FK, On Delete NO ACTION, Nullable |                                                                                                                                                                                                                       |
+| `memberships`       | [GroupMembershipEntity](#groupmembershipentity-group_membership)[] | OneToMany                         |                                                                                                                                                                                                                       |
+| `projects`          | [ProjectEntity](#projectentity-project)[]                          | OneToMany                         |                                                                                                                                                                                                                       |
+| `starredProjects`   | [ProjectStarEntity](#projectstarentity-project_star)[]             | OneToMany                         |                                                                                                                                                                                                                       |
+| `missions`          | [MissionEntity](#missionentity-mission)[]                          | OneToMany                         |                                                                                                                                                                                                                       |
+| `files`             | [FileEntity](#fileentity-fileentity)[]                             | OneToMany                         |                                                                                                                                                                                                                       |
+| `queues`            | [IngestionJobEntity](#ingestionjobentity-ingestion_job)[]          | OneToMany                         |                                                                                                                                                                                                                       |
+| `submittedActions`  | [ActionEntity](#actionentity-action)[]                             | OneToMany                         |                                                                                                                                                                                                                       |
+| `templates`         | [ActionTemplateEntity](#actiontemplateentity-action_template)[]    | OneToMany                         |                                                                                                                                                                                                                       |
+| `metadata`          | [MetadataEntity](#metadataentity-metadata)[]                       | OneToMany                         |                                                                                                                                                                                                                       |
+| `api_keys`          | [ApiKeyEntity](#apikeyentity-apikey)[]                             | OneToMany                         |                                                                                                                                                                                                                       |
+| `categories`        | [CategoryEntity](#categoryentity-category)[]                       | OneToMany                         |                                                                                                                                                                                                                       |
+| `triggers`          | [ActionTriggerEntity](#actiontriggerentity-action_trigger)[]       | OneToMany                         |                                                                                                                                                                                                                       |
 
 ---
 

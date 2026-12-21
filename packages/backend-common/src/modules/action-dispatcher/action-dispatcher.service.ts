@@ -1,3 +1,4 @@
+import { runOutsideApiKey } from '@backend-common/auth/key-scope-context';
 import { redis } from '@backend-common/consts';
 import { ActionTemplateEntity } from '@backend-common/entities/action/action-template.entity';
 import { ActionEntity } from '@backend-common/entities/action/action.entity';
@@ -159,8 +160,11 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
             uuid: creator.uuid,
             role: creator.role ?? UserRole.USER,
         };
+        // the creator's own rights decide, not the key the request came with
         if (
-            !(await this.templateAccessService.canUse(creatorAccount, template))
+            !(await runOutsideApiKey(() =>
+                this.templateAccessService.canUse(creatorAccount, template),
+            ))
         ) {
             this.logger.error(
                 `[Dispatch] Template ${template.uuid} not visible to user ${creator.uuid}`,

@@ -207,7 +207,7 @@ const visibleLines = computed(() =>
 }
 .urdf-view__tree {
     padding: 8px 14px 10px;
-    max-height: 480px;
+    max-height: var(--preview-stage-height, 480px);
     overflow: auto;
 }
 .urdf-view__row {

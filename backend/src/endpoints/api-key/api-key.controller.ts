@@ -84,7 +84,7 @@ export class ApiKeyController {
         @Body() body: CreatePersonalApiKeyDto,
         @AddUser() auth: AuthHeader,
     ): Promise<CreatedPersonalApiKeyDto> {
-        return this.apiKeyService.create(auth.user, body);
+        return this.apiKeyService.create(auth.user, auth.sessionUuid, body);
     }
 
     @Patch(':uuid')
@@ -115,7 +115,12 @@ export class ApiKeyController {
         @Body() body: RegeneratePersonalApiKeyDto,
         @AddUser() auth: AuthHeader,
     ): Promise<CreatedPersonalApiKeyDto> {
-        return this.apiKeyService.regenerate(auth.user, uuid, body.expiresAt);
+        return this.apiKeyService.regenerate(
+            auth.user,
+            auth.sessionUuid,
+            uuid,
+            body.expiresAt,
+        );
     }
 
     @Delete(':uuid')

@@ -1,5 +1,10 @@
 import { signingKey } from '@/services/signing-keys';
-import { CookieNames } from '@kleinkram/shared';
+import { setRequestCredential } from '@kleinkram/backend-common';
+import {
+    AuditCredentialKind,
+    CookieNames,
+    SessionKind,
+} from '@kleinkram/shared';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { Request } from 'express';
@@ -47,6 +52,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         if (session?.user === undefined) {
             throw new UnauthorizedException('Session ended');
         }
+        setRequestCredential({
+            kind:
+                session.kind === SessionKind.CLI
+                    ? AuditCredentialKind.CLI_SESSION
+                    : AuditCredentialKind.WEB_SESSION,
+        });
         return { user: session.user, sessionUuid: session.uuid };
     }
 }

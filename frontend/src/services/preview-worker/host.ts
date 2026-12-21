@@ -13,10 +13,11 @@ import { Db3Strategy } from '../decoding-strategies/db3-strategy';
 import { loadDecompressors } from '../decoding-strategies/decompress';
 import { McapStrategy } from '../decoding-strategies/mcap-strategy';
 import { RosbagStrategy } from '../decoding-strategies/rosbag-strategy';
-import type {
-    LogMessage,
-    ReadOptions,
-    SampleCostModel,
+import {
+    type LogMessage,
+    type ReadOptions,
+    type SampleCostModel,
+    topicIndexBuffers,
 } from '../decoding-strategies/utilities';
 import type {
     Endpoint,
@@ -91,6 +92,7 @@ export function servePreview(endpoint: Endpoint): void {
             insights: opened.getInsights(),
             schema: opened.getSchema(),
             sampleCostModels: opened.sampleCostModels(),
+            topicIndexes: opened.topicIndexes(),
             supportsWindow: opened.supportsWindow,
         };
     }
@@ -115,9 +117,13 @@ export function servePreview(endpoint: Endpoint): void {
             transfer = [];
         };
 
-        const { skipTimes, ...wire } = request.options;
+        const { skipTimes, skipIndexes, ...wire } = request.options;
         const options: ReadOptions = { ...wire };
-        if (skipTimes) {
+        if (skipIndexes) {
+            const skip = new Set(skipIndexes);
+            options.skip = (_logTime, index): boolean =>
+                index !== undefined && skip.has(index);
+        } else if (skipTimes) {
             const skip = new Set(skipTimes);
             options.skip = (logTime): boolean => skip.has(logTime);
         }
@@ -161,6 +167,9 @@ export function servePreview(endpoint: Endpoint): void {
                 const transfer: Transferable[] = [];
                 for (const model of Object.values(value.sampleCostModels)) {
                     if (model) transfer.push(...costModelBuffers(model));
+                }
+                for (const index of Object.values(value.topicIndexes)) {
+                    transfer.push(...topicIndexBuffers(index));
                 }
                 return { value, transfer };
             }

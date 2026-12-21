@@ -246,6 +246,8 @@ kleinkram.download(
 `download` fetches each file in parts over `concurrency` parallel connections (8 by default), shared by all files; see
 [Downloading Resources](./cli.md#downloading-resources).
 
+`upload` sends `workers` files at once (4 by default), like `klein upload --workers`.
+
 A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
 [new version](../files/files.md#file-versions) if its content changed:
 
@@ -255,14 +257,17 @@ kleinkram.upload(project_name="testProject", mission_name="testMission", files=[
 
 ### Verifying Files
 
-Check the verification status of your uploaded files.
+Compare local files with the files of a mission. `files` takes the paths of the local files, as strings or
+`pathlib.Path` objects.
 
 ```python
+from pathlib import Path
+
 # Verify if files were successfully uploaded and processed
 status = kleinkram.verify(
     project_name="testProject",
     mission_name="testMission",
-    files=["data.bag"]
+    files=["data.bag", Path("logs") / "run.mcap"]
 )
 ```
 

@@ -7,6 +7,8 @@ const UNAUTHENTICATED_ENDPOINTS: string[] = [
     '/auth/google/callback',
     '/auth/github',
     '/auth/github/callback',
+    '/auth/oidc',
+    '/auth/oidc/callback',
     '/auth/fake-oauth',
     '/auth/fake-oauth/callback',
     '/auth/available-providers',
@@ -19,6 +21,8 @@ const UNAUTHENTICATED_ENDPOINTS: string[] = [
     '/hooks/actions/',
     '/cli/config',
     '/cli/device/token',
+    // the signed token in the path is the credential of a download link
+    '/download/',
 ];
 
 // public only for exactly this path, not for the routes below it

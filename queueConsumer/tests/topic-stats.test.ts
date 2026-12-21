@@ -11,6 +11,7 @@ import { Repository } from 'typeorm';
 import { LogMetadataService } from '../src/file-processor/handlers/log-metadata.service';
 import { McapMetadataService } from '../src/file-processor/handlers/mcap-metadata.service';
 import { RosBagMetadataService } from '../src/file-processor/handlers/rosbag-metadata.service';
+import { SbpMetadataService } from '../src/file-processor/handlers/sbp-metadata.service';
 import { TopicStatsBackfillService } from '../src/file-processor/topic-stats-backfill.service';
 
 // The queue consumer logger ships to Loki, keep it out of unit tests.
@@ -241,6 +242,7 @@ const mcapService = new McapMetadataService(
 );
 /** Logs are read by their own service, which these tests never reach. */
 const logService = {} as unknown as LogMetadataService;
+const sbpService = {} as unknown as SbpMetadataService;
 
 const bagService = new RosBagMetadataService(
     noRepository,
@@ -496,6 +498,7 @@ describe('TopicStatsBackfillService', () => {
             mcapService,
             bagService,
             logService,
+            sbpService,
         );
 
         expect(await service.backfillFile(file.uuid)).toBe('updated');
@@ -546,6 +549,7 @@ describe('TopicStatsBackfillService', () => {
             mcapService,
             bagService,
             logService,
+            sbpService,
         );
 
         expect(await service.backfillFile(file.uuid)).toBe('updated');
@@ -576,6 +580,7 @@ describe('TopicStatsBackfillService', () => {
             mcapService,
             bagService,
             logService,
+            sbpService,
         );
 
         // Two workers that both picked the file up before either finished.
@@ -607,6 +612,7 @@ describe('TopicStatsBackfillService', () => {
             mcapService,
             bagService,
             logService,
+            sbpService,
         );
 
         expect(await service.backfillFile(file.uuid)).toBe('marked');
@@ -633,6 +639,7 @@ describe('TopicStatsBackfillService', () => {
                 mcapService,
                 bagService,
                 logService,
+                sbpService,
             );
 
             expect(await service.backfillFile(file.uuid)).toBe('marked');
@@ -661,6 +668,7 @@ describe('TopicStatsBackfillService', () => {
             mcapService,
             bagService,
             logs,
+            sbpService,
         );
 
         expect(await service.backfillFile(file.uuid)).toBe('updated');
@@ -676,9 +684,35 @@ describe('TopicStatsBackfillService', () => {
             mcapService,
             bagService,
             logs,
+            sbpService,
         );
         expect(await again.backfillFile(indexed.uuid)).toBe('marked');
         expect(extractFromUrl).toHaveBeenCalledTimes(1);
         expect(indexed.topicStatsVersion).toBe(TOPIC_STATS_VERSION);
+    });
+
+    test('should read an SBP log with the SBP reader', async () => {
+        const readLog = jest.fn(() => Promise.resolve());
+        const readSbp = jest.fn(() => Promise.resolve());
+        const file = {
+            ...bagFile(),
+            filename: 'swiftnav-20261214-101500.sbp',
+            type: FileType.SBP,
+        };
+        const { fileRepo, topicRepo } = fakeDatabase(file, []);
+        const { storage } = storageServing('swiftnav-20261214-101500.sbp');
+        const service = new TopicStatsBackfillService(
+            fileRepo,
+            topicRepo,
+            storage,
+            mcapService,
+            bagService,
+            { extractFromUrl: readLog } as unknown as LogMetadataService,
+            { extractFromUrl: readSbp } as unknown as SbpMetadataService,
+        );
+
+        expect(await service.backfillFile(file.uuid)).toBe('updated');
+        expect(readSbp).toHaveBeenCalledTimes(1);
+        expect(readLog).not.toHaveBeenCalled();
     });
 });

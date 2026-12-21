@@ -196,8 +196,9 @@ def _execution_query_to_params(query: ExecutionQuery) -> Dict[str, Any]:
 @contextmanager
 def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool) -> Iterator[None]:
     """\
-    the server answers a listing whose project or mission names match nothing
-    with a 404 naming the kind; raise the `NotFound` for that part of the query
+    the server answers a listing whose project or mission names or ids match
+    nothing with a 404 naming the kind; raise the `NotFound` for that part of
+    the query
     """
     try:
         yield
@@ -207,11 +208,17 @@ def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool
         if message.startswith("The following Project patterns"):
             missing = _patterns_named_in(message, project_query.patterns)
             raise project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match) from e
+        if message.startswith("The following Project UUIDs"):
+            missing_ids = _ids_named_in(message, project_query.ids)
+            raise project_not_found(ProjectQuery(ids=missing_ids), exact_match=exact_match) from e
         if message.startswith("The following Mission patterns"):
             missing = _patterns_named_in(message, mission_query.patterns)
             raise mission_not_found(
                 MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match
             ) from e
+        if message.startswith("The following Mission UUIDs"):
+            missing_ids = _ids_named_in(message, mission_query.ids)
+            raise mission_not_found(MissionQuery(ids=missing_ids, project_query=project_query), exact_match=exact_match) from e
         raise
 
 
@@ -222,6 +229,15 @@ def _patterns_named_in(message: str, patterns: List[str]) -> List[str]:
     """
     named = message.partition(": ")[2].split(", ")
     return [pattern for pattern in patterns if pattern in named] or patterns
+
+
+def _ids_named_in(message: str, ids: List[UUID]) -> List[UUID]:
+    """\
+    the ids the server lists as missing, out of those sent; an id the query
+    did not hold (an API key's own mission) falls back to all
+    """
+    named = message.partition(": ")[2].split(", ")
+    return [id_ for id_ in ids if str(id_) in named] or ids
 
 
 def get_files(
@@ -335,18 +351,19 @@ def get_mission_listing(
 
 def _raise_if_names_match_nothing(client: AuthenticatedClient, mission_query: MissionQuery) -> None:
     """\
-    the server answers a mission listing whose names match nothing with an empty
-    list, which an empty project or a recording time range also give; asked
-    without the range, the names tell them apart
+    the server answers a mission listing whose names or ids match nothing with
+    an empty list, which an empty project or a recording time range also give;
+    asked without the range, the names and ids tell them apart
 
-    the file listing checks the project names because the project listing
-    takes no API keys, which actions log in with
+    the file listing checks every project named, also one the user sees only
+    through a shared mission; the project listing would not do, as it takes
+    no API keys, which actions log in with
     """
     project_query = mission_query.project_query
-    if project_query.patterns:
-        names_only = MissionQuery(project_query=ProjectQuery(patterns=project_query.patterns))
-        with _unmatched_names_as_not_found(names_only, exact_match=False):
-            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(names_only), limit=1)
+    if project_query.patterns or project_query.ids:
+        project_only = MissionQuery(project_query=project_query)
+        with _unmatched_names_as_not_found(project_only, exact_match=False):
+            limited_request(client, FILE_ENDPOINT, params=_mission_query_to_params(project_only), limit=1)
     if mission_query.patterns or mission_query.ids:
         if next(get_missions(client, mission_query, max_entries=1), None) is None:
             raise mission_not_found(mission_query)
@@ -621,7 +638,7 @@ def _create_trigger(
     resp = client.post("/triggers", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _launch_execution(client: AuthenticatedClient, mission_uuid: UUID, template_uuid: UUID) -> UUID:
@@ -723,7 +740,7 @@ def _create_template_version(
     resp = client.post(f"/templates/{template_id}/versions", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _create_template(
@@ -765,7 +782,7 @@ def _create_template(
     resp = client.post("/templates", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _owner_payload(owner: TemplateOwner) -> Dict[str, str]:
@@ -811,7 +828,7 @@ def _create_mission(
     resp = client.post(CREATE_MISSION, json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _create_project(client: AuthenticatedClient, project_name: str, description: str) -> UUID:
@@ -819,7 +836,7 @@ def _create_project(client: AuthenticatedClient, project_name: str, description:
     resp = client.post(CREATE_PROJECT, json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
     # TODO: add check for LOCATION metadata datatype
 

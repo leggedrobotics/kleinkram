@@ -69,10 +69,8 @@
                     </template>
                 </template>
             </q-breadcrumbs>
-            <mission-stepper
-                v-if="$route.name === ROUTES.FILES.routeName"
-                where="crumb"
-            />
+            <mission-stepper v-if="$route.name === ROUTES.FILES.routeName" />
+            <file-stepper v-else-if="$route.name === ROUTES.FILE.routeName" />
         </div>
         <!--
             Pages without crumbs (e.g. the dashboard) blend into the header. The
@@ -86,6 +84,7 @@
 
 <script setup lang="ts">
 import { AccessGroupType } from '@kleinkram/shared';
+import FileStepper from 'components/explorer-page/file-stepper.vue';
 import MissionStepper from 'components/explorer-page/mission-stepper.vue';
 import { useQuasar } from 'quasar';
 import { isDevInstance } from 'src/components/banner/dev-instance';

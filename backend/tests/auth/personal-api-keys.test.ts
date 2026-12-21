@@ -18,7 +18,7 @@ import {
     getAuthHeaders,
 } from '../utils/api-calls';
 import { database } from '../utils/database-utilities';
-import { setupDatabaseHooks } from '../utils/test-helpers';
+import { createActionApiKey, setupDatabaseHooks } from '../utils/test-helpers';
 import { DEFAULT_URL, generateAndFetchDatabaseUser } from './utilities';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -105,6 +105,19 @@ const projectUuidsSeenBy = async (key: string): Promise<string[]> => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as { data: { uuid: string }[] };
     return body.data.map((project) => project.uuid);
+};
+
+/** Waits until some query waits for a row lock. */
+const waitForBlockedQuery = async (): Promise<void> => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+        const rows = (await database.query(
+            'SELECT 1 FROM pg_locks WHERE NOT granted',
+        )) as unknown[];
+        if (rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    throw new Error('no query waited for the lock');
 };
 
 describe('Personal API keys', () => {
@@ -443,6 +456,33 @@ describe('Personal API keys', () => {
         expect(response.status).toBe(401);
     });
 
+    test("if a request uses a personal key, should not list the owner's action keys or permissions", async () => {
+        const { key } = await createKey(owner, { missionUuids: [missionA1] });
+
+        expect(await statusOf('/users/me/api-keys', keyHeaders(key))).toBe(401);
+        expect(await statusOf('/users/me/permissions', keyHeaders(key))).toBe(
+            401,
+        );
+    });
+
+    test("if a request uses an action key, should not list the launcher's action keys or permissions", async () => {
+        const actionKey = await createActionApiKey({
+            missionUuid: missionA1,
+            userUuid: owner.uuid,
+            rights: AccessGroupRights.READ,
+        });
+
+        expect(
+            await statusOf('/users/me/api-keys', keyHeaders(actionKey.apikey)),
+        ).toBe(401);
+        expect(
+            await statusOf(
+                '/users/me/permissions',
+                keyHeaders(actionKey.apikey),
+            ),
+        ).toBe(401);
+    });
+
     test("if an admin's key covers all projects, should not act as admin", async () => {
         const { user: admin } = await generateAndFetchDatabaseUser(
             'external',
@@ -496,5 +536,76 @@ describe('Personal API keys', () => {
             .findOneByOrFail({ uuid: created.apiKey.uuid });
         expect(stored.lastUsedAt).not.toBeNull();
         expect(stored.lastUsedClient).toBe(appVersion);
+    });
+
+    test('if the last use is less than a minute old, should not write it again', async () => {
+        const created = await createKey(owner, { projectUuids: [projectA] });
+        const repository = database.getRepository(ApiKeyEntity);
+        const waitForLastUse = async (after: Date): Promise<Date | null> => {
+            for (let attempt = 0; attempt < 20; attempt++) {
+                const stored = await repository.findOneByOrFail({
+                    uuid: created.apiKey.uuid,
+                });
+                if (stored.lastUsedAt && stored.lastUsedAt > after) {
+                    return stored.lastUsedAt;
+                }
+                await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+            return null;
+        };
+
+        const recent = new Date(Date.now() - 10_000);
+        await repository.update(
+            { uuid: created.apiKey.uuid },
+            { lastUsedAt: recent },
+        );
+        await call(`/projects/${projectA}`, keyHeaders(created.key));
+        expect(await waitForLastUse(recent)).toBeNull();
+
+        const old = new Date(Date.now() - 2 * 60_000);
+        await repository.update(
+            { uuid: created.apiKey.uuid },
+            { lastUsedAt: old },
+        );
+        await call(`/projects/${projectA}`, keyHeaders(created.key));
+        expect(await waitForLastUse(old)).not.toBeNull();
+    });
+
+    test('if the owner is signed out while a key is being created, should refuse the key', async () => {
+        // what an email change or admin sign-out holds until it commits
+        const runner = database.createQueryRunner();
+        await runner.connect();
+        await runner.startTransaction();
+        try {
+            await runner.query(
+                'SELECT uuid FROM "user" WHERE uuid = $1 FOR UPDATE',
+                [owner.uuid],
+            );
+            await runner.query(
+                `UPDATE user_session SET "revokedAt" = now(), "revokedReason" = 'admin'
+                 WHERE "userUuid" = $1 AND "revokedAt" IS NULL`,
+                [owner.uuid],
+            );
+
+            const pending = call('/api-keys', getAuthHeaders(owner), 'POST', {
+                name: 'raced key',
+                expiresAt: inDays(30),
+                rights: AccessGroupRights.READ,
+                allProjects: true,
+            });
+            await waitForBlockedQuery();
+            await runner.commitTransaction();
+
+            const response = await pending;
+            expect(response.status).toBe(401);
+        } finally {
+            if (runner.isTransactionActive) await runner.rollbackTransaction();
+            await runner.release();
+        }
+        expect(
+            await database
+                .getRepository(ApiKeyEntity)
+                .count({ where: { user: { uuid: owner.uuid } } }),
+        ).toBe(0);
     });
 });

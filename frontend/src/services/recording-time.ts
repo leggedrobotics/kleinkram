@@ -8,6 +8,7 @@ const RECORDING_TYPES = new Set<FileType>([
     FileType.DB3,
     FileType.TUM,
     FileType.LOG,
+    FileType.SBP,
 ]);
 
 export const NO_MISSION_RECORDING_REASON = 'No files with recording timestamps';
@@ -30,6 +31,7 @@ export function missingRecordingReason(
     ) {
         return 'Waiting for indexing';
     }
+    if (file.type === FileType.SBP) return 'No valid GPS time in the log';
     if (file.durationSeconds !== null && file.durationSeconds !== undefined) {
         return 'No wall-clock timestamp';
     }

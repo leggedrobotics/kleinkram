@@ -41,6 +41,13 @@ A key never acts as an admin, even when you are one: it has the rights of your a
 
 These need a regular login.
 
+On an instance that admits only its own organization, a key works only while the email stored for your account is on
+one of the instance's allowed domains (and, for a domain that requires it, your last Google sign-in was with the
+organization's Google Workspace). It is refused while that is not the case, for example after the instance's list of
+domains changed, and works again once your email qualifies again.
+
+When an admin changes your email, Kleinkram revokes all your personal keys; create new ones after your next sign-in.
+
 ## Managing Keys
 
 **Profile → API keys** lists your keys with what they reach, their permission, their expiry and when they were last
@@ -58,10 +65,23 @@ The ⋯ menu of a key has:
 
 `klein key list` and `klein key revoke` do the same from the command line.
 
+**Profile → Sessions → Sign out all other sessions** can revoke all your active keys at once, together with your other
+logins. An admin who signs a user out of all logins (**Access control → Users**, ⋯ menu, **Sign out all logins**) can
+revoke that user's keys the same way, for example when someone leaves. Keys of actions are not affected, as they end
+with their action.
+
 ## Audit
 
+Every audit log entry records how the request behind it signed in: in the web app, with `klein login`, with a personal
+key, with an action key, or by Kleinkram itself (the worker, triggers and scheduled jobs). An entry made with a personal
+key names the key, e.g. "via personal API key “upload script on lab PC”". The entry keeps the name the key had at the
+time, also after the key is revoked or deleted. The key itself is never stored in the log, only its name and the hint
+the list shows (e.g. `kkp_…a1b2`).
+
 The audit log of a file names the key next to the user, e.g. "Ada Lovelace · key upload script on lab PC". Creating,
-regenerating and revoking a key are recorded in the audit log on the System page.
+renaming, regenerating and revoking a key are recorded, with who did it, in the audit log on the System page; a key an
+admin revoked names its owner. An admin who clicks the key of an entry there sees everything that key did, together
+with when it was created, renamed, regenerated and revoked.
 
 ## Leaked Keys
 

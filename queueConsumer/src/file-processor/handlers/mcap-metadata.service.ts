@@ -2,6 +2,7 @@ import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-ev
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.entity';
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
+import environment from '@kleinkram/backend-common/environment';
 import { UniversalHttpReader } from '@kleinkram/shared';
 import { IReadable, McapIndexedReader } from '@mcap/core';
 import { Injectable } from '@nestjs/common';
@@ -10,7 +11,11 @@ import * as fsPromises from 'node:fs/promises';
 import { Repository } from 'typeorm';
 import { AbstractMetadataService } from './abstract-metadata.service';
 import { ExtractedTopicInfo } from './file-handler.interface';
-import { AttachmentIndex, readAttachmentIndex } from './mcap-attachments';
+import {
+    AttachmentIndex,
+    readAttachmentIndex,
+    tryReadAttachmentIndex,
+} from './mcap-attachments';
 import { getDurationSeconds, RecordingTimes, toRecordingTimes } from './time';
 import { mcapTopicStats, TopicStatsByName } from './topic-stats';
 
@@ -32,6 +37,23 @@ class LocalFileReader implements IReadable {
     }
 }
 
+/**
+ * A reader for the summary section of a stored MCAP. The indexed reader
+ * fetches the summary, not the messages, so all its reads together finish
+ * within {@link environment.MCAP_SUMMARY_READ_TIMEOUT_MS} however large the
+ * recording is; a summary that takes longer is not one to keep waiting for.
+ */
+async function openSummaryReader(
+    presignedUrl: string,
+    headers: Record<string, string>,
+): Promise<UniversalHttpReader> {
+    const fileReader = new UniversalHttpReader(presignedUrl, headers, {
+        signal: AbortSignal.timeout(environment.MCAP_SUMMARY_READ_TIMEOUT_MS),
+    });
+    await fileReader.init();
+    return fileReader;
+}
+
 @Injectable()
 export class McapMetadataService extends AbstractMetadataService {
     constructor(
@@ -50,8 +72,7 @@ export class McapMetadataService extends AbstractMetadataService {
         actor?: UserEntity,
     ): Promise<void> {
         const startTime = Date.now();
-        const fileReader = new UniversalHttpReader(presignedUrl, headers);
-        await fileReader.init();
+        const fileReader = await openSummaryReader(presignedUrl, headers);
         await this.processReader(fileReader, targetEntity, startTime, actor);
     }
 
@@ -87,8 +108,7 @@ export class McapMetadataService extends AbstractMetadataService {
         presignedUrl: string,
         headers: Record<string, string> = {},
     ): Promise<RecordingTimes> {
-        const fileReader = new UniversalHttpReader(presignedUrl, headers);
-        await fileReader.init();
+        const fileReader = await openSummaryReader(presignedUrl, headers);
         const reader = await McapIndexedReader.Initialize({
             readable: fileReader,
         });
@@ -107,8 +127,7 @@ export class McapMetadataService extends AbstractMetadataService {
         presignedUrl: string,
         headers: Record<string, string> = {},
     ): Promise<TopicStatsByName> {
-        const fileReader = new UniversalHttpReader(presignedUrl, headers);
-        await fileReader.init();
+        const fileReader = await openSummaryReader(presignedUrl, headers);
         const reader = await McapIndexedReader.Initialize({
             readable: fileReader,
         });
@@ -123,8 +142,7 @@ export class McapMetadataService extends AbstractMetadataService {
         presignedUrl: string,
         headers: Record<string, string> = {},
     ): Promise<AttachmentIndex> {
-        const fileReader = new UniversalHttpReader(presignedUrl, headers);
-        await fileReader.init();
+        const fileReader = await openSummaryReader(presignedUrl, headers);
         const reader = await McapIndexedReader.Initialize({
             readable: fileReader,
         });
@@ -192,7 +210,11 @@ export class McapMetadataService extends AbstractMetadataService {
             'mcap_indexed_reader',
             startTime,
             actor,
-            await readAttachmentIndex(reader, readable),
+            await tryReadAttachmentIndex(
+                reader,
+                readable,
+                `${targetEntity.filename} (${targetEntity.uuid})`,
+            ),
         );
     }
 }

@@ -23,16 +23,25 @@ export class TemplateOwnerDto {
     @IsEnum(TemplateOwnerKind)
     kind!: TemplateOwnerKind;
 
-    @ApiProperty({ description: 'UUID of the owning access group or project.' })
+    @ApiProperty({
+        type: String,
+        nullable: true,
+        description:
+            'UUID of the owning access group or project. `null` for a project the requesting user cannot read.',
+    })
+    @IsOptional()
     @IsUUID()
-    uuid!: string;
+    uuid!: string | null;
 
     @ApiProperty({
+        type: String,
+        nullable: true,
         description:
-            'Name of the access group or project. For a primary group, the name of its user.',
+            'Name of the access group or project. For a primary group, the name of its user. `null` for a project the requesting user cannot read.',
     })
+    @IsOptional()
     @IsString()
-    name!: string;
+    name!: string | null;
 
     @ApiProperty({
         enum: AccessGroupType,
@@ -154,13 +163,41 @@ export class ActionTemplateDto {
     triggerCount!: number;
 }
 
+/** An owner the requesting user may give a template; it always has a UUID and a name. */
+export class TemplateOwnerOptionDto {
+    @ApiProperty({ enum: TemplateOwnerKind })
+    @IsEnum(TemplateOwnerKind)
+    kind!: TemplateOwnerKind;
+
+    @ApiProperty({ description: 'UUID of the access group or project.' })
+    @IsUUID()
+    uuid!: string;
+
+    @ApiProperty({
+        description:
+            'Name of the access group or project. For a primary group, the name of its user.',
+    })
+    @IsString()
+    name!: string;
+
+    @ApiProperty({
+        enum: AccessGroupType,
+        required: false,
+        description:
+            'Type of the access group. A `PRIMARY` group means the template is personal.',
+    })
+    @IsOptional()
+    @IsEnum(AccessGroupType)
+    groupType?: AccessGroupType;
+}
+
 export class TemplateOwnerOptionsDto {
     @ApiProperty({
-        type: () => [TemplateOwnerDto],
+        type: () => [TemplateOwnerOptionDto],
         description:
             'Owners the requesting user may give a template: the access groups they are a member of and the projects they have Write on. Your primary group comes first.',
     })
     @ValidateNested({ each: true })
-    @Type(() => TemplateOwnerDto)
-    owners!: TemplateOwnerDto[];
+    @Type(() => TemplateOwnerOptionDto)
+    owners!: TemplateOwnerOptionDto[];
 }

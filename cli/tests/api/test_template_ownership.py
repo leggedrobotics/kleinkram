@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from unittest.mock import MagicMock
+from uuid import UUID
 from uuid import uuid4
 
 import pytest
@@ -63,6 +64,16 @@ def test_resolve_template_owner_finds_a_project_by_name_or_id(wanted):
     client = _client_with_owner_options(PERSONAL, LAB, ROBOTICS)
     project = str(ROBOTICS.uuid) if wanted == "id" else wanted
     assert kleinkram.core.resolve_template_owner(client, project=project) == ROBOTICS
+
+
+def test_resolve_template_owner_keeps_a_group_uuid_that_is_not_version_4():
+    # the affiliation group of the self-hosting example access config
+    affiliation = TemplateOwner(kind="GROUP", uuid=UUID(int=0), name="affiliation")
+    client = _client_with_owner_options(PERSONAL, affiliation)
+
+    owner = kleinkram.core.resolve_template_owner(client, group="00000000-0000-0000-0000-000000000000")
+
+    assert owner.uuid == UUID(int=0)
 
 
 def test_resolve_template_owner_does_not_match_a_group_name_as_project():
@@ -137,3 +148,9 @@ def test_parse_action_template_accepts_a_backend_without_ownership():
     template = _parse_action_template(_template_object())
     assert template.owner is None
     assert template.visibility is None
+
+
+def test_parse_action_template_labels_a_project_owner_the_user_cannot_read():
+    owner_object = {"kind": "PROJECT", "uuid": None, "name": None}
+    template = _parse_action_template(_template_object(owner=owner_object, visibility="EVERYONE"))
+    assert template.owner == "private project"

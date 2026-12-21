@@ -438,7 +438,7 @@ import CreateMissionDialogOpener from 'components/button-wrapper/dialog-opener-c
 import EditMissionDialogOpener from 'components/button-wrapper/edit-mission-dialog-opener.vue';
 import MissionMetadataOpener from 'components/button-wrapper/mission-metadata-opener.vue';
 import MoveMissionDialogOpener from 'components/button-wrapper/move-mission-dialog-pener.vue';
-import { rememberMissionOrder } from 'src/composables/use-mission-neighbours';
+import { rememberMissionOrder } from 'src/composables/use-mission-neighbors';
 import { useProjectUUID } from 'src/hooks/router-hooks';
 
 const queryHandler = useHandler();

@@ -1,4 +1,4 @@
-import { currentKeyScope } from '@backend-common/auth/key-scope-context';
+import { isAdmin } from '@backend-common/auth/key-scope-context';
 import { AccessGroupEntity } from '@backend-common/entities/auth/access-group.entity';
 import {
     AccessGroupRights,
@@ -28,10 +28,6 @@ interface Caller {
     uuid: string;
     role?: UserRole | undefined;
 }
-
-/** A personal API key of an admin has the rights of the admin's groups only. */
-const isAdmin = (user: Caller): boolean =>
-    user.role === UserRole.ADMIN && currentKeyScope() === undefined;
 
 /**
  * Groups that can own templates. The public group has no members, so nobody
@@ -95,6 +91,20 @@ export const maintainedTemplatesSql = (
     `("${alias}"."isSystem" = false AND (` +
     `${isMemberSql(`"${alias}"."ownerGroupUuid"`, `:${userParameter}`)} ` +
     `OR ${hasProjectRightsSql(`"${alias}"."ownerProjectUuid"`, `:${userParameter}`, AccessGroupRights.WRITE)}))`;
+
+/**
+ * SQL that is true when user `:<userParameter>` may read the project that
+ * owns the template in `alias`. Admins skip it.
+ */
+export const readableOwnerProjectSql = (
+    alias: string,
+    userParameter: string,
+): string =>
+    hasProjectRightsSql(
+        `"${alias}"."ownerProjectUuid"`,
+        `:${userParameter}`,
+        AccessGroupRights.READ,
+    );
 
 /**
  * Who may see, run and maintain action templates.

@@ -4,13 +4,14 @@
             <span style="font-size: larger">Starred projects</span>
             <q-btn
                 flat
-                icon="sym_o_arrow_outward"
-                class="scroll-button"
+                dense
+                no-caps
+                color="primary"
+                label="View all"
+                icon-right="sym_o_arrow_forward"
                 aria-label="Show all starred projects"
                 @click="toStarredProjects"
-            >
-                <q-tooltip>Show all starred projects</q-tooltip>
-            </q-btn>
+            />
         </q-card>
 
         <q-separator />

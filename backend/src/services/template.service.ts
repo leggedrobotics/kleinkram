@@ -9,11 +9,13 @@ import {
     CreateTemplateDto,
     DeleteTemplateResponseDto,
     TemplateOwnerDto,
+    TemplateOwnerOptionDto,
     TemplateOwnerOptionsDto,
     UpdateTemplateDto,
 } from '@kleinkram/api-dto';
 import {
     maintainedTemplatesSql,
+    readableOwnerProjectSql,
     TEMPLATE_OWNER_GROUP_TYPES,
     TemplateAccessService,
     TemplateOwnerReference,
@@ -411,7 +413,7 @@ export class TemplateService {
             )
             .getMany();
 
-        const groups: TemplateOwnerDto[] = memberships
+        const groups: TemplateOwnerOptionDto[] = memberships
             .flatMap((membership) =>
                 membership.accessGroup ? [membership.accessGroup] : [],
             )
@@ -511,15 +513,18 @@ export class TemplateService {
             .leftJoinAndSelect('template.ownerProject', 'ownerProject')
             .setParameter('callerUuid', auth.user.uuid);
 
-        // an API key never reads as admin: an action key acts for one
-        // mission, a personal key with the rights of its owner's groups
-        if (auth.apiKey === undefined && isAdmin(auth.user)) {
+        if (isAdmin(auth.user)) {
             qb.addSelect('NOT "template"."isSystem"', 'canEdit');
+            qb.addSelect('TRUE', 'ownerProjectReadable');
         } else {
             qb.andWhere(usableTemplatesSql('template', 'callerUuid'));
             qb.addSelect(
                 maintainedTemplatesSql('template', 'callerUuid'),
                 'canEdit',
+            );
+            qb.addSelect(
+                readableOwnerProjectSql('template', 'callerUuid'),
+                'ownerProjectReadable',
             );
         }
 
@@ -549,14 +554,23 @@ export class TemplateService {
                 executionCount: parseCount(rawRow?.executionCount),
                 triggerCount: parseCount(rawRow?.triggerCount),
                 canEdit: rawRow?.canEdit === true,
-                owner: this.ownerOf(entity, personNames),
+                owner: this.ownerOf(
+                    entity,
+                    personNames,
+                    rawRow?.ownerProjectReadable === true,
+                ),
             });
         });
     }
 
+    /**
+     * The owner of `entity`. A template visible to everyone can be owned by a
+     * project the caller cannot read; its name and UUID stay hidden then.
+     */
     private ownerOf(
         entity: ActionTemplateEntity,
         personNames: Map<string, string>,
+        ownerProjectReadable: boolean,
     ): TemplateOwnerDto | null {
         if (entity.ownerGroup) {
             return {
@@ -569,11 +583,13 @@ export class TemplateService {
             };
         }
         if (entity.ownerProject) {
-            return {
-                kind: TemplateOwnerKind.PROJECT,
-                uuid: entity.ownerProject.uuid,
-                name: entity.ownerProject.name,
-            };
+            return ownerProjectReadable
+                ? {
+                      kind: TemplateOwnerKind.PROJECT,
+                      uuid: entity.ownerProject.uuid,
+                      name: entity.ownerProject.name,
+                  }
+                : { kind: TemplateOwnerKind.PROJECT, uuid: null, name: null };
         }
         return null;
     }

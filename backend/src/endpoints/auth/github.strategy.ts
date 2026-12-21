@@ -5,7 +5,7 @@ import {
 } from '@/services/oauth-login-state.service';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import env from '@kleinkram/backend-common/environment';
-import { Providers } from '@kleinkram/shared';
+import { Providers, SignInFailureReason } from '@kleinkram/shared';
 import { Injectable } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import e from 'express';
@@ -57,7 +57,11 @@ export class GitHubStrategy extends PassportStrategy(Strategy, 'github') {
         if (provider !== Providers.GITHUB) {
             logger.error('Invalid provider, expected github but got', provider);
             // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-            callback(new AuthFlowException('Invalid provider!'));
+            callback(
+                new AuthFlowException('Invalid provider!', {
+                    reason: SignInFailureReason.PROVIDER_ERROR,
+                }),
+            );
             return;
         }
 

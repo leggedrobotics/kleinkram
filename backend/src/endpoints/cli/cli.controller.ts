@@ -1,6 +1,6 @@
 import { ApiOkResponse } from '@/decorators';
-import { clientIp } from '@/routing/client-ip';
 import { MIN_CLIENT_VERSION } from '@/routing/middlewares/version-checker-middleware.service';
+import { originOf } from '@/services/auth-audit.service';
 import {
     DEVICE_LOGINS_PER_MINUTE,
     DeviceAuthorizationService,
@@ -27,6 +27,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation } from '@nestjs/swagger';
 import { Request } from 'express';
+import { oidcSettingsFromEnvironment } from '../auth/oidc.strategy';
 import { AddUser, AuthHeader } from '../auth/parameter-decorator';
 import { UserOnly } from '../auth/roles.decorator';
 
@@ -50,6 +51,7 @@ export class CliController {
             authProviders.push('google');
         if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET)
             authProviders.push('github');
+        if (oidcSettingsFromEnvironment() !== undefined) authProviders.push('oidc');
         if (env.VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT)
             authProviders.push('fake-oauth');
 
@@ -100,7 +102,7 @@ export class CliController {
     ): Promise<DeviceTokenDto> {
         return this.deviceAuthorizationService.poll(
             body.deviceCode,
-            clientIp(request),
+            originOf(request),
         );
     }
 
@@ -128,10 +130,12 @@ export class CliController {
     async approveDeviceAuthorization(
         @Param('userCode') userCode: string,
         @AddUser() auth: AuthHeader,
+        @Req() request: Request,
     ): Promise<DeviceAuthorizationInfoDto> {
         return this.deviceAuthorizationService.approve(
             userCode,
             auth.user.uuid,
+            originOf(request),
         );
     }
 
@@ -145,7 +149,13 @@ export class CliController {
     })
     async denyDeviceAuthorization(
         @Param('userCode') userCode: string,
+        @AddUser() auth: AuthHeader,
+        @Req() request: Request,
     ): Promise<DeviceAuthorizationInfoDto> {
-        return this.deviceAuthorizationService.deny(userCode);
+        return this.deviceAuthorizationService.deny(
+            userCode,
+            auth.user.uuid,
+            originOf(request),
+        );
     }
 }

@@ -101,8 +101,69 @@ export enum SystemEventType {
     API_KEY_CREATED = 'API_KEY_CREATED',
     /** A user replaced the secret of a personal API key; details as for `API_KEY_CREATED`. */
     API_KEY_REGENERATED = 'API_KEY_REGENERATED',
+    /** A user renamed a personal API key; details hold its hint and both names. */
+    API_KEY_RENAMED = 'API_KEY_RENAMED',
     /** A user revoked a personal API key; details hold its name and hint. */
     API_KEY_REVOKED = 'API_KEY_REVOKED',
+}
+
+/**
+ * The credential behind an audit log event: what the request that caused it
+ * authenticated with, or Kleinkram itself.
+ */
+export enum AuditCredentialKind {
+    /** A sign-in to the web app. */
+    WEB_SESSION = 'WEB_SESSION',
+    /** A sign-in of the CLI with `klein login`. */
+    CLI_SESSION = 'CLI_SESSION',
+    /** A personal API key; the event also names the key. */
+    PERSONAL_API_KEY = 'PERSONAL_API_KEY',
+    /** The key of an action run; the event also names the action. */
+    ACTION_KEY = 'ACTION_KEY',
+    /** Kleinkram itself: the worker, triggers and scheduled jobs. */
+    SYSTEM = 'SYSTEM',
+}
+
+/** Sign-ins, sign-outs and CLI device logins, recorded in `auth_event`. */
+export enum AuthEventType {
+    /** A user signed in; details hold the provider or method, the client and whether the account or the device is new. */
+    SIGN_IN_SUCCEEDED = 'SIGN_IN_SUCCEEDED',
+    /** A sign-in was refused; details hold the reason, the event the attempted identity. */
+    SIGN_IN_FAILED = 'SIGN_IN_FAILED',
+    /** A user signed out of one session. */
+    SIGNED_OUT = 'SIGNED_OUT',
+    /** One session ended before its time: by its user, or by Kleinkram after a reused refresh token. */
+    SESSION_REVOKED = 'SESSION_REVOKED',
+    /** All sessions of a user ended at once: by the user (all others) or by an admin. */
+    SESSIONS_REVOKED = 'SESSIONS_REVOKED',
+    /** A user approved a CLI login on the activation page. */
+    DEVICE_AUTHORIZATION_APPROVED = 'DEVICE_AUTHORIZATION_APPROVED',
+    /** A user denied a CLI login on the activation page. */
+    DEVICE_AUTHORIZATION_DENIED = 'DEVICE_AUTHORIZATION_DENIED',
+}
+
+/** Why a sign-in was refused, stored in the details of `SIGN_IN_FAILED`. */
+export enum SignInFailureReason {
+    /** The callback did not belong to a login this browser started, or it took too long. */
+    LOGIN_NOT_STARTED = 'LOGIN_NOT_STARTED',
+    /** The user canceled at the provider or the provider refused. */
+    PROVIDER_DENIED = 'PROVIDER_DENIED',
+    /** The provider could not be reached or rejected the authorization code. */
+    PROVIDER_ERROR = 'PROVIDER_ERROR',
+    /** The provider shared no email address. */
+    NO_EMAIL = 'NO_EMAIL',
+    /** The provider verified none of the account's email addresses. */
+    EMAIL_NOT_VERIFIED = 'EMAIL_NOT_VERIFIED',
+    /** The instance only admits internal users and the email is not on an allowed domain. */
+    DOMAIN_NOT_ALLOWED = 'DOMAIN_NOT_ALLOWED',
+    /** The provider no longer verifies the email stored for the existing user. */
+    STORED_EMAIL_NOT_VERIFIED = 'STORED_EMAIL_NOT_VERIFIED',
+    /** A user with this email signs in with another provider. */
+    ACCOUNT_LINKED_ELSEWHERE = 'ACCOUNT_LINKED_ELSEWHERE',
+    /** An admin changed the user's email while the sign-in ran. */
+    EMAIL_CHANGED_DURING_SIGN_IN = 'EMAIL_CHANGED_DURING_SIGN_IN',
+    /** Anything else. */
+    OTHER = 'OTHER',
 }
 
 /** The part of Kleinkram an audit log entry belongs to. */
@@ -110,6 +171,48 @@ export enum AuditArea {
     FILE = 'file',
     ACCESS = 'access',
     SYSTEM = 'system',
+    PROJECT = 'project',
+    SIGN_IN = 'sign-in',
+}
+
+/**
+ * Changes to a project, its missions and their metadata, recorded in the
+ * audit log. Updates hold `{ <field>: { before, after } }` in their details,
+ * one entry per field that changed.
+ */
+export enum ProjectEventType {
+    PROJECT_CREATED = 'PROJECT_CREATED',
+    /** details: `name` */
+    PROJECT_RENAMED = 'PROJECT_RENAMED',
+    /** details: `description`, `autoConvert`, `foxglovePreviewEnabled`, `autoRecoverMcap` */
+    PROJECT_UPDATED = 'PROJECT_UPDATED',
+    /** details: `visibility`, `'public'` or `'restricted'` */
+    PROJECT_VISIBILITY_CHANGED = 'PROJECT_VISIBILITY_CHANGED',
+    /** details: `readme`, with the version, length and SHA-256 of each side and the lines added and removed */
+    PROJECT_README_CHANGED = 'PROJECT_README_CHANGED',
+    PROJECT_DELETED = 'PROJECT_DELETED',
+
+    /** details: `metadata`, the values the mission was created with by field name */
+    MISSION_CREATED = 'MISSION_CREATED',
+    /** details: `name` */
+    MISSION_RENAMED = 'MISSION_RENAMED',
+    /** details: `project`, the names of both projects; the event belongs to the target project */
+    MISSION_MOVED = 'MISSION_MOVED',
+    MISSION_DELETED = 'MISSION_DELETED',
+    /** details: `metadata`, by field name; `before` is null for a value set, `after` for one removed */
+    MISSION_METADATA_CHANGED = 'MISSION_METADATA_CHANGED',
+
+    /** details: `name`, `type`, `required`, `description` of the field */
+    METADATA_TYPE_CREATED = 'METADATA_TYPE_CREATED',
+    /** details: the changed `name`, `type`, `description` and `required` */
+    METADATA_TYPE_UPDATED = 'METADATA_TYPE_UPDATED',
+    /** details: `name`, `type` and the number of `values` deleted with it */
+    METADATA_TYPE_DELETED = 'METADATA_TYPE_DELETED',
+
+    /** details: `name`, `description` */
+    CATEGORY_CREATED = 'CATEGORY_CREATED',
+    /** details: `name` and the changed `description` */
+    CATEGORY_UPDATED = 'CATEGORY_UPDATED',
 }
 
 /** The maintenance jobs an admin can start from the System page. */
@@ -217,12 +320,15 @@ export enum FileType {
     JPEG = 'JPEG',
     WEBP = 'WEBP',
     SVG = 'SVG',
+    SBP = 'SBP',
     ALL = 'ALL',
 }
 
 export enum Providers {
     GOOGLE = 'google',
     GITHUB = 'github',
+    /** the OpenID Connect provider configured with `OIDC_ISSUER` */
+    OIDC = 'oidc',
     FakeOAuth = 'fake-oauth', // for local dev only
 }
 
@@ -326,6 +432,24 @@ export enum FileEventType {
 
     /** A version was deleted, by a user or because its retention was over. */
     VERSION_DELETED = 'VERSION_DELETED',
+
+    /**
+     * A user created a download link. Details hold `linkId`, `versionNumber`,
+     * `expiresIn` and `expiresAt`.
+     */
+    DOWNLOAD_LINK_CREATED = 'DOWNLOAD_LINK_CREATED',
+
+    /**
+     * Someone downloaded the file with a download link. The event has no
+     * actor; details hold `linkId`, `versionNumber` and `linkCreatedBy`, the
+     * uuid of the user who created the link.
+     */
+    DOWNLOAD_LINK_USED = 'DOWNLOAD_LINK_USED',
+    /**
+     * A download link was revoked before it expired. `details.linkId` names
+     * the link.
+     */
+    DOWNLOAD_LINK_REVOKED = 'DOWNLOAD_LINK_REVOKED',
 }
 
 export enum FileSource {

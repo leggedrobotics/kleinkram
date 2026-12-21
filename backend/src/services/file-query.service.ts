@@ -7,7 +7,9 @@ import { isAdmin } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
 import { fileEntityToDto, fileEntityToDtoWithTopic } from '@/serialization';
 import {
+    FileEventActionDto,
     FileEventApiKeyDto,
+    FileEventDto,
     FileEventMissionDto,
     FileEventsDto,
     FileExistsResponseDto,
@@ -17,6 +19,7 @@ import {
     FileWithTopicDto,
     SortOrder,
 } from '@kleinkram/api-dto';
+import { auditCredentialOf } from '@kleinkram/backend-common';
 import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-event.entity';
 import {
@@ -32,6 +35,7 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import {
     DataType,
     DateField,
+    FileEventType,
     FileState,
     FileType,
     HealthStatus,
@@ -682,9 +686,18 @@ export class FileQueryService {
             const foundUuids = new Set(foundProjects.map((p) => p.uuid));
 
             // Calculate missing
-            const missing = uniqueProjectUuids.filter(
+            let missing = uniqueProjectUuids.filter(
                 (id) => !foundUuids.has(id),
             );
+
+            if (missing.length > 0) {
+                const shown = await this.projectUuidsShownThroughMissions(
+                    missing,
+                    [],
+                    userUuid,
+                );
+                missing = missing.filter((id) => !shown.has(id));
+            }
 
             if (missing.length > 0) {
                 throw new NotFoundException(
@@ -727,6 +740,36 @@ export class FileQueryService {
         }
     }
 
+    /**
+     * The projects that a mission shared with the user, but not the whole
+     * project, makes visible: the file listing shows the files of such a
+     * mission, so the project counts as accessible here too.
+     */
+    private async projectUuidsShownThroughMissions(
+        projectUuids: string[],
+        projectPatterns: string[],
+        userUuid: string,
+        exactMatch = false,
+    ): Promise<Set<string>> {
+        let query = this.missionRepository
+            .createQueryBuilder('mission')
+            .leftJoin('mission.project', 'project');
+        query = addAccessConstraintsToMissionQuery(query, userUuid);
+        query = addProjectFilters(
+            query,
+            this.projectRepository,
+            projectUuids,
+            projectPatterns,
+            exactMatch,
+        );
+
+        const rows = await query
+            .select('project.uuid', 'uuid')
+            .distinct(true)
+            .getRawMany<{ uuid: string }>();
+        return new Set(rows.map((row) => row.uuid));
+    }
+
     async checkResourceAccessByName(
         projectNamePatterns: string[],
         missionNamePatterns: string[],
@@ -757,7 +800,15 @@ export class FileQueryService {
                 );
 
                 const count = await query.getCount();
-                if (count === 0) {
+                if (count > 0) continue;
+
+                const shown = await this.projectUuidsShownThroughMissions(
+                    [],
+                    [pattern],
+                    userUuid,
+                    exactMatch,
+                );
+                if (shown.size === 0) {
                     missingPatterns.push(pattern);
                 }
             }
@@ -850,12 +901,15 @@ export class FileQueryService {
         return result;
     }
 
+    /** The events of a file, newest first; `count` is the number of all of them. */
     async getFileEvents(
         fileUuid: string,
         user: UserEntity,
+        skip: number,
+        take: number,
         apiKey?: ApiKeyEntity,
     ): Promise<FileEventsDto> {
-        const events = await this.eventRepo.find({
+        const [events, count] = await this.eventRepo.findAndCount({
             where: {
                 file: { uuid: fileUuid },
             },
@@ -868,9 +922,12 @@ export class FileQueryService {
                     creator: true,
                 },
             },
-            order: { createdAt: 'DESC' },
+            // the uuid breaks ties, so pages neither repeat nor skip an event
+            order: { createdAt: 'DESC', uuid: 'DESC' },
             // a revoked key still names the events it caused
             withDeleted: true,
+            skip,
+            take,
         });
 
         const missions = await this.findEventMissions(events, user, apiKey);
@@ -878,7 +935,7 @@ export class FileQueryService {
             typeof uuid === 'string' ? missions.get(uuid) : undefined;
 
         return {
-            count: events.length,
+            count,
             data:
                 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 events.map((event) => ({
@@ -889,6 +946,8 @@ export class FileQueryService {
                     fromMission: missionOf(event.details.fromMission),
                     toMission: missionOf(event.details.toMission),
                     apiKey: apiKeyOf(event),
+                    credential: auditCredentialOf(event),
+                    ...originVisibleTo(event, user, apiKey),
                     actor: event.actor
                         ? {
                               uuid: event.actor.uuid,
@@ -913,7 +972,7 @@ export class FileQueryService {
                                     }
                                   : undefined,
                           }
-                        : undefined,
+                        : deletedActionOf(event),
                 })) ?? [],
         };
     }
@@ -945,6 +1004,7 @@ export class FileQueryService {
                 createdAt: event.createdAt,
                 details: event.details,
                 apiKey: apiKeyOf(event),
+                credential: auditCredentialOf(event),
                 actor: event.actor
                     ? {
                           uuid: event.actor.uuid,
@@ -994,6 +1054,7 @@ export class FileQueryService {
                 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 events.map((event) => ({
                     uuid: event.uuid,
+                    credential: auditCredentialOf(event),
                     type: event.type,
                     createdAt: event.createdAt,
                     details: event.details,
@@ -1261,6 +1322,33 @@ export class FileQueryService {
         }
     }
 }
+
+/**
+ * The client address and user agent are personal data of the actor, so only
+ * admins and the actor themselves see them. A download through a link has no
+ * actor; the user who shared the link sees who used it. An action reads with
+ * the key of the user who launched it but runs code that user may not have
+ * written, so it sees neither.
+ */
+const originVisibleTo = (
+    event: FileEventEntity,
+    viewer: UserEntity,
+    actionKey: ApiKeyEntity | undefined,
+): Pick<FileEventDto, 'ipAddress' | 'userAgent'> =>
+    actionKey === undefined &&
+    (isAdmin(viewer) ||
+        event.actor?.uuid === viewer.uuid ||
+        (event.type === FileEventType.DOWNLOAD_LINK_USED &&
+            event.details.linkCreatedBy === viewer.uuid))
+        ? { ipAddress: event.ipAddress, userAgent: event.userAgent }
+        : {};
+
+const deletedActionOf = (
+    event: FileEventEntity,
+): FileEventActionDto | undefined =>
+    event.actionName === null
+        ? undefined
+        : { uuid: null, name: event.actionName };
 
 const apiKeyOf = (event: FileEventEntity): FileEventApiKeyDto | undefined =>
     event.apiKey

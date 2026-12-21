@@ -80,6 +80,14 @@ const listTemplates = async (
     return ((await response.json()) as ActionTemplatesDto).data;
 };
 
+const ownerSeenBy = async (
+    name: string,
+    user: UserEntity,
+): Promise<ActionTemplateDto['owner'] | undefined> => {
+    const templates = await listTemplates(user);
+    return templates.find((listed) => listed.name === name)?.owner;
+};
+
 const internalUser = async (): Promise<UserEntity> => {
     const { user } = await generateAndFetchDatabaseUser('internal', 'user');
     return user;
@@ -224,6 +232,39 @@ describe('Template Ownership', () => {
         expect(template.owner?.kind).toBe(TemplateOwnerKind.PROJECT);
         expect(readerView?.canEdit).toBe(false);
         expect(writerView?.canEdit).toBe(true);
+    });
+
+    test('if a template visible to everyone is owned by a project the caller cannot read, should hide the project', async () => {
+        const creator = await internalUser();
+        const reader = await externalUser();
+        const outsider = await externalUser();
+        const { user: admin } = await generateAndFetchDatabaseUser(
+            'internal',
+            'admin',
+        );
+        const projectUuid = await createProject(creator, 'private-owner');
+        await grantProject(reader, projectUuid, AccessGroupRights.READ);
+        await createTemplate(creator, 'private-owner-template', {
+            ownerProjectUuid: projectUuid,
+            visibility: TemplateVisibility.EVERYONE,
+        });
+
+        expect(await ownerSeenBy('private-owner-template', outsider)).toEqual({
+            kind: TemplateOwnerKind.PROJECT,
+            uuid: null,
+            name: null,
+        });
+        const named = {
+            kind: TemplateOwnerKind.PROJECT,
+            uuid: projectUuid,
+            name: 'private-owner',
+        };
+        expect(await ownerSeenBy('private-owner-template', reader)).toEqual(
+            named,
+        );
+        expect(await ownerSeenBy('private-owner-template', admin)).toEqual(
+            named,
+        );
     });
 
     test('should move every version to the new owner when a maintainer of both changes it', async () => {

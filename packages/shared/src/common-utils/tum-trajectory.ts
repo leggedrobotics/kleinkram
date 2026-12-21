@@ -242,7 +242,7 @@ const QUATERNION_NORM_TOLERANCE = 1e-3;
 
 /**
  * Speed at every pose in m/s, measured over a window of at least
- * `windowSeconds` around it. Neighbouring poses are often only milliseconds
+ * `windowSeconds` around it. Neighboring poses are often only milliseconds
  * apart, and the jitter of their timestamps would otherwise turn into speed
  * spikes far above anything the platform drove.
  */
