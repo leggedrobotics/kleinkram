@@ -10,7 +10,6 @@ from typing import Type
 
 import httpx
 import typer
-from click import ClickException
 from rich.console import Console
 from rich.panel import Panel
 
@@ -52,11 +51,12 @@ class ErrorHandledTyper(typer.Typer):
         super().__init__(*args, **kwargs)
         self._error_handlers = OrderedDict()
 
-    def __call__(self, *args: Any, **kwargs: Any) -> int:
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
         try:
             return super().__call__(*args, **kwargs)
         except Exception as e:
-            if isinstance(e, ClickException):
+            # usage errors and the other exceptions typer reports itself
+            if isinstance(e, typer.TyperException):
                 raise
             for tp, handler in reversed(self._error_handlers.items()):
                 if isinstance(e, tp):

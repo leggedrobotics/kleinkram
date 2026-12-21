@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+import typer
 
 from kleinkram.cli.error_handling import display_error
 from kleinkram.cli.error_handling import handle_generic_exception
@@ -353,3 +354,10 @@ def test_insufficient_storage_shows_request_id(capsys):
     ):
         handle_insufficient_storage_error(exc)
     assert capsys.readouterr().err.endswith(f"(Request ID: {REQUEST_ID})\n")
+
+
+def test_if_the_command_line_is_wrong_the_usage_error_reaches_the_caller():
+    from kleinkram.cli.app import app
+
+    with pytest.raises(typer.TyperException, match="No such command"):
+        app(["nosuchcmd"], prog_name="klein", standalone_mode=False)

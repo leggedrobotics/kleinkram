@@ -55,8 +55,8 @@ def _walk_directory(directory: Path, suffixes: Collection[str]) -> Tuple[List[Pa
     recursive upload or verify never silently covers only part of the tree
     """
     wanted = {suffix.lower() for suffix in suffixes}
-    found = []
-    skipped = []
+    found: List[Path] = []
+    skipped: List[Path] = []
     for root, dirs, files in os.walk(directory, onerror=_raise):
         dirs[:] = [name for name in dirs if not name.startswith(".")]
         for name in files:

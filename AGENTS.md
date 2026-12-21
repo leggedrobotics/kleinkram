@@ -28,6 +28,7 @@ A task is done when these pass:
 ```bash
 pnpm verify        # what CI's eslint workflow runs: pre-commit (ruff), type-check, lint, prettier, docs checks
 pytest cli/tests   # when you touched cli/
+(cd cli && mypy kleinkram)   # when you touched cli/; also part of pnpm verify if cli/.venv has the dev group
 ```
 
 plus the tests for the area you changed: backend (see Testing), `pnpm --filter ./queueConsumer test` or

@@ -1311,7 +1311,7 @@ def resolve_template_owner(
 
     noun = "project" if kind == "PROJECT" else "group"
     needed = "Write access to" if kind == "PROJECT" else "membership of"
-    names = [option.name for option in candidates]
+    names = [option.name for option in candidates if option.name]
     suggestions = close_matches(str(wanted), names)
     hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
     raise kleinkram.errors.TemplateValidationError(
@@ -1526,7 +1526,8 @@ def _validate_resource_limits(
 def _template_name_is_available(client: AuthenticatedClient, template_name: str) -> bool:
     resp = client.get("/templates/availability", params={"name": template_name})
     resp.raise_for_status()
-    return resp.json().get("available", False)
+    available: bool = resp.json().get("available", False)
+    return available
 
 
 def _validate_template_name(client: AuthenticatedClient, template_name: str, description: str) -> None:

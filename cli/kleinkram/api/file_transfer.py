@@ -564,7 +564,8 @@ def _get_file_download(client: AuthenticatedClient, id: UUID, version_id: Option
 
     resp.raise_for_status()
 
-    return resp.json()["url"]
+    url: str = resp.json()["url"]
+    return url
 
 
 def _download_error(e: Exception) -> Exception:
@@ -1410,7 +1411,7 @@ def _resolve_upload_future(
         on_overall_progress_cb()
 
 
-def _wait_for_canceled_workers(futures: Dict[Future, object]) -> None:
+def _wait_for_canceled_workers(futures: Collection[Future]) -> None:
     """After Ctrl+C, wait until the running workers have seen the cancel event.
 
     They stop at their next chunk or callback, cancel unconfirmed uploads and
