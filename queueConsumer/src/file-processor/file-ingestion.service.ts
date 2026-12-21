@@ -28,8 +28,6 @@ import {
     FileLocation,
     FileOrigin,
     FileState,
-    FileType,
-    fileTypeOfFilename,
     QueueState,
     TriggerEvent,
 } from '@kleinkram/shared';
@@ -39,6 +37,11 @@ import {
     FileHandler,
     FileProcessingContext,
 } from './handlers/file-handler.interface';
+import {
+    driveFileType,
+    normalizeDriveFilename,
+    unsupportedDriveFileMessage,
+} from './helper/drive-file-type';
 import { createHashingStream } from './helper/hash-helper';
 import { MagicNumberValidator } from './helper/magic-number.validator';
 import { FileSourceStrategy } from './strategies/file-source.interface';
@@ -103,6 +106,7 @@ export class FileIngestionService {
                         strategy,
                         workDirectory,
                     );
+                    if (fileData === null) return;
 
                     const primaryFile = await this.createAndSaveFileEntity(
                         queueItem,
@@ -263,14 +267,33 @@ export class FileIngestionService {
         }
     }
 
+    /**
+     * Downloads the file into the workspace while hashing it. Returns `null`
+     * for a Drive file of a type Kleinkram does not store, which is marked
+     * unsupported in the upload list instead of being downloaded.
+     */
     private async downloadAndHash(
         queueItem: IngestionJobEntity,
         strategy: FileSourceStrategy,
         workDirectory: string,
-    ): Promise<DownloadResult> {
+    ): Promise<DownloadResult | null> {
         await this.updateQueueState(queueItem, QueueState.DOWNLOADING);
 
         const source = await strategy.fetch(queueItem.identifier);
+
+        if (queueItem.location === FileLocation.DRIVE) {
+            source.filename = normalizeDriveFilename(source.filename);
+            if (driveFileType(source.filename) === undefined) {
+                source.stream.destroy();
+                queueItem.displayName = source.filename;
+                await this.updateQueueState(
+                    queueItem,
+                    QueueState.UNSUPPORTED_FILE_TYPE,
+                    unsupportedDriveFileMessage(source.filename),
+                );
+                return null;
+            }
+        }
 
         queueItem.displayName = source.filename;
         await this.queueRepo.save(queueItem);
@@ -344,9 +367,10 @@ export class FileIngestionService {
             );
         }
 
-        // A Drive folder lists any file; one of another type fails the MCAP
-        // check that follows.
-        const type = fileTypeOfFilename(data.filename) ?? FileType.MCAP;
+        // downloadAndHash skips Drive files of other types
+        const type = driveFileType(data.filename);
+        if (type === undefined)
+            throw new Error(unsupportedDriveFileMessage(data.filename));
 
         const entity = buildFile({
             ...(queueItem.mission ? { mission: queueItem.mission } : {}),

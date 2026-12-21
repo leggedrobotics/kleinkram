@@ -1,5 +1,4 @@
 const nodeExternals = require('webpack-node-externals');
-const { RunScriptWebpackPlugin } = require('run-script-webpack-plugin');
 const path = require('path');
 const webpack = require('webpack');
 const ForkTsCheckerWebpackPlugin = require('fork-ts-checker-webpack-plugin');
@@ -110,17 +109,6 @@ module.exports = function (options, webpackOptions) {
             !isProd &&
                 new webpack.WatchIgnorePlugin({
                     paths: [/\.js$/, /\.d\.ts$/],
-                }),
-            !isProd &&
-                options.watch &&
-                new RunScriptWebpackPlugin({
-                    name: 'main.js',
-                    nodeArgs: [
-                        ...process.execArgv,
-                        '--require',
-                        path.join(options.output.path, 'instrumentation.js'),
-                    ],
-                    autoRestart: true,
                 }),
         ].filter(Boolean),
         resolve: {

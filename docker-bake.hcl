@@ -59,6 +59,9 @@ target "api-server" {
   dockerfile = "docker/backend.Dockerfile"
   target     = "production"
   tags       = tags("api-server")
+  args = {
+    GIT_COMMIT = GIT_COMMIT
+  }
 }
 
 target "queue-consumer" {
@@ -66,6 +69,9 @@ target "queue-consumer" {
   dockerfile = "docker/queue-consumer.Dockerfile"
   target     = "production"
   tags       = tags("queue-consumer")
+  args = {
+    GIT_COMMIT = GIT_COMMIT
+  }
 }
 
 target "frontend" {
