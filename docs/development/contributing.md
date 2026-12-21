@@ -72,7 +72,7 @@ approval, this is merged to create a new release.
 
 3. **Review the database migrations** of the release before merging. Pushing to `main` rolls out the new backend
    within minutes, and the new API runs the pending migrations when it starts. Check that each migration also works
-   with the queue consumers that are still running, and plan a quiet time for a long or locking one. See
+   with the API and queue consumers of the version that is still running, and plan a quiet time for a long or locking one. See
    [Migrations](./migrations/migrations.md#release-checklist).
 
 4. **Merge.** Pushing to `main` then:

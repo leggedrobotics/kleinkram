@@ -58,7 +58,12 @@ declare const module: {
 };
 
 // eslint-disable-next-line unicorn/prefer-top-level-await
-bootstrap().catch((error: unknown) => {
+bootstrap().catch(async (error: unknown) => {
     logger.error('Failed to start application');
     logger.error(error);
+    await flushTraces();
+    // the Loki log transport keeps the event loop busy, so the process has to
+    // end itself to report the failed start to Docker
+    // eslint-disable-next-line unicorn/no-process-exit
+    process.exit(1);
 });

@@ -8,6 +8,14 @@ import { migrations } from '../../migration';
 
 const TEST_DATABASE = 'kleinkram_migration_test';
 
+/** The variables the tests set, restored after the suite. */
+const ENVIRONMENT_KEYS = [
+    'DB_HOST',
+    'DB_DATABASE',
+    'DEV',
+    'DB_SKIP_MIGRATIONS',
+] as const;
+
 const logger = { info: (): void => undefined, warn: (): void => undefined };
 
 class AddProbeTable1999999999999 implements MigrationInterface {
@@ -37,48 +45,68 @@ function connect(database = process.env.DB_DATABASE ?? ''): DataSource {
     });
 }
 
-async function executedMigrationNames(): Promise<string[]> {
+async function queryTestDatabase<T>(sql: string): Promise<T[]> {
     const dataSource = await connect(TEST_DATABASE).initialize();
     try {
-        const rows: { name: string }[] = await dataSource.query(
-            'SELECT "name" FROM "migrations"',
-        );
-        return rows.map((row) => row.name);
+        return (await dataSource.query(sql)) as T[];
     } finally {
         await dataSource.destroy();
     }
 }
 
+async function executedMigrationNames(): Promise<string[]> {
+    const rows = await queryTestDatabase<{ name: string }>(
+        'SELECT "name" FROM "migrations"',
+    );
+    return rows.map((row) => row.name);
+}
+
+async function probeTableExists(): Promise<boolean> {
+    const [{ exists }] = await queryTestDatabase<{ exists: boolean }>(
+        `SELECT to_regclass('migration_probe') IS NOT NULL AS "exists"`,
+    );
+    return exists;
+}
+
+function sleep(milliseconds: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
 describe('Database migrations at start-up', () => {
-    const savedEnvironment = { ...process.env };
-    let admin: DataSource;
+    const savedEnvironment = new Map(
+        ENVIRONMENT_KEYS.map((key) => [key, process.env[key]]),
+    );
+    let admin: DataSource | undefined;
 
     beforeAll(async () => {
         admin = await connect().initialize();
-        await admin.query(
-            `DROP DATABASE IF EXISTS "${TEST_DATABASE}" WITH (FORCE)`,
-        );
-        await admin.query(`CREATE DATABASE "${TEST_DATABASE}"`);
-
         process.env.DB_HOST = 'localhost';
         process.env.DB_DATABASE = TEST_DATABASE;
         process.env.DEV = 'false';
+    });
+
+    beforeEach(async () => {
         delete process.env.DB_SKIP_MIGRATIONS;
+        await admin?.query(
+            `DROP DATABASE IF EXISTS "${TEST_DATABASE}" WITH (FORCE)`,
+        );
+        await admin?.query(`CREATE DATABASE "${TEST_DATABASE}"`);
     });
 
     afterAll(async () => {
-        process.env = savedEnvironment;
-        await admin.query(
-            `DROP DATABASE IF EXISTS "${TEST_DATABASE}" WITH (FORCE)`,
-        );
-        await admin.destroy();
+        for (const [key, value] of savedEnvironment) {
+            Reflect.deleteProperty(process.env, key);
+            if (value !== undefined) process.env[key] = value;
+        }
+        if (admin?.isInitialized) {
+            await admin.query(
+                `DROP DATABASE IF EXISTS "${TEST_DATABASE}" WITH (FORCE)`,
+            );
+            await admin.destroy();
+        }
     });
 
-    afterEach(() => {
-        delete process.env.DB_SKIP_MIGRATIONS;
-    });
-
-    test('should run each migration once if two processes start together', async () => {
+    test('should run each migration once if two processes start together on an empty database', async () => {
         await Promise.all([
             runMigrations(migrations, logger),
             runMigrations(migrations, logger),
@@ -90,48 +118,43 @@ describe('Database migrations at start-up', () => {
     }, 120_000);
 
     test('should return from waitForMigrations if every migration has run', async () => {
+        await runMigrations([AddProbeTable1999999999999], logger);
+
         await expect(
-            waitForMigrations(migrations, logger),
+            waitForMigrations([AddProbeTable1999999999999], logger),
         ).resolves.toBeUndefined();
     });
 
     test('if a migration is pending, waitForMigrations should return once it has run', async () => {
-        const withProbe = [...migrations, AddProbeTable1999999999999];
         let waited = false;
-        const waiting = waitForMigrations(withProbe, logger).then(() => {
+        const waiting = waitForMigrations(
+            [AddProbeTable1999999999999],
+            logger,
+        ).then(() => {
             waited = true;
         });
-
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        expect(waited).toBe(false);
-
-        await runMigrations(withProbe, logger);
-        await waiting;
-        expect(await executedMigrationNames()).toContain(
-            'AddProbeTable1999999999999',
-        );
+        try {
+            await sleep(1000);
+            expect(waited).toBe(false);
+        } finally {
+            await runMigrations([AddProbeTable1999999999999], logger);
+            await waiting;
+        }
+        expect(waited).toBe(true);
     }, 30_000);
 
-    test('if DB_SKIP_MIGRATIONS is true, runMigrations should not run the pending migrations', async () => {
+    test('if DB_SKIP_MIGRATIONS is true, runMigrations should wait for the operator instead of migrating', async () => {
         process.env.DB_SKIP_MIGRATIONS = 'true';
-        class AddSecondProbe1999999999998 extends AddProbeTable1999999999999 {
-            override name = 'AddSecondProbe1999999999998';
+        const skipped = runMigrations([AddProbeTable1999999999999], logger);
+        try {
+            await sleep(1000);
+            expect(await probeTableExists()).toBe(false);
+        } finally {
+            // the operator runs the migration, which ends the wait
+            delete process.env.DB_SKIP_MIGRATIONS;
+            await runMigrations([AddProbeTable1999999999999], logger);
+            await skipped;
         }
-        const withSecondProbe = [...migrations, AddSecondProbe1999999999998];
-
-        const skipped = runMigrations(withSecondProbe, logger);
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-
-        expect(await executedMigrationNames()).not.toContain(
-            'AddSecondProbe1999999999998',
-        );
-
-        // the operator running the migration ends the wait
-        const operator = await connect(TEST_DATABASE).initialize();
-        await operator.query(
-            `INSERT INTO "migrations" ("timestamp", "name") VALUES (1999999999998, 'AddSecondProbe1999999999998')`,
-        );
-        await operator.destroy();
-        await skipped;
+        expect(await probeTableExists()).toBe(true);
     }, 30_000);
 });

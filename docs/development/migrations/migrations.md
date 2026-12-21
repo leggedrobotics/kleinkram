@@ -76,6 +76,7 @@ The API runs the pending migrations when it starts, before it accepts requests:
 
 - It takes the Postgres advisory lock `hashtext('kleinkram:migrations')` first. A second API process that starts at the
   same time waits for the lock and then finds nothing left to run.
+- On a database without the `uuid-ossp` extension it creates the extension, which the first migration needs.
 - All pending migrations run in one transaction. If one fails, none is applied, the API logs the error and exits, and
   the container restarts.
 - The log names the migrations it runs (`Running 2 migration(s): ...`) and how long they took.
@@ -131,7 +132,7 @@ pnpm run typeorm migration:run -d migration/prod/migration.config.ts
 
 TypeORM runs all pending migrations in a single transaction by default, as the API does at start-up, so any table lock
 acquired by an earlier migration is held until the last pending migration commits. On a busy instance, running a batch
-that includes schema changes and backfills can pause reads or writes of the queue consumers until the entire run
+that includes schema changes and backfills can pause reads or writes of the running processes until the entire run
 finishes.
 
 ### Revert Migrations
@@ -156,9 +157,9 @@ A value added with `ALTER TYPE ... ADD VALUE` cannot be used before the transact
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.
 2. Run `migration:show` against the target database and review the pending list.
-3. Review each pending migration for backward compatibility with the queue consumers of the version that is still
-   running: they keep working while the new API migrates (adding columns, enum values or constraints is usually safe;
-   dropping or renaming columns is not). Use an expand-and-contract rollout, deploying compatible application code
+3. Review each pending migration for backward compatibility with the version that is still running: its queue
+   consumers, and its API if the new one starts before the old one stops, keep working while the new API migrates
+   (adding columns, enum values or constraints is usually safe; dropping or renaming columns is not). Use an expand-and-contract rollout, deploying compatible application code
    first, when a migration is not safe to apply against the running version.
 4. For a release with a long or locking migration, back up the database and deploy at a quiet time.
 5. Deploy the new version. The new API runs the migrations when it starts.

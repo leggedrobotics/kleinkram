@@ -278,6 +278,8 @@ services:
             - ./queueConsumer:/app/queueConsumer
             - queue_consumer_node_modules:/app/queueConsumer/node_modules
             - ./packages:/app/packages
+            # the worker waits for the migrations listed here
+            - ./backend/migration:/app/backend/migration
             # mount docker socket to access docker from within the container
             - /var/run/docker.sock:/var/run/docker.sock
             - ./google-service-account.json:/app/queueConsumer/google-service-account.json:ro
@@ -305,6 +307,9 @@ services:
                   ignore:
                       - node_modules/
                       - dist/
+                - action: sync
+                  path: ./backend/migration
+                  target: /app/backend/migration
                 # QueueConsumer config files
                 - action: rebuild
                   path: ./queueConsumer/package.json

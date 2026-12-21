@@ -193,8 +193,8 @@ the directory (`self-hosting`) unless you set `COMPOSE_PROJECT_NAME`; `docker vo
     docker compose exec database sh -c 'vacuumdb -U "$POSTGRES_USER" -d "$POSTGRES_DB" --analyze-only'
     ```
 
-4. Apply the migrations and start the stack as in step 4 of [Upgrading](#upgrading), then check that projects, missions and
-   files are listed as before.
+4. Start the stack as in step 4 of [Upgrading](#upgrading); the API applies the pending migrations. Then check that
+   projects, missions and files are listed as before.
 
 If the restore or the new release fails, the old data is unchanged in `kleinkram_postgres_old`. To go back, check out
 the old release and copy the data back into a new `postgres_data` volume:

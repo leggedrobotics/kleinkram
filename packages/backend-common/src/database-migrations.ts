@@ -17,7 +17,16 @@ const WAIT_INTERVAL_MS = 5000;
 /** Logs the pending migrations every 12th check, once a minute. */
 const WAIT_LOG_EVERY = 12;
 
-async function connect(migrations: MigrationList): Promise<DataSource> {
+/**
+ * Connects without DDL of its own: TypeORM installs no extension when it
+ * connects, so processes that only wait for the migrations never change the
+ * schema. The migrating process passes the entities, from which TypeORM
+ * creates its `typeorm_metadata` table that migrations of views write to.
+ */
+async function connect(
+    migrations: MigrationList,
+    entities: DataSourceOptions['entities'] = [],
+): Promise<DataSource> {
     const dataSource = new DataSource({
         type: 'postgres',
         // TypeORM v1 loads its driver package through a dynamic `require()`
@@ -28,27 +37,21 @@ async function connect(migrations: MigrationList): Promise<DataSource> {
         username: environment.DB_USER,
         password: environment.DB_PASSWORD,
         database: environment.DB_DATABASE,
-        // With the entities TypeORM installs the extensions they need, such
-        // as uuid-ossp, which the first migration expects.
-        entities: ALL_ENTITIES,
+        entities,
         migrations,
+        installExtensions: false,
         logging: ['warn', 'error'],
     });
     return dataSource.initialize();
 }
 
-async function pendingMigrationNames(
-    dataSource: DataSource,
-): Promise<string[]> {
-    const pending = await new MigrationExecutor(
-        dataSource,
-    ).getPendingMigrations();
-    return pending.map((migration) => migration.name);
-}
-
 /**
  * Runs the pending migrations, one process at a time. A process that finds
  * the lock taken waits for it and then finds nothing left to run.
+ *
+ * The lock, the check for pending migrations and the migration transaction
+ * share one session, so a dropped connection rolls the migrations back in the
+ * same moment it frees the lock.
  *
  * With `DEV=true` TypeORM synchronizes the schema with the entities, so no
  * migration runs. With `DB_SKIP_MIGRATIONS=true` the operator runs them, and
@@ -72,10 +75,10 @@ export async function runMigrations(
         return;
     }
 
-    const dataSource = await connect(migrations);
-    const lock = dataSource.createQueryRunner();
+    const dataSource = await connect(migrations, ALL_ENTITIES);
+    const session = dataSource.createQueryRunner();
     try {
-        const [{ locked }] = (await lock.query(
+        const [{ locked }] = (await session.query(
             'SELECT pg_try_advisory_lock(hashtext($1)) AS "locked"',
             [MIGRATION_LOCK],
         )) as [{ locked: boolean }];
@@ -83,12 +86,15 @@ export async function runMigrations(
             logger.info(
                 'Another process is running the migrations, waiting for it',
             );
-            await lock.query('SELECT pg_advisory_lock(hashtext($1))', [
+            await session.query('SELECT pg_advisory_lock(hashtext($1))', [
                 MIGRATION_LOCK,
             ]);
         }
 
-        const pending = await pendingMigrationNames(dataSource);
+        const executor = new MigrationExecutor(dataSource, session);
+        executor.transaction = 'all';
+        const pendingMigrations = await executor.getPendingMigrations();
+        const pending = pendingMigrations.map((migration) => migration.name);
         if (pending.length === 0) {
             logger.info('The database schema is up to date');
             return;
@@ -96,15 +102,16 @@ export async function runMigrations(
         logger.info(
             `Running ${String(pending.length)} migration(s): ${pending.join(', ')}`,
         );
+        // The first migration creates its keys with uuid_generate_v4().
+        await session.query('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"');
         const started = Date.now();
-        await dataSource.runMigrations({ transaction: 'all' });
+        await executor.executePendingMigrations();
         logger.info(
             `Ran ${String(pending.length)} migration(s) in ${String(Date.now() - started)} ms`,
         );
     } finally {
-        // The lock is held by the session: destroying the data source closes
-        // its connection and releases it.
-        await lock.release();
+        // Destroying the data source closes the session, which frees the lock.
+        await session.release();
         await dataSource.destroy();
     }
 }
@@ -123,15 +130,16 @@ export async function waitForMigrations(
 
     const dataSource = await connect(migrations);
     try {
+        const executor = new MigrationExecutor(dataSource);
         for (let attempt = 0; ; attempt++) {
-            const pending = await pendingMigrationNames(dataSource);
+            const pending = await executor.getPendingMigrations();
             if (pending.length === 0) {
                 if (attempt > 0) logger.info('The pending migrations have run');
                 return;
             }
             if (attempt % WAIT_LOG_EVERY === 0) {
                 logger.warn(
-                    `Waiting for ${String(pending.length)} pending migration(s): ${pending.join(', ')}`,
+                    `Waiting for ${String(pending.length)} pending migration(s): ${pending.map((migration) => migration.name).join(', ')}`,
                 );
             }
             await new Promise((resolve) =>
