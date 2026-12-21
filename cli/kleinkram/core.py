@@ -37,7 +37,8 @@ from uuid import UUID
 from uuid import uuid4
 
 import httpx
-from tqdm import tqdm
+from rich.console import Console
+from rich.progress import track
 
 import kleinkram.api.file_transfer
 import kleinkram.api.mcap_summary
@@ -76,9 +77,7 @@ from kleinkram.models import TriggerType
 from kleinkram.models import UploadAction
 from kleinkram.models import UploadPlan
 from kleinkram.models import WebhookConfig
-from kleinkram.naming import (  # noqa: F401 (part of the public interface of core)
-    NAME_MAX_LENGTH,
-)
+from kleinkram.naming import NAME_MAX_LENGTH  # noqa: F401 (part of the public interface of core)
 from kleinkram.naming import NAME_MIN_LENGTH  # noqa: F401
 from kleinkram.naming import NAME_REGEX  # noqa: F401
 from kleinkram.naming import SCRIPT_FILENAME_PATTERN
@@ -606,11 +605,11 @@ def verify(
 
     # verify files
     file_status: Dict[Path, FileVerificationStatus] = {}
-    for name, file in tqdm(
+    for name, file in track(
         filename_map.items(),
-        desc="verifying files",
-        unit="file",
+        description="verifying files",
         disable=not verbose,
+        console=Console(stderr=True),
     ):
         if name not in remote_files:
             file_status[file] = FileVerificationStatus.MISSING
@@ -621,7 +620,6 @@ def verify(
         if remote_file.state == FileState.UPLOADING:
             file_status[file] = FileVerificationStatus.UPLOADING
         elif remote_file.state == FileState.OK:
-
             # default case, will be overwritten if we find a mismatch
             file_status[file] = FileVerificationStatus.UPLOADED
 

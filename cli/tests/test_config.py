@@ -211,9 +211,10 @@ def test_save_and_load_config_when_tmpfile_fails(config_path):
     config = Config(version="foo")
 
     assert not config_path.exists()
-    with mock.patch("tempfile.mkstemp", side_effect=Exception), mock.patch.object(
-        kleinkram.config.logger, "debug"
-    ) as mock_debug:
+    with (
+        mock.patch("tempfile.mkstemp", side_effect=Exception),
+        mock.patch.object(kleinkram.config.logger, "debug") as mock_debug,
+    ):
         save_config(config, path=config_path)
         mock_debug.assert_called_once()
 

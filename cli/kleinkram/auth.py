@@ -205,23 +205,20 @@ def _direct_oauth_auth(*, endpoint: str, provider: str, user: str) -> None:
     in `user`; finish at the API's callback with that cookie. A callback the
     API did not see start is refused.
     """
-    import requests
-
     print(f"Authenticating as user {user} with {provider}...")
 
     redirects = (301, 302, 303, 307, 308)
     try:
         # Step 1: start the login at the API
-        start = requests.get(
+        start = httpx.get(
             f"{endpoint}{OAUTH_SLUG}{provider}",
             params={"state": "cli-direct", "user": user},
-            allow_redirects=False,
         )
         provider_url = start.headers.get("Location")
         if start.status_code not in redirects or not provider_url:
             raise RuntimeError(f"Expected a redirect to the OAuth provider, got {start.status_code}")
 
-        # the cookie is `Secure`, and requests does not send those back over
+        # the cookie is `Secure`, and httpx does not send those back over
         # http://localhost, so it is passed on by hand (servers older than
         # 0.67 set none)
         binding = start.cookies.get(OAUTH_LOGIN_COOKIE)
@@ -232,7 +229,7 @@ def _direct_oauth_auth(*, endpoint: str, provider: str, user: str) -> None:
         query = dict(urllib.parse.parse_qsl(parsed.query))
         query.setdefault("user", user)
         provider_url = urllib.parse.urlunparse(parsed._replace(query=urllib.parse.urlencode(query)))
-        authorized = requests.get(provider_url, allow_redirects=False)
+        authorized = httpx.get(provider_url)
         callback_url = authorized.headers.get("Location")
         if authorized.status_code not in redirects or not callback_url:
             raise RuntimeError(f"Expected a redirect from the OAuth provider, got {authorized.status_code}")
@@ -240,17 +237,15 @@ def _direct_oauth_auth(*, endpoint: str, provider: str, user: str) -> None:
         print("Received authorization code, exchanging for tokens...")
 
         # Step 3: finish the login at the API, which sets the tokens as cookies
-        session = requests.Session()
-        callback_response = session.get(
+        callback_response = httpx.get(
             callback_url,
             headers={"Cookie": f"{OAUTH_LOGIN_COOKIE}={binding}"} if binding else {},
-            allow_redirects=False,
         )
         if callback_response.status_code not in redirects:
             raise RuntimeError(f"Expected redirect from callback, got {callback_response.status_code}")
 
-        auth_token = session.cookies.get("authtoken")
-        refresh_token = session.cookies.get("refreshtoken")
+        auth_token = callback_response.cookies.get("authtoken")
+        refresh_token = callback_response.cookies.get("refreshtoken")
 
         if not auth_token or not refresh_token:
             location = callback_response.headers.get("Location", "")
@@ -262,7 +257,7 @@ def _direct_oauth_auth(*, endpoint: str, provider: str, user: str) -> None:
         save_config(config)
         print(f"Authentication complete. Tokens saved to {CONFIG_PATH}.")
 
-    except requests.RequestException as e:
+    except (httpx.HTTPError, httpx.InvalidURL) as e:
         raise RuntimeError(f"OAuth flow failed: {e}")
 
 
@@ -341,7 +336,7 @@ def add_server(url: str, *, config: Optional[Config] = None) -> ServerInfo:
     info = discover(url)
 
     if not is_version_supported(__version__, info.min_cli_version):
-        console.print(f"[red]This server needs CLI version {info.min_cli_version} or newer, " f"you have {__version__}.[/red]")
+        console.print(f"[red]This server needs CLI version {info.min_cli_version} or newer, you have {__version__}.[/red]")
         raise UpdateCLIVersion()
 
     name = find_endpoint_by_api(config, info.api_url) or info.name

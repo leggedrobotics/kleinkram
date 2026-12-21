@@ -538,7 +538,7 @@ def _get_file_download(client: AuthenticatedClient, id: UUID, version_id: Option
 
     if 400 <= resp.status_code < 500:
         raise AccessDenied(
-            f"Failed to download file: {resp.json()['message']}" f" Status Code: {resp.status_code}",
+            f"Failed to download file: {resp.json()['message']} Status Code: {resp.status_code}",
         )
 
     resp.raise_for_status()
@@ -1133,7 +1133,6 @@ def download_file(
 
     was_overwritten = False
     if path.exists():
-
         # A matching hash can confirm a previous download even when the recorded size is stale.
         if file.size == path.stat().st_size or (file.size == 0 and file.hash is not None):
             if file.hash is None:
@@ -1294,7 +1293,7 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
             True,
         ),
         DownloadState.SKIPPED_CORRUPTED_LOCAL_OK: (
-            f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; " "treat as potentially harmful",
+            f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; treat as potentially harmful",
             True,
         ),
         DownloadState.SKIPPED_UNVERIFIED: (

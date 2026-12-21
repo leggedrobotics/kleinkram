@@ -160,10 +160,7 @@ def test_trigger_cli_operations(empty_mission, action_template, api):
     assert run_cmd(list_cmd) == 0
 
     fail_cmd = (
-        f"{CLI} trigger create {trigger_name}-fail "
-        f"--template {action_template.uuid} "
-        f"--mission {empty_mission.id} "
-        f"--type FILE"
+        f"{CLI} trigger create {trigger_name}-fail --template {action_template.uuid} --mission {empty_mission.id} --type FILE"
     )
     assert run_cmd(fail_cmd) != 0
 

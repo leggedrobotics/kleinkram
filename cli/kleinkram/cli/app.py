@@ -172,8 +172,7 @@ def login(
     oAuthProvider: Optional[str] = typer.Option(
         None,
         "--oauth-provider",
-        help="Log in with this provider through a local callback instead of a login code "
-        "(google, github, oidc, fake-oauth).",
+        help="Log in with this provider through a local callback instead of a login code (google, github, oidc, fake-oauth).",
     ),
     key: Optional[str] = typer.Option(None, help="Log in with an API key instead."),
     headless: bool = typer.Option(False, help="Do not open a browser, print the login code instead."),

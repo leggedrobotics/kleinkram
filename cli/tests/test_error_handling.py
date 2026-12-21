@@ -60,10 +60,10 @@ def _run_handle_request_error(capsys, exc, verbose, debug, expected_title, expec
     mock_state.verbose = verbose
     mock_state.debug = debug
 
-    with patch("kleinkram.cli.error_handling.get_config", return_value=mock_config), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=mock_state
+    with (
+        patch("kleinkram.cli.error_handling.get_config", return_value=mock_config),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=mock_state),
     ):
-
         if should_raise:
             with pytest.raises(type(exc)):
                 handle_request_error(exc)
@@ -171,8 +171,9 @@ def _run_handle_http_status_error(capsys, exc, verbose, debug, expected_title, e
     mock_state.verbose = verbose
     mock_state.debug = debug
 
-    with patch("kleinkram.cli.error_handling.get_config", return_value=mock_config), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=mock_state
+    with (
+        patch("kleinkram.cli.error_handling.get_config", return_value=mock_config),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=mock_state),
     ):
         if should_raise:
             with pytest.raises(type(exc)):

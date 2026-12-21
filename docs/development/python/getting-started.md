@@ -15,12 +15,14 @@ If you wish to use the CLI follow the [Getting Started](../../usage/python/cli.m
 First you need to follow the steps described in the [Getting Started (For Developers)](../getting-started.md) guide.
 
 Next make sure to navigate to the `/cli` directory of repository.
-Now setup a `python3.10` virtual enviroment and install the dependencies:
+Now set up a `python3.10` virtual environment and install the CLI with its `dev` dependency group (needs pip 25.1 or
+newer):
 
 ```bash
-virtualenv -p python3.10 .venv
+python3.10 -m venv .venv
 source .venv/bin/activate
-pip install -e . -r requirements-dev.txt
+pip install --upgrade pip
+pip install -e . --group dev
 ```
 
 At this point you can already run the CLI locally:
@@ -82,8 +84,6 @@ Which means the layout looks something like this:
 cli/
 ├── README.md
 ├── pyproject.toml
-├── setup.py
-├── setup.cfg
 ├── ...
 ├── kleinkram/
 │   ├── __init__.py
@@ -105,8 +105,21 @@ cli/
 
 ### Packaging
 
-For packaging we use [declarative metadata](https://www.youtube.com/watch?v=GaWs-LenLYE) inside the `setup.cfg`.
-Depending on the python distrubution you are using you might need to install `setuptools` seperately ([read more here](https://packaging.python.org/en/latest/guides/distributing-packages-using-setuptools/)).
+`cli/pyproject.toml` holds the package metadata ([PEP 621](https://peps.python.org/pep-0621/)), the dependencies with
+their supported version ranges and the `dev` dependency group ([PEP 735](https://peps.python.org/pep-0735/)). The
+package is built with [hatchling](https://hatch.pypa.io/latest/config/build/); the wheel contains only the `kleinkram`
+package:
+
+```bash
+pip install build
+python -m build          # writes the sdist and the wheel to dist/
+```
+
+The same file configures ruff (lint and import order), mypy and pytest. Formatting is configured for the whole
+repository in the root `pyproject.toml`.
+
+`scripts/version.mjs` keeps `version` in step with the npm packages. On pushes to `dev`, `.github/scripts/release.py
+--dev` appends `-dev<timestamp>` to it before the build, which PyPI shows as `<version>.dev<timestamp>`.
 
 ### Source Code
 
