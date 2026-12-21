@@ -134,6 +134,8 @@ async function bootstrap(): Promise<void> {
             preflightContinue: false,
             credentials: !isFoxgloveRoute,
             optionsSuccessStatus: 204,
+            // 2 h is the longest preflight cache Chromium honors.
+            maxAge: 7200,
         });
     });
 
