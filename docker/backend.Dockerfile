@@ -40,6 +40,10 @@ COPY --from=build /app/backend/package.json ./backend/package.json
 COPY --from=build /app/backend/assets/favicon.png ./backend/assets/favicon.png
 COPY --from=build /prod/backend/node_modules ./backend/node_modules
 
+# Declared last, so that a new commit does not rebuild the layers above.
+ARG GIT_COMMIT=""
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
+
 WORKDIR /app/backend
 
 CMD ["--require", "./dist/instrumentation.js", "dist/main.js"]
