@@ -379,6 +379,20 @@ export default {
         return asString('BACKEND_URL');
     },
 
+    /**
+     * Whether users can import files and folders from Google Drive. Off unless
+     * set to `true`: the API then refuses `POST /files/import/drive` and the
+     * web interface hides the option. Folders also need `GOOGLE_KEY_FILE`.
+     *
+     * @returns whether the Google Drive import is enabled
+     */
+    get GOOGLE_DRIVE_IMPORT_ENABLED(): boolean {
+        if (asOptionalString('GOOGLE_DRIVE_IMPORT_ENABLED') === undefined) {
+            return false;
+        }
+        return asBoolean('GOOGLE_DRIVE_IMPORT_ENABLED');
+    },
+
     get GOOGLE_KEY_FILE(): string {
         return asString('GOOGLE_KEY_FILE');
     },

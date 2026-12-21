@@ -53,6 +53,7 @@ import { getGoogleDriveInfo } from '@kleinkram/validation';
 import {
     BadRequestException,
     ConflictException,
+    ForbiddenException,
     Inject,
     Injectable,
     NotFoundException,
@@ -119,6 +120,9 @@ const isJobOfEntry = (
 const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const UPLOAD_CLEANUP_BATCH_SIZE = 1000;
 
+export const DRIVE_IMPORT_DISABLED_MESSAGE =
+    'Importing from Google Drive is turned off on this server. Ask its operator to set GOOGLE_DRIVE_IMPORT_ENABLED=true.';
+
 const UPLOAD_SUPERSEDED_MESSAGE = 'The upload was started again';
 const UPLOAD_CANCELED_MESSAGE = 'Cannot confirm a canceled upload';
 const UPLOAD_MISSING_MESSAGE = 'File not found in storage. Upload it again.';
@@ -164,6 +168,9 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         driveCreate: DriveCreate,
         user: UserEntity,
     ): Promise<void> {
+        if (!env.GOOGLE_DRIVE_IMPORT_ENABLED) {
+            throw new ForbiddenException(DRIVE_IMPORT_DISABLED_MESSAGE);
+        }
         const mission = await this.missionRepository.findOneOrFail({
             where: { uuid: driveCreate.missionUUID },
         });

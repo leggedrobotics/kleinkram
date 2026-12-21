@@ -213,6 +213,14 @@ you can still read the file, and users with write access to the file can revoke 
 
 Creating a link needs the same rights as downloading the file, see [File access](../access-control/file.md).
 
+## Importing from Google Drive
+
+If the operator of your Kleinkram instance turned the import on, the upload dialog has a **From Google Drive** tab.
+Paste the link of a file shared with _Anyone with the link_; the server downloads it and processes it like an upload,
+and its progress shows on the **Uploads** page. Folders can be imported only if the server has a Google service account.
+Without the tab, the import is off on your instance: download the files and upload them from your computer or with
+`klein upload`.
+
 ## File States
 
 In the Kleinkram UI the file states are displayed as icons. Hovering over the icon shows the state and, for errors,
@@ -238,7 +246,7 @@ fails with _File not found in storage. Upload it again._ Upload the file again; 
 
 Uploads from your computer fail if its clock differs from the server's by more than 15 minutes. The upload dialog then
 shows _System clock is out of sync._ once you add files and does not start the upload; `klein upload` fails with
-`RequestTimeTooSkewed`. Imports from Google Drive are not affected. Sync the clock (e.g. turn on automatic time) and
+`RequestTimeTooSkewed`. [Imports from Google Drive](#importing-from-google-drive) are not affected. Sync the clock (e.g. turn on automatic time) and
 upload again.
 
 ::: details Advanced File States

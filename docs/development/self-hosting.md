@@ -240,11 +240,14 @@ The stack keeps its state in the Docker volumes `postgres_data`, `seaweedfs_data
 `loki_data`. Kleinkram does not back up its own database; add a job as described in
 [Database Backups](./application-structure/infrastructure.md#database-backups).
 
-## Customizing
+## Google Drive Import
 
-Put changes to the services into a `docker-compose.override.yml` next to `docker-compose.yml`; Docker Compose merges it
-automatically. For example, to import Google Drive folders with a Google service account, mount its key at
-`GOOGLE_KEY_FILE` in the API, which checks for it, and in the queue consumer, which downloads the files:
+Users can import files and folders from Google Drive only when `GOOGLE_DRIVE_IMPORT_ENABLED=true` is set in `.env`;
+otherwise the upload dialog has no Google Drive tab and the API refuses imports with _403 Forbidden_. Restart the API
+after changing it. With only the variable set, users can import single files shared with _Anyone with the link_.
+Importing folders, and files shared only with the service account, also needs a Google service account: mount its key at
+`GOOGLE_KEY_FILE` in the API, which checks for it, and in the queue consumer, which downloads the files, with a
+`docker-compose.override.yml` (see [Customizing](#customizing)):
 
 ```yaml
 services:
@@ -255,6 +258,13 @@ services:
         volumes:
             - ./google-service-account.json:/config/google-service-account.json:ro
 ```
+
+The setting is read by the API only. Imports queued before it was turned off still run.
+
+## Customizing
+
+Put changes to the services into a `docker-compose.override.yml` next to `docker-compose.yml`; Docker Compose merges it
+automatically. [Google Drive Import](#google-drive-import) shows one that mounts a key file.
 
 ## Building Your Own Images
 
