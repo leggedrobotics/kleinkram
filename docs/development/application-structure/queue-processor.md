@@ -35,6 +35,30 @@ no effect. A custom id must not be a number and must not contain `:`, so the ids
 with `-` (`processS3File-<uuid>`, `file-copy-<uuid>`). Every id is built in
 `packages/backend-common/src/queues/job-ids.ts`.
 
+### Job Retention
+
+`enqueue` gives every job the retention of its queue from `JOB_RETENTION` in
+`packages/backend-common/src/queues/job-options.ts`; options passed to `enqueue` take precedence. Finished jobs stay in
+Redis to look into, then BullMQ removes them when a later job of the queue finishes:
+
+| Queue            | Completed jobs      | Failed jobs                   |
+| ---------------- | ------------------- | ----------------------------- |
+| `files`          | 1 day, at most 1000 | 7 days, no limit on the count |
+| `file-copies`    | removed at once     | 7 days, at most 1000          |
+| `file-repair`    | 1 day, at most 1000 | 7 days, at most 1000          |
+| `triggers`       | 1 day, at most 1000 | 7 days, at most 1000          |
+| `actions-<host>` | removed at once     | 7 days, at most 1000          |
+| `maintenance`    | the last 100        | the last 100                  |
+
+The backfill jobs on `files` are removed as soon as they finish. A count limits the completed or failed jobs of the
+whole queue, not only those of the job that sets it. `files` keeps failed jobs without a count, because a stopped
+ingestion fails while its worker still runs: as long as its job exists, a confirm of that upload answers `409` instead
+of queueing a second ingestion.
+
+A job id only keeps a job from being added twice while the job is kept. Trigger jobs that must start their actions once
+also carry a BullMQ deduplication id with a time to live, which outlives the job: the upload trigger of a copy and the
+completion of an action for 1 day, the time trigger check of a minute for 10 minutes.
+
 ### File Copies
 
 The API creates the copies as `UPLOADING` in one transaction, queues one job per copy and answers `202` with their ids.
@@ -44,8 +68,9 @@ queue consumer died:
 
 - The update from `UPLOADING` to `OK` is conditional and writes the audit event in the same transaction, so a copy is
   finished once.
-- The upload trigger is added to the `triggers` queue after that, with a job id made from the copy. If the queue consumer
-  dies in between, the next run of the job adds it; adding it twice has no effect.
+- The upload trigger is added to the `triggers` queue after that, with a deduplication id made from the copy (see
+  [Job Retention](#job-retention)). If the queue consumer dies in between, the next run of the job adds it; adding it
+  twice within a day has no effect.
 - Storage tags are best effort, the nightly storage reconciliation repairs them.
 - The copied version is the one that was current when the copy was accepted, also if a newer one is uploaded meanwhile.
 - Objects are never removed by the job. Deleting a file, also an original or a copy in progress, leaves its object in the

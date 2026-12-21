@@ -27,7 +27,7 @@ import {
     TriggerJobs,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
-import { cronCheckJobId } from '@kleinkram/backend-common/queues/job-ids';
+import { cronCheckJobOptions } from '@kleinkram/backend-common/queues/job-options';
 import {
     AccessGroupRights,
     ActionTriggerSource,
@@ -551,12 +551,7 @@ export class TriggerService implements OnModuleInit, OnModuleDestroy {
             this.triggerQueue,
             TriggerJob.CRON_CHECK,
             { timestamp: timestamp.toISOString() },
-            {
-                jobId: cronCheckJobId(timestamp),
-                attempts: 3,
-                removeOnComplete: 100,
-                removeOnFail: 100,
-            },
+            { ...cronCheckJobOptions(timestamp), attempts: 3 },
         );
     }
 }

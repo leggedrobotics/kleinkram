@@ -27,8 +27,4 @@ export const fileCopyJobOptions = (copyUuid: string): JobsOptions => ({
     jobId: fileCopyJobId(copyUuid),
     attempts: 3,
     backoff: { type: 'exponential', delay: 10_000 },
-    removeOnComplete: true,
-    // Kept to look into; the lost copies check removes a failed job before it
-    // queues the copy again.
-    removeOnFail: 1000,
 });
