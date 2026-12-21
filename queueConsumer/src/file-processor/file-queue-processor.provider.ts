@@ -11,6 +11,10 @@ import {
     TypedJob,
     unknownJob,
 } from '@kleinkram/backend-common/queues/contracts';
+import {
+    assertJobPayload,
+    FILE_JOB_PAYLOADS,
+} from '@kleinkram/backend-common/queues/payload-checks';
 import { FileLocation, FileState, QueueState } from '@kleinkram/shared';
 import { Processor } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
@@ -57,6 +61,7 @@ export class FileQueueProcessorProvider extends LoggedWorkerHost {
 
     @TraceJob()
     async process(job: TypedJob<FileJobs>): Promise<void> {
+        assertJobPayload(job, FILE_JOB_PAYLOADS);
         switch (job.name) {
             case FileJob.PROCESS_DRIVE_FILE: {
                 await this.processDriveFile(job.data);

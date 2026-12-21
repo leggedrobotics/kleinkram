@@ -21,6 +21,10 @@ import {
     unknownJob,
 } from '@kleinkram/backend-common/queues/contracts';
 import {
+    TRIGGER_JOB_PAYLOADS,
+    assertJobPayload,
+} from '@kleinkram/backend-common/queues/payload-checks';
+import {
     ActionState,
     ActionTriggerSource,
     FileEventType,
@@ -72,6 +76,7 @@ export class TriggerQueueProcessorProvider extends LoggedWorkerHost {
 
     @TraceJob()
     async process(job: TypedJob<TriggerJobs>): Promise<void> {
+        assertJobPayload(job, TRIGGER_JOB_PAYLOADS);
         switch (job.name) {
             case TriggerJob.FILE_EVENT: {
                 await this.handleFileEvent(job);

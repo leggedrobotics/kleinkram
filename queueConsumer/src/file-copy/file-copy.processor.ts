@@ -4,6 +4,10 @@ import {
     TypedJob,
 } from '@kleinkram/backend-common/queues/contracts';
 import {
+    assertJobPayload,
+    FILE_COPY_JOB_PAYLOADS,
+} from '@kleinkram/backend-common/queues/payload-checks';
+import {
     FILE_COPY_CONCURRENCY,
     FILE_COPY_MAX_STALLED_COUNT,
 } from '@kleinkram/backend-common/services/file-copy';
@@ -26,6 +30,7 @@ export class FileCopyProcessor extends LoggedWorkerHost {
 
     @TraceJob()
     async process(job: TypedJob<FileCopyJobs>): Promise<void> {
+        assertJobPayload(job, FILE_COPY_JOB_PAYLOADS);
         const isLastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
         await this.fileCopyService.copy(job.data, isLastAttempt);
     }

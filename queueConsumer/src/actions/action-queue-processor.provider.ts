@@ -8,6 +8,10 @@ import {
     TypedJob,
 } from '@kleinkram/backend-common/queues/contracts';
 import { actionCompletedJobId } from '@kleinkram/backend-common/queues/job-ids';
+import {
+    ACTION_JOB_PAYLOADS,
+    assertJobPayload,
+} from '@kleinkram/backend-common/queues/payload-checks';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
 import {
     ActionSeverity,
@@ -106,6 +110,7 @@ export class ActionQueueProcessorProvider
 
     @TraceJob()
     async process(job: ActionJob): Promise<boolean> {
+        assertJobPayload(job, ACTION_JOB_PAYLOADS);
         const action = await this.actionRepository.findOneOrFail({
             where: { uuid: job.data.uuid },
             relations: {
