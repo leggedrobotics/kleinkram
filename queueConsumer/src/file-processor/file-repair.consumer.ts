@@ -1,31 +1,43 @@
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
-import { Process, Processor } from '@nestjs/bull';
+import {
+    FileRepairJobs,
+    QueueName,
+    TypedJob,
+} from '@kleinkram/backend-common/queues/contracts';
+import { Processor } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Job } from 'bull';
 import { Repository } from 'typeorm';
 import logger from '../logger';
 import { TraceJob } from '../tracing';
+import { LoggedWorkerHost } from '../worker-host';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
 
-@Processor('file-cleanup')
-export class FileRepairProcessor {
+@Processor(QueueName.FILE_REPAIR)
+export class FileRepairProcessor extends LoggedWorkerHost {
     constructor(
         @InjectRepository(FileEntity)
         private readonly fileRepo: Repository<FileEntity>,
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
         private readonly rosBagMetadataService: RosBagMetadataService,
-    ) {}
+    ) {
+        super();
+    }
 
-    @Process('extract-topics-repair')
     @TraceJob()
-    async handleTopicExtraction(
-        job: Job<{ fileUuid: string; filename: string }>,
-    ): Promise<void> {
-        const { fileUuid, filename } = job.data;
+    async process(job: TypedJob<FileRepairJobs>): Promise<void> {
+        await this.handleTopicExtraction(job.data);
+    }
 
+    private async handleTopicExtraction({
+        fileUuid,
+        filename,
+    }: {
+        fileUuid: string;
+        filename: string;
+    }): Promise<void> {
         logger.debug(
             `[Repair] Starting topic extraction (streaming) for ${filename} (${fileUuid})`,
         );

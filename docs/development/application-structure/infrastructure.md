@@ -260,10 +260,12 @@ docker exec restore-test psql -U postgres -d grandtour -c 'select name from migr
 
 ### Redis (Queue & Cache)
 
-Redis is an in-memory key-value store used primarily for managing the job queue.
+Redis is an in-memory key-value store used primarily for managing the job queues. Kleinkram needs Redis 6.2 or newer.
 
-- **Queue Management**: The API pushes tasks to the queue.
-- **Processing**: The Queue Processor service consumes tasks from the Redis queue.
+- **Queue Management**: The API adds jobs to the [BullMQ](https://docs.bullmq.io/) queues, whose keys start with
+  `bullmq:`. The queues are listed in [Queue Processor](./queue-processor.md#structure).
+- **Processing**: The Queue Processor service consumes the jobs. Its recurring jobs run through job schedulers in the
+  `maintenance` queue, so each run happens on one replica (see [Cron Jobs](../cron/CronJobs.md)).
 - **Logins**: started OAuth logins (`state`, PKCE verifier, for 10 minutes, see
   [How a Login is Bound to the Browser](../access-control/base-concepts.md#how-a-login-is-bound-to-the-browser)) and
   CLI device logins.
@@ -321,8 +323,8 @@ release) and, when the instance sets it, `deployment.environment.name` (see
 
 A trace contains:
 
-- **The root span**: the HTTP request in the API (`GET /files/:uuid`), or the Bull job in the queue consumer
-  (`process file-queue processS3File`). Every `@Process` handler carries the `@TraceJob()` decorator from
+- **The root span**: the HTTP request in the API (`GET /files/:uuid`), or the BullMQ job in the queue consumer
+  (`process files processS3File`). The `process` method of every worker carries the `@TraceJob()` decorator from
   `queueConsumer/src/tracing.ts`.
 - **Spans for queue consumer methods** wrapped with `@tracing()` or `traceWrapper` from the same file.
 - **One span per SQL statement** (`pg.query:SELECT …`), with the statement in `db.query.text`. Parameter values are not
@@ -330,8 +332,8 @@ A trace contains:
   (`enhancedDatabaseReporting`) is off. A query that builds values into its SQL text would show them, so pass values as
   parameters.
 - **Redis commands**, with only the command and its keys (`serializeRedisCommand` in
-  `packages/backend-common/src/tracing/redis-statement.ts`). The arguments are left out because Bull passes the job data
-  to Redis as arguments.
+  `packages/backend-common/src/tracing/redis-statement.ts`). The arguments are left out because BullMQ passes the job
+  data to Redis as arguments.
 - **S3 and STS calls** (`S3.HeadObject`, `STS.AssumeRole`) and other outgoing HTTP requests.
 
 A job or wrapped method that throws records the exception on its span and sets the span status to `ERROR`, which
@@ -339,7 +341,7 @@ Tempo's span metrics count as `status_code="STATUS_CODE_ERROR"`. In the API, the
 responses with a 5xx status; 4xx responses stay unset.
 
 Database, Redis and outgoing HTTP spans are only recorded inside a request or a job. Work outside of both (cron jobs in
-the API, Bull's polling, sending logs to Loki, creating the buckets at startup) produces no spans or only a short trace
+the API, BullMQ's polling, sending logs to Loki, creating the buckets at startup) produces no spans or only a short trace
 of its own. Spans for Nest controllers and guards are missing because `@opentelemetry/instrumentation-nestjs-core` does
 not support NestJS 12 yet ([#2725](https://github.com/leggedrobotics/kleinkram/issues/2725)).
 

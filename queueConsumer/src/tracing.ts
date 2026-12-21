@@ -6,7 +6,7 @@ import {
     trace,
     type Span,
 } from '@opentelemetry/api';
-import type { Job } from 'bull';
+import type { Job } from 'bullmq';
 
 /**
  * Exports the spans that are still buffered. `main.ts` calls it on SIGTERM,
@@ -203,23 +203,19 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
         job: Job,
         ...rest: unknown[]
     ): Promise<unknown> {
-        const queue = job.queue.name;
-        const name =
-            job.name === '__default__'
-                ? `process ${queue}`
-                : `process ${queue} ${job.name}`;
+        const queue = job.queueName;
         return tracer.startActiveSpan(
-            name,
+            `process ${queue} ${job.name}`,
             {
                 kind: SpanKind.CONSUMER,
                 /* eslint-disable @typescript-eslint/naming-convention -- OpenTelemetry attribute names */
                 attributes: {
-                    'messaging.system': 'bull',
+                    'messaging.system': 'bullmq',
                     'messaging.operation.type': 'process',
                     'messaging.destination.name': queue,
                     'messaging.message.id': String(job.id),
-                    'bull.job.name': job.name,
-                    'bull.job.attempts_made': job.attemptsMade,
+                    'bullmq.job.name': job.name,
+                    'bullmq.job.attempts_made': job.attemptsMade,
                 },
                 /* eslint-enable @typescript-eslint/naming-convention */
             },
@@ -237,20 +233,15 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
         );
     };
 
-    // `@Process` stores its options as metadata on the handler function;
-    // copy it so the order of the two decorators does not matter.
-    for (const key of Reflect.getMetadataKeys(handler)) {
-        Reflect.defineMetadata(key, Reflect.getMetadata(key, handler), traced);
-    }
     descriptor.value = traced as unknown as typeof descriptor.value;
     return descriptor;
 };
 
 /**
- * Runs a Bull job handler in a span of its own, the root of the job's trace.
- * Bull calls handlers outside of any request, and the pg, Redis and HTTP
- * instrumentations only record inside a parent span, so a job without this
- * decorator leaves no trace of its queries and S3 calls.
+ * Runs the `process` method of a worker in a span of its own, the root of the
+ * job's trace. BullMQ calls it outside of any request, and the pg, Redis and
+ * HTTP instrumentations only record inside a parent span, so a job without
+ * this decorator leaves no trace of its queries and S3 calls.
  */
 export function TraceJob(): MethodDecorator {
     return traceJob;

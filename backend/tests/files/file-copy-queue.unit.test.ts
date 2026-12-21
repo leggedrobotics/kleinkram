@@ -12,7 +12,7 @@ const job = (name: string): FileCopyJob => ({
 });
 
 /** Only the parts `queueCopies` uses. */
-const setup = (add: (data: FileCopyJob) => Promise<unknown>) => {
+const setup = (add: (name: string, data: FileCopyJob) => Promise<unknown>) => {
     const update = jest.fn(() => Promise.resolve({ affected: 1 }));
     const service = Object.assign(
         Object.create(FileLifecycleService.prototype) as object,
@@ -30,9 +30,10 @@ describe('Queueing Copies', () => {
 
         expect(add).toHaveBeenCalledTimes(2);
         expect(add).toHaveBeenCalledWith(
+            'copy',
             job('a'),
             expect.objectContaining({
-                jobId: 'file-copy:a-copy',
+                jobId: 'file-copy-a-copy',
                 attempts: 3,
             }),
         );
@@ -40,7 +41,7 @@ describe('Queueing Copies', () => {
     });
 
     test('should mark only the copies that were not queued as ERROR', async () => {
-        const { service, update } = setup((data) =>
+        const { service, update } = setup((_name, data) =>
             data.sourceUuid === 'b'
                 ? Promise.reject(new Error('redis is gone'))
                 : Promise.resolve(),

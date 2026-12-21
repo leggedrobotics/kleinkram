@@ -70,7 +70,7 @@ const sdk = new NodeSDK({
             requireParentSpan: true,
             ignoreConnectSpans: true,
         }),
-        // Bull polls Redis all the time; `requireParentSpan` (the default)
+        // BullMQ polls Redis all the time; `requireParentSpan` (the default)
         // keeps those commands out unless a job issued them.
         new IORedisInstrumentation({
             requireParentSpan: true,

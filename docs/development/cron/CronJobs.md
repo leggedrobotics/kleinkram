@@ -2,9 +2,16 @@
 
 Cron jobs are recurring tasks used for database cleanup, synchronization, and system maintenance.
 
-Most jobs run on the Queue Consumer service. Because this service can have multiple replicas, any job running there must
-use Redlock to ensure it only runs on one instance at a time. Jobs on the Backend run as a single instance and do not
-require a lock.
+Most jobs run on the Queue Consumer service, which can have several replicas. Its recurring jobs are BullMQ job
+schedulers in the `maintenance` queue (`queueConsumer/src/maintenance/maintenance.processor.ts`): every replica adds
+missing or changed schedulers when it starts, and each run is a job that one replica takes. A lock per task in Redis
+keeps one run of a task in progress at a time, so a run that is due while the previous one is still going is skipped.
+The replica renews the lock while the task runs; when the replica dies, the lock expires after a minute and the task
+runs again at its next scheduled time. The times are in the time zone of the queue consumer process.
+
+Jobs that check the state of their own replica (Worker Healthcheck, Container Cleanup) and the jobs on the Backend use
+`@Cron` from `@nestjs/schedule` and run on every instance. A recurring job that must run once per deployment gets an
+entry in `ScheduledJob` (`packages/backend-common/src/queues/contracts.ts`) and in the `MaintenanceProcessor`.
 
 ## Jobs Inventory
 
@@ -37,8 +44,8 @@ service that loads their module.
 A copy (`POST /files/copy`) is `UPLOADING` until the queue consumer copied its data. Its job can get lost: the API died
 before it queued it, or Redis lost its data. The job looks for pending copies (`UPLOADING` with a
 `copySourceVersionUuid`) that were accepted more than 10 minutes ago and have no waiting, running or delayed job in the
-`file-copy` queue, and queues them again. The job id is made from the copy, so a copy never has two jobs. A job that
-failed without recording the result is removed first, because Bull keeps it and ignores a new job with the same id.
+`file-copies` queue, and queues them again. The job id is made from the copy, so a copy never has two jobs. A job that
+failed without recording the result is removed first, because BullMQ keeps it and ignores a new job with the same id.
 
 A copy is queued again at most 3 times (`copyRequeues`), then it is marked as `ERROR`. The `Failed Uploads` job leaves
 these copies alone, a large batch can be queued for longer than 12h. Only copies that were accepted before the column
@@ -76,8 +83,8 @@ A file gets the current version whether or not its index could be read, so it is
 every file. The job writes only its own columns and leaves `updatedAt` alone, so running it twice on a file is
 harmless.
 
-The cron is off by default. Enable it per deployment with `TOPIC_STATS_BACKFILL=true` in the queue consumer's
-environment.
+The cron is off by default. Enable it per deployment with `TOPIC_STATS_BACKFILL=true` in the environment of every
+queue consumer: the replica that takes a run decides by its own setting.
 
 ### Attachment Index Backfill
 
@@ -95,5 +102,5 @@ the backfill read every MCAP again; reset `attachmentIndexFailures` in the same 
 
 Until a file is indexed, the frontend and the CLI read its attachments from the recording's summary themselves.
 
-The cron is off by default. Enable it per deployment with `ATTACHMENT_INDEX_BACKFILL=true` in the queue consumer's
-environment.
+The cron is off by default. Enable it per deployment with `ATTACHMENT_INDEX_BACKFILL=true` in the environment of every
+queue consumer: the replica that takes a run decides by its own setting.

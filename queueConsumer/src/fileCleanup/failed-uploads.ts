@@ -1,6 +1,6 @@
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { PENDING_JOB_STATES } from '@kleinkram/backend-common/services/file-copy';
+import { PENDING_JOB_STATES } from '@kleinkram/backend-common/queues/contracts';
 import { FileState } from '@kleinkram/shared';
 import { IsNull, LessThanOrEqual, Repository } from 'typeorm';
 
@@ -22,7 +22,7 @@ interface CopyJob {
  */
 export const failStaleUploads = async (
     fileRepository: Repository<FileEntity>,
-    getCopyJob: (fileUuid: string) => Promise<CopyJob | null>,
+    getCopyJob: (fileUuid: string) => Promise<CopyJob | undefined>,
     log: { debug: (message: string) => void },
 ): Promise<FileEntity[]> => {
     const stale = await fileRepository.find({
