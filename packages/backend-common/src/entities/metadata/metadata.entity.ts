@@ -2,7 +2,7 @@ import { BaseEntity } from '@backend-common/entities/base-entity.entity';
 import { MetadataTypeEntity } from '@backend-common/entities/metadata/metadata-type.entity';
 import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
-import { Column, Entity, ManyToOne } from 'typeorm';
+import { Column, Entity, Index, ManyToOne } from 'typeorm';
 
 @Entity({ name: 'metadata' })
 export class MetadataEntity extends BaseEntity {
@@ -32,6 +32,7 @@ export class MetadataEntity extends BaseEntity {
     // eslint-disable-next-line @typescript-eslint/naming-convention
     value_location?: string;
 
+    @Index()
     @ManyToOne(
         () => MissionEntity,
         (mission: MissionEntity) => mission.metadata,
