@@ -90,7 +90,6 @@ export class FileQueueProcessorProvider {
                 creator: true,
             },
         });
-        if (await this.cancelIfCreatorDisabled(queueItem)) return;
         return this.runPipeline(queueItem);
     }
 
@@ -201,7 +200,11 @@ export class FileQueueProcessorProvider {
         });
     }
 
-    /** An import runs as its creator, so it ends when they are disabled. */
+    /**
+     * A Drive import keeps fetching files as its creator, so it ends when they
+     * are disabled. Its files get versions only in the pipeline, so there is no
+     * version to fail.
+     */
     private async cancelIfCreatorDisabled(
         queueItem: IngestionJobEntity,
     ): Promise<boolean> {

@@ -573,9 +573,19 @@ export class UserService implements OnModuleInit {
             withDeleted: true,
             loadEagerRelations: false,
             relations: { user: true },
-            select: { uuid: true, user: { uuid: true, disabledAt: true } },
+            select: {
+                uuid: true,
+                deletedAt: true,
+                user: { uuid: true, disabledAt: true },
+            },
         });
-        return !!revoked?.user?.disabledAt;
+        const disabledAt = revoked?.user?.disabledAt;
+        // a key deleted before the disable was not revoked by it
+        return (
+            !!disabledAt &&
+            !!revoked.deletedAt &&
+            revoked.deletedAt.getTime() >= disabledAt.getTime()
+        );
     }
 
     /**

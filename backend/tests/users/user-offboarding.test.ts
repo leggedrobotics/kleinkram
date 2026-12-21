@@ -5,6 +5,7 @@ import type {
     UserOffboardingDto,
 } from '@kleinkram/api-dto';
 import {
+    ActionTemplateEntity,
     GroupMembershipEntity,
     ProjectAccessEntity,
     UserEntity,
@@ -519,5 +520,175 @@ describe('User offboarding', () => {
         });
         expect(response.status).toBe(400);
         expect(await meStatus(leaver)).toMatchObject({ status: 200 });
+    });
+
+    test('if a template is transferred, should move every version to the personal group of the new owner', async () => {
+        const projectUuid = await createProject(leaver);
+        const { templateUuid } = await createTrigger(
+            leaver,
+            projectUuid,
+            AccessGroupRights.READ,
+        );
+        const templates = database.getRepository(ActionTemplateEntity);
+        const first = await templates.findOneOrFail({
+            where: { uuid: templateUuid },
+        });
+        await templates.update({ uuid: templateUuid }, { isArchived: true });
+        const { uuid: _uuid, ...firstFields } = first;
+        const second = await templates.save(
+            templates.create({ ...firstFields, version: 2 }),
+        );
+
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.TEMPLATE,
+                    uuid: second.uuid,
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(200);
+
+        const moved = await templates.find({
+            where: [{ uuid: templateUuid }, { uuid: second.uuid }],
+        });
+        expect(moved.map((template) => template.ownerGroupUuid)).toEqual([
+            await primaryGroupOf(colleague),
+            await primaryGroupOf(colleague),
+        ]);
+    });
+
+    test('if the new owner is disabled, should refuse the transfer and leave the user active', async () => {
+        const projectUuid = await createProject(leaver);
+        expect(await disable(colleague)).toHaveProperty('status', 200);
+
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.PROJECT,
+                    uuid: projectUuid,
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(400);
+        expect(await meStatus(leaver)).toMatchObject({ status: 200 });
+    });
+
+    test('if a user is disabled, should refuse to promote them to admin', async () => {
+        expect(await disable(leaver)).toHaveProperty('status', 200);
+
+        const response = await request(
+            'POST',
+            '/users/promote',
+            getAuthHeaders(admin),
+            { email: await emailOf(leaver) },
+        );
+        expect(response.status).toBe(409);
+    });
+
+    test('if a user with a reason of only spaces is disabled, should store no reason', async () => {
+        expect(await disable(leaver, { reason: ' '.repeat(3) })).toHaveProperty(
+            'status',
+            200,
+        );
+        const stored = await database.getRepository(UserEntity).findOneOrFail({
+            where: { uuid: leaver.uuid },
+            select: { uuid: true, disabledReason: true },
+        });
+        expect(stored.disabledReason).toBeNull();
+    });
+
+    test('if the only other owner of a project is a custom group of the user, should still list the project', async () => {
+        const projectUuid = await createProject(leaver);
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: `offboarding_${randomUUID().slice(0, 8)}` },
+            leaver,
+            [],
+        );
+        await database.getRepository(ProjectAccessEntity).insert({
+            rights: AccessGroupRights.DELETE,
+            accessGroup: { uuid: groupUuid },
+            project: { uuid: projectUuid },
+        });
+
+        const preview = await request(
+            'GET',
+            `/users/${leaver.uuid}/offboarding`,
+            getAuthHeaders(admin),
+        );
+        const { items } = (await preview.json()) as UserOffboardingDto;
+        expect(items).toContainEqual(
+            expect.objectContaining({
+                kind: OwnershipTransferKind.PROJECT,
+                uuid: projectUuid,
+            }),
+        );
+    });
+
+    test('if a group and a project of it are transferred together, should grant both', async () => {
+        const projectUuid = await createProject(leaver);
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: `offboarding_${randomUUID().slice(0, 8)}` },
+            leaver,
+            [],
+        );
+
+        const response = await disable(leaver, {
+            transfers: [
+                {
+                    kind: OwnershipTransferKind.ACCESS_GROUP,
+                    uuid: groupUuid,
+                    toUserUuid: colleague.uuid,
+                },
+                {
+                    kind: OwnershipTransferKind.PROJECT,
+                    uuid: projectUuid,
+                    toUserUuid: colleague.uuid,
+                },
+            ],
+        });
+        expect(response.status).toBe(200);
+        expect(
+            ((await response.json()) as UserDisabledDto).transferredCount,
+        ).toBe(2);
+    });
+
+    test('if a non-admin lists group members, should not tell them who is disabled', async () => {
+        const groupUuid = await createAccessGroupUsingPost(
+            { name: `offboarding_${randomUUID().slice(0, 8)}` },
+            colleague,
+            [leaver],
+        );
+        expect(await disable(leaver)).toHaveProperty('status', 200);
+
+        const asColleague = await request(
+            'GET',
+            `/access-groups/${groupUuid}`,
+            getAuthHeaders(colleague),
+        );
+        expect(asColleague.status).toBe(200);
+        const { memberships } = (await asColleague.json()) as {
+            memberships: { user: { uuid: string; disabledAt?: string } }[];
+        };
+        const member = memberships.find(
+            (membership) => membership.user.uuid === leaver.uuid,
+        );
+        expect(member?.user).not.toHaveProperty('disabledAt');
+
+        const asAdmin = await request(
+            'GET',
+            `/access-groups/${groupUuid}`,
+            getAuthHeaders(admin),
+        );
+        const adminView = (await asAdmin.json()) as {
+            memberships: { user: { uuid: string; disabledAt?: string } }[];
+        };
+        expect(
+            adminView.memberships.find(
+                (membership) => membership.user.uuid === leaver.uuid,
+            )?.user.disabledAt,
+        ).toBeTruthy();
     });
 });

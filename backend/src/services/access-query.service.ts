@@ -158,7 +158,13 @@ export class AccessQueryService {
             hidden: rawAccessGroup.hidden,
             memberships:
                 rawAccessGroup.memberships?.map((membership) =>
-                    groupMembershipEntityToDto(membership, includeEmail),
+                    groupMembershipEntityToDto(
+                        membership,
+                        includeEmail,
+                        undefined,
+                        false,
+                        isAdmin(dbuser),
+                    ),
                 ) ?? [],
             memberCount: countActive(rawAccessGroup.memberships),
             name: rawAccessGroup.name,
@@ -331,7 +337,9 @@ export class AccessQueryService {
         return {
             data: await this.toVisibleDtos(
                 requester,
-                groups.map((group) => this.toListDto(group, callerIsAdmin)),
+                groups.map((group) =>
+                    this.toListDto(group, callerIsAdmin, callerIsAdmin),
+                ),
             ),
             count,
             skip,
@@ -623,6 +631,7 @@ export class AccessQueryService {
     private toListDto(
         accessGroup: AccessGroupEntity,
         includeEmail = false,
+        includeStatus = false,
     ): AccessGroupDto {
         return {
             creator: accessGroup.creator
@@ -630,7 +639,13 @@ export class AccessQueryService {
                 : null,
             memberships:
                 accessGroup.memberships?.map((membership) =>
-                    groupMembershipEntityToDto(membership, includeEmail),
+                    groupMembershipEntityToDto(
+                        membership,
+                        includeEmail,
+                        undefined,
+                        false,
+                        includeStatus,
+                    ),
                 ) ?? [],
             memberCount: countActive(accessGroup.memberships),
             createdAt: accessGroup.createdAt,

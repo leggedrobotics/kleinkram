@@ -137,7 +137,7 @@ export class UserOffboardingService {
         ]);
 
         return {
-            user: userEntityToDto(user),
+            user: userEntityToDto(user, false, true),
             sessionCount,
             apiKeyCount,
             downloadLinkCount,
@@ -238,7 +238,9 @@ export class UserOffboardingService {
                 {
                     disabledAt: () => 'now()',
                     disabledBy: { uuid: admin.uuid },
-                    disabledReason: body.reason?.trim() ?? null,
+                    disabledReason: body.reason?.trim()
+                        ? body.reason.trim()
+                        : null,
                 },
             );
             const sessionCount = await this.sessionService.revokeAllOfUser(
@@ -258,6 +260,7 @@ export class UserOffboardingService {
                 admin,
                 userUuid,
             );
+            await this.lockTransferTargets(manager, transfers, recipients);
             const transferred: Record<string, unknown>[] = [];
             for (const transfer of transfers) {
                 const recipient = recipients.get(transfer.toUserUuid ?? '');
@@ -433,9 +436,14 @@ export class UserOffboardingService {
                                AND og."deletedAt" IS NULL
                                AND om."deletedAt" IS NULL
                                AND (om."expirationDate" IS NULL OR om."expirationDate" > now())
-                               AND ou."disabledAt" IS NULL)
+                               AND ou."disabledAt" IS NULL
+                               AND om."userUuid" <> $3)
                        ORDER BY p.name`,
-                      [primaryGroupUuid, String(AccessGroupRights.DELETE)],
+                      [
+                          primaryGroupUuid,
+                          String(AccessGroupRights.DELETE),
+                          userUuid,
+                      ],
                   )
                 : [];
 
@@ -471,6 +479,51 @@ export class UserOffboardingService {
                 type: '',
             })),
         ];
+    }
+
+    /**
+     * Locks the projects and groups the transfers change, projects first and
+     * each kind in uuid order: the order every access change locks them in.
+     */
+    private async lockTransferTargets(
+        manager: EntityManager,
+        transfers: OwnershipTransferDto[],
+        recipients: Map<string, UserEntity>,
+    ): Promise<void> {
+        const projectTransfers = transfers.filter(
+            (transfer) => transfer.kind === OwnershipTransferKind.PROJECT,
+        );
+        const projectUuids = projectTransfers
+            .map((transfer) => transfer.uuid)
+            // eslint-disable-next-line unicorn/no-array-sort
+            .sort();
+        const groupUuids = new Set(
+            transfers
+                .filter(
+                    (transfer) =>
+                        transfer.kind === OwnershipTransferKind.ACCESS_GROUP,
+                )
+                .map((transfer) => transfer.uuid),
+        );
+        for (const transfer of projectTransfers) {
+            const recipient = recipients.get(transfer.toUserUuid ?? '');
+            if (!recipient) continue;
+            const group = await this.primaryGroupOf(manager, recipient.uuid);
+            if (group) groupUuids.add(group);
+        }
+        for (const projectUuid of projectUuids) {
+            await manager.findOne(ProjectEntity, {
+                where: { uuid: projectUuid },
+                lock: { mode: 'pessimistic_write' },
+            });
+        }
+        // eslint-disable-next-line unicorn/no-array-sort
+        for (const groupUuid of [...groupUuids].sort()) {
+            await manager.findOne(AccessGroupEntity, {
+                where: { uuid: groupUuid },
+                lock: { mode: 'pessimistic_write' },
+            });
+        }
     }
 
     private async primaryGroupOf(
@@ -694,9 +747,14 @@ export class UserOffboardingService {
                     manager,
                     userUuid,
                 );
-                if (!recipientGroup || !leaverGroup) {
+                if (!recipientGroup) {
                     throw new ConflictException(
                         `${recipient.name} has no personal group.`,
+                    );
+                }
+                if (!leaverGroup) {
+                    throw new ConflictException(
+                        'The user being disabled has no personal group.',
                     );
                 }
                 const { name } = await manager.findOneOrFail(

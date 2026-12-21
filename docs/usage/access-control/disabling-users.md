@@ -1,7 +1,7 @@
 # Disabling Users
 
-When someone leaves, an admin disables their account. A disabled user cannot sign in, and none of their logins or keys
-work anymore. Their data stays: projects, missions and files they created keep them as creator, and their group
+When someone leaves, an admin disables their account. A disabled user cannot sign in, and all their logins and keys stop
+working. Their data stays: projects, missions and files they created keep them as creator, and their group
 memberships are kept, without effect while they are disabled. Disabling can be undone at any time.
 
 ## Disable a User
@@ -22,8 +22,9 @@ Disabling takes effect at once:
 - Their queued and running actions are canceled. An action that a worker starts afterwards fails with
   `CREATOR_DISABLED`, and the key of a running action stops working.
 - Their triggers stop starting actions, unless you hand them to another user.
-- Their Google Drive and S3 imports that have not been processed yet are canceled.
-- They no longer appear in user search, for example when adding members to a group.
+- Their Google Drive imports that have not been processed yet are canceled. Uploads they finished before are still
+  processed.
+- They are left out of user search, for example when adding members to a group.
 
 You cannot disable yourself, the last active admin, or the system user.
 

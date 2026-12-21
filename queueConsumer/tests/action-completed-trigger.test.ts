@@ -187,6 +187,19 @@ describe('Action Completed Trigger', () => {
         expect(dispatch).not.toHaveBeenCalled();
     });
 
+    it('if the trigger creator is disabled, should start nothing', async () => {
+        const { dispatch, run } = setup({ state: ActionState.DONE }, [
+            {
+                ...trigger('convert-v2', [ActionState.DONE]),
+                creator: { ...CREATOR, disabledAt: new Date() },
+            },
+        ]);
+
+        await run();
+
+        expect(dispatch).not.toHaveBeenCalled();
+    });
+
     it('if the trigger creator can no longer see the upstream template, should start nothing', async () => {
         const { dispatch, run } = setup(
             { state: ActionState.DONE },

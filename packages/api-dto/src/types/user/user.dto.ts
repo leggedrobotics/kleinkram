@@ -50,7 +50,7 @@ export class UserDto {
 
     @ApiProperty({
         description:
-            'When an admin disabled the user, or null for an active user. A disabled user cannot sign in, their sessions and personal API keys have ended, and nothing runs as them.',
+            'When an admin disabled the user, or null for an active user. A disabled user cannot sign in, their sessions and personal API keys have ended, and nothing runs as them. Only admins receive this field.',
         nullable: true,
         required: false,
         type: Date,
@@ -58,6 +58,10 @@ export class UserDto {
     @ValidateIf((_, value) => value !== null && value !== undefined)
     @IsDate()
     @Expose()
-    @Transform(({ obj }) => obj.disabledAt ?? null)
+    @Transform(({ obj, options }) =>
+        options?.groups?.includes('includeStatus')
+            ? (obj.disabledAt ?? null)
+            : undefined,
+    )
     disabledAt?: Date | null;
 }
