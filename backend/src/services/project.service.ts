@@ -306,8 +306,8 @@ export class ProjectService {
         query: SelectQueryBuilder<ProjectEntity>,
     ): SelectQueryBuilder<ProjectEntity> {
         // One aggregate over all files, joined by project, sums the files of
-        // each project once, however often the metadata type join and the two
-        // queries TypeORM runs for a page repeat the project row.
+        // each project once per query, however often the metadata type join
+        // repeats the project row.
         return query
             .leftJoin(
                 (subQuery) =>

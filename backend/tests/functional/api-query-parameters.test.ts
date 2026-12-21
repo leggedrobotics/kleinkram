@@ -287,7 +287,8 @@ describe('Comprehensive API Query Parameters Tests', () => {
                 }),
             );
 
-        // Metadata fields repeat the project row in the list query.
+        // Metadata fields repeat the project row in the list query. Its size
+        // is below that of the next project, and three times its size above.
         const metadataProjectUuid = await createProject('metadata_project');
         for (const name of ['field_a', 'field_b', 'field_c']) {
             await createMetadataTypeUsingPost(
@@ -299,7 +300,7 @@ describe('Comprehensive API Query Parameters Tests', () => {
         await addFile(
             'metadata.bag',
             await createMission('metadata_mission', metadataProjectUuid),
-            400,
+            150,
         );
 
         // Only the active version counts, not the bigger one it replaced.
@@ -375,26 +376,26 @@ describe('Comprehensive API Query Parameters Tests', () => {
 
         const descending = await fetchSorted('desc');
         expect(descending.map((project) => project.uuid)).toEqual([
-            metadataProjectUuid,
             replacedProjectUuid,
             deletedMissionProjectUuid,
+            metadataProjectUuid,
             deletedFileProjectUuid,
             ...emptyProjects,
         ]);
         expect(descending.map((project) => project.size)).toEqual([
-            400, 300, 200, 100, 0, 0,
+            300, 200, 150, 100, 0, 0,
         ]);
 
         const ascending = await fetchSorted('asc');
         expect(ascending.map((project) => project.uuid)).toEqual([
             ...emptyProjects,
             deletedFileProjectUuid,
+            metadataProjectUuid,
             deletedMissionProjectUuid,
             replacedProjectUuid,
-            metadataProjectUuid,
         ]);
         expect(ascending.map((project) => project.size)).toEqual([
-            0, 0, 100, 200, 300, 400,
+            0, 0, 100, 150, 200, 300,
         ]);
     });
 
