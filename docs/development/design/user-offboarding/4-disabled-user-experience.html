@@ -1,0 +1,994 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Disabled user experience</title>
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono&display=swap"
+        />
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..400,0..1,0"
+        />
+        <style>
+            /* Kleinkram look: Carbon tokens from frontend/src/css/quasar.variables.sass, Inter, base-dialog sizes */
+            .mock-notes {
+                font-family: var(--font-sans, Inter, system-ui, sans-serif);
+                color: var(--foreground, #161616);
+                font-size: 13px;
+                line-height: 1.5;
+                margin: 4px 0 10px;
+            }
+            .mock-notes h3 {
+                font-size: 14px;
+                margin: 0 0 4px;
+                font-weight: 600;
+            }
+            .mock-notes ol,
+            .mock-notes ul {
+                margin: 4px 0 0;
+                padding-left: 20px;
+            }
+            .mock-notes .muted {
+                color: var(--muted-foreground, #525252);
+            }
+            .mock-gap {
+                height: 20px;
+            }
+            .mock-label {
+                display: inline-block;
+                margin: 0 0 6px;
+                padding: 2px 8px;
+                border-radius: 4px;
+                background: var(--secondary, #e8e8e8);
+                color: var(--secondary-foreground, #161616);
+                font: 600 11px/16px var(--font-sans, Inter, sans-serif);
+                letter-spacing: 0.02em;
+            }
+
+            .screen {
+                width: 1200px;
+                position: relative;
+                overflow: hidden;
+                border: 1px solid #c6c6c6;
+                border-radius: 8px;
+                background: #f4f4f4;
+                color: #161616;
+                font-family:
+                    Inter,
+                    -apple-system,
+                    'Helvetica Neue',
+                    Helvetica,
+                    Arial,
+                    sans-serif;
+                font-size: 14px;
+                line-height: 1.43;
+            }
+            .screen * {
+                box-sizing: border-box;
+            }
+            .ms {
+                font-family: 'Material Symbols Outlined';
+                font-weight: normal;
+                font-style: normal;
+                font-size: 20px;
+                line-height: 1;
+                display: inline-block;
+                vertical-align: middle;
+                -webkit-font-feature-settings: 'liga';
+            }
+
+            /* header */
+            .hdr {
+                height: 64px;
+                background: #fff;
+                display: flex;
+                align-items: center;
+                border-bottom: 1px solid #e0e0e0;
+            }
+            .hdr .logo {
+                width: 208px;
+                height: 64px;
+                border-right: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding-left: 24px;
+            }
+            .hdr .logo b {
+                display: block;
+                font-size: 16px;
+                font-weight: 600;
+                line-height: 18px;
+            }
+            .hdr .logo small {
+                display: block;
+                font-size: 10px;
+                color: #525252;
+            }
+            .hdr .menu {
+                margin-left: 32px;
+                display: flex;
+                gap: 10px;
+                align-items: center;
+                color: #525252;
+                font-size: 16px;
+            }
+            .hdr .right {
+                margin-left: auto;
+                display: flex;
+                align-items: center;
+                gap: 22px;
+                padding-right: 28px;
+                color: #525252;
+            }
+            .btn-new {
+                background: #0f62fe;
+                color: #fff;
+                height: 36px;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                padding: 0 14px;
+                font-weight: 500;
+            }
+            .avatar {
+                width: 32px;
+                height: 32px;
+                border-radius: 50%;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 12px;
+                font-weight: 600;
+                color: #fff;
+                flex: none;
+            }
+            .av1 {
+                background: #8a3ffc;
+            }
+            .av2 {
+                background: #1192e8;
+            }
+            .av3 {
+                background: #005d5d;
+            }
+            .av4 {
+                background: #9f1853;
+            }
+            .av5 {
+                background: #fa4d56;
+            }
+            .av6 {
+                background: #570408;
+            }
+            .av7 {
+                background: #198038;
+            }
+            .avg {
+                background: #a8a8a8;
+            }
+
+            .crumbs {
+                height: 48px;
+                background: #fff;
+                border-bottom: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                padding: 0 25px;
+                gap: 12px;
+                color: #525252;
+            }
+            .crumbs a {
+                color: #0f62fe;
+                text-decoration: none;
+            }
+            .titlebar {
+                background: #fff;
+                padding: 28px 25px 0;
+                border-bottom: 1px solid #e0e0e0;
+            }
+            .titlebar h1 {
+                font-size: 24px;
+                font-weight: 500;
+                margin: 0 0 22px;
+            }
+            .tabs {
+                display: flex;
+                gap: 32px;
+            }
+            .tabs span {
+                padding-bottom: 8px;
+                color: #161616;
+                font-weight: 500;
+                border-bottom: 2px solid transparent;
+            }
+            .tabs span.on {
+                border-bottom-color: #161616;
+            }
+            .tabs .count {
+                color: #6f6f6f;
+                font-weight: 400;
+                margin-left: 4px;
+            }
+            .content {
+                padding: 24px 25px 28px;
+            }
+            .footer {
+                height: 40px;
+                border-top: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                padding: 0 25px;
+                color: #8d8d8d;
+                font-size: 13px;
+            }
+
+            /* toolbar */
+            .panel {
+                background: #fff;
+                border: 1px solid #e0e0e0;
+            }
+            .toolbar {
+                padding: 16px;
+                display: flex;
+                gap: 8px;
+                align-items: center;
+                margin-bottom: 24px;
+            }
+            .seg {
+                display: flex;
+                border: 1px solid #e0e0e0;
+            }
+            .seg span {
+                padding: 9px 16px;
+                font-weight: 500;
+                display: flex;
+                gap: 6px;
+                align-items: center;
+            }
+            .seg span.on {
+                background: #161616;
+                color: #fff;
+            }
+            .seg .n {
+                font-weight: 400;
+                opacity: 0.7;
+            }
+            .search {
+                flex: 1;
+                height: 40px;
+                border: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 0 14px;
+                color: #a8a8a8;
+            }
+            .icon-btn {
+                width: 36px;
+                height: 36px;
+                border: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: #525252;
+            }
+
+            /* table */
+            table.t {
+                width: 100%;
+                border-collapse: collapse;
+                background: #fff;
+            }
+            .t th {
+                background: #e8e8e8;
+                text-align: left;
+                font-size: 12px;
+                font-weight: 500;
+                padding: 15px 12px;
+                color: #161616;
+            }
+            .t td {
+                padding: 0 12px;
+                height: 56px;
+                border-bottom: 1px solid #e0e0e0;
+                vertical-align: middle;
+            }
+            .t td.num,
+            .t th.num {
+                text-align: right;
+            }
+            .t .cb {
+                width: 16px;
+                height: 16px;
+                border: 2px solid #161616;
+                display: inline-block;
+                border-radius: 2px;
+            }
+            .t .who {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+            }
+            .t .who small {
+                display: block;
+                color: #525252;
+                font-size: 12px;
+            }
+            .t tr.dim td {
+                color: #6f6f6f;
+            }
+            .t tr.dim .avatar {
+                filter: grayscale(1);
+                opacity: 0.6;
+            }
+            .t tr.sel td {
+                background: #e5f0ff;
+            }
+            .tfoot {
+                display: flex;
+                justify-content: flex-end;
+                padding: 14px 30px;
+                border-top: 0;
+                font-size: 13px;
+                background: #fff;
+            }
+            .dots {
+                width: 32px;
+                height: 32px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: 50%;
+            }
+            .dots.on {
+                background: #e0e0e0;
+            }
+
+            /* chips */
+            .chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                font-size: 11px;
+                font-weight: 500;
+                padding: 1px 8px;
+                border-radius: 10px;
+                line-height: 16px;
+                white-space: nowrap;
+            }
+            .chip.active {
+                background: #24a148;
+                color: #fff;
+            }
+            .chip.disabled {
+                background: #6f6f6f;
+                color: #fff;
+            }
+            .chip.tag {
+                border-radius: 2px;
+                padding: 1px 4px;
+            }
+            .chip.admin {
+                background: #d0e2ff;
+                color: #0043ce;
+            }
+            .chip.primary-g {
+                background: #e8daff;
+                color: #6929c4;
+            }
+            .chip.affil {
+                background: #defbe6;
+                color: #198038;
+            }
+            .chip.custom {
+                background: #e0e0e0;
+                color: #161616;
+            }
+            .chip.warn {
+                background: #fcf4d6;
+                color: #8e6a00;
+            }
+            .chip.cur {
+                background: #161616;
+                color: #fff;
+            }
+            .chip.revoked {
+                background: #fff1f1;
+                color: #a2191f;
+            }
+            .sub {
+                color: #525252;
+                font-size: 12px;
+            }
+            .link {
+                color: #0f62fe;
+            }
+            .mono {
+                font-family: 'IBM Plex Mono', ui-monospace, monospace;
+                font-size: 12.5px;
+            }
+
+            /* menu */
+            .qmenu {
+                position: absolute;
+                background: #fff;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+                width: 236px;
+                padding: 4px 0;
+                z-index: 5;
+            }
+            .qmenu div {
+                display: flex;
+                align-items: center;
+                gap: 18px;
+                padding: 11px 18px;
+            }
+            .qmenu hr {
+                border: 0;
+                border-top: 1px solid #e0e0e0;
+                margin: 4px 0;
+            }
+            .qmenu .danger {
+                color: #da1e28;
+            }
+
+            /* buttons */
+            .b {
+                height: 36px;
+                padding: 0 16px;
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                font-weight: 500;
+                border: 1px solid transparent;
+                white-space: nowrap;
+            }
+            .b.primary {
+                background: #0f62fe;
+                color: #fff;
+            }
+            .b.danger {
+                background: #da1e28;
+                color: #fff;
+            }
+            .b.ghost-danger {
+                border-color: #da1e28;
+                color: #da1e28;
+                background: #fff;
+            }
+            .b.outline {
+                border-color: #8d8d8d;
+                color: #161616;
+                background: #fff;
+            }
+            .b.flat {
+                color: #0f62fe;
+                padding: 0 8px;
+            }
+            .b.disabled {
+                background: #c6c6c6;
+                color: #8d8d8d;
+            }
+
+            /* dialog (base-dialog) */
+            .overlay {
+                position: absolute;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.4);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                z-index: 10;
+            }
+            .dlg {
+                background: #fff;
+                border-radius: 8px;
+                box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+            .dlg.sm {
+                width: 440px;
+            }
+            .dlg.md {
+                width: 600px;
+            }
+            .dlg.lg {
+                width: 840px;
+            }
+            .dlg header {
+                display: flex;
+                justify-content: space-between;
+                padding: 20px 16px 0 24px;
+            }
+            .dlg h2 {
+                margin: 4px 0 0;
+                font-size: 20px;
+                font-weight: 600;
+                line-height: 28px;
+            }
+            .dlg .subtitle {
+                font-family: monospace;
+                font-size: 12px;
+                color: #525252;
+                margin-top: 2px;
+            }
+            .dlg .body {
+                padding: 16px 24px 24px;
+            }
+            .dlg footer {
+                background: #f4f4f4;
+                padding: 12px 24px;
+                display: flex;
+                justify-content: flex-end;
+                gap: 8px;
+                align-items: center;
+            }
+            .dlg footer .start {
+                margin-right: auto;
+                color: #525252;
+                font-size: 13px;
+            }
+            .stepper {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                margin: 12px 24px 0;
+                padding-bottom: 12px;
+                border-bottom: 1px solid #e0e0e0;
+                font-size: 13px;
+                color: #6f6f6f;
+            }
+            .stepper .st {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .stepper .st i {
+                font-style: normal;
+                width: 20px;
+                height: 20px;
+                border-radius: 50%;
+                border: 1px solid #8d8d8d;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 11px;
+            }
+            .stepper .st.on {
+                color: #161616;
+                font-weight: 600;
+            }
+            .stepper .st.on i {
+                background: #0f62fe;
+                border-color: #0f62fe;
+                color: #fff;
+            }
+            .stepper .st.done i {
+                background: #161616;
+                border-color: #161616;
+                color: #fff;
+            }
+            .stepper .line {
+                flex: 0 0 28px;
+                height: 1px;
+                background: #c6c6c6;
+            }
+
+            .notice {
+                display: flex;
+                gap: 10px;
+                padding: 12px 14px;
+                border-left: 3px solid #0f62fe;
+                background: #edf5ff;
+                font-size: 13px;
+            }
+            .notice.warn {
+                border-color: #f1c21b;
+                background: #fcf4d6;
+            }
+            .notice.err {
+                border-color: #da1e28;
+                background: #fff1f1;
+            }
+            .notice.ok {
+                border-color: #24a148;
+                background: #defbe6;
+            }
+            .list {
+                margin: 0;
+                padding: 0;
+                list-style: none;
+            }
+            .list li {
+                display: flex;
+                gap: 10px;
+                padding: 7px 0;
+                align-items: flex-start;
+            }
+            .list li .ms {
+                font-size: 18px;
+                color: #525252;
+                margin-top: 1px;
+            }
+            .h4 {
+                font-size: 13px;
+                font-weight: 600;
+                margin: 14px 0 4px;
+            }
+            .field {
+                margin-top: 14px;
+            }
+            .field label {
+                display: block;
+                font-size: 12px;
+                color: #525252;
+                margin-bottom: 4px;
+            }
+            .input {
+                height: 40px;
+                border: 0;
+                border-bottom: 1px solid #8d8d8d;
+                background: #f4f4f4;
+                display: flex;
+                align-items: center;
+                padding: 0 12px;
+                gap: 8px;
+            }
+            .input.select {
+                justify-content: space-between;
+            }
+            .check {
+                display: flex;
+                gap: 10px;
+                align-items: flex-start;
+                margin-top: 12px;
+            }
+            .check .box {
+                width: 16px;
+                height: 16px;
+                border: 2px solid #161616;
+                border-radius: 2px;
+                flex: none;
+                margin-top: 2px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .check .box.on {
+                background: #161616;
+                color: #fff;
+                font-size: 12px;
+            }
+            .toast {
+                position: absolute;
+                right: 24px;
+                bottom: 56px;
+                background: #161616;
+                color: #fff;
+                padding: 12px 16px;
+                display: flex;
+                gap: 12px;
+                align-items: center;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+                z-index: 20;
+                font-size: 14px;
+            }
+            .toast .ms {
+                color: #42be65;
+            }
+            .toast .b.flat {
+                color: #78a9ff;
+                height: auto;
+            }
+            .grid2 {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 16px;
+            }
+            .card {
+                background: #fff;
+                border: 1px solid #e0e0e0;
+                padding: 16px;
+            }
+            .card h3 {
+                margin: 0 0 10px;
+                font-size: 16px;
+                font-weight: 500;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            .kv {
+                align-self: start;
+                display: grid;
+                grid-template-columns: 170px 1fr;
+                border: 1px solid #e0e0e0;
+                background: #fff;
+            }
+            .kv div {
+                padding: 12px;
+                border-bottom: 1px solid #e0e0e0;
+            }
+            .kv div:nth-child(odd) {
+                color: #525252;
+                border-right: 1px solid #e0e0e0;
+            }
+            .term {
+                margin: 0;
+                background: #161616;
+                color: #f4f4f4;
+                font-family: 'IBM Plex Mono', ui-monospace, monospace;
+                font-size: 13px;
+                line-height: 1.6;
+                padding: 16px 20px;
+                white-space: pre;
+            }
+            .term .p {
+                color: #42be65;
+            }
+            .term .e {
+                color: #ff8389;
+            }
+            .term .d {
+                color: #a8a8a8;
+            }
+        </style>
+    </head>
+    <body>
+        <!--title:Disabled user experience-->
+        <div class="mock-notes">
+            <h3>
+                What the disabled person sees, and how an admin enables them
+                again
+            </h3>
+            <ol>
+                <li>
+                    <b>Web:</b> the next request of an open tab gets
+                    <span class="mono">401 user_disabled</span>. The app goes to
+                    the login page and shows why. Signing in again with Google
+                    or GitHub ends on the same message. It names no admin and no
+                    reason.
+                </li>
+                <li>
+                    <b>CLI and API keys:</b> the server sends the reason with
+                    the 401. The CLI shows it instead of the generic "Please
+                    login using `klein login`", and
+                    <span class="mono">klein login</span> fails with the same
+                    text.
+                </li>
+                <li>
+                    <b>Enable:</b> a small confirmation. Memberships come back.
+                    Triggers that stayed with them run again. Revoked sessions,
+                    keys and links stay revoked.
+                </li>
+            </ol>
+        </div>
+
+        <span class="mock-label"
+            >A · Login page after the account was disabled</span
+        >
+        <div class="screen" style="height: 640px">
+            <div
+                style="
+                    height: 600px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                "
+            >
+                <div
+                    style="
+                        position: relative;
+                        width: 460px;
+                        background: #fff;
+                        border: 1px solid #e0e0e0;
+                        padding: 48px 48px 40px;
+                        text-align: center;
+                    "
+                >
+                    <div
+                        style="
+                            position: absolute;
+                            left: -48px;
+                            right: -48px;
+                            top: -1px;
+                            border-top: 1px solid #e0e0e0;
+                        "
+                    ></div>
+                    <svg width="28" height="28" viewBox="0 0 28 28">
+                        <path d="M2 3 L26 3 L14 14 Z" fill="#1f5fbf" />
+                        <path d="M2 25 L14 14 L26 25 Z" fill="#3d7fe0" />
+                        <path d="M2 3 L14 14 L2 25 Z" fill="#2a6dd6" />
+                    </svg>
+                    <div style="font-size: 26px; margin: 24px 0 24px">
+                        Login to Kleinkram
+                    </div>
+                    <div
+                        class="notice err"
+                        style="text-align: left; margin-bottom: 24px"
+                    >
+                        <span class="ms" style="color: #da1e28"
+                            >person_off</span
+                        >
+                        <div>
+                            <b>Your account is disabled.</b><br />You cannot
+                            sign in to this Kleinkram instance. If you think
+                            this is a mistake, contact one of its
+                            administrators.
+                        </div>
+                    </div>
+                    <div
+                        class="b outline"
+                        style="
+                            width: 100%;
+                            justify-content: center;
+                            border-color: #c6c6c6;
+                            margin-bottom: 10px;
+                        "
+                    >
+                        <svg width="16" height="16" viewBox="0 0 48 48">
+                            <path
+                                fill="#FFC107"
+                                d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"
+                            />
+                            <path
+                                fill="#FF3D00"
+                                d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"
+                            />
+                            <path
+                                fill="#4CAF50"
+                                d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"
+                            />
+                            <path
+                                fill="#1976D2"
+                                d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"
+                            /></svg
+                        >Sign in with Google
+                    </div>
+                    <div
+                        class="b outline"
+                        style="
+                            width: 100%;
+                            justify-content: center;
+                            border-color: #c6c6c6;
+                        "
+                    >
+                        <span class="ms">code</span>Sign in with GitHub
+                    </div>
+                </div>
+            </div>
+            <div class="footer" style="background: #f4f4f4">
+                © 2027 Acme Robotics • 0.72.0<span style="margin-left: auto"
+                    >● Server 0.72.0</span
+                >
+            </div>
+        </div>
+
+        <div class="mock-gap"></div>
+        <span class="mock-label"
+            >B · CLI with a revoked session, a disabled account, and an action
+            key</span
+        >
+        <div class="screen">
+            <pre
+                class="term"
+            ><span class="p">tom@robot-pc-03</span>:~$ klein list projects
+<span class="e">╭──────────────────────────── Account disabled ─────────────────────────────╮
+│ Your Kleinkram account is disabled, so this CLI was signed out. If you    │
+│ think this is a mistake, contact an administrator of                      │
+│ https://kleinkram.acme-robotics.example                                   │
+╰───────────────────────────────────────────────────────────────────────────╯</span>
+<span class="p">tom@robot-pc-03</span>:~$ echo $?
+<span class="d">3</span>
+<span class="p">tom@robot-pc-03</span>:~$ klein login
+<span class="d">Opening https://kleinkram.acme-robotics.example/api/auth/google?state=… in your browser</span>
+<span class="e">╭──────────────────────────── Account disabled ─────────────────────────────╮
+│ Your Kleinkram account is disabled. You cannot sign in to                 │
+│ https://kleinkram.acme-robotics.example                                   │
+╰───────────────────────────────────────────────────────────────────────────╯</span>
+
+<span class="d"># a personal API key of a disabled user, e.g. on a robot</span>
+<span class="p">ci@robot-pc-03</span>:~$ KLEINKRAM_API_KEY=kkp_… klein upload -p "Field tests" -m walk-0112 *.mcap
+<span class="e">╭───────────────────────────── API key revoked ─────────────────────────────╮
+│ This API key was revoked when its owner's account was disabled. Create a  │
+│ new key as another user and replace it on this machine.                   │
+╰───────────────────────────────────────────────────────────────────────────╯</span>
+
+<span class="d"># the log of Tom's action that was running when Tom was disabled</span>
+<span class="d">2027-01-12 14:03:51</span>  processing chunk 418/911 …
+<span class="d">2027-01-12 14:03:52</span>  <span class="e">Action cancelled: its creator's account was disabled by an administrator</span></pre>
+        </div>
+
+        <div class="mock-gap"></div>
+        <span class="mock-label">C · Enable user (sm base-dialog)</span>
+        <div class="screen" style="height: 520px">
+            <div class="hdr">
+                <div class="logo">
+                    <svg width="28" height="28" viewBox="0 0 28 28">
+                        <path d="M2 3 L26 3 L14 14 Z" fill="#1f5fbf" />
+                        <path d="M2 25 L14 14 L26 25 Z" fill="#3d7fe0" />
+                        <path d="M2 3 L14 14 L2 25 Z" fill="#2a6dd6" />
+                    </svg>
+                    <div><b>Kleinkram</b><small>by Acme Robotics</small></div>
+                </div>
+                <div class="menu"><span class="ms">menu</span>Menu</div>
+                <div class="right">
+                    <div style="display: flex">
+                        <span class="btn-new"
+                            ><span class="ms">add</span>New</span
+                        ><span
+                            class="btn-new"
+                            style="margin-left: 1px; padding: 0 6px"
+                            ><span class="ms">arrow_drop_down</span></span
+                        >
+                    </div>
+                    <span class="ms">assignment</span
+                    ><span class="ms">help</span
+                    ><span class="ms">terminal</span>
+                    <span class="avatar av1">PN</span>
+                </div>
+            </div>
+            <div class="crumbs">
+                <a>Access control</a> / <a>Users</a> / <span>Tom Becker</span>
+            </div>
+            <div class="titlebar" style="height: 200px">
+                <h1>Tom Becker</h1>
+            </div>
+            <div class="overlay">
+                <div class="dlg sm">
+                    <header>
+                        <div>
+                            <h2>Enable Tom Becker?</h2>
+                            <div class="subtitle">
+                                tom.becker@acme-robotics.example
+                            </div>
+                        </div>
+                        <span class="ms">close</span>
+                    </header>
+                    <div class="body" style="font-size: 14px">
+                        Tom can sign in again, and their memberships in 5 groups
+                        take effect again.
+                        <ul class="list" style="margin-top: 8px">
+                            <li>
+                                <span class="ms">info</span>
+                                <div>
+                                    Sessions, API keys and download links ended
+                                    when they were disabled stay ended. Tom
+                                    signs in again and creates new keys.
+                                </div>
+                            </li>
+                            <li>
+                                <span class="ms">bolt</span>
+                                <div>
+                                    1 trigger that stayed with Tom runs again
+                                    from its next event.
+                                </div>
+                            </li>
+                        </ul>
+                    </div>
+                    <footer>
+                        <span class="b outline">Cancel</span
+                        ><span class="b primary">Enable user</span>
+                    </footer>
+                </div>
+            </div>
+        </div>
+
+        <script>
+            function fit() {
+                document.querySelectorAll('.screen').forEach(function (s) {
+                    var w = s.parentElement.getBoundingClientRect().width;
+                    s.style.zoom = Math.min(1, w / 1200);
+                });
+            }
+            window.addEventListener('resize', fit);
+            fit();
+        </script>
+    </body>
+</html>

@@ -297,6 +297,16 @@ export default withMermaid({
                     ],
                     collapsed: true,
                 },
+                {
+                    text: 'Design Proposals',
+                    items: [
+                        {
+                            text: 'User Offboarding',
+                            link: '/development/design/user-offboarding.md',
+                        },
+                    ],
+                    collapsed: true,
+                },
             ],
         },
 
