@@ -16,25 +16,6 @@ overrides:
 importers:
 
   .:
-    dependencies:
-      '@mcap/core':
-        specifier: ^2.4.0
-        version: 2.4.0
-      class-transformer:
-        specifier: ^0.5.1
-        version: 0.5.1
-      cron-parser:
-        specifier: ^5.10.7
-        version: 5.10.7
-      minimatch:
-        specifier: ^10.2.6
-        version: 10.2.6
-      vite-plugin-top-level-await:
-        specifier: ^1.6.0
-        version: 1.6.0(rollup@4.70.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
-      vite-plugin-wasm:
-        specifier: ^3.6.0
-        version: 3.6.0(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1))
     devDependencies:
       '@eslint/compat':
         specifier: ^2.1.1
@@ -99,6 +80,9 @@ importers:
       '@aws-sdk/client-sts':
         specifier: 3.1189.0
         version: 3.1189.0
+      '@aws-sdk/s3-request-presigner':
+        specifier: 3.1189.0
+        version: 3.1189.0
       '@grpc/grpc-js':
         specifier: 1.14.7
         version: 1.14.7
@@ -149,7 +133,7 @@ importers:
         version: 6.8.0(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)
       '@nestjs/typeorm':
         specifier: ^12.0.3
-        version: 12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))
+        version: 12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0
@@ -219,21 +203,12 @@ importers:
       cookie-parser:
         specifier: ^1.4.7
         version: 1.4.7
-      dotenv:
-        specifier: ^18.0.10
-        version: 18.0.10
       express:
         specifier: ^5.3.0
         version: 5.3.0
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1
-      jsonwebtoken:
-        specifier: ^9.0.3
-        version: 9.0.3
-      logform:
-        specifier: ^2.7.0
-        version: 2.7.0
       passport:
         specifier: ^0.7.0
         version: 0.7.0
@@ -263,10 +238,7 @@ importers:
         version: 7.8.2
       typeorm:
         specifier: ^1.1.4
-        version: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
-      typeorm-extension:
-        specifier: ^4.8.0
-        version: 4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))
+        version: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
       uuid:
         specifier: ^14.0.3
         version: 14.0.3
@@ -277,9 +249,12 @@ importers:
         specifier: ^6.1.7
         version: 6.1.7
     devDependencies:
+      '@jest/reporters':
+        specifier: ^30.5.2
+        version: 30.5.2
       '@nestjs/cli':
         specifier: ^12.0.15
-        version: 12.0.15(@swc/core@1.16.30)(@types/node@26.6.12)(fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(prettier@3.10.2)(ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(tsconfig-paths-webpack-plugin@4.2.0)(webpack-node-externals@3.0.0)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+        version: 12.0.15(@swc/core@1.16.30)(@types/node@26.6.12)(fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)))(prettier@3.10.2)(ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)))(tsconfig-paths-webpack-plugin@4.2.0)(webpack-node-externals@3.0.0)(webpack@5.113.0(@swc/core@1.16.30))
       '@nestjs/schematics':
         specifier: ^12.0.17
         version: 12.0.17(chokidar@5.0.0)(prettier@3.10.2)(typescript@5.9.3)
@@ -334,6 +309,9 @@ importers:
       '@typescript-eslint/parser':
         specifier: ^8.75.0
         version: 8.75.0(eslint@10.17.0(jiti@2.7.0))(typescript@5.9.3)
+      dotenv:
+        specifier: ^18.0.10
+        version: 18.0.10
       eslint:
         specifier: ^10.17.0
         version: 10.17.0(jiti@2.7.0)
@@ -345,16 +323,22 @@ importers:
         version: 5.5.7(eslint-config-prettier@10.2.0(eslint@10.17.0(jiti@2.7.0)))(eslint@10.17.0(jiti@2.7.0))(prettier@3.10.2)
       fork-ts-checker-webpack-plugin:
         specifier: ^9.2.4
-        version: 9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+        version: 9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30))
       jest:
         specifier: ^30.5.2
-        version: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+        version: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      jsonwebtoken:
+        specifier: ^9.0.3
+        version: 9.0.3
+      logform:
+        specifier: ^2.7.0
+        version: 2.7.0
       minimatch:
         specifier: ^10.2.6
         version: 10.2.6
       node-loader:
         specifier: ^2.1.0
-        version: 2.1.0(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+        version: 2.1.0(webpack@5.113.0(@swc/core@1.16.30))
       prettier:
         specifier: ^3.10.2
         version: 3.10.2
@@ -363,25 +347,28 @@ importers:
         version: 7.3.2
       ts-jest:
         specifier: ^29.4.15
-        version: 29.4.15(@babel/core@7.29.19)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.19))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))(typescript@5.9.3)
+        version: 29.4.15(@babel/core@7.29.19)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.19))(jest-util@30.5.1)(jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))(typescript@5.9.3)
       ts-loader:
         specifier: ^9.6.2
-        version: 9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+        version: 9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30))
       ts-node:
         specifier: ^10.9.2
-        version: 10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)
+        version: 10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)
       tsconfig-paths:
         specifier: ^4.2.0
         version: 4.2.0
       tsconfig-paths-webpack-plugin:
         specifier: ^4.2.0
         version: 4.2.0
+      typeorm-extension:
+        specifier: ^4.8.0
+        version: 4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))
       typescript:
         specifier: 5.9.3
         version: 5.9.3
       webpack:
         specifier: 5.113.0
-        version: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+        version: 5.113.0(@swc/core@1.16.30)
       webpack-node-externals:
         specifier: ^3.0.0
         version: 3.0.0
@@ -467,9 +454,6 @@ importers:
       axios:
         specifier: ^1.22.0
         version: 1.22.0
-      buffer:
-        specifier: ^6.0.3
-        version: 6.0.3
       class-transformer:
         specifier: ^0.5.1
         version: 0.5.1
@@ -506,9 +490,6 @@ importers:
       quasar:
         specifier: ^2.36.0
         version: 2.36.0
-      reflect-metadata:
-        specifier: ^0.2.2
-        version: 0.2.2
       spark-md5:
         specifier: ^3.0.2
         version: 3.0.2
@@ -657,7 +638,7 @@ importers:
         version: 0.2.2
       typeorm-extension:
         specifier: ^4.8.0
-        version: 4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)))
+        version: 4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)))
     devDependencies:
       '@faker-js/faker':
         specifier: ^10.6.0
@@ -670,13 +651,13 @@ importers:
         version: 12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/typeorm':
         specifier: ^12.0.3
-        version: 12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)))
+        version: 12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)))
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
       ts-node:
         specifier: ^10.9.2
-        version: 10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)
+        version: 10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)
       tsc-alias:
         specifier: ^1.9.12
         version: 1.9.12
@@ -688,7 +669,7 @@ importers:
         version: 4.23.16
       typeorm:
         specifier: ^1.1.4
-        version: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))
+        version: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -728,6 +709,9 @@ importers:
   queueConsumer:
     dependencies:
       '@aws-sdk/client-s3':
+        specifier: 3.1189.0
+        version: 3.1189.0
+      '@aws-sdk/client-sts':
         specifier: 3.1189.0
         version: 3.1189.0
       '@aws-sdk/s3-request-presigner':
@@ -780,13 +764,10 @@ importers:
         version: 12.1.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(typescript@5.9.3)
       '@nestjs/typeorm':
         specifier: ^12.0.3
-        version: 12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))
+        version: 12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))
       '@opentelemetry/api':
         specifier: ^1.10.0
         version: 1.10.0
-      '@opentelemetry/exporter-prometheus':
-        specifier: ^0.301.2
-        version: 0.301.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/exporter-trace-otlp-http':
         specifier: ^0.301.2
         version: 0.301.2(@opentelemetry/api@1.10.0)
@@ -823,9 +804,6 @@ importers:
       '@opentelemetry/semantic-conventions':
         specifier: ^1.45.0
         version: 1.45.0
-      '@types/better-sqlite3':
-        specifier: ^9.6.0
-        version: 9.6.0
       '@willsoto/nestjs-prometheus':
         specifier: ^7.0.0
         version: 7.0.0(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@prometheus-io/client@0.16.1)
@@ -850,24 +828,15 @@ importers:
       dockerode:
         specifier: ^5.0.1
         version: 5.0.1
-      express:
-        specifier: ^5.3.0
-        version: 5.3.0
       googleapis:
         specifier: ^189.0.0
         version: 189.0.0
       ioredis:
         specifier: ^6.1.1
         version: 6.1.1
-      logform:
-        specifier: ^2.7.0
-        version: 2.7.0
       minimatch:
         specifier: ^11.0.13
         version: 11.0.13
-      node-loader:
-        specifier: ^2.1.0
-        version: 2.1.0(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -885,10 +854,7 @@ importers:
         version: 5.33.34
       typeorm:
         specifier: ^1.1.4
-        version: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
-      typeorm-extension:
-        specifier: ^4.8.0
-        version: 4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))
+        version: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
       winston:
         specifier: 3.19.0
         version: 3.19.0
@@ -898,13 +864,16 @@ importers:
     devDependencies:
       '@nestjs/cli':
         specifier: ^12.0.15
-        version: 12.0.15(@swc/core@1.16.30)(@types/node@26.6.12)(fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(prettier@3.10.2)(ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(tsconfig-paths-webpack-plugin@4.2.0)(webpack-node-externals@3.0.0)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+        version: 12.0.15(@swc/core@1.16.30)(@types/node@26.6.12)(fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)))(prettier@3.10.2)(ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)))(tsconfig-paths-webpack-plugin@4.2.0)(webpack-node-externals@3.0.0)(webpack@5.113.0(@swc/core@1.16.30))
       '@opentelemetry/context-async-hooks':
         specifier: ^3.1.1
         version: 3.1.1(@opentelemetry/api@1.10.0)
       '@opentelemetry/core':
         specifier: ^3.1.2
         version: 3.1.2(@opentelemetry/api@1.10.0)
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
       '@types/dockerode':
         specifier: ^4.0.2
         version: 4.0.2
@@ -919,16 +888,22 @@ importers:
         version: 8.23.1
       fork-ts-checker-webpack-plugin:
         specifier: ^9.2.4
-        version: 9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+        version: 9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30))
       jest:
         specifier: ^30.5.2
-        version: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+        version: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      logform:
+        specifier: ^2.7.0
+        version: 2.7.0
+      node-loader:
+        specifier: ^2.1.0
+        version: 2.1.0(webpack@5.113.0(@swc/core@1.16.30))
       ts-jest:
         specifier: ^29.4.15
-        version: 29.4.15(@babel/core@7.29.19)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.19))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))(typescript@5.9.3)
+        version: 29.4.15(@babel/core@7.29.19)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.19))(jest-util@30.5.1)(jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))(typescript@5.9.3)
       ts-loader:
         specifier: ^9.6.2
-        version: 9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+        version: 9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30))
       tsconfig-paths-webpack-plugin:
         specifier: ^4.2.0
         version: 4.2.0
@@ -937,7 +912,7 @@ importers:
         version: 5.9.3
       webpack:
         specifier: 5.113.0
-        version: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+        version: 5.113.0(@swc/core@1.16.30)
       webpack-node-externals:
         specifier: ^3.0.0
         version: 3.0.0
@@ -3259,15 +3234,6 @@ packages:
       rollup:
         optional: true
 
-  '@rollup/plugin-virtual@3.1.0':
-    resolution: {integrity: sha512-nMRXoOgdB2eCjgcDONj8wks8E6/4fPqTeNCvF6E+eyB1uW/WM6EFTGHJlCEr4TYDucSgxMfl28ckYl+u4VmD6g==}
-    engines: {node: '>=14.0.0'}
-    peerDependencies:
-      rollup: ^1.20.0||^2.0.0||^3.0.0||^4.0.0||^5.0.0
-    peerDependenciesMeta:
-      rollup:
-        optional: true
-
   '@rollup/pluginutils@5.6.1':
     resolution: {integrity: sha512-UlITTvTz384lAedpWucinI8jncqZ8tTf4CqupMVwu5NAoLYkugx4qQuw6WhST2gYKjg5UKiklmg32imWF2bX8Q==}
     engines: {node: '>=14.0.0'}
@@ -3591,9 +3557,6 @@ packages:
 
   '@swc/types@0.1.28':
     resolution: {integrity: sha512-V6Mnml8v09QALx6K0elJ7o9K/MkVDtW3t6L+7Ou/JcWtb3xwId2AH4FeOceySd2JaO87IMw4+6vSZxLm34LPbw==}
-
-  '@swc/wasm@1.16.30':
-    resolution: {integrity: sha512-FTSQGWPlx+Jp51yGKElTAoWz6RLha3Yh46m413i5bioRj9gCBqN/0V+EQHEQgT1qh5AsvNr/qnvrnELJ0e4yJQ==}
 
   '@tanstack/match-sorter-utils@9.2.6':
     resolution: {integrity: sha512-DIpUSOhPfQ7u/qfUi/Wgm0wBO56MyBYXGvnlI0NcauDRPqdBUlAZZjW2Dxm92m+k1UWVhKw8YJ4f47+75Aujyw==}
@@ -4631,9 +4594,6 @@ packages:
 
   buffer@5.7.1:
     resolution: {integrity: sha512-EHcyIPBQ4BSGlvjB16k5KgAJ27CIsHY/2JBmCRReo48y9rQ3MaUzWX3KVlBa4U7MyX02HdVj0K7C3WaB3ju7FQ==}
-
-  buffer@6.0.3:
-    resolution: {integrity: sha512-FTiCpNxtwiZZHEZbcbTIcZjERVICn9yq/pDFkTl95/AxzD1naBctN7YO68riM/gLSDY7sdrMby8hofADYuuqOA==}
 
   buildcheck@0.0.7:
     resolution: {integrity: sha512-lHblz4ahamxpTmnsk+MNTRWsjYKv965MwOrSJyeD588rR3Jcu7swE+0wN5F+PbL5cjgu/9ObkhfzEPuofEMwLA==}
@@ -8414,11 +8374,6 @@ packages:
     resolution: {integrity: sha512-pMZTvIkT1d+TFGvDOqodOclx0QWkkgi6Tdoa8gC8ffGAAqz9pzPTZWAybbsHHoED/ztMtkv/VoYTYyShUn81hA==}
     engines: {node: '>= 0.4.0'}
 
-  uuid@10.0.0:
-    resolution: {integrity: sha512-8XkAphELsDnEGrDxUOHB3RGvXz6TeuYSGEZBOjtTtPm2lwhGBjLgOzLHB63IUWfBpNucQjND6d3AOudO+H3RWQ==}
-    deprecated: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
-    hasBin: true
-
   uuid@14.0.3:
     resolution: {integrity: sha512-Sc5u1VVln93y1Xnz4R+CunOZc7R9LUcTmhj7Rc7Eg3HVcf7rVn2FOoa812fe0W8p3jD7xeoGSYbfqCGGH2B6xw==}
     hasBin: true
@@ -8449,16 +8404,6 @@ packages:
 
   vite-plugin-node-polyfills@0.28.0:
     resolution: {integrity: sha512-NXct/ci2ef4fRyCfTb8fk2HmR80Rv7icLd+cRH41TnUugDzdKMFKqFPpZYCFUInZMMem9bkLv5pkq02+7Xu7+w==}
-    peerDependencies:
-      vite: ^6.4.6
-
-  vite-plugin-top-level-await@1.6.0:
-    resolution: {integrity: sha512-bNhUreLamTIkoulCR9aDXbTbhLk6n1YE8NJUTTxl5RYskNRtzOR0ASzSjBVRtNdjIfngDXo11qOsybGLNsrdww==}
-    peerDependencies:
-      vite: ^6.4.6
-
-  vite-plugin-wasm@3.6.0:
-    resolution: {integrity: sha512-mL/QPziiIA4RAA6DkaZZzOstdwbW5jO4Vz7Zenj0wieKWBlNvIvX5L5ljum9lcUX0ShNfBgCNLKTjNkRVVqcsw==}
     peerDependencies:
       vite: ^6.4.6
 
@@ -9940,7 +9885,7 @@ snapshots:
       jest-util: 30.5.1
       slash: 3.0.0
 
-  '@jest/core@30.5.2(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))':
+  '@jest/core@30.5.2(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))':
     dependencies:
       '@jest/console': 30.5.2
       '@jest/pattern': 30.5.0
@@ -9956,7 +9901,7 @@ snapshots:
       fast-json-stable-stringify: 2.1.0
       graceful-fs: 4.2.12
       jest-changed-files: 30.5.1
-      jest-config: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      jest-config: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
       jest-haste-map: 30.5.1
       jest-message-util: 30.5.1
       jest-regex-util: 30.5.0
@@ -10325,7 +10270,7 @@ snapshots:
       bullmq: 6.9.0(ioredis@6.1.1)(pg@8.23.1)
       tslib: 2.8.1
 
-  '@nestjs/cli@12.0.15(@swc/core@1.16.30)(@types/node@26.6.12)(fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(prettier@3.10.2)(ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)))(tsconfig-paths-webpack-plugin@4.2.0)(webpack-node-externals@3.0.0)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))':
+  '@nestjs/cli@12.0.15(@swc/core@1.16.30)(@types/node@26.6.12)(fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)))(prettier@3.10.2)(ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)))(tsconfig-paths-webpack-plugin@4.2.0)(webpack-node-externals@3.0.0)(webpack@5.113.0(@swc/core@1.16.30))':
     dependencies:
       '@angular-devkit/core': 22.2.7(chokidar@5.0.0)
       '@angular-devkit/schematics': 22.2.7(chokidar@5.0.0)
@@ -10344,10 +10289,10 @@ snapshots:
       typescript: 6.0.3
     optionalDependencies:
       '@swc/core': 1.16.30
-      fork-ts-checker-webpack-plugin: 9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
-      ts-loader: 9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+      fork-ts-checker-webpack-plugin: 9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30))
+      ts-loader: 9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30))
       tsconfig-paths-webpack-plugin: 4.2.0
-      webpack: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+      webpack: 5.113.0(@swc/core@1.16.30)
       webpack-node-externals: 3.0.0
     transitivePeerDependencies:
       - '@types/node'
@@ -10486,21 +10431,21 @@ snapshots:
       '@nestjs/core': 12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       reflect-metadata: 0.2.2
 
-  '@nestjs/typeorm@12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)))':
+  '@nestjs/typeorm@12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)))':
     dependencies:
       '@nestjs/common': 12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core': 12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       reflect-metadata: 0.2.2
       rxjs: 7.8.2
-      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))
+      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))
 
-  '@nestjs/typeorm@12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))':
+  '@nestjs/typeorm@12.0.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))':
     dependencies:
       '@nestjs/common': 12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core': 12.6.3(@nestjs/common@12.6.3(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/platform-express@12.6.3)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       reflect-metadata: 0.2.2
       rxjs: 7.8.2
-      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
 
   '@noble/hashes@1.8.0': {}
 
@@ -11177,10 +11122,6 @@ snapshots:
     optionalDependencies:
       rollup: 4.70.2
 
-  '@rollup/plugin-virtual@3.1.0(rollup@4.70.2)':
-    optionalDependencies:
-      rollup: 4.70.2
-
   '@rollup/pluginutils@5.6.1(rollup@4.70.2)':
     dependencies:
       '@types/estree': 1.0.11
@@ -11429,8 +11370,6 @@ snapshots:
   '@swc/types@0.1.28':
     dependencies:
       '@swc/counter': 0.1.3
-
-  '@swc/wasm@1.16.30': {}
 
   '@tanstack/match-sorter-utils@9.2.6':
     dependencies:
@@ -12666,11 +12605,6 @@ snapshots:
       base64-js: 1.5.1
       ieee754: 1.2.1
 
-  buffer@6.0.3:
-    dependencies:
-      base64-js: 1.5.1
-      ieee754: 1.2.1
-
   buildcheck@0.0.7:
     optional: true
 
@@ -13851,7 +13785,7 @@ snapshots:
       cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
-  fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)):
+  fork-ts-checker-webpack-plugin@9.2.4(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)):
     dependencies:
       '@babel/code-frame': 7.29.17
       chalk: 4.1.2
@@ -13862,11 +13796,11 @@ snapshots:
       memfs: 3.6.0
       minimatch: 9.0.9
       node-abort-controller: 3.1.1
-      schema-utils: 4.8.7(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+      schema-utils: 4.8.7(webpack@5.113.0(@swc/core@1.16.30))
       semver: 7.8.6
       tapable: 2.3.6
       typescript: 5.9.3
-      webpack: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+      webpack: 5.113.0(@swc/core@1.16.30)
 
   form-data@4.0.7:
     dependencies:
@@ -14381,15 +14315,15 @@ snapshots:
       - babel-plugin-macros
       - supports-color
 
-  jest-cli@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
+  jest-cli@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
     dependencies:
-      '@jest/core': 30.5.2(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      '@jest/core': 30.5.2(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
       '@jest/test-result': 30.5.2
       '@jest/types': 30.5.1
       chalk: 4.1.2
       exit-x: 0.2.2
       import-local: 3.2.0
-      jest-config: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      jest-config: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
       jest-util: 30.5.1
       jest-validate: 30.5.1
       yargs: 17.7.3
@@ -14400,7 +14334,7 @@ snapshots:
       - supports-color
       - ts-node
 
-  jest-config@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
+  jest-config@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
     dependencies:
       '@babel/core': 7.29.19
       '@jest/get-type': 30.5.0
@@ -14427,7 +14361,7 @@ snapshots:
       strip-json-comments: 3.1.1
     optionalDependencies:
       '@types/node': 26.6.12
-      ts-node: 10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)
+      ts-node: 10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)
     transitivePeerDependencies:
       - babel-plugin-macros
       - supports-color
@@ -14651,12 +14585,12 @@ snapshots:
       merge-stream: 2.0.0
       supports-color: 8.1.1
 
-  jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
+  jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
     dependencies:
-      '@jest/core': 30.5.2(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      '@jest/core': 30.5.2(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
       '@jest/types': 30.5.1
       import-local: 3.2.0
-      jest-cli: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      jest-cli: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
     transitivePeerDependencies:
       - '@types/node'
       - babel-plugin-macros
@@ -15079,15 +15013,14 @@ snapshots:
 
   minimist@1.2.8: {}
 
-  minimizer-webpack-plugin@5.16.1(@swc/core@1.16.30)(esbuild@0.28.2)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)):
+  minimizer-webpack-plugin@5.16.1(@swc/core@1.16.30)(webpack@5.113.0(@swc/core@1.16.30)):
     dependencies:
       jest-worker: 27.5.1
-      schema-utils: 4.8.7(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+      schema-utils: 4.8.7(webpack@5.113.0(@swc/core@1.16.30))
       terser: 5.51.4
-      webpack: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+      webpack: 5.113.0(@swc/core@1.16.30)
     optionalDependencies:
       '@swc/core': 1.16.30
-      esbuild: 0.28.2
 
   minimizer-webpack-plugin@5.16.1(esbuild@0.28.2)(postcss@8.5.35)(webpack@5.113.0(esbuild@0.28.2)(postcss@8.5.35)):
     dependencies:
@@ -15208,10 +15141,10 @@ snapshots:
 
   node-int64@0.4.0: {}
 
-  node-loader@2.1.0(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)):
+  node-loader@2.1.0(webpack@5.113.0(@swc/core@1.16.30)):
     dependencies:
       loader-utils: 2.0.4
-      webpack: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+      webpack: 5.113.0(@swc/core@1.16.30)
 
   node-releases@2.0.69: {}
 
@@ -16027,14 +15960,14 @@ snapshots:
 
   sax@1.1.4: {}
 
-  schema-utils@4.8.7(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)):
+  schema-utils@4.8.7(webpack@5.113.0(@swc/core@1.16.30)):
     dependencies:
       '@types/json-schema': 7.0.15
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       ajv-keywords: 5.1.0(ajv@8.20.0)
     optionalDependencies:
-      webpack: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+      webpack: 5.113.0(@swc/core@1.16.30)
 
   schema-utils@4.8.7(webpack@5.113.0(esbuild@0.28.2)(postcss@8.5.35)):
     dependencies:
@@ -16469,12 +16402,12 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.3
 
-  ts-jest@29.4.15(@babel/core@7.29.19)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.19))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))(typescript@5.9.3):
+  ts-jest@29.4.15(@babel/core@7.29.19)(@jest/transform@30.5.2)(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.19))(jest-util@30.5.1)(jest@30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)))(typescript@5.9.3):
     dependencies:
       bs-logger: 0.2.6
       fast-json-stable-stringify: 2.1.0
       handlebars: 4.7.10
-      jest: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      jest: 30.5.2(@types/node@26.6.12)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
       json5: 2.2.3
       lodash.memoize: 4.1.2
       make-error: 1.3.6
@@ -16487,16 +16420,15 @@ snapshots:
       '@jest/transform': 30.5.2
       '@jest/types': 30.5.1
       babel-jest: 30.5.2(@babel/core@7.29.19)
-      esbuild: 0.28.2
       jest-util: 30.5.1
 
-  ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)):
+  ts-loader@9.6.2(loader-utils@2.0.4)(typescript@5.9.3)(webpack@5.113.0(@swc/core@1.16.30)):
     dependencies:
       chalk: 4.1.2
       picomatch: 4.0.7
       source-map: 0.7.6
       typescript: 5.9.3
-      webpack: 5.113.0(@swc/core@1.16.30)(esbuild@0.28.2)
+      webpack: 5.113.0(@swc/core@1.16.30)
     optionalDependencies:
       loader-utils: 2.0.4
 
@@ -16505,7 +16437,7 @@ snapshots:
       '@ts-morph/common': 0.29.1
       code-block-writer: 13.0.3
 
-  ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3):
+  ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       '@tsconfig/node10': 1.0.14
@@ -16524,9 +16456,8 @@ snapshots:
       yn: 3.1.1
     optionalDependencies:
       '@swc/core': 1.16.30
-      '@swc/wasm': 1.16.30
 
-  ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3):
+  ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       '@tsconfig/node10': 1.0.14
@@ -16545,7 +16476,6 @@ snapshots:
       yn: 3.1.1
     optionalDependencies:
       '@swc/core': 1.16.30
-      '@swc/wasm': 1.16.30
 
   tsc-alias@1.9.12:
     dependencies:
@@ -16625,7 +16555,7 @@ snapshots:
       es-errors: 1.3.0
       is-typed-array: 1.1.15
 
-  typeorm-extension@4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))):
+  typeorm-extension@4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))):
     dependencies:
       '@ebec/core': 1.3.2
       citty: 0.2.2
@@ -16635,9 +16565,9 @@ snapshots:
       pascal-case: 3.1.2
       reflect-metadata: 0.2.2
       smob: 1.6.2
-      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))
+      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3))
 
-  typeorm-extension@4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))):
+  typeorm-extension@4.8.0(typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))):
     dependencies:
       '@ebec/core': 1.3.2
       citty: 0.2.2
@@ -16647,9 +16577,9 @@ snapshots:
       pascal-case: 3.1.2
       reflect-metadata: 0.2.2
       smob: 1.6.2
-      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
+      typeorm: 1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3))
 
-  typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)):
+  typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)):
     dependencies:
       '@sqltools/formatter': 1.2.5
       ansis: 4.5.0
@@ -16666,12 +16596,12 @@ snapshots:
       ioredis: 6.1.1
       pg: 8.23.1
       sql.js: 1.17.0
-      ts-node: 10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)
+      ts-node: 10.9.2(@swc/core@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)
     transitivePeerDependencies:
       - babel-plugin-macros
       - supports-color
 
-  typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
+  typeorm@1.1.4(better-sqlite3@13.2.0)(ioredis@6.1.1)(pg@8.23.1)(sql.js@1.17.0)(ts-node@10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)):
     dependencies:
       '@sqltools/formatter': 1.2.5
       ansis: 4.5.0
@@ -16688,7 +16618,7 @@ snapshots:
       ioredis: 6.1.1
       pg: 8.23.1
       sql.js: 1.17.0
-      ts-node: 10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)
+      ts-node: 10.9.2(@swc/core@1.16.30)(@types/node@26.6.12)(typescript@5.9.3)
     transitivePeerDependencies:
       - babel-plugin-macros
       - supports-color
@@ -16834,8 +16764,6 @@ snapshots:
 
   utils-merge@1.0.1: {}
 
-  uuid@10.0.0: {}
-
   uuid@14.0.3: {}
 
   v8-compile-cache-lib@3.0.1: {}
@@ -16869,21 +16797,6 @@ snapshots:
       vite: 8.3.8(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
     transitivePeerDependencies:
       - rollup
-
-  vite-plugin-top-level-await@1.6.0(rollup@4.70.2)(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)):
-    dependencies:
-      '@rollup/plugin-virtual': 3.1.0(rollup@4.70.2)
-      '@swc/core': 1.16.30
-      '@swc/wasm': 1.16.30
-      uuid: 10.0.0
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
-    transitivePeerDependencies:
-      - '@swc/helpers'
-      - rollup
-
-  vite-plugin-wasm@3.6.0(vite@8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)):
-    dependencies:
-      vite: 8.4.2(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1)
 
   vite@6.4.6(@types/node@26.6.12)(jiti@2.7.0)(lightningcss@1.33.0)(sass-embedded@1.109.0)(sass@1.109.0)(terser@5.51.4)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
@@ -17116,7 +17029,7 @@ snapshots:
 
   webpack-virtual-modules@0.6.2: {}
 
-  webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2):
+  webpack@5.113.0(@swc/core@1.16.30):
     dependencies:
       '@types/estree': 1.0.11
       '@types/json-schema': 7.0.15
@@ -17129,8 +17042,8 @@ snapshots:
       events: 3.3.0
       graceful-fs: 4.2.12
       mime-db: 1.54.0
-      minimizer-webpack-plugin: 5.16.1(@swc/core@1.16.30)(esbuild@0.28.2)(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
-      schema-utils: 4.8.7(webpack@5.113.0(@swc/core@1.16.30)(esbuild@0.28.2))
+      minimizer-webpack-plugin: 5.16.1(@swc/core@1.16.30)(webpack@5.113.0(@swc/core@1.16.30))
+      schema-utils: 4.8.7(webpack@5.113.0(@swc/core@1.16.30))
       tapable: 2.3.6
       watchpack: 2.6.4
       webpack-sources: 3.8.0
