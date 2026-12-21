@@ -1,5 +1,6 @@
 import axios, { AxiosRequestConfig, RawAxiosResponseHeaders } from 'axios';
 import { parseISO } from 'date-fns';
+import { isBelowMinimum } from 'src/services/client-version';
 import { recordServerDate } from 'src/services/clock-skew';
 import { ref } from 'vue';
 
@@ -78,11 +79,27 @@ export const clientRejected = ref(false);
 
 const validVersion = /^\d+\.\d+\.\d+$/;
 
+const headerVersion = (
+    headers: RawAxiosResponseHeaders,
+    name: string,
+): string | undefined => {
+    const version = headers[name] as string | undefined;
+    return version !== undefined && validVersion.test(version)
+        ? version
+        : undefined;
+};
+
+/**
+ * Reads the API's version, and rejects this page once the API needs a newer
+ * client. The page sends no version of its own, so its requests carry no
+ * custom header and need no CORS preflight.
+ */
 const setVersion = (headers: RawAxiosResponseHeaders): void => {
-    const version = headers['kleinkram-version'] as string | undefined;
-    if (version !== undefined && validVersion.test(version)) {
-        kleinkramVersion.value = version;
-    }
+    const version = headerVersion(headers, 'kleinkram-version');
+    if (version !== undefined) kleinkramVersion.value = version;
+    const minimum = headerVersion(headers, 'kleinkram-min-client-version');
+    if (isBelowMinimum(BUILD_INFO.version, minimum))
+        clientRejected.value = true;
 };
 
 const HEALTH_POLL_MS = 5000;
@@ -204,10 +221,5 @@ axiosInstance.interceptors.response.use(
     parseResponse,
     refreshAccessTokenAndRetry,
 );
-
-axiosInstance.interceptors.request.use((config) => {
-    config.headers['Kleinkram-Client-Version'] = BUILD_INFO.version;
-    return config;
-});
 
 export default axiosInstance;

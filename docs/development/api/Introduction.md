@@ -10,17 +10,19 @@ Available Modules are:
 ::: warning
 
 The API is not designed to be accessed directly, but rather through the Python package, CLI or via the frontend. If you
-want to access it directly, you need to pass a valid `Cookie` header and set the `kleinkram-client-version` header to the
-same version as the backend is running.
+want to access it directly, pass a valid `Cookie` header or an API key.
 
-The latter allows us to display depreciation warnings for outdated client packages.
+:::
+
+Clients may name their version in the `kleinkram-client-version` header; the API rejects versions it no longer supports
+with `426 Upgrade Required`. Every response carries the API version in `kleinkram-version` and the oldest client
+version it accepts in `kleinkram-min-client-version`.
 
 Example:
 
 ```bash
 curl 'http://localhost:3000/user/me' \
   -H 'Accept: application/json, text/plain, */*' \
-  -H 'Kleinkram-Client-Version: 0.50.0' \
   -b 'authtoken=...; refreshtoken=...'
 ```
 
@@ -30,15 +32,8 @@ For programmatic access, you can use an API key. Pass it in the `x-api-key` head
 
 ```bash
 curl 'http://localhost:3000/user/me' \
-  -H 'x-api-key: kka_…' \
-  -H 'Kleinkram-Client-Version: 0.50.0'
+  -H 'x-api-key: kka_…'
 ```
-
-::: tip
-
-**Exception:** The `/api/health` endpoint does not require a kleinkram client version header.
-
-:::
 
 ## Deprecated Field Names
 

@@ -58,11 +58,13 @@ approval, this is merged to create a new release.
       only; the Python SDK and direct API calls skip it. Bump the minor version when the API changes in a way older
       CLIs should notice.
     - **The API server** rejects requests with `426 Upgrade Required` if the `kleinkram-client-version` header is
-      missing or not a valid version, or if the version is in `FORBIDDEN_RANGES` in
+      not a valid version or the version is in `FORBIDDEN_RANGES` in
       `backend/src/routing/middlewares/version-checker-middleware.service.ts`. That list blocks everything below
-      `MIN_CLIENT_VERSION` (currently `0.67.0`, since older CLIs resolve metadata names globally), which the CLI also
-      reads from `GET /cli/config`. To stop older CLIs and SDKs from talking to the new API, raise
-      `MIN_CLIENT_VERSION` in the release.
+      `MIN_CLIENT_VERSION` in `backend/src/routing/client-version.ts` (currently `0.67.0`, since older CLIs resolve
+      metadata names globally). The CLI and the SDK send the header on every request, and the CLI also reads the
+      minimum from `GET /cli/config` at login. The web app sends no version header; it reads the minimum from the
+      `kleinkram-min-client-version` response header and asks the user to reload when its build is older. To stop
+      older clients from talking to the new API, raise `MIN_CLIENT_VERSION` in the release.
 
 2. **Open a Pull Request from `dev` to `main`.** The `check-version-number` workflow fails if the versions do not match
    or the version was not bumped. The required `dev-build` check only runs on pushes to `dev`, so the head commit of the
