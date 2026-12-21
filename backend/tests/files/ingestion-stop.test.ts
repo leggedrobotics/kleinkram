@@ -5,9 +5,11 @@ import {
     FileJob,
     FileJobs,
     queueConnection,
+    QueueName,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import { ingestionJobId } from '@kleinkram/backend-common/queues/job-ids';
+import { jobRetention } from '@kleinkram/backend-common/queues/job-options';
 import { QueueState } from '@kleinkram/shared';
 import { ConflictException } from '@nestjs/common';
 import { Worker } from 'bullmq';
@@ -21,6 +23,7 @@ interface StopService {
 }
 
 describe('Stopping an ingestion', () => {
+    let queueName: string;
     let fileQueue: TypedQueue<FileJobs>;
     let worker: Worker;
     let finished: EventTarget;
@@ -30,11 +33,11 @@ describe('Stopping an ingestion', () => {
 
     beforeEach(async () => {
         // A queue of its own, so no queue consumer takes the job.
-        const name = `test-files-${randomUUID()}`;
-        fileQueue = createQueue<FileJobs>(name);
+        queueName = `test-files-${randomUUID()}`;
+        fileQueue = createQueue<FileJobs>(queueName);
         finished = new EventTarget();
         worker = new Worker(
-            name,
+            queueName,
             async () => {
                 await once(finished, 'finish');
             },
@@ -67,13 +70,16 @@ describe('Stopping an ingestion', () => {
         await fileQueue.close();
     });
 
+    // the queue's name is not `files`, so the retention of `files` is set here
+    const filesRetention = jobRetention(QueueName.FILES);
+
     const startIngestion = async () => {
         const active = once(worker, 'active');
         await enqueue(
             fileQueue,
             FileJob.PROCESS_S3_FILE,
             { queueUuid: entry.uuid },
-            { jobId: ingestionJobId(entry.uuid) },
+            { ...filesRetention, jobId: ingestionJobId(entry.uuid) },
         );
         await active;
     };
@@ -93,6 +99,35 @@ describe('Stopping an ingestion', () => {
     it('if the worker of a stopped job is still running, should ask to confirm again later', async () => {
         await startIngestion();
         await service.stopJob(entry.uuid);
+
+        await expect(service.isIngestionQueued(entry.uuid)).rejects.toThrow(
+            ConflictException,
+        );
+    });
+
+    it('if other jobs of the queue fail while the worker of a stopped job is still running, should ask to confirm again later', async () => {
+        await startIngestion();
+        await service.stopJob(entry.uuid);
+
+        const failing = new Worker(
+            queueName,
+            () => Promise.reject(new Error('Ingestion failed')),
+            queueConnection,
+        );
+        try {
+            for (let index = 0; index < 3; index++) {
+                const failed = once(failing, 'failed');
+                await enqueue(
+                    fileQueue,
+                    FileJob.PROCESS_S3_FILE,
+                    { queueUuid: randomUUID() },
+                    filesRetention,
+                );
+                await failed;
+            }
+        } finally {
+            await failing.close();
+        }
 
         await expect(service.isIngestionQueued(entry.uuid)).rejects.toThrow(
             ConflictException,

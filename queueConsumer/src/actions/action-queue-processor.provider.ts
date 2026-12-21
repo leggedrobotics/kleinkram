@@ -10,7 +10,7 @@ import {
     TypedJob,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
-import { actionCompletedJobId } from '@kleinkram/backend-common/queues/job-ids';
+import { actionCompletedJobOptions } from '@kleinkram/backend-common/queues/job-options';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
 import {
     ActionSeverity,
@@ -301,11 +301,9 @@ export class ActionQueueProcessorProvider
                 TriggerJob.ACTION_COMPLETED,
                 { actionUuid },
                 {
-                    jobId: actionCompletedJobId(actionUuid),
+                    ...actionCompletedJobOptions(actionUuid),
                     attempts: 3,
                     backoff: { type: 'exponential', delay: 30_000 },
-                    removeOnComplete: 100,
-                    removeOnFail: 100,
                 },
             );
         } catch (error: unknown) {

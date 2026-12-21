@@ -6,6 +6,7 @@ import { ATTACHMENT_INDEX_BACKFILL_JOB } from '../services/attachment-index-back
 import type { FileCopyJob } from '../services/file-copy';
 import { RECORDING_TIMES_BACKFILL_JOB } from '../services/recording-times-backfill';
 import { TOPIC_STATS_BACKFILL_JOB } from '../services/topic-stats-backfill';
+import { jobRetention } from './job-options';
 
 /** Prefix of the Redis keys of every queue. */
 export const QUEUE_PREFIX = 'bullmq';
@@ -129,6 +130,7 @@ export type TypedJob<Jobs, Name extends JobName<Jobs> = JobName<Jobs>> = {
 
 /** What {@link enqueue} needs of a queue, without BullMQ's inferred types. */
 interface JobAdder {
+    name: string;
     add: (name: string, data: unknown, options?: JobsOptions) => Promise<Job>;
 }
 
@@ -139,16 +141,20 @@ interface JobAdder {
 export const unknownJob = (job: never): Error =>
     new Error(`Unknown job name ${(job as { name: string }).name}`);
 
-/** Adds a job whose payload is checked against its name. */
+/**
+ * Adds a job whose payload is checked against its name, with the retention of
+ * its queue unless `options` sets its own.
+ */
 export const enqueue = <Jobs, Name extends JobName<Jobs>>(
     queue: TypedQueue<Jobs>,
     name: Name,
     data: Jobs[Name],
     options?: JobsOptions,
 ): Promise<Job<Jobs[Name], unknown, Name>> =>
-    (queue as unknown as JobAdder).add(name, data, options) as Promise<
-        Job<Jobs[Name], unknown, Name>
-    >;
+    (queue as unknown as JobAdder).add(name, data, {
+        ...jobRetention((queue as Partial<JobAdder>).name),
+        ...options,
+    }) as Promise<Job<Jobs[Name], unknown, Name>>;
 
 /**
  * A queue to add jobs to, outside of a Nest module that registers it. The

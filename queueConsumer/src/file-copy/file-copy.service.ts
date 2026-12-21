@@ -12,7 +12,7 @@ import {
     TriggerJobs,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
-import { fileCopyTriggerJobId } from '@kleinkram/backend-common/queues/job-ids';
+import { fileCopyTriggerJobOptions } from '@kleinkram/backend-common/queues/job-options';
 import { FileCopyJob } from '@kleinkram/backend-common/services/file-copy';
 import { FileEventType, FileState, TriggerEvent } from '@kleinkram/shared';
 import { InjectQueue } from '@nestjs/bullmq';
@@ -178,7 +178,7 @@ export class FileCopyService {
             this.triggerQueue,
             TriggerJob.FILE_EVENT,
             { fileUuid: copyUuid, event: TriggerEvent.UPLOAD },
-            { jobId: fileCopyTriggerJobId(copyUuid) },
+            fileCopyTriggerJobOptions(copyUuid),
         );
     }
 
