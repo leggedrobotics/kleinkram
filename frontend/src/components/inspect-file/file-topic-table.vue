@@ -443,6 +443,8 @@ const allColumns: QTableColumn[] = [
         name: 'count',
         label: 'Messages',
         field: 'nrMessages',
+        format: (count: number | bigint | string): string =>
+            Number(count).toLocaleString('de-CH'),
         align: 'right',
         classes: 'kk-num',
         headerClasses: 'kk-num',
