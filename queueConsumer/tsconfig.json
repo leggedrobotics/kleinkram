@@ -20,7 +20,14 @@
             "@backend-common/*": ["../packages/backend-common/src/*"]
         }
     },
-    "include": ["src/**/*", "tests/**/*", "../packages/**/*", "package.json"],
+    "include": [
+        "src/**/*",
+        "tests/**/*",
+        "../packages/**/*",
+        "../backend/migration/index.ts",
+        "../backend/migration/migrations/*.ts",
+        "package.json"
+    ],
     "exclude": ["node_modules", "dist"],
     "references": [
         {

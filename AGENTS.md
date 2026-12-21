@@ -105,8 +105,9 @@ pnpm run migration:generate:clean <name>   # generates against a clean Postgres 
 pnpm run migration:check                   # what CI's check-migrations runs
 ```
 
-Read every generated migration: an index missing from the entity shows up as a `DROP INDEX`. Details:
-`docs/development/migrations/migrations.md`.
+Read every generated migration: an index missing from the entity shows up as a `DROP INDEX`. The API runs pending
+migrations at start-up from the list in `migration/index.ts`; `migration:generate:clean` updates it, and after adding a
+migration by hand run `pnpm run migration:index`. Details: `docs/development/migrations/migrations.md`.
 
 ## Documentation in sync
 

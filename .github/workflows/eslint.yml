@@ -49,6 +49,9 @@ jobs:
             - name: Check that every docs page is in the sidebar
               run: python .github/scripts/check_docs_drift.py sidebar
 
+            - name: Check that migration/index.ts lists every migration
+              run: node backend/migration/scripts/write-migration-index.mjs --check
+
             - name: Run pre-commit
               run: pre-commit run --all-files --show-diff-on-failure
               env:

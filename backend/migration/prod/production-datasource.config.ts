@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 import * as process from 'node:process';
 import { DataSourceOptions } from 'typeorm';
+import { migrations } from '../index';
 
 dotenv.config({ path: './migration/.env' });
 
@@ -16,7 +17,7 @@ export function getConfig() {
         password: process.env.prod_dbpassword,
         database: process.env.prod_dbname,
         synchronize: false,
-        migrations: ['migration/migrations/*.ts'],
+        migrations,
         entities: [
             '../packages/backend-common/src/entities/**/*.entity{.ts,.js}',
             '../packages/backend-common/src/viewEntities/**/*.entity{.ts,.js}',
