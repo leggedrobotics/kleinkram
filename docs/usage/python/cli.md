@@ -437,7 +437,12 @@ klein mission update testMission --project testProject --metadata metadata.yaml
 klein mission create testMission --project testProject --meta robot=anymal-d --meta experiment_date=2023-02-12
 klein mission update testMission --project testProject -M experiment_date=2023-02-12
 klein mission delete testMission --project testProject
+```
 
+`klein mission create` verifies the new mission with a read by its ID. If that check fails after creation, use
+`klein mission info` to check whether the mission exists before retrying.
+
+```bash
 klein file info data.bag --project testProject --mission testMission
 klein file delete data.bag other.bag --project testProject --mission testMission
 
@@ -451,9 +456,6 @@ klein file copy data.bag -p testProject -m testMission --to-project otherProject
 # do not wait until the server copied the data
 klein file copy data.bag -p testProject -m testMission --to-project otherProject --to-mission otherMission --no-wait
 ```
-
-`klein mission create` verifies the new mission with a read by its ID. If that check fails after creation, use
-`klein mission info` to check whether the mission exists before retrying.
 
 `klein file move` and `klein file copy` are all-or-nothing: if a file name is already taken in the target mission, the
 command fails with the conflicting names and nothing is changed. The target mission must exist; create it first with
