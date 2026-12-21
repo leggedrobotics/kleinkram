@@ -47,14 +47,6 @@
         "vue-eslint-parser": "^10.5.1",
         "vue-tsc": "^3.4.1"
     },
-    "dependencies": {
-        "@mcap/core": "^2.4.0",
-        "class-transformer": "^0.5.1",
-        "cron-parser": "^5.10.7",
-        "minimatch": "^10.2.6",
-        "vite-plugin-top-level-await": "^1.6.0",
-        "vite-plugin-wasm": "^3.6.0"
-    },
     "engines": {
         "node": ">=22"
     },
