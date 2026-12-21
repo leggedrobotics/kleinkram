@@ -222,6 +222,23 @@ def test_if_size_is_zero_should_count_bytes_received_without_a_content_length(tm
     assert file_transfer.download_file(None, file=remote, path=path) == (DownloadState.SKIPPED_OK, 0)  # type: ignore[arg-type]
 
 
+def test_if_size_is_zero_without_a_content_length_should_report_an_unknown_total(tmp_path: Path, monkeypatch) -> None:
+    serve(monkeypatch, lambda request: httpx.Response(200, content=iter([BLOB])))
+    totals = []
+    progress = []
+
+    _url_download(
+        URL,
+        path=tmp_path / "file.mcap",
+        size=0,
+        on_file_start_cb=lambda _path, size: totals.append(size),
+        on_file_progress_cb=lambda _path, n: progress.append(n),
+    )
+
+    assert totals == [None]
+    assert sum(progress) == len(BLOB)
+
+
 def test_if_size_is_zero_should_resume_from_the_length_in_the_response(tmp_path: Path, monkeypatch, sleeps) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if "Range" not in request.headers:

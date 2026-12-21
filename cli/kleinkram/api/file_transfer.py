@@ -118,7 +118,7 @@ def _is_worth_restarting_upload(e: BaseException) -> bool:
 UPLOAD_RESTART_RETRY = RetryPolicy(max_attempts=3, retry_on=_is_worth_restarting_upload)
 
 # Callback type aliases
-OnFileStartCb = Callable[[Path, int], None]  # (path, total_bytes)
+OnFileStartCb = Callable[[Path, Optional[int]], None]  # (path, total_bytes), None while the length is unknown
 OnFileProgressCb = Callable[[Path, int], None]  # (path, advance_bytes)
 OnOverallProgressCb = Callable[[], None]
 OnMessageCb = Callable[[str, bool], None]  # (message, is_error)
@@ -811,7 +811,7 @@ def _download_part(
     on_progress: Callable[[int], None],
     stop: Callable[[], bool],
     wake: threading.Event,
-    on_size: Optional[Callable[[int], None]] = None,
+    on_size: Optional[Callable[[Optional[int]], None]] = None,
 ) -> None:
     """Write bytes `start` to `end` of the object into `out` at the same offset.
 
@@ -842,7 +842,7 @@ def _download_part(
                     end = _content_length(response)
                     size = end or 0
                     if on_size is not None:
-                        on_size(size)
+                        on_size(end)
                 for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
                     if stop():
                         raise TransferCanceledError("Transfer canceled by user")
@@ -915,7 +915,7 @@ def _url_download(
     if path.exists() and not overwrite:
         raise FileExistsError(f"file already exists: {path}")
 
-    def on_size(total: int) -> None:
+    def on_size(total: Optional[int]) -> None:
         if on_file_start_cb is not None:
             on_file_start_cb(path, total)
 
