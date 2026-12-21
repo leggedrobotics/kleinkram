@@ -56,15 +56,7 @@ import { InjectMetric } from '@willsoto/nestjs-prometheus';
 import Queue from 'bull';
 import * as fs from 'node:fs';
 import { Gauge } from 'prom-client';
-import {
-    EntityManager,
-    FindOptionsWhere,
-    In,
-    IsNull,
-    LessThan,
-    MoreThan,
-    Repository,
-} from 'typeorm';
+import { EntityManager, IsNull, LessThan, Repository } from 'typeorm';
 import logger from '../logger';
 import { TriggerService } from './trigger.service';
 import { UserService } from './user.service';
@@ -583,38 +575,16 @@ export class QueueService implements OnModuleInit {
     ): Promise<[IngestionJobEntity[], number]> {
         // @ts-ignore
         const user = await this.userService.findOneByUUID(userUUID);
-        const where: FindOptionsWhere<IngestionJobEntity> = {
-            updatedAt: MoreThan(startDate),
-        };
-
         const states = parseQueueStateFilter(stateFilter);
 
-        if (isAdmin(user)) {
-            if (states) where.state = In(states);
-            return await this.queueRepository.findAndCount({
-                where,
-                relations: {
-                    mission: {
-                        project: true,
-                    },
-
-                    creator: true,
-                },
-                skip,
-                take,
-                order: { createdAt: 'DESC' },
-            });
-        }
-
-        const query = addAccessConstraints(
-            this.queueRepository
-                .createQueryBuilder('ingestion_job')
-                .leftJoinAndSelect('ingestion_job.mission', 'mission')
-                .leftJoinAndSelect('mission.project', 'project')
-                .leftJoinAndSelect('ingestion_job.creator', 'creator')
-                .where('ingestion_job.updatedAt > :startDate', { startDate }),
-            userUUID,
-        )
+        // Inner joins drop the jobs of deleted missions: their files are gone
+        // and their entries can neither be opened nor deleted.
+        const query = this.queueRepository
+            .createQueryBuilder('ingestion_job')
+            .innerJoinAndSelect('ingestion_job.mission', 'mission')
+            .innerJoinAndSelect('mission.project', 'project')
+            .leftJoinAndSelect('ingestion_job.creator', 'creator')
+            .where('ingestion_job.updatedAt > :startDate', { startDate })
             .skip(skip)
             .take(take)
             .orderBy('ingestion_job.createdAt', 'DESC');
@@ -622,6 +592,7 @@ export class QueueService implements OnModuleInit {
         if (states) {
             query.andWhere('ingestion_job.state IN (:...states)', { states });
         }
+        if (!isAdmin(user)) addAccessConstraints(query, userUUID);
         return await query.getManyAndCount();
     }
 
