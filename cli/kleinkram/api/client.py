@@ -30,6 +30,9 @@ from kleinkram.config import update_saved_credentials
 from kleinkram.errors import NoEndpointConfigured
 from kleinkram.errors import NotAuthenticated
 from kleinkram.errors import UpdateCLIVersion
+from kleinkram.errors import extract_request_id
+from kleinkram.errors import get_request_id
+from kleinkram.redact import redact_urls
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +200,7 @@ class AuthenticatedClient(httpx.Client):
                     headers={"Cookie": f"{COOKIE_REFRESH_TOKEN}={current.refresh_token}"},
                 )
                 if response.status_code == 401:
-                    raise NotAuthenticated
+                    raise NotAuthenticated(request_id=extract_request_id(response))
                 response.raise_for_status()
                 # the server rotates the refresh token: the old one stops working
                 # shortly, so the new one must be saved
@@ -219,10 +222,18 @@ class AuthenticatedClient(httpx.Client):
 
         # send the request
         response = super().request(*args, **kwargs)
+        request_id = extract_request_id(response)
+        logger.debug(
+            "%s %s -> %s (request ID: %s)",
+            response.request.method,
+            redact_urls(str(response.request.url)),
+            response.status_code,
+            request_id or "-",
+        )
 
         # check version compatibility
         if response.status_code == 426:
-            raise UpdateCLIVersion()
+            raise UpdateCLIVersion(request_id=request_id)
         return response
 
     def _send_authenticated(self, *args: Any, **kwargs: Any) -> Tuple[httpx.Response, Optional[str]]:
@@ -260,15 +271,15 @@ class AuthenticatedClient(httpx.Client):
         # if the requesting a refresh token fails, we are not logged in
         if (url == "/auth/refresh-token") and response.status_code == 401:
             logger.info("got 401, not logged in...")
-            raise NotAuthenticated
+            raise NotAuthenticated(request_id=extract_request_id(response))
 
         # otherwise we try to refresh the token
         if response.status_code == 401:
             logger.info("got 401, trying to refresh token...")
             try:
                 self._refresh_token(sent_token)
-            except Exception:
-                raise NotAuthenticated
+            except Exception as e:
+                raise NotAuthenticated(request_id=get_request_id(e) or extract_request_id(response))
 
             logger.info(f"retrying request {method} {full_url}")
             response, _ = self._send_authenticated(method, full_url, params=httpx_params, **kwargs)

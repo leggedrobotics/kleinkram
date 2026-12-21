@@ -999,6 +999,7 @@ async function copyFoxgloveLink(): Promise<void> {
                 foxgloveLinkError,
                 'Failed to generate Foxglove link',
             ),
+            { error: foxgloveLinkError },
         );
     }
 }
@@ -1011,6 +1012,7 @@ async function copyDownloadLink(): Promise<void> {
     } catch (linkError: unknown) {
         notify.error(
             getErrorMessage(linkError, 'Failed to create download link'),
+            { error: linkError },
         );
     }
 }

@@ -468,3 +468,36 @@ def test_if_the_names_exist_an_empty_mission_listing_should_stay_empty(listing_s
         del SERVER["calib_project"]
 
     assert listing.entries == []
+
+
+@pytest.mark.parametrize(
+    "message, error, summary",
+    [
+        (
+            "The following Project patterns matched no accessible resources: typo1, typo2",
+            ProjectNotFound,
+            "No project 'typo1', 'typo2'.",
+        ),
+        (
+            "The following Mission patterns matched no accessible resources: typo1, typo2",
+            MissionNotFound,
+            "No mission 'typo1', 'typo2' in project 'existing', 'typo1', 'typo2'.",
+        ),
+    ],
+)
+def test_if_the_404_carries_a_request_id_should_name_the_missing_ones_and_keep_the_id(monkeypatch, message, error, summary):
+    request_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+    def answer_404(*_args, **_kwargs):
+        raise NoMatchingResources(message, request_id=request_id)
+        yield  # a generator, like the real one
+
+    monkeypatch.setattr(kleinkram.api.routes, "paginated_request", answer_404)
+    names = ["existing", "typo1", "typo2"]
+    query = FileQuery(mission_query=MissionQuery(patterns=names, project_query=ProjectQuery(patterns=names)))
+
+    with pytest.raises(error) as info:
+        list(kleinkram.api.routes.get_files(None, query))
+
+    assert info.value.raw_message() == summary
+    assert info.value.request_id == request_id

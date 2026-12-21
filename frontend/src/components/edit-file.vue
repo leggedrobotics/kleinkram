@@ -102,8 +102,9 @@ import type { FileWithTopicDto } from '@kleinkram/api-dto/types/file/file.dto';
 import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import { QForm, useDialogPluginComponent } from 'quasar';
 import {
+    type DialogError,
     focusField,
-    getDialogErrorMessage,
+    getDialogError,
     getErrorMessage,
     isNameError,
 } from 'src/services/error-handling';
@@ -157,7 +158,7 @@ const baseName = computed({
 const acceptedBaseName = computed(() =>
     queryData.value ? withoutEnding(queryData.value.filename) : undefined,
 );
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 // the server rejected the name, e.g. it is already taken in the mission
 const serverNameError = ref('');
 const clearServerNameError = (): void => {
@@ -285,7 +286,7 @@ async function saveFile(): Promise<void> {
             tab.value = 'name';
             focusField(filenameId);
         } else {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         }
     }
 }

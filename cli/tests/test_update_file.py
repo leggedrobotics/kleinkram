@@ -39,6 +39,7 @@ class _FakeResponse:
     def __init__(self, status_code=200, payload=None):
         self.status_code = status_code
         self._payload = payload
+        self.headers = httpx.Headers()
 
     def raise_for_status(self):
         if self.status_code >= 400:

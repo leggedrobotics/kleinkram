@@ -64,7 +64,7 @@ These options go before the command, e.g. `klein --no-verbose file list -m testM
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--no-verbose`        | Output for scripts: `list` commands print one ID per line instead of a table, `info` commands print JSON, `upload` and `download` show no progress bars, and errors are shorter. When listing files, files that are not in the `OK` state are printed to stderr instead of stdout. `upload`, `download` and `verify` still print every problem on stderr, and their exit code does not change (see [Exit Codes](#exit-codes)). |
 | `--max-lines <n>`     | Maximum number of rows in the tables of `upload` and `file inspect`. `-1` prints all rows. `list` commands take `-n` instead.                                                                                                                                                                                                                                                                                                  |
-| `--debug`             | Show the Python traceback when a command fails, and write the log file at `DEBUG` level.                                                                                                                                                                                                                                                                                                                                       |
+| `--debug`             | Show the Python traceback when a command fails, and write the log file at `DEBUG` level. The log file then has a line for every request to the server, with its request ID.                                                                                                                                                                                                                                                    |
 | `--log-level <level>` | Log level for the log file (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). Each run writes a log file to `~/.local/state/kleinkram/` (on Windows `%LOCALAPPDATA%\kleinkram`).                                                                                                                                                                                                                                               |
 | `--version`, `-v`     | Print the CLI version.                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -72,6 +72,22 @@ These options go before the command, e.g. `klein --no-verbose file list -m testM
 # the IDs of all bag files in a mission, for use in a script
 klein --no-verbose file list -p testProject -m testMission "*.bag"
 ```
+
+When a request to the server fails, the error ends with the request ID of that request, which identifies it in the
+server's logs. Quote it when you report the problem:
+
+```text
+╭──────────────────────────── Internal Server Error ────────────────────────────╮
+│ The Kleinkram backend server at:                                              │
+│   https://datasets.example.org/api encountered an internal error.             │
+│                                                                               │
+│ Internal server error                                                         │
+│                                                                               │
+│ Request ID: 4bf92f3577b34da6a3ce929d0e0e4736                                  │
+╰───────────────────────────────────────────────────────────────────────────────╯
+```
+
+With `--no-verbose`, the one-line error ends with `(Request ID: 4bf92f3577b34da6a3ce929d0e0e4736)`.
 
 ## Exit Codes
 

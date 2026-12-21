@@ -307,7 +307,7 @@ import {
     canMoveFilesOutOf,
     usePermissionsQuery,
 } from 'src/hooks/query-hooks';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { copyFiles, moveFiles } from 'src/services/mutations/file';
 import { createMission } from 'src/services/mutations/mission';
@@ -351,7 +351,7 @@ const { dialogRef, onDialogOK } = useDialogPluginComponent();
 const queryClient = useQueryClient();
 
 const mode = ref<Mode>('move');
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const targetProjectUuid = ref<string | undefined>(props.mission.project.uuid);
 const targetMissionUuid = ref<string | undefined>(props.mission.uuid);
 
@@ -720,7 +720,7 @@ const { mutate: submitMutation, isPending } = useMutation({
         onDialogOK();
     },
     onError(error: unknown) {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
     },
 });
 

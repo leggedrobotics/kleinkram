@@ -425,11 +425,13 @@ async function _createFileAction(
                         `Upload failed: ${existing
                             .map((f) => `${f.filename}: ${f.error}`)
                             .join(', ')}`,
+                        { error },
                     );
                     return;
                 } else {
                     notify.error(
                         `Upload failed: One or more files already exist in this mission.`,
+                        { error },
                     );
                     return;
                 }
@@ -469,7 +471,7 @@ async function _createFileAction(
                     }
                 }
 
-                notify.error(message);
+                notify.error(message, { error });
                 return;
             }
         }
@@ -586,6 +588,7 @@ async function _createFileAction(
                                     ? CLOCK_OUT_OF_SYNC_MESSAGE
                                     : getErrorMessage(error)
                             }`,
+                            { error },
                         );
                     } finally {
                         invalidateFileLists();
@@ -655,7 +658,7 @@ export async function driveUpload(
                 }
             }
 
-            notify.error(`Upload failed: ${errorMessage}`, { html: true });
+            notify.error(`Upload failed: ${errorMessage}`, { error });
             return false;
         });
 }

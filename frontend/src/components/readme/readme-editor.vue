@@ -62,8 +62,13 @@
             />
         </div>
 
-        <div v-if="error" class="text-negative q-mb-sm" role="alert">
-            <q-icon name="sym_o_error" /> {{ error }}
+        <div v-if="errorText" class="text-negative q-mb-sm" role="alert">
+            <q-icon name="sym_o_error" /> {{ errorText }}
+            <request-id-chip
+                v-if="errorRequestId"
+                :request-id="errorRequestId"
+                class="q-ml-xs"
+            />
         </div>
 
         <div
@@ -97,9 +102,11 @@
 
 <script setup lang="ts">
 import { README_MAX_LENGTH } from '@kleinkram/shared';
+import RequestIdChip from 'components/common/request-id-chip.vue';
 import MarkdownViewer from 'components/inspect-file/viewers/markdown-viewer.vue';
 import { QInput } from 'quasar';
 import type { MarkdownImages } from 'src/composables/use-markdown-images';
+import type { DialogError } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
 import { readmeImageName } from 'src/services/readme-images';
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
@@ -108,7 +115,7 @@ const properties = defineProps<{
     saving: boolean;
     /** Set when someone else saved since the edit started. */
     conflict: { by: string | undefined } | undefined;
-    error: string;
+    error: DialogError;
     /**
      * The images the README can show. Without it, pasted and dropped files
      * are ignored.
@@ -124,6 +131,17 @@ const emit = defineEmits<{
     /** Images pasted or dropped, named as the text refers to them. */
     addImages: [files: File[]];
 }>();
+
+const errorText = computed(() =>
+    typeof properties.error === 'string'
+        ? properties.error
+        : properties.error.message,
+);
+const errorRequestId = computed(() =>
+    typeof properties.error === 'string'
+        ? undefined
+        : properties.error.requestId,
+);
 
 const save = (): void => {
     emit('save');

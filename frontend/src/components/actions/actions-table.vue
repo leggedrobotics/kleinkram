@@ -303,8 +303,8 @@ const handleCancel = async (uuid: string) => {
     try {
         await cancelAction(uuid);
         notify.success('Action cancellation requested');
-    } catch {
-        notify.error('Failed to cancel action');
+    } catch (error: unknown) {
+        notify.error('Failed to cancel action', { error });
     }
 };
 

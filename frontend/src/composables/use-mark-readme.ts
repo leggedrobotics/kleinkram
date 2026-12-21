@@ -17,7 +17,7 @@ export function useMarkReadme(): (
         try {
             await setMissionReadmeFile(missionUuid, fileUuid);
         } catch (error: unknown) {
-            notify.error(getDialogErrorMessage(error));
+            notify.error(getDialogErrorMessage(error), { error });
             return;
         }
         await Promise.all([

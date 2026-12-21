@@ -437,7 +437,7 @@ async function submitAnalysis(): Promise<void> {
                 error instanceof Error
                     ? error.message
                     : 'Unknown error occurred';
-            notify.error(message || 'Run failed');
+            notify.error(message || 'Run failed', { error });
         }
     }
 }

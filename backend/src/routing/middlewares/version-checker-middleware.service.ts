@@ -6,7 +6,6 @@ import {
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { HttpException } from '@nestjs/common/exceptions/http.exception';
 import { NextFunction, Request, Response } from 'express';
-import logger from '../../logger';
 
 /**
  * Configuration for forbidden version ranges.
@@ -37,10 +36,6 @@ export class VersionCheckerMiddlewareService implements NestMiddleware {
 
         // strip away everything after .dev
         const clientVersion = String(header).split('.dev')[0] ?? '';
-
-        logger.debug(
-            `Check Client Version for call to endpoint: ${request.originalUrl} is: ${clientVersion}`,
-        );
 
         if (
             !/^\d+\.\d+\.\d+$/.test(clientVersion) ||

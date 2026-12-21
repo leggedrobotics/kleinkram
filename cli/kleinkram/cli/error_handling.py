@@ -20,8 +20,10 @@ from kleinkram.cli._not_found import render_not_found_line
 from kleinkram.config import get_config
 from kleinkram.config import get_shared_state
 from kleinkram.errors import InsufficientStorageError
+from kleinkram.errors import KleinkramError
 from kleinkram.errors import NotFound
 from kleinkram.errors import NotInsideAction
+from kleinkram.errors import get_request_id
 from kleinkram.redact import redact_urls
 from kleinkram.utils import format_traceback
 from kleinkram.utils import upper_camel_case_to_words
@@ -69,19 +71,33 @@ class ErrorHandledTyper(typer.Typer):
             raise
 
 
+def _message_of(exc: BaseException) -> str:
+    """the message of `exc`; without the request ID, which `display_error` adds itself"""
+    return exc.raw_message() if isinstance(exc, KleinkramError) else str(exc)
+
+
 def display_error(
     *,
     exc: Exception,
     verbose: bool,
     title: Optional[str] = None,
     message: Optional[str] = None,
+    request_id: Optional[str] = None,
 ) -> None:
+    """\
+    show `exc`, or `title` and `message` for it; the request ID of the failed
+    request (`request_id`, else the one `exc` carries) ends the message, for
+    the user to quote when they report the problem
+    """
     split_exc_name = upper_camel_case_to_words(type(exc).__name__)
     exc_name = title or " ".join(split_exc_name)
+    request_id = request_id or get_request_id(exc)
     # every error message passes here, whichever request it came from
-    body = redact_urls(message or str(exc))
+    body = redact_urls(message or _message_of(exc))
 
     if verbose:
+        if request_id:
+            body += f"\n\nRequest ID: {request_id}"
         panel = Panel(
             body,
             title=exc_name,
@@ -90,13 +106,14 @@ def display_error(
         )
         Console(file=sys.stderr).print(panel)
     else:
+        suffix = f" (Request ID: {request_id})" if request_id else ""
         if title is not None or message is not None:
-            print(body, file=sys.stderr)
+            print(body + suffix, file=sys.stderr)
         else:
             text = f"{type(exc).__name__}"
-            if str(exc):
+            if body:
                 text += f": {body}"
-            print(text, file=sys.stderr)
+            print(text + suffix, file=sys.stderr)
 
 
 def _server_message(response: httpx.Response) -> Optional[str]:
@@ -254,7 +271,7 @@ def handle_http_status_error(exc: httpx.HTTPStatusError) -> int:
         message=msg if shared_state.verbose else quiet_msg,
     )
 
-    logger.error(f"HTTP error {exc.response.status_code} on {endpoint_url}: {exc}")
+    logger.error(f"HTTP error {exc.response.status_code} on {endpoint_url} (request ID: {get_request_id(exc) or '-'}): {exc}")
     logger.error(format_traceback(exc))
 
     if shared_state.debug:
@@ -322,6 +339,7 @@ def handle_not_found(exc: NotFound) -> int:
         verbose=shared_state.verbose,
         title=f"{completed.kind.title()} Not Found",
         message=render_not_found(completed) if shared_state.verbose else render_not_found_line(completed),
+        request_id=get_request_id(completed) or get_request_id(exc),
     )
     logger.error(format_traceback(exc))
 

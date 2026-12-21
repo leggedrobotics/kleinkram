@@ -18,22 +18,10 @@ export const SERVER_VERSION_HEADER = 'kleinkram-version';
 export const MIN_CLIENT_VERSION_HEADER = 'kleinkram-min-client-version';
 
 /**
- * Sets the version headers and makes them, `Date` and any `extraExposed`
- * headers readable by the web app, which runs on another origin.
+ * Sets the version headers. The CORS setup in `main.ts` makes them readable
+ * by the web app, which runs on another origin.
  */
-export function setVersionHeaders(
-    response: Response,
-    ...extraExposed: string[]
-): void {
+export function setVersionHeaders(response: Response): void {
     response.header(SERVER_VERSION_HEADER, appVersion);
     response.header(MIN_CLIENT_VERSION_HEADER, MIN_CLIENT_VERSION);
-    response.header(
-        'Access-Control-Expose-Headers',
-        [
-            SERVER_VERSION_HEADER,
-            MIN_CLIENT_VERSION_HEADER,
-            'Date',
-            ...extraExposed,
-        ].join(', '),
-    );
 }
