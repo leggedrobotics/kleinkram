@@ -79,6 +79,10 @@ The end-to-end tests run with `--run-e2e` against a seeded testing stack; see
 - **Tables in the frontend.** Use `<app-table table-id="...">` (`frontend/src/components/common/app-table.vue`), not
   `<q-table>`, and pass no `rows-per-page-options`.
 - **Overwriting `.env`.** It is tracked in git. Do not copy another checkout's `.env` over it.
+- **Changing a job payload.** Jobs that an older or newer replica added can wait in Redis during a deploy. Add jobs
+  only with `enqueue` and the queues from `queues/` (ESLint blocks the rest), and add every new payload shape as a
+  fixture in `backend/tests/queues/job-payloads/` without removing the old ones. See "Payload Checks" in
+  `docs/development/application-structure/queue-processor.md`.
 
 ## Other instances
 

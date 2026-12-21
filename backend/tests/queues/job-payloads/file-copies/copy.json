@@ -1,0 +1,15 @@
+[
+    {
+        "copyUuid": "c1a2b3c4-d5e6-4f70-8192-a3b4c5d6e7f8",
+        "sourceUuid": "7f4c2d9e-3b1a-4c5d-8e6f-1a2b3c4d5e6f",
+        "sourceVersionUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+        "sourceMissionUuid": "e3f4a5b6-c7d8-4e9f-a0b1-c2d3e4f5a6b7",
+        "actorUuid": "f4a5b6c7-d8e9-4f0a-b1c2-d3e4f5a6b7c8"
+    },
+    {
+        "copyUuid": "c1a2b3c4-d5e6-4f70-8192-a3b4c5d6e7f8",
+        "sourceUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+        "sourceVersionUuid": "b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e",
+        "actorUuid": "f4a5b6c7-d8e9-4f0a-b1c2-d3e4f5a6b7c8"
+    }
+]

@@ -42,6 +42,25 @@ The token classes (`FilesQueue`, `TriggersQueue`, …, and `OwnActionQueue` for 
 are typed as their queue, so the job map cannot differ from the queue's name. The API creates its queues with
 `createQueue` and closes them in `onModuleDestroy`.
 
+ESLint enforces this outside the `queues/` folders: `InjectQueue`, `BullModule.registerQueue`, a `Queue` from `bullmq`
+and `addBulk` are errors there. `TypedQueue` has no `add`, so every job goes through `enqueue`.
+
+#### Payload Checks
+
+During a rolling deploy a worker can take a job that a replica of another version added. Each worker checks the payload
+against its job name first (`assertJobPayload` with the checks in `queues/payload-checks.ts`). A payload with a missing
+field or a field of the wrong type fails the job right away, without retries, and the error names the fields. Fields
+without a check are accepted, so an optional field added by a newer replica does not fail the older workers. The
+`maintenance` jobs carry no payload and are not checked.
+
+`backend/tests/queues/job-payloads/<queue>/<job name>.json` holds the payloads producers add, one file per job name,
+and `job-payloads.unit.test.ts` checks that each of them still passes. When a payload changes:
+
+- Add a check for each new field; the compiler asks for one.
+- Add the new shape to the job's fixture and keep the old ones: jobs of that shape can still wait in Redis.
+- A new field is optional, unless every queue consumer is upgraded and the old jobs are gone first. Say so in the
+  release notes then.
+
 A job with a custom id (`jobId`) is added once: while a job with that id exists, in any state, adding another one has
 no effect. A custom id must not be a number and must not contain `:`, so the ids in Kleinkram join their parts
 with `-` (`processS3File-<uuid>`, `file-copy-<uuid>`). Every id is built in

@@ -5,6 +5,10 @@ import {
     QueueName,
     TypedJob,
 } from '@kleinkram/backend-common/queues/contracts';
+import {
+    assertJobPayload,
+    FILE_REPAIR_JOB_PAYLOADS,
+} from '@kleinkram/backend-common/queues/payload-checks';
 import { Processor } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -28,6 +32,7 @@ export class FileRepairProcessor extends LoggedWorkerHost {
 
     @TraceJob()
     async process(job: TypedJob<FileRepairJobs>): Promise<void> {
+        assertJobPayload(job, FILE_REPAIR_JOB_PAYLOADS);
         await this.handleTopicExtraction(job.data);
     }
 

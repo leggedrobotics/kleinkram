@@ -11,6 +11,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const gitignorePath = path.resolve(__dirname, '.gitignore');
 
+/** Applies to every backend file, so each `no-restricted-imports` repeats it. */
+const NO_FRONTEND_LIBRARIES = {
+    group: ['vue', 'pinia', 'quasar'],
+    message: "Don't import frontend libraries in the backend.",
+};
+
 export default tseslint.config(
     // 1. Setup: File Progress & Git Ignores
     progress.configs.recommended,
@@ -252,14 +258,56 @@ export default tseslint.config(
             'no-console': 'error',
             'no-restricted-imports': [
                 'error',
+                { patterns: [NO_FRONTEND_LIBRARIES] },
+            ],
+        },
+    },
+    // Queues are created and registered only in the `queues/` folders, which
+    // tie each queue name to its job map; jobs are added with `enqueue`.
+    {
+        files: [
+            'backend/src/**/*.ts',
+            'queueConsumer/src/**/*.ts',
+            'packages/backend-common/src/**/*.ts',
+        ],
+        ignores: [
+            'packages/backend-common/src/queues/**',
+            'queueConsumer/src/queues/**',
+        ],
+        rules: {
+            'no-restricted-imports': [
+                'error',
                 {
-                    patterns: [
+                    paths: [
                         {
-                            group: ['vue', 'pinia', 'quasar'],
+                            name: '@nestjs/bullmq',
+                            importNames: ['InjectQueue'],
                             message:
-                                "Don't import frontend libraries in the backend.",
+                                'Inject a queue by its token class (FilesQueue, TriggersQueue, …) from QueuesModule.',
+                        },
+                        {
+                            name: 'bullmq',
+                            importNames: ['Queue', 'FlowProducer'],
+                            allowTypeImports: true,
+                            message:
+                                'Create a queue with createQueue() from @kleinkram/backend-common/queues/contracts.',
                         },
                     ],
+                    patterns: [NO_FRONTEND_LIBRARIES],
+                },
+            ],
+            'no-restricted-syntax': [
+                'error',
+                {
+                    selector:
+                        "MemberExpression[object.name='BullModule'][property.name=/^registerQueue/]",
+                    message:
+                        'Register a queue once, in queueConsumer/src/queues/queues.module.ts.',
+                },
+                {
+                    selector: "MemberExpression[property.name='addBulk']",
+                    message:
+                        'Add jobs one by one with enqueue() from @kleinkram/backend-common/queues/contracts.',
                 },
             ],
         },

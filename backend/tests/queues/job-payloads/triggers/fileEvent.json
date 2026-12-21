@@ -1,0 +1,8 @@
+[
+    { "fileUuid": "7f4c2d9e-3b1a-4c5d-8e6f-1a2b3c4d5e6f", "event": "UPLOAD" },
+    {
+        "fileUuid": "7f4c2d9e-3b1a-4c5d-8e6f-1a2b3c4d5e6f",
+        "event": "NEW_VERSION"
+    },
+    { "fileUuid": "7f4c2d9e-3b1a-4c5d-8e6f-1a2b3c4d5e6f", "event": "CORRUPTED" }
+]
