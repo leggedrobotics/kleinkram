@@ -19,6 +19,26 @@
                 placeholder="Search by mission name"
             />
             <template #actions>
+                <q-btn
+                    flat
+                    dense
+                    no-caps
+                    padding="5px 10px"
+                    color="icon-secondary"
+                    class="button-border"
+                    icon="sym_o_filter_list"
+                    label="Filters"
+                    :aria-expanded="showFilters"
+                    @click="toggleFilters"
+                >
+                    <q-badge
+                        v-if="filterCount > 0"
+                        floating
+                        rounded
+                        color="button-primary"
+                        :label="filterCount"
+                    />
+                </q-btn>
                 <app-refresh-button @click="refresh" />
                 <UploadMissionFolder
                     v-if="!isReadOnlyPublicView"
@@ -45,6 +65,13 @@
                         aria-label="Create mission"
                     />
                 </create-mission-dialog-opener>
+            </template>
+            <template #below>
+                <mission-filters-panel
+                    v-model:filters="filters"
+                    v-model:expanded="showFilters"
+                    :columns="filterColumns"
+                />
             </template>
         </search-panel>
         <table-selection-bar
@@ -139,8 +166,10 @@ import AppSearchBar from 'components/common/app-search-bar.vue';
 import SearchPanel from 'components/common/search-panel.vue';
 import TableSelectionBar from 'components/common/table-selection-bar.vue';
 import ExplorerPageMissionTable from 'components/explorer-page/explorer-page-mission-table.vue';
+import MissionFiltersPanel from 'components/explorer-page/mission-filters-panel.vue';
 import UploadMissionFolder from 'components/upload-mission-folder.vue';
 import { useQuasar } from 'quasar';
+import { useMissionFilters } from 'src/composables/use-mission-filters';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import DeleteMissionDialog from 'src/dialogs/delete-mission-dialog.vue';
 import {
@@ -195,9 +224,17 @@ const selectedMissions: Ref<FlatMissionDto[]> = ref([]);
 const search = computed({
     get: () => handler.value.searchParams.name,
     set: (value: string) => {
-        handler.value.setSearch({ name: value });
+        handler.value.setSearch({ ...handler.value.searchParams, name: value });
     },
 });
+
+const { filters, columns: filterColumns } = useMissionFilters();
+const filterCount = computed(() => Object.keys(filters.value).length);
+const showFilters = ref(false);
+
+function toggleFilters(): void {
+    showFilters.value = !showFilters.value;
+}
 
 const selectedMissionUuids = computed(() => {
     return selectedMissions.value.map((mission) => mission.uuid);
