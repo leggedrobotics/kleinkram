@@ -52,6 +52,22 @@ subclass of `kleinkram.errors.NotFound`: `ProjectNotFound`, `MissionNotFound`, `
 `No mission 'run 1' in project 'robot'.` Listing files or missions below a project or mission that does not exist
 raises `ProjectNotFound` or `MissionNotFound` for that part.
 
+Errors the server reported derive from `kleinkram.errors.KleinkramError`. Their `request_id` is the ID of the failed
+request, which identifies it in the server's logs; `str(exc)` ends with `(Request ID: …)`. Other failed requests raise
+`httpx.HTTPStatusError`. `kleinkram.errors.get_request_id(exc)` returns the request ID of either, also of an exception
+they caused, or `None`. Quote the ID when you report a problem:
+
+```python
+import kleinkram
+from kleinkram.errors import get_request_id
+
+try:
+    kleinkram.update_file(file_id, new_name="run_2.mcap")
+except Exception as exc:
+    print(f"failed: {exc}, request ID: {get_request_id(exc)}")
+    raise
+```
+
 ### Reusing a Client
 
 Each call creates its own HTTP client unless you pass one. To make many calls, create one client and pass it as

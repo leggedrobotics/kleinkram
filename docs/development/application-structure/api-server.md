@@ -50,6 +50,8 @@ The storage system uses a bucket-based abstraction (`IStorageBucket`). Specific 
 
 Every request passes through these middlewares (`src/routing/middlewares/`):
 
+- `request-tracking.ts` - Runs first. Gives the request its request ID (see [Request IDs](#request-ids)), returns it in
+  the `X-Request-Id` header and writes one access log line per request once the response is done.
 - `response-compression.ts` - Compresses responses, see `API_COMPRESSION_ENABLED` in the
   [Environment Variables](../environment-variables.md).
 - `request-origin-middleware.service.ts` - Holds the client address and user agent of the request for the audit log, so
@@ -90,6 +92,33 @@ sets up OpenTelemetry and is built into its own file, `dist/instrumentation.js`,
 matched route (`GET /files/:uuid`). What a trace contains is described under [Tempo](./infrastructure.md#tempo).
 Prometheus metrics are served at `/metrics`, which skips the client version check so Prometheus can scrape it. See
 [Infrastructure](./infrastructure.md) for the observability stack.
+
+### Request IDs
+
+Every response carries a request ID in the `X-Request-Id` header: 32 lowercase hexadecimal characters. It is the trace
+ID of the request's server span, so the same value finds the trace in Tempo and every log line of the request in Loki,
+where the logger records it as `trace_id`. With tracing disabled (`OTEL_SDK_DISABLED=true`) the API generates a random
+ID of the same form, and the log lines still carry it. `src/routing/request-id.ts` holds the ID for the rest of the
+request in an `AsyncLocalStorage`.
+
+JSON error responses repeat the ID as `requestId` in the body (`ErrorResponseDto` in `packages/api-dto`), for clients
+behind a proxy that does not pass the header on. The CORS setup in `src/main.ts` exposes `X-Request-Id` to the browser,
+together with `kleinkram-version`, `Date` and `Retry-After`. The web UI and the CLI show the ID on every failed request,
+so users can quote it when they report a problem.
+
+For every request except `OPTIONS`, `/metrics` and `/api/health`, `request-tracking.ts` writes one `info` line once the
+response is done, with these fields:
+
+| Field         | Content                                                                          |
+| ------------- | -------------------------------------------------------------------------------- |
+| `trace_id`    | The request ID.                                                                  |
+| `method`      | The HTTP method.                                                                 |
+| `path`        | The path without the query string, with the token of a download link masked.     |
+| `route`       | The route that matched, e.g. `/files/:uuid`; missing if no route matched.        |
+| `status`      | The status code of the response.                                                 |
+| `duration_ms` | The time from receiving the request to the end of the response, in milliseconds. |
+| `user_uuid`   | The signed-in user, or the user of the API key; missing for anonymous requests.  |
+| `aborted`     | `true` if the client closed the connection before the response was complete.     |
 
 ## Authentication
 

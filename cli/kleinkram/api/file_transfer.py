@@ -55,6 +55,7 @@ from kleinkram.errors import AccessDenied
 from kleinkram.errors import FileTypeNotSupported
 from kleinkram.errors import InsufficientStorageError
 from kleinkram.errors import TransferCanceledError
+from kleinkram.errors import extract_request_id
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
 from kleinkram.models import FileState
@@ -182,7 +183,7 @@ def _get_upload_creditials(
     if resp.status_code == 409:
         raise FileExistsError()
     if resp.status_code == 507:
-        raise InsufficientStorageError("Insufficient storage space on the server")
+        raise InsufficientStorageError("Insufficient storage space on the server", request_id=extract_request_id(resp))
     resp.raise_for_status()
 
     data = resp.json()["data"][0]
@@ -539,6 +540,7 @@ def _get_file_download(client: AuthenticatedClient, id: UUID, version_id: Option
     if 400 <= resp.status_code < 500:
         raise AccessDenied(
             f"Failed to download file: {resp.json()['message']}" f" Status Code: {resp.status_code}",
+            request_id=extract_request_id(resp),
         )
 
     resp.raise_for_status()

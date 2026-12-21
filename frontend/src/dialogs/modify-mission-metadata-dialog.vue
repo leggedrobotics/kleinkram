@@ -46,7 +46,8 @@ import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
 import {
-    getDialogErrorMessage,
+    type DialogError,
+    getDialogError,
     getFieldErrors,
 } from 'src/services/error-handling';
 import { toMetadataFormValue } from 'src/services/metadata-form-value';
@@ -72,7 +73,7 @@ const hasFields = computed(
 
 const metadataValues: Ref<Record<string, string>> = ref({});
 const initialValues = ref('');
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 // errors the server reported per metadata type uuid
 const serverErrors = ref<Record<string, string>>({});
 const formReference = ref<QForm>();
@@ -123,7 +124,7 @@ const { mutate: mutateMissionMetadata, isPending } = useMutation({
             serverErrors.value = fieldErrors;
             return;
         }
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
     },
 });
 

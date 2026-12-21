@@ -40,6 +40,20 @@ curl 'http://localhost:3000/user/me' \
 
 :::
 
+## Request IDs and Errors
+
+Every response carries an `X-Request-Id` header: 32 lowercase hexadecimal characters that identify the request in the
+server's logs and traces. Error responses have a JSON body with `statusCode`, `message` and `requestId`, the same value
+as the header (see `ErrorResponseDto` in the generated API reference). Quote the request ID when you report a problem
+to the operators of the server.
+
+```bash
+curl -i 'http://localhost:3000/user/me' -H 'Kleinkram-Client-Version: 0.50.0'
+# HTTP/1.1 401 Unauthorized
+# X-Request-Id: 4bf92f3577b34da6a3ce929d0e0e4736
+# {"statusCode":401,"message":"Unauthorized","requestId":"4bf92f3577b34da6a3ce929d0e0e4736"}
+```
+
 ## Deprecated Field Names
 
 Mission metadata used to be called "tags" and metadata types "tag types". The canonical names are `metadata` (a value on

@@ -7,6 +7,7 @@ import 'reflect-metadata';
 import { AppModule } from './app.module';
 import { AuthFlowExceptionRedirectFilter } from './routing/filters/auth-flow-exception';
 
+import { ErrorResponseDto } from '@kleinkram/api-dto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as fs from 'node:fs';
@@ -15,7 +16,9 @@ import logger, { NestLoggerWrapper } from './logger';
 import { GlobalErrorFilter } from './routing/filters/global-error-filter';
 import { GlobalResponseValidationInterceptor } from './routing/interceptors/output-validation';
 import { AddVersionInterceptor } from './routing/interceptors/version-injector';
+import { requestTracking } from './routing/middlewares/request-tracking';
 import { responseCompression } from './routing/middlewares/response-compression';
+import { REQUEST_ID_HEADER } from './routing/request-id';
 
 interface ExpressLayer {
     route?: {
@@ -81,11 +84,46 @@ async function bootstrap(): Promise<void> {
         logger: new NestLoggerWrapper(),
     });
 
-    app.useBodyParser('json', { limit: '50mb' });
-
     // which reverse proxies may report the client address in
     // X-Forwarded-For; `request.ip` and the throttler rely on it
     app.set('trust proxy', environment.TRUST_PROXY);
+
+    app.use(requestTracking);
+
+    // Registered before the body parser, so that its errors (a body too
+    // large, malformed JSON) reach the browser with CORS headers as well.
+    // The signed Foxglove file links are fetched by the Foxglove web app, so
+    // its preflight requests have to be answered for that route as well.
+    const foxgloveOrigins = [
+        'https://app.foxglove.dev',
+        'https://embed.foxglove.dev',
+    ];
+    app.enableCors((request: Request, callback) => {
+        const isFoxgloveRoute = request.url.startsWith(
+            '/integrations/foxglove/',
+        );
+        callback(null, {
+            origin: isFoxgloveRoute
+                ? foxgloveOrigins
+                : [environment.FRONTEND_URL, environment.DOCS_URL],
+            methods: isFoxgloveRoute
+                ? 'GET,HEAD'
+                : 'GET,HEAD,PUT,PATCH,POST,DELETE',
+            exposedHeaders: isFoxgloveRoute
+                ? [REQUEST_ID_HEADER]
+                : [
+                      'kleinkram-version',
+                      'Date',
+                      'Retry-After',
+                      REQUEST_ID_HEADER,
+                  ],
+            preflightContinue: false,
+            credentials: !isFoxgloveRoute,
+            optionsSuccessStatus: 204,
+        });
+    });
+
+    app.useBodyParser('json', { limit: '50mb' });
 
     /**
      * Compress responses in the application rather than relying on a reverse
@@ -114,29 +152,6 @@ async function bootstrap(): Promise<void> {
             },
         }),
     );
-    // The signed Foxglove file links are fetched by the Foxglove web app, so
-    // its preflight requests have to be answered for that route as well.
-    const foxgloveOrigins = [
-        'https://app.foxglove.dev',
-        'https://embed.foxglove.dev',
-    ];
-    app.enableCors((request: Request, callback) => {
-        const isFoxgloveRoute = request.url.startsWith(
-            '/integrations/foxglove/',
-        );
-        callback(null, {
-            origin: isFoxgloveRoute
-                ? foxgloveOrigins
-                : [environment.FRONTEND_URL, environment.DOCS_URL],
-            methods: isFoxgloveRoute
-                ? 'GET,HEAD'
-                : 'GET,HEAD,PUT,PATCH,POST,DELETE',
-            preflightContinue: false,
-            credentials: !isFoxgloveRoute,
-            optionsSuccessStatus: 204,
-        });
-    });
-
     app.useGlobalFilters(new GlobalErrorFilter());
 
     /**
@@ -168,7 +183,9 @@ async function bootstrap(): Promise<void> {
         .build();
 
     logger.debug('Creating Swagger document');
-    const document = SwaggerModule.createDocument(app, config);
+    const document = SwaggerModule.createDocument(app, config, {
+        extraModels: [ErrorResponseDto],
+    });
     SwaggerModule.setup('swagger', app, document, {
         jsonDocumentUrl: 'swagger/json',
         yamlDocumentUrl: 'swagger/yaml',

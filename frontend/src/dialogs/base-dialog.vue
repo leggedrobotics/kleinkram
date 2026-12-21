@@ -48,9 +48,14 @@
                 <slot name="content" />
             </div>
 
-            <div v-if="error" class="base-dialog__error" role="alert">
+            <div v-if="errorText" class="base-dialog__error" role="alert">
                 <q-icon name="sym_o_error" size="20px" />
-                <span>{{ error }}</span>
+                <span class="base-dialog__error-text">{{ errorText }}</span>
+                <request-id-chip
+                    v-if="errorRequestId"
+                    :request-id="errorRequestId"
+                    class="base-dialog__request-id"
+                />
             </div>
 
             <footer class="base-dialog__actions">
@@ -101,13 +106,17 @@
  * - `error` (use `v-model:error`): an error that belongs to no field, e.g.
  *   no connection or no permission, shown in a strip above the footer that
  *   stays visible while the content scrolls. Cleared when the user types.
+ *   Set it with `getDialogError(error)` for a failed request, so the strip
+ *   shows the request ID as well.
  *   Errors about one field go under that field instead.
  * - `submit`: emitted when Enter is pressed in a single-line input, unless
  *   `submitDisabled` is set. Bind it to the dialog's main action.
  */
 import { Dialog, useDialogPluginComponent } from 'quasar';
+import RequestIdChip from 'src/components/common/request-id-chip.vue';
 import ConfirmDialog from 'src/dialogs/confirm-dialog.vue';
-import { useId } from 'vue';
+import type { DialogError } from 'src/services/error-handling';
+import { computed, useId } from 'vue';
 
 const {
     size = 'md',
@@ -137,7 +146,7 @@ const {
     /** The dialog's request is running: it cannot be closed until it ends */
     busy?: boolean;
     /** An error to show under the content, e.g. from a failed save */
-    error?: string;
+    error?: DialogError;
     /** Enter does not submit, e.g. while the main action is disabled */
     submitDisabled?: boolean;
     /**
@@ -156,6 +165,13 @@ const emit = defineEmits([
 const { dialogRef, onDialogHide, onDialogCancel } = useDialogPluginComponent();
 
 const titleId = `base-dialog-title-${useId()}`;
+
+const errorText = computed(() =>
+    typeof error === 'string' ? error : error.message,
+);
+const errorRequestId = computed(() =>
+    typeof error === 'string' ? undefined : error.requestId,
+);
 
 /** Typing again clears a shown error */
 function clearError(): void {
@@ -331,9 +347,18 @@ defineExpose({
     overflow-wrap: anywhere;
 }
 
-.base-dialog__error .q-icon {
+.base-dialog__error > .q-icon {
     flex: none;
     color: #da1e28;
+}
+
+.base-dialog__error-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.base-dialog__request-id {
+    margin-top: 2px;
 }
 
 .base-dialog__actions {

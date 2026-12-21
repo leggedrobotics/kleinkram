@@ -178,7 +178,7 @@ const { mutate: create } = useMutation({
             predicate: (query) => query.queryKey[0] === 'categories',
         });
     },
-    onError: (error: Error) => notify.error(getErrorMessage(error)),
+    onError: (error: Error) => notify.error(getErrorMessage(error), { error }),
 });
 
 watch(isCreating, (creating) => {

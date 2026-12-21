@@ -44,8 +44,9 @@ import NameField from 'components/common/name-field.vue';
 import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import {
+    type DialogError,
     focusField,
-    getDialogErrorMessage,
+    getDialogError,
     getErrorMessage,
     isNameError,
 } from 'src/services/error-handling';
@@ -74,7 +75,7 @@ const onMissionNameUpdate = (): void => {
 const nameId = `edit-mission-name-${useId()}`;
 const saving = ref(false);
 // a failure that is not about the name itself
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const dirty = computed(() => missionName.value !== properties.mission.name);
 
 const saveMissionName = async (): Promise<void> => {
@@ -100,7 +101,7 @@ const saveMissionName = async (): Promise<void> => {
             );
             focusField(nameId);
         } else {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         }
         return;
     } finally {

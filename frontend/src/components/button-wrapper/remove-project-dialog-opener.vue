@@ -41,6 +41,7 @@ const { mutate: _removeProject } = useMutation({
     onError: (error: unknown) => {
         notify.error(
             `Error removing project from access group: ${getErrorMessage(error)}`,
+            { error },
         );
     },
 });

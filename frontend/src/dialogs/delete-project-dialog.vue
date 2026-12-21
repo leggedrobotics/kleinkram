@@ -50,7 +50,7 @@ import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useHandler, useProjectQuery } from 'src/hooks/query-hooks';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { deleteProject } from 'src/services/mutations/project';
 import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
@@ -68,7 +68,7 @@ const handler = useHandler();
 const inputId = `delete-project-${useId()}`;
 const projectNameCheck = ref('');
 const deleting = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const confirmed = computed(
     () => !!project.value && projectNameCheck.value === project.value.name,
 );
@@ -80,7 +80,7 @@ async function deleteProjectAction(): Promise<void> {
     try {
         await deleteProject(projectUuid);
     } catch (error: unknown) {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
         return;
     } finally {
         deleting.value = false;

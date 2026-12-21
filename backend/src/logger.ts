@@ -1,9 +1,10 @@
 import { Injectable, LoggerService } from '@nestjs/common';
-import { context, trace } from '@opentelemetry/api';
+import { context, isSpanContextValid, trace } from '@opentelemetry/api';
 import { TransformableInfo } from 'logform';
 import winston, { transports } from 'winston';
 import LokiTransport from 'winston-loki';
 import { appVersion } from './app-version';
+import { currentRequestId } from './routing/request-id';
 
 const messageOnly = winston.format.printf(
     ({ level, message }: TransformableInfo): string => {
@@ -12,10 +13,22 @@ const messageOnly = winston.format.printf(
     },
 );
 
+/**
+ * Records the request ID (see `routing/request-id.ts`) as `trace_id`: the
+ * active span's trace ID, or the request's own ID when tracing is disabled.
+ * A line that names its `trace_id` keeps it.
+ */
 const traceIdFormat = winston.format((info) => {
-    const currentSpan = trace.getSpan(context.active());
-    if (currentSpan) {
-        info.trace_id = currentSpan.spanContext().traceId;
+    if (typeof info.trace_id === 'string' && info.trace_id !== '') {
+        return info;
+    }
+    const spanContext = trace.getSpan(context.active())?.spanContext();
+    const traceId =
+        spanContext && isSpanContextValid(spanContext)
+            ? spanContext.traceId
+            : currentRequestId();
+    if (traceId !== undefined) {
+        info.trace_id = traceId;
     }
     return info;
 });

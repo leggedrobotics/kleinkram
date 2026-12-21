@@ -142,8 +142,9 @@ import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
 import {
+    type DialogError,
     focusField,
-    getDialogErrorMessage,
+    getDialogError,
     getErrorMessage,
     getFieldErrors,
     isNameError,
@@ -183,7 +184,7 @@ const metadataServerErrors = ref<Record<string, string>>({});
 const missionName = ref('');
 // error returned by the server, e.g. if the name is already taken
 const serverErrorMessage = ref('');
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const creating = ref(false);
 const uploadingFiles = ref<Record<string, Record<string, string>>>({});
 
@@ -279,7 +280,7 @@ const submitNewMission = async (): Promise<void> => {
             serverErrorMessage.value = getErrorMessage(error);
             focusField(nameId);
         } else {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         }
         return;
     } finally {

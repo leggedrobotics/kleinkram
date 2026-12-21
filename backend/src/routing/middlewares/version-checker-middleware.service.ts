@@ -2,7 +2,6 @@ import { appVersion } from '@/app-version';
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { HttpException } from '@nestjs/common/exceptions/http.exception';
 import { NextFunction, Request, Response } from 'express';
-import logger from '../../logger';
 
 /**
  * Configuration for forbidden version ranges.
@@ -35,8 +34,6 @@ export class VersionCheckerMiddlewareService implements NestMiddleware {
         let clientVersion = request.headers['kleinkram-client-version'] as
             string | undefined;
 
-        const requestPath = request.originalUrl;
-
         // strip away everything after .dev
         if (clientVersion !== undefined) {
             clientVersion = clientVersion.split('.dev')[0];
@@ -48,11 +45,6 @@ export class VersionCheckerMiddlewareService implements NestMiddleware {
             this.rejectRequest(response, clientVersion);
             return;
         }
-
-        logger.debug(
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            `Check Client Version for call to endpoint: ${requestPath} is: ${clientVersion}`,
-        );
 
         if (clientVersion === undefined) {
             this.rejectRequest(response, 'undefined');

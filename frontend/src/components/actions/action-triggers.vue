@@ -289,8 +289,8 @@ const loadTriggers = async () => {
         triggers.value = await ActionService.getTriggers(
             handler.value.missionUuid,
         );
-    } catch {
-        notify.error('Failed to load triggers');
+    } catch (error: unknown) {
+        notify.error('Failed to load triggers', { error });
     } finally {
         isLoading.value = false;
     }

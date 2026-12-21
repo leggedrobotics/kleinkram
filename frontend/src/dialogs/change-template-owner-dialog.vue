@@ -49,7 +49,7 @@ import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useChangeTemplateOwner } from 'src/composables/use-action-mutations';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
 import { ownerLabel, templateOwnerIcon } from 'src/services/template-owner';
 import { ref } from 'vue';
@@ -60,7 +60,7 @@ const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
 const newOwner = ref<TemplateOwnerOptionDto | null>(null);
 const saving = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const { mutateAsync: changeOwner } = useChangeTemplateOwner();
 
 async function save(): Promise<void> {
@@ -78,7 +78,7 @@ async function save(): Promise<void> {
                     : { ownerGroupUuid: owner.uuid },
         });
     } catch (error: unknown) {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
         return;
     } finally {
         saving.value = false;
