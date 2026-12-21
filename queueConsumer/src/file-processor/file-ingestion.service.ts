@@ -12,6 +12,7 @@ import {
     buildFile,
     findFileOfVersion,
     insertFile,
+    MissionDeletedError,
     saveVersionContent,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { settleVersion } from '@kleinkram/backend-common/entities/file/file-version.transitions';
@@ -181,6 +182,18 @@ export class FileIngestionService {
                         QueueState.COMPLETED,
                     );
                 } catch (error: unknown) {
+                    // its files are deleted with it, the new ones included
+                    if (error instanceof MissionDeletedError) {
+                        logger.warn(
+                            `The mission of job ${queueItem.uuid} was deleted while ` +
+                                'it was still ingesting, discarding it',
+                        );
+                        await this.updateQueueState(
+                            queueItem,
+                            QueueState.CANCELED,
+                        );
+                        return;
+                    }
                     const errorMessage = String(error);
                     logger.error(`Failed to ingest file: ${errorMessage}`);
                     // it may not even have been downloaded

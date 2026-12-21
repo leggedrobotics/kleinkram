@@ -1,5 +1,6 @@
 import { isAdmin, keyScopeAllowsMission } from '@/endpoints/auth/key-scope';
 import { MissionGuardService } from '@/endpoints/auth/mission-guard.service';
+import { softDeleteFiles } from '@/services/file-deletion';
 import { creatorRights } from '@/services/file-guard.service';
 import { TriggerService } from '@/services/trigger.service';
 import { TemporaryFileAccessesDto, UpdateFile } from '@kleinkram/api-dto';
@@ -14,6 +15,8 @@ import {
     buildFile,
     findFileOfVersion,
     insertFile,
+    lockLiveMission,
+    MissionDeletedError,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import {
     cancelVersion,
@@ -26,7 +29,6 @@ import {
     VersionConflictError,
 } from '@kleinkram/backend-common/entities/file/file-version.transitions';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 import {
     findNewestUpload,
@@ -279,6 +281,9 @@ export class FileLifecycleService implements OnModuleInit {
                 const currentMissions = await lockMissionsOfFiles(manager, [
                     uuid,
                 ]);
+                if (oldMissionUuid !== undefined) {
+                    await lockLiveMission(manager, mission.uuid);
+                }
                 // Only what was edited. Saving the whole file would also write
                 // back what it was loaded with.
                 await manager.update(
@@ -326,11 +331,7 @@ export class FileLifecycleService implements OnModuleInit {
                 }
             })
             .catch((error: unknown) => {
-                // a file of the same name already exists in the mission
-                throw this.toConflictOnDuplicateName(
-                    error,
-                    databaseFile.mission,
-                );
+                throw this.toTransferError(error, databaseFile.mission);
             });
 
         // Log Rename Event
@@ -555,6 +556,7 @@ export class FileLifecycleService implements OnModuleInit {
                     manager,
                     files.map((file) => file.uuid),
                 );
+                await lockLiveMission(manager, targetMission.uuid);
                 for (const file of files) {
                     file.mission = targetMission;
                     file.filename = targetNames.get(file.uuid) ?? file.filename;
@@ -583,7 +585,7 @@ export class FileLifecycleService implements OnModuleInit {
                 );
             });
         } catch (error: unknown) {
-            throw this.toConflictOnDuplicateName(error, targetMission);
+            throw this.toTransferError(error, targetMission);
         }
 
         // The files are moved. Audit events, triggers and storage tags are
@@ -753,7 +755,7 @@ export class FileLifecycleService implements OnModuleInit {
                 return created;
             });
         } catch (error: unknown) {
-            throw this.toConflictOnDuplicateName(error, targetMission);
+            throw this.toTransferError(error, targetMission);
         }
 
         await this.queueCopies(
@@ -833,10 +835,16 @@ export class FileLifecycleService implements OnModuleInit {
      * A unique-name violation means a file with the same name was added to the
      * target mission after `prepareTransfer` checked it.
      */
-    private toConflictOnDuplicateName(
+    private toTransferError(
         error: unknown,
         targetMission: MissionEntity | undefined,
     ): unknown {
+        if (error instanceof MissionDeletedError) {
+            return new NotFoundException(
+                `Mission "${targetMission?.name ?? ''}" was deleted. No file was changed.`,
+            );
+        }
+        // a file of the same name already exists in the mission
         if (
             error instanceof QueryFailedError &&
             // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
@@ -1534,42 +1542,7 @@ export class FileLifecycleService implements OnModuleInit {
                     );
                 }
 
-                // Delete potentially running ingestion jobs. Jobs for versions
-                // past the first are keyed by the version uuid, so those have
-                // to be collected as well.
-                const versions = await transactionalEntityManager.find(
-                    FileVersionEntity,
-                    {
-                        where: { fileUuid: In(uniqueDatabaseFilesUuids) },
-                        withDeleted: true,
-                        select: { uuid: true },
-                    },
-                );
-                const versionUuids = versions.map((version) => version.uuid);
-
-                await transactionalEntityManager.softDelete(
-                    IngestionJobEntity,
-                    {
-                        identifier: In([
-                            ...uniqueDatabaseFilesUuids,
-                            ...versionUuids,
-                        ]),
-                    },
-                );
-
-                await transactionalEntityManager.softDelete(
-                    FileEntity,
-                    uniqueDatabaseFilesUuids,
-                );
-                await clearReadmeMarks(
-                    transactionalEntityManager,
-                    uniqueDatabaseFilesUuids,
-                );
-                await schedulePurgeOfFiles(
-                    transactionalEntityManager,
-                    uniqueDatabaseFilesUuids,
-                );
-                await recomputeRecordingRangeOfFiles(
+                await softDeleteFiles(
                     transactionalEntityManager,
                     uniqueDatabaseFilesUuids,
                 );

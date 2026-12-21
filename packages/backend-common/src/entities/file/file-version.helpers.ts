@@ -2,6 +2,7 @@ import { FileState } from '@kleinkram/shared';
 import { DeepPartial, EntityManager, IsNull, Not } from 'typeorm';
 import { recomputeRecordingRangeOfFiles } from '../../services/mission-recording-range';
 import { FileVersionEntity } from './file-version.entity';
+import { VersionConflictError } from './file-version.transitions';
 import { FileEntity } from './file.entity';
 
 /**
@@ -19,6 +20,29 @@ export const buildFile = (values: DeepPartial<FileEntity>): FileEntity => {
     return Object.assign(file, values);
 };
 
+/** Thrown when a file is to be added to a mission that was deleted. */
+export class MissionDeletedError extends VersionConflictError {}
+
+/**
+ * Locks the mission against deletion until the transaction ends. A key share
+ * lock is what the reference from a new file takes anyway; unlike the
+ * reference, it also makes sure the mission is not deleted.
+ */
+export const lockLiveMission = async (
+    manager: EntityManager,
+    missionUuid: string,
+): Promise<void> => {
+    const rows: unknown[] = await manager.query(
+        `SELECT 1 FROM "mission"
+         WHERE "uuid" = $1 AND "deletedAt" IS NULL
+         FOR KEY SHARE`,
+        [missionUuid],
+    );
+    if (rows.length === 0) {
+        throw new MissionDeletedError('The mission was deleted');
+    }
+};
+
 /**
  * Inserts a new file and its first version. The rows point at each other, an
  * order TypeORM cannot work out on its own, so `save()` cannot do this.
@@ -33,6 +57,9 @@ export const insertFile = async (
     version.author ??= file.creator ?? null;
 
     await manager.transaction(async (transaction) => {
+        // Callers load the mission long before, a worker even before it
+        // converts a whole recording.
+        if (file.mission) await lockLiveMission(transaction, file.mission.uuid);
         // the reference to the version is only checked on commit
         file.activeVersion = undefined;
         try {

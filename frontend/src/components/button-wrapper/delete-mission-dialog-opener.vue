@@ -1,14 +1,6 @@
 <template>
-    <div
-        v-if="hasPermission"
-        :class="hasFiles ? 'disabled cursor-not-allowed' : 'cursor-pointer'"
-        @click="deleteMission"
-    >
+    <div v-if="hasPermission" class="cursor-pointer" @click="deleteMission">
         <slot />
-        <q-tooltip v-if="hasFiles">
-            A mission with files cannot be deleted. Delete or move its files
-            first.
-        </q-tooltip>
     </div>
 </template>
 
@@ -25,19 +17,17 @@ const { mission } = defineProps<{
 }>();
 const { data: permissions } = usePermissionsQuery();
 
-const hasFiles = computed(() => mission.filesCount > 0);
-
-// Deleting a mission needs DELETE rights (CanDeleteMission in the backend).
+// Deleting a mission needs DELETE rights (CanDeleteMissions in the backend).
 const hasPermission = computed(() =>
     canDeleteMission(mission.uuid, mission.project.uuid, permissions.value),
 );
 
 const deleteMission = (): void => {
-    if (!hasPermission.value || hasFiles.value) return;
+    if (!hasPermission.value) return;
     $q.dialog({
         component: DeleteMissionDialog,
         componentProps: {
-            missionUuid: mission.uuid,
+            missions: [mission],
         },
     });
 };
