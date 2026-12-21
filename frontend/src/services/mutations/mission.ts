@@ -1,5 +1,4 @@
 import type { MissionReadmeDto } from '@kleinkram/api-dto/types/mission/mission-readme.dto';
-import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import axios from 'src/api/axios';
 
 /**
@@ -53,8 +52,17 @@ export const moveMission = async (missionUUID: string, projectUUID: string) => {
     return response.data;
 };
 
-export const deleteMission = async (mission: FlatMissionDto) => {
-    const response = await axios.delete(`/missions/${mission.uuid}`);
+/**
+ * Deletes the missions together with their files, all or none. Fails with 409
+ * if the missions hold a different number of files than `expectedFileCount`.
+ */
+export const deleteMissions = async (
+    missionUUIDs: string[],
+    expectedFileCount: number,
+) => {
+    const response = await axios.delete('/missions', {
+        data: { missionUUIDs, expectedFileCount },
+    });
     // eslint-disable-next-line @typescript-eslint/no-unsafe-return
     return response.data;
 };

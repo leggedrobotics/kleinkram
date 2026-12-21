@@ -55,6 +55,8 @@ describe('File Upload Pre-Flight Capacity Check', () => {
         } as unknown as jest.Mocked<IStorageBucket>;
 
         const nestedManager = {
+            // the mission a new file goes into exists
+            query: jest.fn().mockResolvedValue([{}]),
             create: jest.fn((_entity: unknown, data: object) => data),
             save: jest.fn((_entity: unknown, data: object) =>
                 Promise.resolve(data),

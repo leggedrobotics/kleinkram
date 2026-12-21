@@ -15,7 +15,9 @@ export { CreateGuard, ProjectAccessGuard } from './project.guards';
 // Mission guards
 export {
     DeleteMetadataGuard,
+    MAX_MISSIONS_METADATA_KEY,
     MissionAccessGuard,
+    MissionsAccessGuard,
     MoveMissionToProjectGuard,
 } from './mission.guards';
 
