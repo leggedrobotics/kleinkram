@@ -142,7 +142,8 @@ proxy in front of the web app must pass that header through.
 
 ## Upgrading
 
-1. Read the release notes of every version between the running and the new one.
+1. Read the release notes of every version between the running and the new one. If one of them raises the PostgreSQL
+   major version, follow [Upgrading PostgreSQL](#upgrading-postgresql) instead.
 2. Check out the new tag and set `KLEINKRAM_VERSION` in `.env` to it.
 3. Back up the database (see [Database Backups](./application-structure/infrastructure.md#database-backups)).
 4. Apply the migrations of the new version and restart the stack:
@@ -154,6 +155,63 @@ docker compose up -d --build
 
 The `migrate` service builds the backend from the checkout and runs the TypeORM migrations against the `database`
 service. See [Migrations](./migrations/migrations.md) for what a migration does and how to check which are pending.
+
+### Upgrading PostgreSQL
+
+`docker-compose.yml` pins the major version of PostgreSQL (`postgres:19`). PostgreSQL cannot open a data directory
+written by another major version, so a release that raises it needs a dump of the database and a restore into a new
+volume. The release notes say when this is the case. With an old volume, the `database` container exits with an error
+that names the data it found, and the stack does not start.
+
+The image keeps its data in a subdirectory per major version (`/var/lib/postgresql/19/docker`), and the volume
+`postgres_data` is mounted at `/var/lib/postgresql`. The images of PostgreSQL 17 and older mount it at
+`/var/lib/postgresql/data`; the steps below move such a volume as well.
+
+The commands run in `self-hosting/`. The volume is called `<project>_postgres_data`, where the project is the name of
+the directory (`self-hosting`) unless you set `COMPOSE_PROJECT_NAME`; `docker volume ls` shows it.
+
+1. With the old release still checked out, dump the database and stop the stack:
+
+    ```bash
+    docker compose up -d --wait database
+    docker compose exec -T database sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > kleinkram.dump
+    docker compose down
+    ```
+
+2. Copy the old volume aside, then remove it, so that the new release starts with an empty one:
+
+    ```bash
+    docker volume create kleinkram_postgres_old
+    docker run --rm -v self-hosting_postgres_data:/from:ro -v kleinkram_postgres_old:/to alpine cp -a /from/. /to/
+    docker volume rm self-hosting_postgres_data
+    ```
+
+3. Check out the new release and set `KLEINKRAM_VERSION` as in step 2 of [Upgrading](#upgrading), start the new database and restore the dump.
+   `vacuumdb --analyze-only` collects the planner statistics, which a restore does not carry over:
+
+    ```bash
+    docker compose up -d --wait database
+    docker compose exec -T database sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --exit-on-error --single-transaction' < kleinkram.dump
+    docker compose exec database sh -c 'vacuumdb -U "$POSTGRES_USER" -d "$POSTGRES_DB" --analyze-only'
+    ```
+
+4. Apply the migrations and start the stack as in step 4 of [Upgrading](#upgrading), then check that projects, missions and
+   files are listed as before.
+
+If the restore or the new release fails, the old data is unchanged in `kleinkram_postgres_old`. To go back, check out
+the old release and copy the data back into a new `postgres_data` volume:
+
+```bash
+docker compose down
+docker volume rm self-hosting_postgres_data
+docker compose create database
+docker run --rm -v kleinkram_postgres_old:/from:ro -v self-hosting_postgres_data:/to alpine cp -a /from/. /to/
+docker compose up -d
+```
+
+Once the new release runs as expected, remove the copy with `docker volume rm kleinkram_postgres_old` and keep
+`kleinkram.dump` with your other backups. A backup job must run `pg_dump` of the new major version (see
+[Database Backups](./application-structure/infrastructure.md#database-backups)).
 
 ## Storage
 

@@ -101,14 +101,14 @@ services:
             - public
 
     database:
-        image: postgres:17
+        image: postgres:19
         restart: unless-stopped
         environment:
             POSTGRES_DB: ${DB_DATABASE}
             POSTGRES_USER: ${DB_USER}
             POSTGRES_PASSWORD: ${DB_PASSWORD}
         volumes:
-            - postgres_data:/var/lib/postgresql/data
+            - postgres_data:/var/lib/postgresql
         healthcheck:
             test:
                 [

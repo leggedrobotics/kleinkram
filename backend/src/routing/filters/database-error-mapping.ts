@@ -68,6 +68,12 @@ export const mapDatabaseError = (
               };
     }
 
+    // 23001 restrict_violation: on delete, rows still point at the row
+    // through a foreign key with ON DELETE RESTRICT
+    if (code === '23001') {
+        return { status: 409, message: 'Still in use', logDetail };
+    }
+
     // 23502 not_null_violation: a required value is missing
     if (code === '23502') {
         return { status: 400, message: 'Missing required value', logDetail };

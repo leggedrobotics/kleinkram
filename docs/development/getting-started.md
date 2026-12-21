@@ -184,6 +184,20 @@ docker compose up --build --watch
 
 Set `SEED=false` in `.env` to start with an empty database instead.
 
+### PostgreSQL Major Versions
+
+The compose files pin the major version of PostgreSQL. A database volume written by another major version cannot be
+opened: the `database` container exits with an error that names the data it found. Recreate the volume, which seeds the
+database again:
+
+```bash
+docker compose down --volumes                               # development stack
+docker compose -f docker-compose.testing.yml down --volumes # testing stack
+```
+
+To keep the data of a development stack, dump it with the old image and restore it into the new volume as described
+in [Upgrading PostgreSQL](./self-hosting.md#upgrading-postgresql); the volume of the development stack is `db_data`.
+
 ### Seeded Entities
 
 When seeding is enabled, the following entities are created in the database:

@@ -111,7 +111,7 @@ services:
             - ./docs:/app/docs
 
     database:
-        image: postgres:17
+        image: postgres:19
 
         container_name: kleinkram-postgres
 
@@ -129,7 +129,7 @@ services:
             POSTGRES_PASSWORD: ${DB_PASSWORD}
 
         volumes:
-            - db_data:/var/lib/postgresql/data
+            - db_data:/var/lib/postgresql
 
     seaweedfs:
         image: chrislusf/seaweedfs:4.57

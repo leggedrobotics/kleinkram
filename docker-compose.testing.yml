@@ -76,7 +76,7 @@ services:
             - privatenet
 
     database:
-        image: postgres:17
+        image: postgres:19
         container_name: kleinkram-postgres-test
         ports:
             - '5432:5432'
@@ -88,7 +88,7 @@ services:
             POSTGRES_PASSWORD: ${DB_PASSWORD}
         command: postgres -c hba_file=/etc/postgresql/pg_hba.conf
         volumes:
-            - db_data_test:/var/lib/postgresql/data
+            - db_data_test:/var/lib/postgresql
             - ./docker/testing-pg_hba.conf:/etc/postgresql/pg_hba.conf
 
     seaweedfs:

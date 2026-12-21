@@ -45,7 +45,7 @@ Robust pipelines require valid migrations. Our CI runs a check on every PR to `m
 1. All migrations are generated.
 2. Current entities match the migration state.
 
-**If CI fails:** You likely changed an entity but forgot to generate a migration. Run the clean generation command locally and commit the result. You can verify this locally before pushing (requires Docker, since the check spins up a temporary `postgres:17` container):
+**If CI fails:** You likely changed an entity but forgot to generate a migration. Run the clean generation command locally and commit the result. You can verify this locally before pushing (requires Docker, since the check spins up a temporary `postgres:19` container):
 
 ```bash
 pnpm run migration:check
