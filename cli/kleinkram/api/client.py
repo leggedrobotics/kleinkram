@@ -233,12 +233,14 @@ class AuthenticatedClient(httpx.Client):
         kwargs["headers"] = headers
         return self._send_request_with_kleinkram_headers(*args, **kwargs), token
 
-    def request(
+    # Narrower than httpx's `params`: this client takes nested mappings that
+    # httpx's QueryParamTypes cannot express, and converts them itself.
+    def request(  # type: ignore[override]
         self,
         method: str,
         url: str | httpx.URL,
+        *,
         params: QueryParams | None = None,
-        *args: Any,
         **kwargs: Any,
     ) -> httpx.Response:
         if isinstance(url, httpx.URL):
@@ -251,7 +253,7 @@ class AuthenticatedClient(httpx.Client):
         logger.info(f"requesting {method} {full_url}")
 
         httpx_params = _convert_query_params_to_httpx_format(params or {})
-        response, sent_token = self._send_authenticated(method, full_url, params=httpx_params, *args, **kwargs)
+        response, sent_token = self._send_authenticated(method, full_url, params=httpx_params, **kwargs)
 
         logger.info(f"got response {response}")
 
@@ -269,7 +271,7 @@ class AuthenticatedClient(httpx.Client):
                 raise NotAuthenticated
 
             logger.info(f"retrying request {method} {full_url}")
-            response, _ = self._send_authenticated(method, full_url, params=httpx_params, *args, **kwargs)
+            response, _ = self._send_authenticated(method, full_url, params=httpx_params, **kwargs)
             logger.info(f"got response {response}")
             return response
         else:

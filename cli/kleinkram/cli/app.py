@@ -7,11 +7,9 @@ import time
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from typing import List
 from typing import Optional
 
 import typer
-from click import Context
 from rich.console import Console
 from typer.core import TyperGroup
 
@@ -110,12 +108,9 @@ DEPRECATED_COMMAND_ALIASES = {
 }
 
 
-class OrderCommands(TyperGroup):
-    def list_commands(self, ctx: Context) -> List[str]:
-        _ = ctx  # suppress unused variable warning
-        return list(self.commands)
-
-    def get_command(self, ctx: Context, cmd_name: str) -> Any:
+class DeprecatedAliasGroup(TyperGroup):
+    # `ctx` is a Context of the click that typer vendors and does not export
+    def get_command(self, ctx: Any, cmd_name: str) -> Any:
         if cmd_name in DEPRECATED_COMMAND_ALIASES:
             new_name = DEPRECATED_COMMAND_ALIASES[cmd_name]
             warn_deprecated(f"`klein {cmd_name}`", f"`klein {new_name}`")
@@ -124,7 +119,7 @@ class OrderCommands(TyperGroup):
 
 
 app = ErrorHandledTyper(
-    cls=OrderCommands,
+    cls=DeprecatedAliasGroup,
     help=CLI_HELP,
     context_settings={"help_option_names": ["-h", "--help"]},
     no_args_is_help=True,

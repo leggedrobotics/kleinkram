@@ -29,13 +29,12 @@ classifiers = [
 dependencies = [
     "boto3>=1.35,<2",
     "botocore>=1.35,<2",
-    "click>=8.2,<9",
     "httpx>=0.27,<1",
     "mcap>=1.4,<2",
     "python-dateutil>=2.8.2,<5",
     "pyyaml>=6,<7",
-    "rich>=13.7,<16",
-    "typer>=0.16,<1",
+    "rich>=13.8,<16",
+    "typer>=0.28,<1",
 ]
 
 [project.urls]
@@ -46,7 +45,8 @@ klein = "kleinkram.main:main"
 
 [dependency-groups]
 dev = [
-    "mypy",
+    # new minor versions add checks; raise the bound together with the fixes
+    "mypy>=2.5,<2.6",
     "pre-commit",
     "pytest",
     "pytest-socket",

@@ -396,7 +396,7 @@ def close_matches(name: str, candidates: Iterable[str], limit: int = 3) -> List[
     a candidate also counts as close when it starts with something close to
     `name`, so `robtics` finds `Robotics Manipulation`
     """
-    scores = {}
+    scores: Dict[str, float] = {}
     for candidate in candidates:
         lower, typed = candidate.lower(), name.lower()
         score = difflib.SequenceMatcher(None, typed, lower).ratio()

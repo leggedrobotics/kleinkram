@@ -116,7 +116,8 @@ python -m build          # writes the sdist and the wheel to dist/
 ```
 
 The same file configures ruff (lint and import order), mypy and pytest. Formatting is configured for the whole
-repository in the root `pyproject.toml`.
+repository in the root `pyproject.toml`. `mypy kleinkram` in `cli/` type-checks the package; the CLI tests in CI run it
+before the tests.
 
 `scripts/version.mjs` keeps `version` in step with the npm packages. On pushes to `dev`, `.github/scripts/release.py
 --dev` appends `-dev<timestamp>` to it before the build, which PyPI shows as `<version>.dev<timestamp>`.

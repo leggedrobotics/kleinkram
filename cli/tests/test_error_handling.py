@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+import typer
 
 from kleinkram.cli.error_handling import display_error
 from kleinkram.cli.error_handling import handle_generic_exception
@@ -280,3 +281,10 @@ def test_handle_http_status_error_without_json_body(capsys):
     response = httpx.Response(502, request=request, content=b"<html>bad gateway</html>")
     exc = httpx.HTTPStatusError("error", request=request, response=response)
     _run_handle_http_status_error(capsys, exc, True, False, "Server Timeout", ["http://my-api-url.com"], False)
+
+
+def test_if_the_command_line_is_wrong_the_usage_error_reaches_the_caller():
+    from kleinkram.cli.app import app
+
+    with pytest.raises(typer.TyperException, match="No such command"):
+        app(["nosuchcmd"], prog_name="klein", standalone_mode=False)

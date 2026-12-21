@@ -17,13 +17,15 @@ Every Pull Request is validated by GitHub Actions. The following checks must pas
 | Frontend unit tests           | `eslint.yml`           | `./frontend`      | `pnpm test` (`node --test`, after the build, which builds the workspace packages the tests import)             |
 | Queue consumer unit tests     | `api-tests.yml`        | `./queueConsumer` | `pnpm test --ci`                                                                                               |
 | API tests                     | `api-tests.yml`        | `./backend`       | `pnpm test --ci` (in CI split into two shards, see [GitHub Actions](../github-actions.md#pull-request-checks)) |
+| CLI type check                | `cli-tests.yml`        | `./cli`           | `mypy kleinkram`                                                                                               |
 | CLI tests (Python, see below) | `cli-tests.yml`        | `./cli`           | `pytest tests/ --run-e2e -v --tb=short`                                                                        |
 | Migrations                    | `check-migrations.yml` | `./backend`       | `pnpm run migration:check`                                                                                     |
 
 `pnpm verify` runs the `eslint.yml` checks above except the frontend build and unit tests, plus the docs drift checks
 (`.github/scripts/check_docs_drift.py`), in one go. It needs `pre-commit` installed. The `cli` docs check runs only when
 the `kleinkram` package can be imported from `cli/.venv` or `python3`; otherwise `pnpm verify` prints a warning, skips it
-and can still pass. Install the CLI with `pip install -e cli` to include it.
+and can still pass. Install the CLI with `pip install -e cli` to include it. Likewise, `mypy` on the CLI runs only when
+it is installed next to the CLI: `pip install -e cli --group cli/pyproject.toml:dev`.
 
 The CLI tests run on Python 3.14 for PRs to `dev`, and on every supported version (3.10 to 3.14) for PRs to `main`.
 
