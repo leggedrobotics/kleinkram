@@ -24,6 +24,7 @@
     "include": [
         "src/**/*",
         "src/**/*.json",
+        "package.json",
         "../packages/**/*",
         "check-version.ts",
         "migration/**/*.ts",

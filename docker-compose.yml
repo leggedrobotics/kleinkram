@@ -84,6 +84,7 @@ services:
             DEVBUILD: 'true'
             S3_ENDPOINT_INTERNAL: 'seaweedfs'
             REDIS_HOST: redis
+            OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=development
 
         depends_on:
             database:
@@ -341,6 +342,7 @@ services:
 
         environment:
             REDIS_HOST: redis
+            OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=development
 
         networks:
             - private-network

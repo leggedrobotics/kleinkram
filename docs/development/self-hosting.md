@@ -229,6 +229,9 @@ docker compose --profile observability up -d
 
 starts Prometheus, Tempo, Grafana and a PostgreSQL exporter with the configuration in `observability/`. Set
 `OTEL_SDK_DISABLED=false` in `.env` with this profile, so the API and the queue consumer send their traces to Tempo.
+To send them to a tracing backend shared with other instances instead, set `OTEL_EXPORTER_OTLP_ENDPOINT` and name the
+instance in `OTEL_RESOURCE_ATTRIBUTES` (`deployment.environment.name=production`, see
+[Environment Variables](./environment-variables.md#tracing)).
 Grafana listens on `GRAFANA_PORT` with the user `admin` and `GRAFANA_ADMIN_PASSWORD`.
 
 ## Backups

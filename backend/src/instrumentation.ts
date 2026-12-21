@@ -3,13 +3,16 @@
  * before the application. The instrumentations patch packages when they are
  * first required, so the SDK has to run before anything else loads them. For
  * the same reason this file must not import application code (the logger
- * would load winston before it is patched); `redis-statement` imports nothing.
+ * would load winston before it is patched); the helpers from
+ * `backend-common/tracing` import nothing from Kleinkram. Webpack bundles the
+ * version from `package.json`, so the image does not need to ship that file.
  *
- * Sampling and the exporter endpoint follow the standard `OTEL_*` environment
- * variables, see `docs/development/environment-variables.md`.
+ * Sampling, the exporter endpoint and the resource attributes follow the
+ * standard `OTEL_*` environment variables, see `docs/development/environment-variables.md`.
  */
 import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
 import { serializeRedisCommand } from '@kleinkram/backend-common/tracing/redis-statement';
+import { serviceResource } from '@kleinkram/backend-common/tracing/service-resource';
 import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { AwsInstrumentation } from '@opentelemetry/instrumentation-aws-sdk';
@@ -30,6 +33,7 @@ import {
     type SpanProcessor,
 } from '@opentelemetry/sdk-trace';
 import type { IncomingMessage } from 'node:http';
+import { version } from '../package.json';
 
 /** Polled every few seconds; tracing them only adds noise. */
 const UNTRACED_PATHS = new Set(['/metrics', '/api/health']);
@@ -114,7 +118,7 @@ const sdk = new NodeSDK({
             prefix: 'backend_trace_',
         }),
     ],
-    serviceName: 'backend',
+    resource: serviceResource('backend', version),
     autoDetectResources: true,
     instrumentations: [
         new NestInstrumentation(),
