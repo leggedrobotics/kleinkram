@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios';
+import { AxiosError, isAxiosError } from 'axios';
 
 /**
  * Message shown when the backend denied a request because the user lacks the
@@ -146,6 +146,24 @@ export const getLoadErrorKind = (error: unknown): LoadErrorKind => {
     if (status === 403) return 'forbidden';
     if (status === 400 || status === 404) return 'not-found';
     return 'server';
+};
+
+/**
+ * Why a page has nothing to show for its resource, or null while it loads or
+ * once it has data (a failed refresh keeps the data on screen). A query that
+ * waits for the API to be reachable again has no error yet, but the page
+ * cannot load either, so it counts as a network error.
+ */
+export const getPageLoadError = (
+    data: unknown,
+    error: unknown,
+    fetchStatus: 'fetching' | 'paused' | 'idle',
+): unknown => {
+    if (data !== undefined) return null;
+    if (error !== null && error !== undefined) return error;
+    if (fetchStatus === 'paused')
+        return new AxiosError('Network Error', AxiosError.ERR_NETWORK);
+    return null;
 };
 
 /** Client errors that a second attempt can fix: a timeout, a rate limit. */

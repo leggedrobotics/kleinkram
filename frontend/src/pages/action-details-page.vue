@@ -399,6 +399,7 @@ import {
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { formatDate } from 'src/services/date-formating';
+import { getPageLoadError } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
 import { computed, ref, watch } from 'vue';
 import 'vue-json-pretty/lib/styles.css';
@@ -412,13 +413,13 @@ const {
     data: action,
     isLoading,
     error,
+    fetchStatus,
     isRefetching,
     refetch,
 } = useActionDetails(computed(() => $route.params.id as string));
 
-/** A failed refresh keeps the action on screen, only a failed load does not. */
 const loadError = computed(() =>
-    action.value === undefined ? error.value : null,
+    getPageLoadError(action.value, error.value, fetchStatus.value),
 );
 
 const logsLimit = ref(100);

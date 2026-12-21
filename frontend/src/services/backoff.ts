@@ -33,26 +33,42 @@ interface HealthPollOptions {
     >;
     /** Fires `online` when the browser gets a connection back. */
     window?: Pick<Window, 'addEventListener' | 'removeEventListener'>;
+    /**
+     * How long the API has to stay reachable before the pauses start short
+     * again. Default one minute.
+     */
+    settleMs?: number;
 }
 
 export interface HealthPoll {
     start: () => void;
+    /** The API answered: no more checks. */
     stop: () => void;
+    /** Checks at once instead of waiting for the next check, if running. */
+    checkNow: () => void;
 }
 
 /**
  * Checks the API with growing pauses until it answers. A hidden tab checks
  * nothing; it checks at once when it is shown again or the browser comes
  * back online, as the user may be waiting for the page right then.
+ *
+ * An API that is lost again soon after it answered keeps the long pauses:
+ * if the health check passes but the page's own requests fail (e.g. CORS
+ * lets the simple health request through but rejects the preflight of the
+ * others), each recovery refetches the whole page, so those recoveries must
+ * not come every few seconds.
  */
 export const createHealthPoll = ({
     check,
     delay,
     document,
     window,
+    settleMs = 60_000,
 }: HealthPollOptions): HealthPoll => {
     let running = false;
     let attempt = 0;
+    let answeredAt: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let checking = false;
 
@@ -88,13 +104,16 @@ export const createHealthPoll = ({
     const start = (): void => {
         if (running) return;
         running = true;
-        attempt = 0;
+        const lostSoonAfterAnswer =
+            answeredAt !== undefined && Date.now() - answeredAt < settleMs;
+        attempt = lostSoonAfterAnswer ? attempt + 1 : 0;
         document?.addEventListener('visibilitychange', checkNow);
         window?.addEventListener('online', checkNow);
         schedule();
     };
 
     const stop = (): void => {
+        if (running) answeredAt = Date.now();
         running = false;
         clearTimeout(timer);
         timer = undefined;
@@ -102,5 +121,5 @@ export const createHealthPoll = ({
         window?.removeEventListener('online', checkNow);
     };
 
-    return { start, stop };
+    return { start, stop, checkNow };
 };

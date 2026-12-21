@@ -1016,6 +1016,7 @@ import {
 } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
 import { formatDate, isExpired } from 'src/services/date-formating';
+import { getPageLoadError } from 'src/services/error-handling';
 import {
     removeUsersFromAccessGroup,
     setAccessGroupExpiry,
@@ -1080,13 +1081,17 @@ const refetchOnClick: (event_: Event) => void = () => {
 const {
     data: accessGroup,
     error: accessGroupError,
+    fetchStatus,
     isRefetching,
     refetch,
 } = useAccessGroup(uuid.value);
 
-/** A failed refresh keeps the group on screen, only a failed load does not. */
 const loadError = computed(() =>
-    accessGroup.value === undefined ? accessGroupError.value : null,
+    getPageLoadError(
+        accessGroup.value,
+        accessGroupError.value,
+        fetchStatus.value,
+    ),
 );
 
 const { mutate: removeUsers } = useMutation({

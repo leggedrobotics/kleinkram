@@ -113,6 +113,11 @@ const markUnreachable = (): void => {
     healthPoll.start();
 };
 
+/** Checks at once whether an unreachable API answers again. */
+export const checkApiNow = (): void => {
+    healthPoll.checkNow();
+};
+
 type OriginalRequest = AxiosRequestConfig & {
     isRetryWithRefreshedToken?: boolean;
 };

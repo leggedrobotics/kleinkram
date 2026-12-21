@@ -5,6 +5,10 @@ import {
     createHealthPoll,
     queryRetryDelay,
 } from 'src/services/backoff';
+import {
+    getLoadErrorKind,
+    getPageLoadError,
+} from 'src/services/error-handling';
 import { connectOnlineManager } from 'src/services/online-state';
 import { ref } from 'vue';
 
@@ -166,6 +170,91 @@ describe('Health poll', () => {
         await flush();
 
         assert.equal(checks, 1);
+    });
+
+    test('if the API is lost again soon after it answered, should keep the long pauses', async () => {
+        const checks = [];
+        const poll = createHealthPoll({
+            check: async () => {
+                checks.push(Date.now());
+                return false;
+            },
+            delay: (attempt) => 1000 * 2 ** attempt,
+        });
+        poll.start();
+        await advance(3000);
+        // the page's own requests reach the API for a moment
+        poll.stop();
+        await advance(10_000);
+        const restartedAt = Date.now();
+        poll.start();
+        await advance(10_000);
+        poll.stop();
+
+        assert.equal(checks.at(-1) - restartedAt, 8000);
+    });
+
+    test('if the API stayed reachable for a minute, should start with short pauses again', async () => {
+        const checks = [];
+        const poll = createHealthPoll({
+            check: async () => {
+                checks.push(Date.now());
+                return false;
+            },
+            delay: (attempt) => 1000 * 2 ** attempt,
+        });
+        poll.start();
+        await advance(3000);
+        poll.stop();
+        await advance(60_000, 1000);
+        const restartedAt = Date.now();
+        poll.start();
+        await advance(1000);
+        poll.stop();
+
+        assert.equal(checks.at(-1) - restartedAt, 1000);
+    });
+
+    test('should check at once when asked to', async () => {
+        let checks = 0;
+        const poll = createHealthPoll({
+            check: async () => {
+                checks++;
+                return false;
+            },
+            delay: () => 60_000,
+        });
+        poll.checkNow();
+        assert.equal(checks, 0);
+
+        poll.start();
+        poll.checkNow();
+        await flush();
+        assert.equal(checks, 1);
+        poll.stop();
+    });
+});
+
+describe('Page load error', () => {
+    test('should be none once the page has data, even after a failed refresh', () => {
+        assert.equal(
+            getPageLoadError({ uuid: 'p' }, new Error('Network Error'), 'idle'),
+            null,
+        );
+    });
+
+    test('should be the error of a failed load', () => {
+        const error = new Error('Forbidden');
+        assert.equal(getPageLoadError(undefined, error, 'idle'), error);
+    });
+
+    test('if the load waits for the API, should be a network error', () => {
+        const error = getPageLoadError(undefined, null, 'paused');
+        assert.equal(getLoadErrorKind(error), 'network');
+    });
+
+    test('should be none while the page loads', () => {
+        assert.equal(getPageLoadError(undefined, null, 'fetching'), null);
     });
 });
 
