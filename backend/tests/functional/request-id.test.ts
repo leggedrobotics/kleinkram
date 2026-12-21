@@ -3,6 +3,7 @@ import { HeaderCreator } from '../utils/api-calls';
 
 const HEX_32 = /^[0-9a-f]{32}$/;
 const FRONTEND_ORIGIN = process.env.FRONTEND_URL ?? 'http://localhost:8003';
+const FOXGLOVE_ORIGIN = 'https://app.foxglove.dev';
 
 const exposedHeaders = (response: Response): string[] =>
     (response.headers.get('access-control-expose-headers') ?? '')
@@ -59,5 +60,47 @@ describe('Request ID', () => {
                 ]),
             );
         }
+    });
+
+    test('should return the request ID in the body of a failed token refresh', async () => {
+        const response = await fetch(`${DEFAULT_URL}/auth/refresh-token`, {
+            method: 'POST',
+            headers: new HeaderCreator().getHeaders(),
+        });
+        const body = (await response.json()) as { requestId?: string };
+
+        expect(response.status).toBe(401);
+        expect(body.requestId).toBe(response.headers.get('x-request-id'));
+    });
+
+    test('should expose only the request ID to Foxglove', async () => {
+        const response = await fetch(
+            `${DEFAULT_URL}/integrations/foxglove/00000000-0000-4000-8000-000000000000/file.mcap`,
+            { headers: { Origin: FOXGLOVE_ORIGIN } },
+        );
+
+        expect(response.headers.get('access-control-allow-origin')).toBe(
+            FOXGLOVE_ORIGIN,
+        );
+        expect(response.headers.get('x-request-id')).toMatch(HEX_32);
+        expect(exposedHeaders(response)).toEqual(['x-request-id']);
+    });
+
+    test('if the JSON body cannot be parsed, should still answer with CORS headers and a request ID', async () => {
+        const headers = new HeaderCreator().getHeaders();
+        headers.set('Origin', FRONTEND_ORIGIN);
+        headers.set('Content-Type', 'application/json');
+        const response = await fetch(`${DEFAULT_URL}/projects`, {
+            method: 'POST',
+            headers,
+            body: '{"name": ',
+        });
+
+        expect(response.status).toBe(400);
+        expect(response.headers.get('access-control-allow-origin')).toBe(
+            FRONTEND_ORIGIN,
+        );
+        expect(response.headers.get('x-request-id')).toMatch(HEX_32);
+        expect(exposedHeaders(response)).toContain('x-request-id');
     });
 });

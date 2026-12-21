@@ -792,7 +792,7 @@ def update_trigger(
             mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
             mission_uuid = mission.id
         except kleinkram.errors.MissionNotFound as e:
-            raise kleinkram.errors.TriggerValidationError(str(e)) from e
+            raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
         except kleinkram.errors.InvalidMissionQuery as e:
             raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
         except Exception as e:
@@ -813,7 +813,7 @@ def update_trigger(
         try:
             _validate_template_existence(client, template_uuid)
         except kleinkram.errors.TemplateNotFound as e:
-            raise kleinkram.errors.TriggerValidationError(str(e)) from e
+            raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
         except Exception as e:
             raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 
@@ -1405,7 +1405,7 @@ def create_trigger(
     try:
         mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
     except kleinkram.errors.MissionNotFound as e:
-        raise kleinkram.errors.TriggerValidationError(str(e)) from e
+        raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
     except kleinkram.errors.InvalidMissionQuery as e:
         raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
     except Exception as e:
@@ -1418,7 +1418,7 @@ def create_trigger(
     try:
         _validate_template_existence(client, template_uuid)
     except kleinkram.errors.TemplateNotFound as e:
-        raise kleinkram.errors.TriggerValidationError(str(e)) from e
+        raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
     except Exception as e:
         raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 

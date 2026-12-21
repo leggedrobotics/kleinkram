@@ -48,7 +48,11 @@ import DialogAction from 'components/common/dialog-action.vue';
 import NameField from 'components/common/name-field.vue';
 import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogError, type DialogError } from 'src/services/error-handling';
+import {
+    getDialogError,
+    getRequestId,
+    type DialogError,
+} from 'src/services/error-handling';
 import { ref, useId } from 'vue';
 
 export interface InvalidFile {
@@ -136,9 +140,12 @@ async function onOKClick(): Promise<void> {
         if (fileErrors === undefined) {
             errorMessage.value = getDialogError(error);
         } else if (unmatched.length > 0) {
-            errorMessage.value = unmatched
+            const message = unmatched
                 .map((fileError) => `${fileError.filename}: ${fileError.error}`)
                 .join(' ');
+            const requestId = getRequestId(error);
+            errorMessage.value =
+                requestId === undefined ? message : { message, requestId };
         }
         return;
     } finally {

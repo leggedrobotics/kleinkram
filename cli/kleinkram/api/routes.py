@@ -68,6 +68,7 @@ from kleinkram.errors import MissionExists
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import MissionValidationError
 from kleinkram.errors import NoMatchingResources
+from kleinkram.errors import NotFound
 from kleinkram.errors import NotSupportedByServer
 from kleinkram.errors import ProjectExists
 from kleinkram.errors import ProjectNotFound
@@ -204,23 +205,29 @@ def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool
     try:
         yield
     except NoMatchingResources as e:
-        message = str(e)
-        project_query = mission_query.project_query
-        if message.startswith("The following Project patterns"):
-            missing = _patterns_named_in(message, project_query.patterns)
-            raise project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match) from e
-        if message.startswith("The following Project UUIDs"):
-            missing_ids = _ids_named_in(message, project_query.ids)
-            raise project_not_found(ProjectQuery(ids=missing_ids), exact_match=exact_match) from e
-        if message.startswith("The following Mission patterns"):
-            missing = _patterns_named_in(message, mission_query.patterns)
-            raise mission_not_found(
-                MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match
-            ) from e
-        if message.startswith("The following Mission UUIDs"):
-            missing_ids = _ids_named_in(message, mission_query.ids)
-            raise mission_not_found(MissionQuery(ids=missing_ids, project_query=project_query), exact_match=exact_match) from e
-        raise
+        not_found = _not_found_for(e.raw_message(), mission_query, exact_match)
+        if not_found is None:
+            raise
+        not_found.request_id = e.request_id
+        raise not_found from e
+
+
+def _not_found_for(message: str, mission_query: MissionQuery, exact_match: bool) -> Optional[NotFound]:
+    """the `NotFound` for the part of the query a "matched nothing" message names"""
+    project_query = mission_query.project_query
+    if message.startswith("The following Project patterns"):
+        missing = _patterns_named_in(message, project_query.patterns)
+        return project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match)
+    if message.startswith("The following Project UUIDs"):
+        missing_ids = _ids_named_in(message, project_query.ids)
+        return project_not_found(ProjectQuery(ids=missing_ids), exact_match=exact_match)
+    if message.startswith("The following Mission patterns"):
+        missing = _patterns_named_in(message, mission_query.patterns)
+        return mission_not_found(MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match)
+    if message.startswith("The following Mission UUIDs"):
+        missing_ids = _ids_named_in(message, mission_query.ids)
+        return mission_not_found(MissionQuery(ids=missing_ids, project_query=project_query), exact_match=exact_match)
+    return None
 
 
 def _patterns_named_in(message: str, patterns: List[str]) -> List[str]:

@@ -16,15 +16,27 @@
             :loading="isRetrying"
             @click="retry"
         />
-        <div v-if="details" class="q-mt-md readme-error-state__details">
+        <div
+            v-if="details || requestId"
+            class="q-mt-md readme-error-state__details"
+        >
             {{ details }}
+            <template v-if="requestId">
+                <template v-if="details">·</template>
+                <request-id-chip :request-id="requestId" />
+            </template>
         </div>
     </div>
 </template>
 
 <script setup lang="ts">
 import { isAxiosError } from 'axios';
-import { getErrorMessage, getErrorStatus } from 'src/services/error-handling';
+import RequestIdChip from 'src/components/common/request-id-chip.vue';
+import {
+    getErrorMessage,
+    getErrorStatus,
+    getRequestId,
+} from 'src/services/error-handling';
 import { computed } from 'vue';
 
 const properties = defineProps<{
@@ -43,6 +55,8 @@ const reason = computed((): string => {
     const status = getErrorStatus(properties.error) ?? 0;
     return status >= 500 ? 'Something went wrong on our side.' : '';
 });
+
+const requestId = computed(() => getRequestId(properties.error));
 
 /** The status and the server's message, for whoever reports the bug. */
 const details = computed((): string => {
