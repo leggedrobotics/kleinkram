@@ -27,6 +27,16 @@ action, click **Run** in its row. This opens a side panel where you select the m
 
 ![Launch Kleinkram Actions](../../assets/launch_action.png)
 
+### Run an action on several missions
+
+1. On the **Missions** tab of a project, select the missions.
+2. Click **Run action** in the selection bar. The side panel lists the selected missions as the execution scope; remove
+   any you want to leave out.
+3. Pick the action template under **Action**, check its configuration, and click **Run on N missions**.
+4. Confirm. Kleinkram starts one run per mission, all with the same template, and opens the "Executions" tab.
+
+You need the rights to run the template on every selected mission (see below); otherwise no run starts.
+
 Actions are executed within the context of a specific mission or project. The action will have access to all files
 within that mission. It has no access to files of other missions, not even of missions in the same project.
 

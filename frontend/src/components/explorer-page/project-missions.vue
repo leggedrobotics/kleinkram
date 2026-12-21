@@ -3,8 +3,8 @@
         <!-- Teleported to the layout root: the drawer is absolutely
              positioned and would otherwise anchor to the tab panel. -->
         <Teleport to=".q-layout">
-            <ActionConfiguration
-                :open="createAction"
+            <ActionLaunchDrawer
+                :open="isRunDrawerOpen"
                 :mission-uuids="selectedMissionUuids"
                 @close="onClose"
             />
@@ -64,11 +64,11 @@
                 flat
                 dense
                 padding="6px"
-                icon="sym_o_analytics"
+                icon="sym_o_play_arrow"
                 color="white"
-                @click="openMultiActions"
+                @click="openRunDrawer"
             >
-                Actions
+                Run action
             </q-btn>
 
             <q-btn
@@ -130,7 +130,7 @@
 <script setup lang="ts">
 import type { FlatMissionDto } from '@kleinkram/api-dto/types/mission/mission.dto';
 import { useQueryClient } from '@tanstack/vue-query';
-import ActionConfiguration from 'components/actions/action-configuration.vue';
+import ActionLaunchDrawer from 'components/actions/action-launch-drawer.vue';
 import CreateMissionDialogOpener from 'components/button-wrapper/dialog-opener-create-mission.vue';
 import KleinDownloadMissions from 'components/cli-links/klein-download-missions.vue';
 import AppCreateButton from 'components/common/app-create-button.vue';
@@ -156,7 +156,7 @@ const queryClient = useQueryClient();
 const handler = useHandler();
 const $q = useQuasar();
 const projectUuid = useProjectUUID();
-const createAction = ref(false);
+const isRunDrawerOpen = ref(false);
 
 const { data: permissions } = usePermissionsQuery();
 
@@ -169,7 +169,7 @@ const canDeleteSelectedMissions = computed(() =>
 const isReadOnlyPublicView = usePublicReadOnlyView(projectUuid);
 
 const onClose = (): void => {
-    createAction.value = false;
+    isRunDrawerOpen.value = false;
 };
 
 const deleteMission = (): void => {
@@ -213,8 +213,8 @@ function deselect(): void {
     selectedMissions.value = [];
 }
 
-function openMultiActions(): void {
-    createAction.value = true;
+function openRunDrawer(): void {
+    isRunDrawerOpen.value = true;
 }
 </script>
 
