@@ -64,6 +64,14 @@ optional. See [Tempo](./application-structure/infrastructure.md#tempo) for what 
 | `OTEL_TRACES_SAMPLER`                | Optional. Which traces to keep, e.g. `parentbased_traceidratio` to keep a share of them.   | `parentbased_always_on` |
 | `OTEL_TRACES_SAMPLER_ARG`            | Optional. The share of traces to keep for the ratio samplers, between `0` and `1`.         | `1`                     |
 | `OTEL_SDK_DISABLED`                  | Optional. Set to `true` to turn tracing off, e.g. on an instance without an OTLP receiver. | `false`                 |
+| `OTEL_RESOURCE_ATTRIBUTES`           | Optional. Attributes added to every trace, as `key=value` pairs separated by commas.       | -                       |
+| `OTEL_SERVICE_NAME`                  | Optional. Replaces the service name `backend` or `queue-consumer`.                         | -                       |
+
+Every trace carries the resource attributes `service.name` (`backend` or `queue-consumer`), `service.namespace`
+(`kleinkram`) and `service.version` (the release, e.g. `0.71.3`). Set the deployment environment with
+`OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production` so that instances sharing a tracing backend can be told
+apart; the development compose file sets `development`. Values in `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME`
+take precedence over the ones Kleinkram sets.
 
 ## S3 Configuration (Object Storage)
 

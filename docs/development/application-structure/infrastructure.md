@@ -314,6 +314,11 @@ application. Their webpack builds bundle only Kleinkram's own packages (`@kleink
 `node_modules` external: the instrumentations patch a package when Node's `require` loads it, so a bundled `pg` or
 `ioredis` would never be traced. The images ship `node_modules` for this.
 
+Every span carries the resource attributes `service.name`, `service.namespace` (`kleinkram`), `service.version` (the
+release) and, when the instance sets it, `deployment.environment.name` (see
+[Environment Variables](../environment-variables.md#tracing)). Tempo's span metrics have a `service_version` label from
+`service.version`.
+
 A trace contains:
 
 - **The root span**: the HTTP request in the API (`GET /files/:uuid`), or the Bull job in the queue consumer

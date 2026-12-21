@@ -3,13 +3,16 @@
  * before the application. The instrumentations patch packages when they are
  * first required, so the SDK has to run before anything else loads them. For
  * the same reason this file must not import application code (the logger
- * would load winston before it is patched); `redis-statement` imports nothing.
+ * would load winston before it is patched); the helpers from
+ * `backend-common/tracing` import nothing from Kleinkram. Webpack bundles the
+ * version from `package.json`, so the image does not need to ship that file.
  *
- * Sampling and the exporter endpoint follow the standard `OTEL_*` environment
- * variables, see `docs/development/environment-variables.md`. `main.ts`
+ * Sampling, the exporter endpoint and the resource attributes follow the
+ * standard `OTEL_*` environment variables, see `docs/development/environment-variables.md`. `main.ts`
  * flushes the spans on SIGTERM through `flushTraces` in `tracing.ts`.
  */
 import { serializeRedisCommand } from '@kleinkram/backend-common/tracing/redis-statement';
+import { serviceResource } from '@kleinkram/backend-common/tracing/service-resource';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { AwsInstrumentation } from '@opentelemetry/instrumentation-aws-sdk';
 import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
@@ -19,6 +22,7 @@ import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import { BatchSpanProcessor } from '@opentelemetry/sdk-trace';
+import { version } from '../package.json';
 
 /** Used when neither OTLP endpoint variable is set. */
 const DEFAULT_TRACES_ENDPOINT = 'http://tempo:4318/v1/traces';
@@ -49,7 +53,7 @@ const sdk = new NodeSDK({
     // Logs go to Loki through winston; without this the SDK would also
     // export them over OTLP.
     logRecordProcessors: [],
-    serviceName: 'queue-consumer',
+    resource: serviceResource('queue-consumer', version),
     autoDetectResources: true,
     instrumentations: [
         // The worker serves no API. Outgoing requests (S3, docker, Loki) are
