@@ -28,7 +28,7 @@ import {
     TriggerType,
     isValidCron,
 } from '@kleinkram/shared';
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Processor } from '@nestjs/bullmq';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Job } from 'bullmq';
@@ -36,6 +36,7 @@ import { CronExpressionParser } from 'cron-parser';
 import { minimatch } from 'minimatch';
 import { Repository } from 'typeorm';
 import { TraceJob } from '../tracing';
+import { LoggedWorkerHost } from '../worker-host';
 
 /**
  * Longest chain of actions that completion triggers start one after another.
@@ -51,7 +52,7 @@ const TRIGGER_QUEUE_CONCURRENCY = 3;
 
 @Processor(QueueName.TRIGGERS, { concurrency: TRIGGER_QUEUE_CONCURRENCY })
 @Injectable()
-export class TriggerQueueProcessorProvider extends WorkerHost {
+export class TriggerQueueProcessorProvider extends LoggedWorkerHost {
     private readonly logger = new Logger(TriggerQueueProcessorProvider.name);
 
     constructor(

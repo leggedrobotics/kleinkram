@@ -10,6 +10,9 @@ import { TOPIC_STATS_BACKFILL_JOB } from '../services/topic-stats-backfill';
 /** Prefix of the Redis keys of every queue. */
 export const QUEUE_PREFIX = 'bullmq';
 
+/** Redis pub/sub channel on which the API asks queue consumers to cancel an action. */
+export const ACTION_CANCELLATION_CHANNEL = 'action-cancellation';
+
 /** Connection and key prefix shared by every queue and worker. */
 export const queueConnection: {
     connection: ConnectionOptions;

@@ -12,10 +12,8 @@ import {
     TriggerJobs,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
-import {
-    FileCopyJob,
-    fileCopyTriggerJobId,
-} from '@kleinkram/backend-common/services/file-copy';
+import { fileCopyTriggerJobId } from '@kleinkram/backend-common/queues/job-ids';
+import { FileCopyJob } from '@kleinkram/backend-common/services/file-copy';
 import { FileEventType, FileState, TriggerEvent } from '@kleinkram/shared';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';

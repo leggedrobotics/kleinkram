@@ -1,8 +1,6 @@
 import type { JobsOptions } from 'bullmq';
 import { fileCopyJobId } from '../queues/job-ids';
 
-export { fileCopyJobId, fileCopyTriggerJobId } from '../queues/job-ids';
-
 /** Copies a single queue consumer makes at the same time. */
 export const FILE_COPY_CONCURRENCY = 4;
 

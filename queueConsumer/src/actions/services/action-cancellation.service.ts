@@ -1,5 +1,5 @@
 import { redis } from '@kleinkram/backend-common/consts';
-import { ACTION_CANCELLATION_CHANNEL } from '@kleinkram/backend-common/queues/job-ids';
+import { ACTION_CANCELLATION_CHANNEL } from '@kleinkram/backend-common/queues/contracts';
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Dockerode from 'dockerode';
 import { Redis } from 'ioredis';

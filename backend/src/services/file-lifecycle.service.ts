@@ -50,9 +50,9 @@ import {
     QueueName,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
+import { fileCopyJobId } from '@kleinkram/backend-common/queues/job-ids';
 import {
     FileCopyJob,
-    fileCopyJobId,
     fileCopyJobOptions,
 } from '@kleinkram/backend-common/services/file-copy';
 import {

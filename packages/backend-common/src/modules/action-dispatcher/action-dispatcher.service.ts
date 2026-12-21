@@ -7,15 +7,13 @@ import { UserEntity } from '@backend-common/entities/user/user.entity';
 import { WorkerEntity } from '@backend-common/entities/worker/worker.entity';
 import { DependencyUnavailableException } from '@backend-common/exceptions/dependency-unavailable.exception';
 import {
+    ACTION_CANCELLATION_CHANNEL,
     ActionJobs,
     actionQueueName,
     createQueue,
     TypedQueue,
 } from '@backend-common/queues/contracts';
-import {
-    ACTION_CANCELLATION_CHANNEL,
-    actionJobId,
-} from '@backend-common/queues/job-ids';
+import { actionJobId } from '@backend-common/queues/job-ids';
 import { addActionQueue } from '@backend-common/scheduling-logic';
 import { transitionAction } from '@backend-common/services/action-state-transition';
 import {

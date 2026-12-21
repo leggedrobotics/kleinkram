@@ -21,12 +21,7 @@ import {
     stateCauseOfError,
     TERMINAL_ACTION_STATES,
 } from '@kleinkram/shared';
-import {
-    InjectQueue,
-    OnWorkerEvent,
-    Processor,
-    WorkerHost,
-} from '@nestjs/bullmq';
+import { InjectQueue, OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import {
     Injectable,
     OnApplicationBootstrap,
@@ -38,36 +33,32 @@ import os from 'node:os';
 import { Repository } from 'typeorm';
 import logger from '../logger';
 import { TraceJob } from '../tracing';
+import { LoggedWorkerHost } from '../worker-host';
 import { HardwareDependencyError } from './helper/hardware-dependency-error';
 import { createWorker, getDiskSpace } from './helper/hardware-detect';
 import { ActionManagerService } from './services/action-manager.service';
+
+type ActionJob = TypedJob<ActionJobs>;
 
 /** The job of an action has the uuid of the action as its id. */
 const jobIdOf = (job: ActionJob): string => job.id ?? job.data.uuid;
 
 /**
- * The ActionQueueProcessor class is responsible for processing
- * actions that are submitted to its action queue. It listens for
- * new jobs in the queue and processes them using the ActionController.
+ * Processes the actions submitted to the action queue of this machine with
+ * the ActionController.
  *
- * The processor checks the runtime requirements of the job and
- * reschedules the job if the current processing environment does
- * not meet the requirements.
+ * The processor checks the runtime requirements of the job and reschedules
+ * it if this machine does not meet them.
  *
- * The ActionQueueProcessor designed to run in a distributed environment,
- * where multiple instances of the processor can run concurrently. However,
- * as the ActionController which is used to process the jobs
- * connects to the local Docker daemon, it is recommended to run only one
- * instance of the processor per machine.
+ * Several processors can run at the same time, but the ActionController
+ * connects to the local Docker daemon, so run one per machine.
  *
+ * The worker starts once `onModuleInit` has registered this machine.
  */
-type ActionJob = TypedJob<ActionJobs>;
-
-// The worker starts once `onModuleInit` has registered this machine.
 @Processor(actionQueueName(os.hostname()), { concurrency: 1, autorun: false })
 @Injectable()
 export class ActionQueueProcessorProvider
-    extends WorkerHost
+    extends LoggedWorkerHost
     implements OnModuleInit, OnApplicationBootstrap
 {
     private workerEntity: WorkerEntity | undefined;

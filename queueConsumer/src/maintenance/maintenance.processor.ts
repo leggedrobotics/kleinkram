@@ -7,18 +7,16 @@ import {
     TypedJob,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
-import {
-    InjectQueue,
-    OnWorkerEvent,
-    Processor,
-    WorkerHost,
-} from '@nestjs/bullmq';
+import { runWithLock } from '@kleinkram/backend-common/queues/task-lock';
+import { InjectQueue, OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import {
     Injectable,
     OnApplicationBootstrap,
-    OnModuleDestroy,
+    OnApplicationShutdown,
+    OnModuleInit,
 } from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
+import type { JobSchedulerJson, JobSchedulerTemplateOptions } from 'bullmq';
 import { Redis } from 'ioredis';
 import { AccessGroupExpiryProvider } from '../accessGroupExpiry/access-group-expiry.provider';
 import { LostCopiesProvider } from '../file-copy/lost-copies.provider';
@@ -28,7 +26,7 @@ import { TopicStatsBackfillProvider } from '../file-processor/topic-stats-backfi
 import { FileCleanupQueueProcessorProvider } from '../fileCleanup/file-cleanup-queue-processor.provider';
 import logger from '../logger';
 import { TraceJob } from '../tracing';
-import { runWithLock } from './task-lock';
+import { LoggedWorkerHost } from '../worker-host';
 
 interface MaintenanceTask {
     /** Cron expression (5 or 6 fields), in the time zone of the process. */
@@ -39,7 +37,15 @@ interface MaintenanceTask {
 /** Enough slots that no task waits for another on the same replica. */
 const MAINTENANCE_CONCURRENCY = Object.keys(ScheduledJob).length;
 
-const KEEP_FINISHED_JOBS = 100;
+const TEMPLATE_OPTIONS: JobSchedulerTemplateOptions = {
+    removeOnComplete: 100,
+    removeOnFail: 100,
+};
+
+const hasTemplate = (scheduler: JobSchedulerJson): boolean =>
+    scheduler.template?.opts?.removeOnComplete ===
+        TEMPLATE_OPTIONS.removeOnComplete &&
+    scheduler.template?.opts?.removeOnFail === TEMPLATE_OPTIONS.removeOnFail;
 
 /**
  * Runs the recurring jobs of the queue consumer. Each has a job scheduler in
@@ -49,11 +55,11 @@ const KEEP_FINISHED_JOBS = 100;
 @Processor(QueueName.MAINTENANCE, { concurrency: MAINTENANCE_CONCURRENCY })
 @Injectable()
 export class MaintenanceProcessor
-    extends WorkerHost
-    implements OnApplicationBootstrap, OnModuleDestroy
+    extends LoggedWorkerHost
+    implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown
 {
     private readonly tasks: Record<ScheduledJobName, MaintenanceTask>;
-    private readonly lockClient = new Redis(redis);
+    private lockClient: Redis | undefined;
 
     constructor(
         @InjectQueue(QueueName.MAINTENANCE)
@@ -106,32 +112,41 @@ export class MaintenanceProcessor
         };
     }
 
+    onModuleInit(): void {
+        this.lockClient = new Redis(redis);
+    }
+
     /**
-     * Every replica makes sure each task has its scheduler on start. An
-     * unchanged scheduler is left alone, so a start never re-adds a run that
-     * is due or already done. Schedulers of tasks that no longer exist are
-     * removed.
+     * Every replica makes sure each task has its scheduler on start. A
+     * scheduler with the current pattern and template is left alone, so a
+     * start never re-adds a run that is due or already done. Schedulers
+     * without a task are removed. A failure is logged and does not stop the
+     * start; the next start tries again.
      */
     async onApplicationBootstrap(): Promise<void> {
-        const schedulers = await this.maintenanceQueue.getJobSchedulers();
-        const patterns = new Map(
-            schedulers.map((scheduler) => [scheduler.key, scheduler.pattern]),
+        try {
+            await this.syncSchedulers();
+        } catch (error) {
+            logger.error(
+                `Could not set up the maintenance schedulers: ${String(error)}`,
+            );
+        }
+    }
+
+    private async syncSchedulers(): Promise<void> {
+        const existing = await this.maintenanceQueue.getJobSchedulers();
+        const schedulers = new Map(
+            existing.map((scheduler) => [scheduler.key, scheduler]),
         );
         for (const name of Object.values(ScheduledJob)) {
             const { pattern } = this.tasks[name];
-            if (patterns.get(name) === pattern) continue;
+            const current = schedulers.get(name);
+            if (current?.pattern === pattern && hasTemplate(current)) continue;
             await this.maintenanceQueue
                 .upsertJobScheduler(
                     name,
                     { pattern },
-                    {
-                        name,
-                        data: {},
-                        opts: {
-                            removeOnComplete: KEEP_FINISHED_JOBS,
-                            removeOnFail: KEEP_FINISHED_JOBS,
-                        },
-                    },
+                    { name, data: {}, opts: TEMPLATE_OPTIONS },
                 )
                 .catch((error: unknown) => {
                     logger.error(
@@ -139,9 +154,15 @@ export class MaintenanceProcessor
                     );
                 });
         }
-        for (const { key } of schedulers) {
-            if (!key || key in this.tasks) continue;
-            await this.maintenanceQueue.removeJobScheduler(key);
+        for (const key of schedulers.keys()) {
+            if (key in this.tasks) continue;
+            await this.maintenanceQueue
+                .removeJobScheduler(key)
+                .catch((error: unknown) => {
+                    logger.error(
+                        `Could not remove the scheduler ${key}: ${String(error)}`,
+                    );
+                });
         }
     }
 
@@ -155,16 +176,15 @@ export class MaintenanceProcessor
             logger.warn(`Unknown maintenance task ${job.name}, skipping`);
             return;
         }
-        const task = this.tasks[job.name];
+        if (!this.lockClient) {
+            throw new Error('The maintenance lock client is not connected');
+        }
         const ran = await runWithLock(
             this.lockClient,
             this.maintenanceQueue.toKey(`lock-${job.name}`),
-            job.id ?? job.name,
-            task.run,
+            this.tasks[job.name].run,
             (error) => {
-                logger.error(
-                    `Lock of ${job.name} could not be renewed or released: ${String(error)}`,
-                );
+                logger.error(`Lock of ${job.name}: ${String(error)}`);
             },
         );
         if (!ran) {
@@ -172,8 +192,9 @@ export class MaintenanceProcessor
         }
     }
 
-    async onModuleDestroy(): Promise<void> {
-        await this.lockClient.quit();
+    /** Runs after the workers have closed, so running tasks keep their lock. */
+    async onApplicationShutdown(): Promise<void> {
+        await this.lockClient?.quit();
     }
 
     @OnWorkerEvent('failed')

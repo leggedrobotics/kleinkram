@@ -5,16 +5,17 @@ import {
     QueueName,
     TypedJob,
 } from '@kleinkram/backend-common/queues/contracts';
-import { Processor, WorkerHost } from '@nestjs/bullmq';
+import { Processor } from '@nestjs/bullmq';
 import { Inject } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import logger from '../logger';
 import { TraceJob } from '../tracing';
+import { LoggedWorkerHost } from '../worker-host';
 import { RosBagMetadataService } from './handlers/rosbag-metadata.service';
 
 @Processor(QueueName.FILE_REPAIR)
-export class FileRepairProcessor extends WorkerHost {
+export class FileRepairProcessor extends LoggedWorkerHost {
     constructor(
         @InjectRepository(FileEntity)
         private readonly fileRepo: Repository<FileEntity>,

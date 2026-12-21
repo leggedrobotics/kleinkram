@@ -38,6 +38,3 @@ export const actionCompletedJobId = (actionUuid: string): string =>
 /** One time-trigger check per minute, however many API replicas add it. */
 export const cronCheckJobId = (at: Date): string =>
     `cronCheck-${Math.floor(at.getTime() / 60_000).toString()}`;
-
-/** Redis pub/sub channel on which the API asks queue consumers to cancel an action. */
-export const ACTION_CANCELLATION_CHANNEL = 'action-cancellation';

@@ -1,13 +1,15 @@
-/** Takes the lock when it is free or already held by the same holder. */
+import { randomUUID } from 'node:crypto';
+
+/**
+ * Takes the lock when it is free or already held by the same holder, and
+ * sets its expiry. Renewing with it also restores a lock whose key is gone,
+ * e.g. after Redis restarted.
+ */
 export const ACQUIRE_SCRIPT = `
 local holder = redis.call('GET', KEYS[1])
 if holder and holder ~= ARGV[1] then return 0 end
 redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
 return 1`;
-
-export const RENEW_SCRIPT = `
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-return redis.call('PEXPIRE', KEYS[1], ARGV[2])`;
 
 export const RELEASE_SCRIPT = `
 if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
@@ -25,31 +27,34 @@ export interface ScriptRunner {
 }
 
 /**
- * Runs `task` while `holder` holds the lock `key`, and returns false without
- * running it while another holder has the lock. The holder renews the lock
- * while the task runs, so a lock expires only after its replica stops.
+ * Runs `task` while holding the lock `key`, and returns false without running
+ * it while anyone else holds the lock. Every call is a holder of its own, so
+ * two runs never share a lock. The lock is renewed while the task runs and
+ * expires `ttlMs` after its replica stops renewing it.
  */
 export const runWithLock = async (
     client: ScriptRunner,
     key: string,
-    holder: string,
     task: () => Promise<void>,
     onLockError: (error: unknown) => void,
+    ttlMs = LOCK_TTL_MS,
 ): Promise<boolean> => {
-    const acquired = await client.eval(
-        ACQUIRE_SCRIPT,
-        1,
-        key,
-        holder,
-        LOCK_TTL_MS,
-    );
+    const holder = randomUUID();
+    const acquired = await client.eval(ACQUIRE_SCRIPT, 1, key, holder, ttlMs);
     if (acquired !== 1) return false;
 
     const renewal = setInterval(() => {
         client
-            .eval(RENEW_SCRIPT, 1, key, holder, LOCK_TTL_MS)
+            .eval(ACQUIRE_SCRIPT, 1, key, holder, ttlMs)
+            .then((renewed) => {
+                if (renewed !== 1) {
+                    onLockError(
+                        new Error(`Lock ${key} was taken by another run`),
+                    );
+                }
+            })
             .catch(onLockError);
-    }, LOCK_TTL_MS / 3);
+    }, ttlMs / 3);
     try {
         await task();
     } finally {

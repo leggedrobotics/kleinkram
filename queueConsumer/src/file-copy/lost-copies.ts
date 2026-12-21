@@ -8,10 +8,8 @@ import {
     PENDING_JOB_STATES,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
-import {
-    fileCopyJobId,
-    fileCopyJobOptions,
-} from '@kleinkram/backend-common/services/file-copy';
+import { fileCopyJobId } from '@kleinkram/backend-common/queues/job-ids';
+import { fileCopyJobOptions } from '@kleinkram/backend-common/services/file-copy';
 import { FileState } from '@kleinkram/shared';
 import { EntityManager, IsNull, LessThanOrEqual, Not } from 'typeorm';
 

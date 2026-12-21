@@ -6,8 +6,8 @@ Most jobs run on the Queue Consumer service, which can have several replicas. It
 schedulers in the `maintenance` queue (`queueConsumer/src/maintenance/maintenance.processor.ts`): every replica adds
 missing or changed schedulers when it starts, and each run is a job that one replica takes. A lock per task in Redis
 keeps one run of a task in progress at a time, so a run that is due while the previous one is still going is skipped.
-A run whose replica dies is picked up by another replica. The times are in the time zone of the queue consumer
-process.
+The replica renews the lock while the task runs; when the replica dies, the lock expires after a minute and the task
+runs again at its next scheduled time. The times are in the time zone of the queue consumer process.
 
 Jobs that check the state of their own replica (Worker Healthcheck, Container Cleanup) and the jobs on the Backend use
 `@Cron` from `@nestjs/schedule` and run on every instance. A recurring job that must run once per deployment gets an

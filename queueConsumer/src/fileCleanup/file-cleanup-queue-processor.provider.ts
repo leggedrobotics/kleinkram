@@ -17,7 +17,7 @@ import {
     QueueName,
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
-import { fileCopyJobId } from '@kleinkram/backend-common/services/file-copy';
+import { fileCopyJobId } from '@kleinkram/backend-common/queues/job-ids';
 import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';

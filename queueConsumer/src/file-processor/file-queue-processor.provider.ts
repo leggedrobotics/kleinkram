@@ -12,11 +12,12 @@ import {
     unknownJob,
 } from '@kleinkram/backend-common/queues/contracts';
 import { FileLocation, FileState, QueueState } from '@kleinkram/shared';
-import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import { InjectQueue, Processor } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import logger from '../logger';
+import { LoggedWorkerHost } from '../worker-host';
 import { AttachmentIndexBackfillService } from './attachment-index-backfill.service';
 import { FileIngestionService } from './file-ingestion.service';
 import { RecordingTimesBackfillService } from './recording-times-backfill.service';
@@ -35,7 +36,7 @@ const FILE_QUEUE_CONCURRENCY = 9;
 
 @Processor(QueueName.FILES, { concurrency: FILE_QUEUE_CONCURRENCY })
 @Injectable()
-export class FileQueueProcessorProvider extends WorkerHost {
+export class FileQueueProcessorProvider extends LoggedWorkerHost {
     constructor(
         @InjectRepository(IngestionJobEntity)
         private queueRepo: Repository<IngestionJobEntity>,

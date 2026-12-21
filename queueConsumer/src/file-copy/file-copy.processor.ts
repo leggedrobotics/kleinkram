@@ -7,10 +7,11 @@ import {
     FILE_COPY_CONCURRENCY,
     FILE_COPY_MAX_STALLED_COUNT,
 } from '@kleinkram/backend-common/services/file-copy';
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import logger from '../logger';
 import { TraceJob } from '../tracing';
+import { LoggedWorkerHost } from '../worker-host';
 import { FileCopyService } from './file-copy.service';
 
 @Processor(QueueName.FILE_COPIES, {
@@ -18,7 +19,7 @@ import { FileCopyService } from './file-copy.service';
     maxStalledCount: FILE_COPY_MAX_STALLED_COUNT,
 })
 @Injectable()
-export class FileCopyProcessor extends WorkerHost {
+export class FileCopyProcessor extends LoggedWorkerHost {
     constructor(private readonly fileCopyService: FileCopyService) {
         super();
     }

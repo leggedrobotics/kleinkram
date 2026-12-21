@@ -10,10 +10,10 @@ import type {
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import {
-    FileCopyJob,
     fileCopyJobId,
     fileCopyTriggerJobId,
-} from '@kleinkram/backend-common/services/file-copy';
+} from '@kleinkram/backend-common/queues/job-ids';
+import { FileCopyJob } from '@kleinkram/backend-common/services/file-copy';
 import { FileState, TriggerEvent } from '@kleinkram/shared';
 import { FindOperator, Repository } from 'typeorm';
 import { FileCopyProcessor } from '../src/file-copy/file-copy.processor';

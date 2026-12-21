@@ -12,35 +12,28 @@ import type { RecordingTimesBackfillProvider } from '../src/file-processor/recor
 import type { TopicStatsBackfillProvider } from '../src/file-processor/topic-stats-backfill.provider';
 import type { FileCleanupQueueProcessorProvider } from '../src/fileCleanup/file-cleanup-queue-processor.provider';
 import { MaintenanceProcessor } from '../src/maintenance/maintenance.processor';
-import {
-    ACQUIRE_SCRIPT,
-    RELEASE_SCRIPT,
-    RENEW_SCRIPT,
-} from '../src/maintenance/task-lock';
 
-/** Lock holders by key, shared by every processor like one Redis. */
-const locks = new Map<string, string>();
+/** Locks held by any processor, like one Redis; `task-lock.test.ts` covers the Lua. */
+const mockHeldLocks = new Set<string>();
 
+jest.mock('@kleinkram/backend-common/queues/task-lock', () => ({
+    runWithLock: async (
+        _client: unknown,
+        key: string,
+        task: () => Promise<void>,
+    ): Promise<boolean> => {
+        if (mockHeldLocks.has(key)) return false;
+        mockHeldLocks.add(key);
+        try {
+            await task();
+        } finally {
+            mockHeldLocks.delete(key);
+        }
+        return true;
+    },
+}));
 jest.mock('ioredis', () => ({
     Redis: class {
-        eval(script: string, _keys: number, key: string, holder: string) {
-            const current = locks.get(key);
-            if (script === ACQUIRE_SCRIPT) {
-                if (current !== undefined && current !== holder) {
-                    return Promise.resolve(0);
-                }
-                locks.set(key, holder);
-                return Promise.resolve(1);
-            }
-            if (script === RENEW_SCRIPT) {
-                return Promise.resolve(current === holder ? 1 : 0);
-            }
-            if (script === RELEASE_SCRIPT && current === holder) {
-                locks.delete(key);
-                return Promise.resolve(1);
-            }
-            return Promise.resolve(0);
-        }
         quit() {
             return Promise.resolve('OK');
         }
@@ -110,7 +103,13 @@ const pendingTask = () => {
     };
 };
 
-const setup = (schedulers: { key: string; pattern?: string }[] = []) => {
+const setup = (
+    schedulers: {
+        key: string;
+        pattern?: string;
+        template?: { opts?: Record<string, unknown> };
+    }[] = [],
+) => {
     const queue = {
         toKey: (type: string) => `bullmq:maintenance:${type}`,
         upsertJobScheduler: jest.fn(() => Promise.resolve()),
@@ -141,12 +140,15 @@ const setup = (schedulers: { key: string; pattern?: string }[] = []) => {
         } as unknown as AttachmentIndexBackfillProvider,
         lostCopies as unknown as LostCopiesProvider,
     );
+    processor.onModuleInit();
     return { processor, queue, lostCopies, fileCleanup };
 };
 
+const CURRENT_TEMPLATE = { opts: { removeOnComplete: 100, removeOnFail: 100 } };
+
 describe('Maintenance Processor', () => {
     afterEach(() => {
-        locks.clear();
+        mockHeldLocks.clear();
     });
 
     test('should run the task named by the job', async () => {
@@ -179,22 +181,16 @@ describe('Maintenance Processor', () => {
         expect(second.fileCleanup.reconcileStorage).not.toHaveBeenCalled();
     });
 
-    test('if two jobs of a task start together, should run the task exactly once', async () => {
+    test('if a job runs again while its first run is in progress, should skip the second run', async () => {
         const { processor, fileCleanup } = setup();
         const task = pendingTask();
-        fileCleanup.applyRetention = task.run;
+        fileCleanup.fixFileHashes = task.run;
+        const job = jobOf(ScheduledJob.FIX_FILE_HASHES, 'repeat:f:1');
 
-        const runs = Promise.all([
-            processor.process(
-                jobOf(ScheduledJob.APPLY_RETENTION, 'repeat:a:1'),
-            ),
-            processor.process(
-                jobOf(ScheduledJob.APPLY_RETENTION, 'repeat:a:2'),
-            ),
-        ]);
-        await new Promise(setImmediate);
+        const running = processor.process(job);
+        await processor.process(job);
         task.finish();
-        await runs;
+        await running;
 
         expect(task.run).toHaveBeenCalledTimes(1);
     });
@@ -212,7 +208,7 @@ describe('Maintenance Processor', () => {
         expect(fileCleanup.fixFileHashes).toHaveBeenCalledTimes(2);
     });
 
-    test('if a task fails, should release its lock and fail the job', async () => {
+    test('if a task fails, should fail the job and let the next run start', async () => {
         const { processor, fileCleanup } = setup();
         fileCleanup.fixFileHashes.mockRejectedValueOnce(
             new Error('storage down'),
@@ -228,17 +224,6 @@ describe('Maintenance Processor', () => {
         );
 
         expect(fileCleanup.fixFileHashes).toHaveBeenCalledTimes(2);
-    });
-
-    test('if a stalled job is picked up again, should take over its own lock', async () => {
-        const { processor, fileCleanup } = setup();
-        locks.set('bullmq:maintenance:lock-apply-retention', 'repeat:a:1');
-
-        await processor.process(
-            jobOf(ScheduledJob.APPLY_RETENTION, 'repeat:a:1'),
-        );
-
-        expect(fileCleanup.applyRetention).toHaveBeenCalledTimes(1);
     });
 
     test('should run a task while another task is in progress', async () => {
@@ -266,7 +251,7 @@ describe('Maintenance Processor', () => {
         ).resolves.toBeUndefined();
     });
 
-    test('should schedule every task and remove schedulers of unknown tasks', async () => {
+    test('should schedule every task and remove schedulers without a task', async () => {
         const { processor, queue } = setup([
             { key: ScheduledJob.APPLY_RETENTION, pattern: 'outdated' },
             { key: 'retired-task' },
@@ -282,17 +267,19 @@ describe('Maintenance Processor', () => {
             { pattern: '0 */10 * * * *' },
             expect.objectContaining({
                 name: ScheduledJob.REQUEUE_LOST_COPIES,
+                opts: CURRENT_TEMPLATE.opts,
             }),
         );
         expect(queue.removeJobScheduler).toHaveBeenCalledTimes(1);
         expect(queue.removeJobScheduler).toHaveBeenCalledWith('retired-task');
     });
 
-    test('if a scheduler already has the pattern of its task, should leave it alone', async () => {
+    test('if a scheduler has the current pattern and template, should leave it alone', async () => {
         const { processor, queue } = setup([
             {
                 key: ScheduledJob.REQUEUE_LOST_COPIES,
                 pattern: '0 */10 * * * *',
+                template: CURRENT_TEMPLATE,
             },
         ]);
 
@@ -308,6 +295,24 @@ describe('Maintenance Processor', () => {
         );
     });
 
+    test('if a scheduler has an outdated template, should write it again', async () => {
+        const { processor, queue } = setup([
+            {
+                key: ScheduledJob.REQUEUE_LOST_COPIES,
+                pattern: '0 */10 * * * *',
+                template: { opts: { removeOnComplete: 10, removeOnFail: 100 } },
+            },
+        ]);
+
+        await processor.onApplicationBootstrap();
+
+        expect(queue.upsertJobScheduler).toHaveBeenCalledWith(
+            ScheduledJob.REQUEUE_LOST_COPIES,
+            expect.anything(),
+            expect.anything(),
+        );
+    });
+
     test('if a scheduler cannot be written, should still schedule the other tasks', async () => {
         const { processor, queue } = setup();
         queue.upsertJobScheduler.mockRejectedValueOnce(new Error('collision'));
@@ -317,5 +322,15 @@ describe('Maintenance Processor', () => {
         expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(
             Object.keys(ScheduledJob).length,
         );
+    });
+
+    test('if the schedulers cannot be read, should not stop the start', async () => {
+        const { processor, queue } = setup();
+        queue.getJobSchedulers.mockRejectedValueOnce(new Error('redis down'));
+
+        await expect(
+            processor.onApplicationBootstrap(),
+        ).resolves.toBeUndefined();
+        expect(queue.upsertJobScheduler).not.toHaveBeenCalled();
     });
 });
