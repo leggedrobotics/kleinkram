@@ -205,7 +205,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
             return;
         }
 
-        // a request the API refused, e.g. an unknown route or a missing client
+        // a request the API refused, e.g. an unknown route or an unsupported client
         // version: the client's mistake, so one line without a stack trace
         if (exception instanceof HttpException && exception.getStatus() < 500) {
             logger.warn(
