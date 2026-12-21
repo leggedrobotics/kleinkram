@@ -118,4 +118,3 @@ def test_if_the_server_is_unreachable_the_login_fails(saved: List[Any]):
     with pytest.raises(RuntimeError, match="OAuth flow failed"):
         _direct_oauth_auth(endpoint=f"http://127.0.0.1:{port}", provider="fake-oauth", user="2")
     assert saved == []
-
