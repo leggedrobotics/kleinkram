@@ -17,6 +17,10 @@ Kleinkram supports a variety of robotics data formats. All other files should be
 | `.pdf`                                       | Reports and documents, shown page by page in the file preview                                                                                           |
 | `.png` / `.jpg` / `.jpeg` / `.webp` / `.svg` | Images such as plots and camera snapshots, shown in the file preview                                                                                    |
 
+Files with any other extension are not accepted. An import from Google Drive skips them: they show as **Skipped** in
+the upload list with the extension that is not supported, and the rest of the folder is imported. Drive file names
+keep their name, with the extension in lowercase (`Run.MCAP` becomes `Run.mcap`).
+
 ::: tip Requesting New File Types
 If you need support for additional file types, please [open a new issue](https://github.com/leggedrobotics/kleinkram/issues/new) on GitHub.
 :::
