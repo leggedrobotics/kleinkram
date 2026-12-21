@@ -1,2 +1,92 @@
-[tool.black]
-line-length = 127
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kleinkram"
+# Kept in step with every package.json by scripts/version.mjs; release.py adds
+# the .dev<timestamp> suffix for builds from the dev branch.
+version = "0.71.3"
+description = "give me your bags"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+authors = [
+    { name = "Cyrill Püntener", email = "pucyril@ethz.ch" },
+    { name = "Dominique Garmier", email = "dgarmier@ethz.ch" },
+    { name = "Johann Schwabe", email = "jschwab@ethz.ch" },
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: Implementation :: CPython",
+]
+dependencies = [
+    "boto3>=1.35,<2",
+    "botocore>=1.35,<2",
+    "click>=8.2,<9",
+    "httpx>=0.27,<1",
+    "mcap>=1.4,<2",
+    "python-dateutil>=2.8.2,<5",
+    "pyyaml>=6,<7",
+    "rich>=13.7,<16",
+    "typer>=0.16,<1",
+]
+
+[project.urls]
+Repository = "https://github.com/leggedrobotics/kleinkram"
+
+[project.scripts]
+klein = "kleinkram.main:main"
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pre-commit",
+    "pytest",
+    "pytest-socket",
+    "rosbags",
+    "ruff",
+    "types-boto3",
+    "types-python-dateutil",
+    "types-pyyaml",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["kleinkram"]
+
+[tool.hatch.build.targets.sdist]
+include = ["kleinkram", "tests", "README.md"]
+
+[tool.ruff]
+extend = "../pyproject.toml"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+# F401: `kleinkram/__init__.py` and `core.py` re-export names; E701: one-line `class X(Exception): ...`
+ignore = ["F401", "E701"]
+
+[tool.ruff.lint.isort]
+force-single-line = true
+known-first-party = ["kleinkram"]
+required-imports = ["from __future__ import annotations"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_configs = true
+exclude = ["^build/", "^tests/"]
+
+[tool.pytest.ini_options]
+norecursedirs = ["test-venv", ".venv", "venv", "build", "dist"]
+python_files = ["tests/*.py", "tests/**/*.py", "tests.py", "test_*.py", "*_tests.py"]
+addopts = "--strict-markers"
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "e2e: needs the testing stack, runs only with --run-e2e (see tests/conftest.py)",
+]

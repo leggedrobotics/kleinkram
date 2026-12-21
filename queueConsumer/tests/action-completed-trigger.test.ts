@@ -4,7 +4,7 @@ import {
     TriggerType,
 } from '@kleinkram/shared';
 import { HttpException } from '@nestjs/common';
-import { Job } from 'bull';
+import type { Job } from 'bullmq';
 import {
     MAX_PIPELINE_DEPTH,
     TriggerQueueProcessorProvider,
@@ -33,9 +33,16 @@ jest.mock('@nestjs/common', () => ({
     },
 }));
 jest.mock('@nestjs/typeorm', () => ({ InjectRepository: () => jest.fn() }));
-jest.mock('@nestjs/bull', () => ({
-    Process: () => jest.fn(),
+jest.mock('@nestjs/bullmq', () => ({
     Processor: () => jest.fn(),
+    OnWorkerEvent: () => jest.fn(),
+    WorkerHost: Object,
+}));
+// The queue consumer logger ships to Loki, keep it out of unit tests.
+jest.mock('../src/logger', () => ({
+    /* eslint-disable-next-line @typescript-eslint/naming-convention */
+    __esModule: true,
+    default: { error: jest.fn() },
 }));
 jest.mock('../src/tracing', () => ({ TraceJob: () => jest.fn() }));
 // Only the entity classes are needed, as tokens; the index pulls in NestJS.
@@ -278,5 +285,22 @@ describe('Action Completed Trigger', () => {
             'trigger-after-convert-v2',
             { upstreamActionUuid: 'upstream-uuid', pipelineDepth: 1 },
         );
+    });
+});
+
+describe('Trigger Queue', () => {
+    test('if a job has a name the worker has no case for, should fail it', async () => {
+        const provider = new TriggerQueueProcessorProvider(
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+            {} as never,
+        );
+
+        await expect(
+            provider.process({ name: 'renamedJob', data: {} } as never),
+        ).rejects.toThrow('Unknown job name renamedJob');
     });
 });

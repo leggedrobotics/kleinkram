@@ -25,11 +25,24 @@ jest.mock('@/logger', () => ({
 
 const REQUEST_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
 
+interface TestRequest {
+    method: string;
+    url: string;
+    originalUrl: string;
+}
+
+const UPLOAD_REQUEST: TestRequest = {
+    method: 'POST',
+    url: '/files/upload',
+    originalUrl: '/files/upload',
+};
+
 function respond(
     exception: Error,
     {
         user = { user: { uuid: 'user-1' } } as unknown,
         locals = { requestId: REQUEST_ID } as Record<string, unknown>,
+        request = UPLOAD_REQUEST,
     } = {},
 ) {
     const response = {
@@ -42,11 +55,7 @@ function respond(
     const host = {
         switchToHttp: () => ({
             getResponse: () => response,
-            getRequest: () => ({
-                user,
-                method: 'POST',
-                url: '/files/upload',
-            }),
+            getRequest: () => ({ user, ...request }),
         }),
     } as unknown as ArgumentsHost;
     new GlobalErrorFilter().catch(exception, host);
@@ -188,5 +197,46 @@ describe('Global Error Filter', () => {
                 expect.anything(),
             );
         }
+    });
+
+    test('should log a refused request once as a warning with the requested path', () => {
+        // a middleware sees the url relative to its mount point
+        const response = respond(
+            new HttpException(
+                'Client version undefined is not supported.',
+                426,
+            ),
+            {
+                request: {
+                    method: 'GET',
+                    url: '/',
+                    originalUrl: '/.git/config',
+                },
+            },
+        );
+
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+        expect(logger.warn).toHaveBeenCalledWith(
+            'ClientError: endpoint="GET /.git/config" status=426 reason="Client version undefined is not supported."',
+        );
+        expect(logger.error).not.toHaveBeenCalled();
+        expect(response.status).toHaveBeenCalledWith(426);
+        expect(response.json).toHaveBeenCalledWith({
+            statusCode: 426,
+            message: 'Client version undefined is not supported.',
+            requestId: REQUEST_ID,
+        });
+    });
+
+    test('should log a server-side HttpException as an error', () => {
+        const response = respond(new HttpException('Bad gateway', 502));
+
+        expect(logger.warn).not.toHaveBeenCalled();
+        expect(logger.error).toHaveBeenCalledWith(
+            expect.stringContaining(
+                'on endpoint /files/upload with method POST',
+            ),
+        );
+        expect(response.status).toHaveBeenCalledWith(502);
     });
 });

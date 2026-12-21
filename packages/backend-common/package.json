@@ -40,7 +40,7 @@
         "@opentelemetry/semantic-conventions": "^1.45.0",
         "@willsoto/nestjs-prometheus": "^7.0.0",
         "axios": "^1.22.0",
-        "bull": "^4.16.5",
+        "bullmq": "^6.9.0",
         "ioredis": "^6.1.1",
         "pg": "^8.23.1",
         "prom-client": "^15.1.3",

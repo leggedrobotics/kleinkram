@@ -9,7 +9,7 @@ Every Pull Request is validated by GitHub Actions. The following checks must pas
 
 | Check                         | Workflow               | Directory         | Command                                                                                                        |
 | ----------------------------- | ---------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------- |
-| Pre-commit hooks              | `eslint.yml`           | `.` (root)        | `SKIP=eslint,prettier pre-commit run --all-files` (includes Black, flake8, isort)                              |
+| Pre-commit hooks              | `eslint.yml`           | `.` (root)        | `SKIP=eslint,prettier pre-commit run --all-files` (includes ruff)                                              |
 | Type check                    | `eslint.yml`           | `.` (root)        | `pnpm run type-check` (after `pnpm exec quasar prepare` in `frontend`)                                         |
 | Linting                       | `eslint.yml`           | `.` (root)        | `pnpm run lint:check`                                                                                          |
 | Formatting (JS/TS/Markdown)   | `eslint.yml`           | `.` (root)        | `pnpm run prettier:check`                                                                                      |
@@ -87,7 +87,7 @@ production environment.
 
 - `cli/tests/conftest.py` points `HOME` to a throwaway directory and clears the `KLEINKRAM_*` environment variables
   before the CLI is imported, so the tests never read or change your `~/.kleinkram.json`.
-- [pytest-socket](https://github.com/miketheman/pytest-socket) (in `cli/requirements-dev.txt`) lets the unit tests open
+- [pytest-socket](https://github.com/miketheman/pytest-socket) (in the `dev` group of `cli/pyproject.toml`) lets the unit tests open
   connections to `127.0.0.1` and `::1` only. Any other connection fails the test.
 
 The end-to-end tests are marked `e2e` and run only with `--run-e2e`. They need the testing stack, a seeded database and

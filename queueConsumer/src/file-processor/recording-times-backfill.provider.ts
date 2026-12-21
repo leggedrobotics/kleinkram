@@ -1,21 +1,22 @@
-import { redis } from '@kleinkram/backend-common/consts';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
+import {
+    enqueue,
+    FileJob,
+    FileJobs,
+    QueueName,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
 import {
     findMissionsWithStaleRecordingRange,
     recomputeMissionRecordingRange,
 } from '@kleinkram/backend-common/services/mission-recording-range';
 import {
     findFilesMissingRecordingTimes,
-    RECORDING_TIMES_BACKFILL_JOB,
     recordingTimesBackfillJobOptions,
 } from '@kleinkram/backend-common/services/recording-times-backfill';
-import { InjectQueue } from '@nestjs/bull';
-import { Injectable, OnModuleInit } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Queue } from 'bull';
-import { Redis } from 'ioredis';
-import Redlock from 'redlock';
 import { Repository } from 'typeorm';
 import logger from '../logger';
 
@@ -44,58 +45,45 @@ const MISSION_BATCH_SIZE = 500;
  * broken by a change in the database by hand does not stay wrong.
  */
 @Injectable()
-export class RecordingTimesBackfillProvider implements OnModuleInit {
-    private redlock!: Redlock;
-
+export class RecordingTimesBackfillProvider {
     constructor(
         @InjectRepository(FileEntity)
         private readonly fileRepository: Repository<FileEntity>,
-        @InjectQueue('file-queue') private readonly fileQueue: Queue,
+        @InjectQueue(QueueName.FILES)
+        private readonly fileQueue: TypedQueue<FileJobs>,
     ) {}
 
-    onModuleInit(): void {
-        this.redlock = new Redlock([new Redis(redis)], { retryCount: 0 });
-    }
-
-    @Cron(CronExpression.EVERY_HOUR)
     async backfillRecordingTimes(): Promise<void> {
-        await this.redlock
-            .using([`lock:recording-times-backfill`], 10_000, async () => {
-                const files = await findFilesMissingRecordingTimes(
-                    this.fileRepository,
-                    BATCH_SIZE,
-                );
+        const files = await findFilesMissingRecordingTimes(
+            this.fileRepository,
+            BATCH_SIZE,
+        );
 
-                for (const file of files) {
-                    await this.fileQueue.add(
-                        RECORDING_TIMES_BACKFILL_JOB,
-                        { fileUuid: file.uuid },
-                        recordingTimesBackfillJobOptions(file.uuid),
-                    );
-                }
+        for (const file of files) {
+            await enqueue(
+                this.fileQueue,
+                FileJob.RECORDING_TIMES_BACKFILL,
+                { fileUuid: file.uuid },
+                recordingTimesBackfillJobOptions(file.uuid),
+            );
+        }
 
-                logger.debug(
-                    `Scheduled ${String(files.length)} files for recording time backfill`,
-                );
+        logger.debug(
+            `Scheduled ${String(files.length)} files for recording time backfill`,
+        );
 
-                const stale = await findMissionsWithStaleRecordingRange(
-                    this.fileRepository.manager,
-                    MISSION_BATCH_SIZE,
-                );
-                if (stale.length > 0) {
-                    await recomputeMissionRecordingRange(
-                        this.fileRepository.manager,
-                        stale,
-                    );
-                    logger.info(
-                        `Reconciled the recording range of ${String(stale.length)} missions`,
-                    );
-                }
-            })
-            .catch(() => {
-                logger.debug(
-                    "Couldn't acquire lock for recording times backfill",
-                );
-            });
+        const stale = await findMissionsWithStaleRecordingRange(
+            this.fileRepository.manager,
+            MISSION_BATCH_SIZE,
+        );
+        if (stale.length > 0) {
+            await recomputeMissionRecordingRange(
+                this.fileRepository.manager,
+                stale,
+            );
+            logger.info(
+                `Reconciled the recording range of ${String(stale.length)} missions`,
+            );
+        }
     }
 }

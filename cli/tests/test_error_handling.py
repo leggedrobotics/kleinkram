@@ -63,10 +63,10 @@ def _run_handle_request_error(capsys, exc, verbose, debug, expected_title, expec
     mock_state.verbose = verbose
     mock_state.debug = debug
 
-    with patch("kleinkram.cli.error_handling.get_config", return_value=mock_config), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=mock_state
+    with (
+        patch("kleinkram.cli.error_handling.get_config", return_value=mock_config),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=mock_state),
     ):
-
         if should_raise:
             with pytest.raises(type(exc)):
                 handle_request_error(exc)
@@ -174,8 +174,9 @@ def _run_handle_http_status_error(capsys, exc, verbose, debug, expected_title, e
     mock_state.verbose = verbose
     mock_state.debug = debug
 
-    with patch("kleinkram.cli.error_handling.get_config", return_value=mock_config), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=mock_state
+    with (
+        patch("kleinkram.cli.error_handling.get_config", return_value=mock_config),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=mock_state),
     ):
         if should_raise:
             with pytest.raises(type(exc)):
@@ -292,8 +293,9 @@ def test_handle_http_status_error_ends_verbose_panel_with_request_id(capsys, sta
     exc = _http_status_error(
         status_code, json={"statusCode": status_code, "message": "boom"}, headers={"X-Request-Id": REQUEST_ID}
     )
-    with patch("kleinkram.cli.error_handling.get_config"), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=True, debug=False)
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=True, debug=False)),
     ):
         handle_http_status_error(exc)
     err = capsys.readouterr().err
@@ -303,8 +305,9 @@ def test_handle_http_status_error_ends_verbose_panel_with_request_id(capsys, sta
 
 def test_handle_http_status_error_appends_request_id_without_verbose(capsys):
     exc = _http_status_error(500, json={"message": "boom"}, headers={"X-Request-Id": REQUEST_ID})
-    with patch("kleinkram.cli.error_handling.get_config"), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
     ):
         handle_http_status_error(exc)
     err = capsys.readouterr().err
@@ -313,8 +316,9 @@ def test_handle_http_status_error_appends_request_id_without_verbose(capsys):
 
 def test_handle_http_status_error_reads_request_id_from_body(capsys):
     exc = _http_status_error(400, json={"message": "boom", "requestId": REQUEST_ID})
-    with patch("kleinkram.cli.error_handling.get_config"), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
     ):
         handle_http_status_error(exc)
     assert f"(Request ID: {REQUEST_ID})" in capsys.readouterr().err
@@ -322,8 +326,9 @@ def test_handle_http_status_error_reads_request_id_from_body(capsys):
 
 def test_handle_http_status_error_without_request_id(capsys):
     exc = _http_status_error(400, json={"message": "boom"})
-    with patch("kleinkram.cli.error_handling.get_config"), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
     ):
         handle_http_status_error(exc)
     assert "Request ID" not in capsys.readouterr().err
@@ -342,8 +347,9 @@ def test_generic_handler_shows_request_id_of_kleinkram_errors_once(capsys, verbo
 
 def test_insufficient_storage_shows_request_id(capsys):
     exc = InsufficientStorageError("full", request_id=REQUEST_ID)
-    with patch("kleinkram.cli.error_handling.get_config"), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
     ):
         handle_insufficient_storage_error(exc)
     assert capsys.readouterr().err.endswith(f"(Request ID: {REQUEST_ID})\n")

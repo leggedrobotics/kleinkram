@@ -271,9 +271,7 @@ def handle_http_status_error(exc: httpx.HTTPStatusError) -> int:
         message=msg if shared_state.verbose else quiet_msg,
     )
 
-    logger.error(
-        f"HTTP error {exc.response.status_code} on {endpoint_url} " f"(request ID: {get_request_id(exc) or '-'}): {exc}"
-    )
+    logger.error(f"HTTP error {exc.response.status_code} on {endpoint_url} (request ID: {get_request_id(exc) or '-'}): {exc}")
     logger.error(format_traceback(exc))
 
     if shared_state.debug:

@@ -5,7 +5,6 @@ import {
     AuditCredentialSubscriber,
     StorageModule,
 } from '@kleinkram/backend-common';
-import { redis } from '@kleinkram/backend-common/consts';
 import { ActionDiagnosticEntity } from '@kleinkram/backend-common/entities/action/action-diagnostic.entity';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
 import { ActionStateTransitionEntity } from '@kleinkram/backend-common/entities/action/action-state-transition.entity';
@@ -32,10 +31,14 @@ import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.enti
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
 import env from '@kleinkram/backend-common/environment';
+import {
+    QueueName,
+    queueConnection,
+} from '@kleinkram/backend-common/queues/contracts';
 import configuration from '@kleinkram/backend-common/typeorm-config';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
-import { BullModule } from '@nestjs/bull';
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -46,24 +49,18 @@ import { ActionsModule } from './actions/actions.module';
 import { FileCopyModule } from './file-copy/file-copy.module';
 import { FileProcessorModule } from './file-processor/file-processor.module';
 import { FileCleanupQueueProcessorProvider } from './fileCleanup/file-cleanup-queue-processor.provider';
+import { MaintenanceProcessor } from './maintenance/maintenance.processor';
 import { TriggerProcessorModule } from './trigger-processor/trigger-processor.module';
 
 @Module({
     imports: [
-        BullModule.forRoot({
-            redis,
-        }),
+        BullModule.forRoot(queueConnection),
 
         ActionsModule,
         FileCopyModule,
         FileProcessorModule,
         TriggerProcessorModule,
-        BullModule.registerQueue({
-            name: 'file-cleanup',
-        }),
-
-        BullModule.registerQueue({ name: 'file-queue' }),
-        BullModule.registerQueue({ name: 'trigger-queue' }),
+        BullModule.registerQueue({ name: QueueName.MAINTENANCE }),
 
         ConfigModule.forRoot({
             isGlobal: true,
@@ -137,7 +134,11 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
         StorageModule,
         AccessControlModule,
     ],
-    providers: [AccessGroupExpiryProvider, FileCleanupQueueProcessorProvider],
+    providers: [
+        AccessGroupExpiryProvider,
+        FileCleanupQueueProcessorProvider,
+        MaintenanceProcessor,
+    ],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class AppModule {}

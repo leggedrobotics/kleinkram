@@ -1,4 +1,5 @@
-import { BullModule } from '@nestjs/bull';
+import { QueueName } from '@kleinkram/backend-common/queues/contracts';
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -42,8 +43,11 @@ import { TumHandler } from './handlers/tum.handler';
             TopicEntity,
             FileEventEntity,
         ]),
-        BullModule.registerQueue({ name: 'file-queue' }),
-        BullModule.registerQueue({ name: 'trigger-queue' }),
+        BullModule.registerQueue(
+            { name: QueueName.FILES },
+            { name: QueueName.FILE_REPAIR },
+            { name: QueueName.TRIGGERS },
+        ),
         StorageModule,
     ],
     providers: [
@@ -92,6 +96,11 @@ import { TumHandler } from './handlers/tum.handler';
                 TumHandler,
             ],
         },
+    ],
+    exports: [
+        RecordingTimesBackfillProvider,
+        TopicStatsBackfillProvider,
+        AttachmentIndexBackfillProvider,
     ],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class

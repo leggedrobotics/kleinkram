@@ -1,2 +1,5 @@
-[tool.black]
+# Formatting for all Python in the repository; cli/pyproject.toml adds the lint
+# rules of the CLI.
+[tool.ruff]
 line-length = 127
+target-version = "py310"

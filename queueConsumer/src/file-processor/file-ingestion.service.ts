@@ -1,7 +1,6 @@
-import { InjectQueue } from '@nestjs/bull';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Queue } from 'bull';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +17,13 @@ import { settleVersion } from '@kleinkram/backend-common/entities/file/file-vers
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import {
+    enqueue,
+    QueueName,
+    TriggerJob,
+    TriggerJobs,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
 import {
     FileLocation,
     FileOrigin,
@@ -53,7 +59,8 @@ export class FileIngestionService {
         private queueRepo: Repository<IngestionJobEntity>,
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
-        @InjectQueue('trigger-queue') private readonly triggerQueue: Queue,
+        @InjectQueue(QueueName.TRIGGERS)
+        private readonly triggerQueue: TypedQueue<TriggerJobs>,
     ) {}
 
     /**
@@ -72,7 +79,7 @@ export class FileIngestionService {
         try {
             const current = await this.fileRepo.findOneBy({ uuid: file.uuid });
             if (current?.activeVersionUuid !== version.uuid) return;
-            await this.triggerQueue.add('fileEvent', {
+            await enqueue(this.triggerQueue, TriggerJob.FILE_EVENT, {
                 fileUuid: file.uuid,
                 event: TriggerEvent.CORRUPTED,
             });
@@ -218,7 +225,7 @@ export class FileIngestionService {
             version.uuid,
         );
         if (!becameCurrent || version.uploadedByAction) return;
-        await this.triggerQueue.add('fileEvent', {
+        await enqueue(this.triggerQueue, TriggerJob.FILE_EVENT, {
             fileUuid: file.uuid,
             event: TriggerEvent.NEW_VERSION,
         });

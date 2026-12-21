@@ -265,7 +265,7 @@ def test_single_topic_costs_a_fraction_of_the_file(
     # Generous bound: the measured share is far below this, but the exact figure
     # depends on record framing and index size.
     assert result.bytes_fetched < total * 0.35, (
-        f"fetched {result.bytes_fetched} of {total} bytes for a topic that is a " "few percent of the payload"
+        f"fetched {result.bytes_fetched} of {total} bytes for a topic that is a few percent of the payload"
     )
 
 

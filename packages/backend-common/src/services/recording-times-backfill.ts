@@ -1,9 +1,10 @@
 import { FileState, FileType } from '@kleinkram/shared';
 import { In, IsNull, LessThan, Repository } from 'typeorm';
 import { FileEntity } from '../entities/file/file.entity';
+import { recordingTimesBackfillJobId } from '../queues/job-ids';
 
 /**
- * Name of the `file-queue` job that recovers the recording window of a single
+ * Name of the `files` queue job that recovers the recording window of a single
  * already ingested file.
  */
 export const RECORDING_TIMES_BACKFILL_JOB = 'extractRecordingTimesFromS3';
@@ -26,7 +27,7 @@ export const RECORDING_TIMES_RETRY_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 export const recordingTimesBackfillJobOptions = (
     fileUuid: string,
 ): { jobId: string; removeOnComplete: boolean; removeOnFail: boolean } => ({
-    jobId: `recording-times:${fileUuid}`,
+    jobId: recordingTimesBackfillJobId(fileUuid),
     removeOnComplete: true,
     removeOnFail: true,
 });

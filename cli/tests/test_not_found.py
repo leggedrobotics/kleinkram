@@ -209,8 +209,9 @@ def test_if_a_saved_server_is_missing_should_suggest_saved_names(tmp_path):
 @pytest.mark.parametrize("verbose", [True, False])
 def test_handle_not_found_should_show_the_missing_part_and_how_to_go_on(server, capsys, verbose):
     state = MagicMock(verbose=verbose, debug=False)
-    with patch("kleinkram.cli.error_handling.get_shared_state", return_value=state), patch(
-        "kleinkram.cli.error_handling.AuthenticatedClient", return_value=None
+    with (
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=state),
+        patch("kleinkram.cli.error_handling.AuthenticatedClient", return_value=None),
     ):
         assert handle_not_found(file_not_found(_file_query("f1", mission="rnu_01"))) == 1
 

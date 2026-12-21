@@ -23,7 +23,7 @@ else
     echo "skipping the docs cli check: install the CLI with pip install -e cli" >&2
 fi
 
-step "pre-commit (black, flake8, isort, yaml, whitespace)"
+step "pre-commit (ruff, yaml, whitespace)"
 SKIP=eslint,prettier pre-commit run --all-files --show-diff-on-failure
 
 step "quasar prepare"
