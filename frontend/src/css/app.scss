@@ -595,3 +595,34 @@ body.kk-col-resizing * {
     border-radius: 0;
     background: #f4f4f4;
 }
+
+// request ID in an error toast (`withRequestIdCaption` in request-id.ts):
+// the short ID on a translucent chip, a click copies the full ID
+.notify-request-id {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    margin-left: 2px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 3px;
+    background: rgb(255 255 255 / 18%);
+    color: inherit;
+    font-family: monospace;
+    font-size: 11px;
+    line-height: 16px;
+    cursor: pointer;
+
+    &:hover {
+        background: rgb(255 255 255 / 28%);
+    }
+
+    &:focus-visible {
+        outline: 2px solid #ffffff;
+        outline-offset: 1px;
+    }
+
+    .material-symbols-outlined {
+        font-size: 12px;
+    }
+}

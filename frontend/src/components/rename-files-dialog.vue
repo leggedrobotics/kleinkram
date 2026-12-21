@@ -48,7 +48,11 @@ import DialogAction from 'components/common/dialog-action.vue';
 import NameField from 'components/common/name-field.vue';
 import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import {
+    getDialogError,
+    getRequestId,
+    type DialogError,
+} from 'src/services/error-handling';
 import { ref, useId } from 'vue';
 
 export interface InvalidFile {
@@ -96,7 +100,7 @@ const localFiles = ref(
 );
 
 const running = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 
 /** The per-file errors of a rejected retry, `[{ filename, error }]` */
 const fileErrorsOf = (error: unknown): InvalidFile[] | undefined => {
@@ -134,11 +138,14 @@ async function onOKClick(): Promise<void> {
             return row === undefined;
         });
         if (fileErrors === undefined) {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         } else if (unmatched.length > 0) {
-            errorMessage.value = unmatched
+            const message = unmatched
                 .map((fileError) => `${fileError.filename}: ${fileError.error}`)
                 .join(' ');
+            const requestId = getRequestId(error);
+            errorMessage.value =
+                requestId === undefined ? message : { message, requestId };
         }
         return;
     } finally {

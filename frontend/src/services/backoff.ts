@@ -55,7 +55,7 @@ export interface HealthPoll {
  *
  * An API that is lost again soon after it answered keeps the long pauses:
  * if the health check passes but the page's own requests fail (e.g. CORS
- * lets the simple health request through but rejects the preflight of the
+ * lets the health request without credentials through but blocks the
  * others), each recovery refetches the whole page, so those recoveries must
  * not come every few seconds.
  */

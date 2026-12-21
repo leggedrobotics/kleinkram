@@ -37,14 +37,20 @@ describe('Universal HTTP reader', () => {
     });
 
     it('if its signal times out, should reject pending reads with a timeout and not retry them', async () => {
+        // The timeout starts after the size probe, so a slow runner cannot
+        // abort the probe itself.
+        const controller = new AbortController();
         const reader = new UniversalHttpReader(
             url,
             {},
-            {
-                signal: AbortSignal.timeout(200),
-            },
+            { signal: controller.signal },
         );
         await reader.init();
+        setTimeout(() => {
+            controller.abort(
+                new DOMException('The operation timed out', 'TimeoutError'),
+            );
+        }, 200);
 
         await expect(reader.readExact(100n, 50n)).rejects.toMatchObject({
             name: 'TimeoutError',

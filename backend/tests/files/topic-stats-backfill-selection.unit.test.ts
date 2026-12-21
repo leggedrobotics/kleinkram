@@ -85,7 +85,7 @@ describe('findFilesNeedingTopicStats', () => {
 describe('topicStatsBackfillJobOptions', () => {
     test('should give one job id per file, so a file is queued only once', () => {
         expect(topicStatsBackfillJobOptions('abc').jobId).toBe(
-            'topic-stats:abc',
+            'topic-stats-abc',
         );
         expect(topicStatsBackfillJobOptions('abc')).toEqual(
             topicStatsBackfillJobOptions('abc'),

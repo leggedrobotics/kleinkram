@@ -1,10 +1,7 @@
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { StorageModule } from '@kleinkram/backend-common/modules/storage/storage.module';
-import {
-    FILE_COPY_MAX_STALLED_COUNT,
-    FILE_COPY_QUEUE,
-} from '@kleinkram/backend-common/services/file-copy';
-import { BullModule } from '@nestjs/bull';
+import { QueueName } from '@kleinkram/backend-common/queues/contracts';
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FileCopyProcessor } from './file-copy.processor';
@@ -14,16 +11,15 @@ import { LostCopiesProvider } from './lost-copies.provider';
 @Module({
     imports: [
         TypeOrmModule.forFeature([FileEntity]),
-        BullModule.registerQueue({
-            name: FILE_COPY_QUEUE,
-            settings: { maxStalledCount: FILE_COPY_MAX_STALLED_COUNT },
-        }),
-        BullModule.registerQueue({ name: 'trigger-queue' }),
+        BullModule.registerQueue(
+            { name: QueueName.FILE_COPIES },
+            { name: QueueName.TRIGGERS },
+        ),
         StorageModule,
     ],
     providers: [FileCopyService, FileCopyProcessor, LostCopiesProvider],
     // the cleanup of failed uploads looks for the jobs of pending copies
-    exports: [BullModule],
+    exports: [BullModule, LostCopiesProvider],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class
 export class FileCopyModule {}

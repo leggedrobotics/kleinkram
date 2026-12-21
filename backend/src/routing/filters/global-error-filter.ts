@@ -1,4 +1,5 @@
 import { appVersion } from '@/app-version';
+import { setVersionHeaders } from '@/routing/client-version';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import env from '@kleinkram/backend-common/environment';
 import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
@@ -14,9 +15,14 @@ import {
 } from '@nestjs/common';
 import { HttpException } from '@nestjs/common/exceptions/http.exception';
 import { ThrottlerException } from '@nestjs/throttler';
-import { Response } from 'express';
+import { Request, Response } from 'express';
 import { EntityNotFoundError, QueryFailedError } from 'typeorm';
 import logger from '../../logger';
+import {
+    currentRequestId,
+    extractUserUuid,
+    getResponseRequestId,
+} from '../request-id';
 import { mapDatabaseError } from './database-error-mapping';
 
 /** Fallback for 503s that don't carry an explicit retry hint. */
@@ -33,11 +39,7 @@ const DEFAULT_RETRY_AFTER_SECONDS = 15;
 export class GlobalErrorFilter implements ExceptionFilter {
     public catch(exception: Error, host: ArgumentsHost): void {
         const response: Response = host.switchToHttp().getResponse();
-        response.header('kleinkram-version', appVersion);
-        response.header(
-            'Access-Control-Expose-Headers',
-            'kleinkram-version, Date',
-        );
+        setVersionHeaders(response);
 
         //////////////////////////////
         // Errors that don't get logged
@@ -46,8 +48,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
             exception instanceof ForbiddenException ||
             exception instanceof UnauthorizedException
         ) {
-            response.status(exception.getStatus()).json({
-                statusCode: exception.getStatus(),
+            this.sendError(response, exception.getStatus(), {
                 message: exception.message,
             });
             return;
@@ -55,12 +56,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
 
         // the guard that refused the request has logged it already
         if (exception instanceof ThrottlerException) {
-            response.header(
-                'Access-Control-Expose-Headers',
-                'kleinkram-version, Date, Retry-After',
-            );
-            response.status(exception.getStatus()).json({
-                statusCode: exception.getStatus(),
+            this.sendError(response, exception.getStatus(), {
                 message: exception.message,
             });
             return;
@@ -106,17 +102,15 @@ export class GlobalErrorFilter implements ExceptionFilter {
 
             // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
             if (typeof resp === 'object' && resp.hasOwnProperty('message')) {
-                response.status(400).json({
-                    statusCode: 400,
-                    ...resp,
+                this.sendError(response, 400, {
+                    ...(resp as Record<string, unknown>),
 
-                    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+                    // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
                     message: resp.message.toString(),
                 });
                 return;
             }
-            response.status(400).json({
-                statusCode: 400,
+            this.sendError(response, 400, {
                 message: exception.getResponse(),
             });
             return;
@@ -136,10 +130,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
                 'errors' in resp &&
                 Array.isArray(resp.errors)
             ) {
-                response.status(exception.getStatus()).json({
-                    statusCode: exception.getStatus(),
-                    ...resp,
-                });
+                this.sendError(response, exception.getStatus(), { ...resp });
                 return;
             }
         }
@@ -149,17 +140,13 @@ export class GlobalErrorFilter implements ExceptionFilter {
         //////////////////////////////
 
         const request: Request = host.switchToHttp().getRequest();
-        const url = maskDownloadToken(request.url);
+        // a middleware sees `url` relative to its mount point; `originalUrl`
+        // keeps the path the client asked for
+        const url = maskDownloadToken(request.originalUrl);
 
         if (exception instanceof ConflictException) {
             const resp: unknown = exception.getResponse();
-            const rawUser = (
-                request as unknown as { user?: Record<string, unknown> }
-            ).user;
-            const userLabel: string =
-                (rawUser?.uuid as string | undefined) ??
-                (rawUser?.email as string | undefined) ??
-                'unauthenticated';
+            const userLabel = extractUserUuid(request) ?? 'unauthenticated';
             const details =
                 resp !== null && typeof resp === 'object' && 'errors' in resp
                     ? resp.errors
@@ -167,12 +154,13 @@ export class GlobalErrorFilter implements ExceptionFilter {
             logger.warn(
                 `ConflictException: user="${userLabel}" endpoint="${request.method} ${url}" reason=${JSON.stringify(details)}`,
             );
-            response.status(409).json({
-                statusCode: 409,
-                ...(typeof resp === 'object' && resp !== null
-                    ? resp
-                    : { message: exception.message }),
-            });
+            this.sendError(
+                response,
+                409,
+                typeof resp === 'object' && resp !== null
+                    ? { ...resp }
+                    : { message: exception.message },
+            );
             return;
         }
 
@@ -185,10 +173,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
         // mission already has: a conflict the user can fix, not a server error
         const duplicateMessage = getDuplicateMessage(exception);
         if (duplicateMessage !== undefined) {
-            response.status(409).json({
-                statusCode: 409,
-                message: duplicateMessage,
-            });
+            this.sendError(response, 409, { message: duplicateMessage });
             logger.warn(
                 `Duplicate name: endpoint="${request.method} ${url}" reason=${duplicateMessage}`,
             );
@@ -202,9 +187,20 @@ export class GlobalErrorFilter implements ExceptionFilter {
             logger.warn(
                 `DatabaseError: endpoint="${request.method} ${url}" status=${databaseError.status.toString()} detail=${JSON.stringify(databaseError.logDetail)}`,
             );
-            response.status(databaseError.status).json({
-                statusCode: databaseError.status,
+            this.sendError(response, databaseError.status, {
                 message: databaseError.message,
+            });
+            return;
+        }
+
+        // a request the API refused, e.g. an unknown route or an unsupported client
+        // version: the client's mistake, so one line without a stack trace
+        if (exception instanceof HttpException && exception.getStatus() < 500) {
+            logger.warn(
+                `ClientError: endpoint="${request.method} ${url}" status=${exception.getStatus().toString()} reason=${JSON.stringify(exception.message)}`,
+            );
+            this.sendError(response, exception.getStatus(), {
+                message: exception.message,
             });
             return;
         }
@@ -217,26 +213,19 @@ export class GlobalErrorFilter implements ExceptionFilter {
         logger.error(exception.stack);
 
         if (exception instanceof EntityNotFoundError) {
-            response.status(400).json({
-                statusCode: 400,
-                message: 'Bad Request',
-            });
+            this.sendError(response, 400, { message: 'Bad Request' });
             return;
         }
 
         if (exception instanceof HttpException) {
-            response.status(exception.getStatus()).json({
-                statusCode: exception.getStatus(),
+            this.sendError(response, exception.getStatus(), {
                 message: exception.message,
             });
             return;
         }
 
         if (exception.name === 'PayloadTooLargeError') {
-            response.status(413).json({
-                statusCode: 413,
-                message: 'Payload too large',
-            });
+            this.sendError(response, 413, { message: 'Payload too large' });
             return;
         }
 
@@ -246,9 +235,24 @@ export class GlobalErrorFilter implements ExceptionFilter {
         logger.error(exception.message);
         logger.error(exception.stack);
 
-        response.status(500).json({
-            statusCode: 500,
-            message: 'Internal server error',
+        this.sendError(response, 500, { message: 'Internal server error' });
+    }
+
+    /**
+     * Sends a JSON error with the request ID, which clients show so users can
+     * quote it. The body repeats the `X-Request-Id` header for clients behind
+     * a proxy that does not expose the header.
+     */
+    private sendError(
+        response: Response,
+        statusCode: number,
+        body: Record<string, unknown>,
+    ): void {
+        const requestId = getResponseRequestId(response) ?? currentRequestId();
+        response.status(statusCode).json({
+            statusCode,
+            ...body,
+            ...(requestId === undefined ? {} : { requestId }),
         });
     }
 
@@ -274,20 +278,17 @@ export class GlobalErrorFilter implements ExceptionFilter {
                 : DEFAULT_RETRY_AFTER_SECONDS;
 
         logger.warn(
-            `ServiceUnavailable: endpoint="${request.method} ${maskDownloadToken(request.url)}" reason="${exception.message}"`,
+            `ServiceUnavailable: endpoint="${request.method} ${maskDownloadToken(request.originalUrl)}" reason="${exception.message}"`,
         );
 
         response.header('Retry-After', retryAfterSeconds.toString());
-        response.header(
-            'Access-Control-Expose-Headers',
-            'kleinkram-version, Date, Retry-After',
+        this.sendError(
+            response,
+            503,
+            typeof resp === 'object' && resp !== null
+                ? { ...resp }
+                : { message: exception.message },
         );
-        response.status(503).json({
-            statusCode: 503,
-            ...(typeof resp === 'object' && resp !== null
-                ? resp
-                : { message: exception.message }),
-        });
     }
 }
 

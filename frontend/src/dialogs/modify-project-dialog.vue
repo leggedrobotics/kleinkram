@@ -125,8 +125,9 @@ import { useSystemSettings } from 'src/composables/use-foxglove-preview';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
 import {
+    type DialogError,
     focusField,
-    getDialogErrorMessage,
+    getDialogError,
     getErrorMessage,
     isNameError,
 } from 'src/services/error-handling';
@@ -155,7 +156,7 @@ const autoRecoverMcap = ref(true);
 const { data: systemSettings } = useSystemSettings();
 const projectDescription = ref('');
 const saving = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 // the server rejected the name, e.g. it is already taken
 const serverNameError = ref('');
 const clearServerNameError = (): void => {
@@ -228,7 +229,7 @@ async function saveProject(): Promise<void> {
             tab.value = 'details';
             focusField(nameId);
         } else {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         }
         return;
     } finally {

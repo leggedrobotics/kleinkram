@@ -26,12 +26,13 @@ The detailed documentation lives in `docs/`; this file holds what an agent needs
 A task is done when these pass:
 
 ```bash
-pnpm verify        # what CI's eslint workflow runs: pre-commit (black, flake8, isort), type-check, lint, prettier, docs checks
+pnpm verify        # what CI's eslint workflow runs: pre-commit (ruff), type-check, lint, prettier, docs checks
 pytest cli/tests   # when you touched cli/
+(cd cli && mypy kleinkram)   # when you touched cli/; also part of pnpm verify if cli/.venv has the dev group
 ```
 
 plus the tests for the area you changed: backend (see Testing), `pnpm --filter ./queueConsumer test` or
-`pnpm --filter ./frontend test`. Format with `pnpm run prettier` and `black .`, and fix
+`pnpm --filter ./frontend test`. Format with `pnpm run prettier` and `ruff format .`, and fix
 lint with `pnpm run eslint`. Do not call a task done on a narrower check.
 
 `pnpm verify` checks `docs/usage/python/cli.md` against the CLI only when `kleinkram` can be imported (from
@@ -44,8 +45,9 @@ when you touched `cli/`.
 docker compose up --build -d && docker compose watch --no-up
 ```
 
-API on 3000, frontend on 8003, SeaweedFS on 9333, docs on 4000. Every API request needs the header
-`kleinkram-client-version: <version in the root package.json>`, except `/api/health` and `/metrics`. Setup details:
+API on 3000, frontend on 8003, SeaweedFS on 9333, docs on 4000. A request that names its version in
+`kleinkram-client-version` must name a supported one, or it gets `426`. A `POST`, `PUT`, `PATCH` or `DELETE` with an
+`Origin` header must come from `FRONTEND_URL` or `BACKEND_URL`, or it gets `403`. Setup details:
 `docs/development/getting-started.md`.
 
 ## Testing

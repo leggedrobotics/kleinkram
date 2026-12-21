@@ -152,8 +152,9 @@ import { QForm, useDialogPluginComponent } from 'quasar';
 import { useSystemSettings } from 'src/composables/use-foxglove-preview';
 import { useProjectDefaultAccess } from 'src/hooks/query-hooks';
 import {
+    type DialogError,
     focusField,
-    getDialogErrorMessage,
+    getDialogError,
     getErrorMessage,
     isNameError,
 } from 'src/services/error-handling';
@@ -177,7 +178,7 @@ const { data: systemSettings } = useSystemSettings();
 const formReference = ref<QForm>();
 // error returned by the server for a rejected name
 const serverNameError = ref('');
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const creating = ref(false);
 
 const tab = ref('details');
@@ -286,7 +287,7 @@ const submitNewProject = async (): Promise<void> => {
             tab.value = 'details';
             focusField(nameId);
         } else {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         }
         return;
     } finally {

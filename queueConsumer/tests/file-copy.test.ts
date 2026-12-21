@@ -3,13 +3,18 @@ import { FileEventEntity } from '@kleinkram/backend-common/entities/file/file-ev
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
+import type {
+    FileCopyJobs,
+    TriggerJobs,
+    TypedJob,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
 import {
-    FileCopyJob,
     fileCopyJobId,
     fileCopyTriggerJobId,
-} from '@kleinkram/backend-common/services/file-copy';
+} from '@kleinkram/backend-common/queues/job-ids';
+import { FileCopyJob } from '@kleinkram/backend-common/services/file-copy';
 import { FileState, TriggerEvent } from '@kleinkram/shared';
-import { Job, Queue } from 'bull';
 import { FindOperator, Repository } from 'typeorm';
 import { FileCopyProcessor } from '../src/file-copy/file-copy.processor';
 import { FileCopyService } from '../src/file-copy/file-copy.service';
@@ -33,11 +38,11 @@ jest.mock('@nestjs/common', () => ({
     Inject: () => jest.fn(),
 }));
 jest.mock('@nestjs/typeorm', () => ({ InjectRepository: () => jest.fn() }));
-jest.mock('@nestjs/bull', () => ({
+jest.mock('@nestjs/bullmq', () => ({
     InjectQueue: () => jest.fn(),
-    Process: () => jest.fn(),
     Processor: () => jest.fn(),
-    OnQueueFailed: () => jest.fn(),
+    OnWorkerEvent: () => jest.fn(),
+    WorkerHost: Object,
 }));
 jest.mock('@kleinkram/backend-common/audit/file-audit.service', () => ({}));
 
@@ -173,7 +178,7 @@ const setup = (overrides: Partial<Row> = {}) => {
     const rows = [copy];
     const objects = new Set([SOURCE_VERSION]);
     const events: unknown[] = [];
-    /** Bull ignores a job whose id is taken. */
+    /** A job whose id is taken is not added. */
     const triggers = new Map<string, unknown>();
 
     const storage = {
@@ -212,7 +217,7 @@ const setup = (overrides: Partial<Row> = {}) => {
         fakeRepository(rows, events),
         storage as unknown as IStorageBucket,
         audit as unknown as FileAuditService,
-        triggerQueue as unknown as Queue,
+        triggerQueue as unknown as TypedQueue<TriggerJobs>,
     );
     return {
         service,
@@ -398,17 +403,17 @@ describe('File Copy Service', () => {
     });
 });
 
-const job = (attemptsMade: number): Job<FileCopyJob> =>
+const job = (attemptsMade: number): TypedJob<FileCopyJobs> =>
     ({
-        id: attemptsMade,
-        name: '__default__',
-        queue: { name: 'file-copy' },
+        id: String(attemptsMade),
+        name: 'copy',
+        queueName: 'file-copies',
         data: JOB,
         attemptsMade,
         opts: { attempts: 3 },
-    }) as unknown as Job<FileCopyJob>;
+    }) as unknown as TypedJob<FileCopyJobs>;
 
-/** A queued job in the given Bull state. */
+/** A queued job in the given BullMQ state. */
 const jobIn = (state: string): { getState: () => Promise<string> } => ({
     getState: () => Promise.resolve(state),
 });
@@ -420,8 +425,8 @@ describe('File Copy Processor', () => {
             service as unknown as FileCopyService,
         );
 
-        await processor.copy(job(1));
-        await processor.copy(job(2));
+        await processor.process(job(1));
+        await processor.process(job(2));
 
         expect(service.copy).toHaveBeenNthCalledWith(1, JOB, false);
         expect(service.copy).toHaveBeenNthCalledWith(2, JOB, true);
@@ -469,7 +474,7 @@ describe('Cleanup of Failed Uploads', () => {
 
         const failed = await failStaleUploads(
             fakeRepository(rows, []),
-            (uuid) => Promise.resolve(jobs[uuid] ?? null),
+            (uuid) => Promise.resolve(jobs[uuid]),
             log,
         );
 
@@ -489,7 +494,7 @@ describe('Cleanup of Failed Uploads', () => {
 
         const failed = await failStaleUploads(
             fakeRepository([copy], []),
-            () => Promise.resolve(null),
+            () => Promise.resolve(undefined),
             log,
         );
 
@@ -504,7 +509,7 @@ describe('Cleanup of Failed Uploads', () => {
             fakeRepository([copy], []),
             () => {
                 copy.state = FileState.OK;
-                return Promise.resolve(null);
+                return Promise.resolve(undefined);
             },
             log,
         );
@@ -514,7 +519,7 @@ describe('Cleanup of Failed Uploads', () => {
     });
 });
 
-/** Keeps ended jobs and ignores a job whose id is taken: as Bull does. */
+/** Keeps ended jobs and ignores a job whose id is taken: as BullMQ does. */
 const fakeQueue = (states: Record<string, string> = {}) => {
     const jobs = new Map(
         Object.entries(states).map(([uuid, state]) => [
@@ -528,7 +533,7 @@ const fakeQueue = (states: Record<string, string> = {}) => {
             const state = jobs.get(id);
             return Promise.resolve(
                 state === undefined
-                    ? null
+                    ? undefined
                     : {
                           getState: () => Promise.resolve(state),
                           remove: () => {
@@ -538,15 +543,17 @@ const fakeQueue = (states: Record<string, string> = {}) => {
                       },
             );
         },
-        add: jest.fn((data: FileCopyJob, options: { jobId: string }) => {
-            if (jobs.has(options.jobId)) return Promise.resolve();
-            jobs.set(options.jobId, 'waiting');
-            added.push(data);
-            return Promise.resolve();
-        }),
+        add: jest.fn(
+            (_name: string, data: FileCopyJob, options: { jobId: string }) => {
+                if (jobs.has(options.jobId)) return Promise.resolve();
+                jobs.set(options.jobId, 'waiting');
+                added.push(data);
+                return Promise.resolve();
+            },
+        ),
     };
     return {
-        queue: queue as unknown as Queue<FileCopyJob>,
+        queue: queue as unknown as TypedQueue<FileCopyJobs>,
         add: queue.add,
         jobs,
         added,
@@ -566,7 +573,7 @@ describe('Sweep of Lost Copies', () => {
     });
 
     const log = { error: jest.fn() };
-    const sweep = (rows: Row[], queue: Queue<FileCopyJob>) =>
+    const sweep = (rows: Row[], queue: TypedQueue<FileCopyJobs>) =>
         requeueLostCopies(fakeRepository(rows, []).manager, queue, log);
 
     test('should queue a copy without a job again, once', async () => {
@@ -588,19 +595,22 @@ describe('Sweep of Lost Copies', () => {
         expect(copy.copySourceVersionUuid).toBe(SOURCE_VERSION);
     });
 
-    test.each(['waiting', 'active', 'delayed', 'paused'])(
-        'should leave a copy with a job that is %s alone',
-        async (state) => {
-            const copy = lostCopy();
-            const { queue, added, jobs } = fakeQueue({ [COPY]: state });
+    test.each([
+        'waiting',
+        'active',
+        'delayed',
+        'prioritized',
+        'waiting-children',
+    ])('should leave a copy with a job that is %s alone', async (state) => {
+        const copy = lostCopy();
+        const { queue, added, jobs } = fakeQueue({ [COPY]: state });
 
-            await sweep([copy], queue);
+        await sweep([copy], queue);
 
-            expect(added).toEqual([]);
-            expect(copy.copyRequeues).toBe(0);
-            expect(jobs.get(fileCopyJobId(COPY))).toBe(state);
-        },
-    );
+        expect(added).toEqual([]);
+        expect(copy.copyRequeues).toBe(0);
+        expect(jobs.get(fileCopyJobId(COPY))).toBe(state);
+    });
 
     test('should replace a kept job that failed', async () => {
         const copy = lostCopy();

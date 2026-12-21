@@ -1,5 +1,5 @@
 import { ApiOkResponse } from '@/decorators';
-import { MIN_CLIENT_VERSION } from '@/routing/middlewares/version-checker-middleware.service';
+import { MIN_CLIENT_VERSION } from '@/routing/client-version';
 import { originOf } from '@/services/auth-audit.service';
 import {
     DEVICE_LOGINS_PER_MINUTE,

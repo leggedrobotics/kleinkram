@@ -102,12 +102,12 @@ import ScopeSelector from 'components/common/scope-selector.vue';
 import { QForm, useDialogPluginComponent } from 'quasar';
 import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import {
     formatMoveValue,
+    planMetadataMove,
     type MoveMetadataPlan,
     type MoveMetadataRow,
-    planMetadataMove,
 } from 'src/services/mission-move-metadata';
 import { moveMission } from 'src/services/mutations/mission';
 import { notify } from 'src/services/notify';
@@ -130,7 +130,7 @@ const selectedProjectUuid = ref<string | undefined>(
 const { selectedProject } = useScopeSelection(selectedProjectUuid);
 
 const moving = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const alreadyThere = computed(
     () => selectedProjectUuid.value === properties.mission?.project.uuid,
 );
@@ -241,7 +241,7 @@ async function onOk(): Promise<void> {
     try {
         await moveMission(properties.mission.uuid, targetProjectUuid);
     } catch (error: unknown) {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
         return;
     } finally {
         moving.value = false;

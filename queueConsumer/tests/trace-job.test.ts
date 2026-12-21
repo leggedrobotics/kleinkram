@@ -1,11 +1,17 @@
-import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
+import { TRACE_CONTEXT_OPTION } from '@kleinkram/backend-common/tracing/bullmq-trace-context';
+import {
+    propagation,
+    SpanKind,
+    SpanStatusCode,
+    trace,
+} from '@opentelemetry/api';
+import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import {
     InMemorySpanExporter,
     SimpleSpanProcessor,
     TracerProvider,
 } from '@opentelemetry/sdk-trace';
-import { Job } from 'bull';
-import 'reflect-metadata';
+import { Job } from 'bullmq';
 import { TraceJob } from '../src/tracing';
 
 const exporter = new InMemorySpanExporter();
@@ -14,23 +20,14 @@ trace.setGlobalTracerProvider(
         spanProcessors: [new SimpleSpanProcessor({ exporter })],
     }),
 );
+propagation.setGlobalPropagator(new W3CTraceContextPropagator());
 
-/** Stands in for `@Process`, which stores its options the same way. */
-const PROCESS_METADATA = 'bull_module_queue_process';
-const markAsProcess =
-    (options: object): MethodDecorator =>
-    (_target, _propertyKey, descriptor) => {
-        Reflect.defineMetadata(
-            PROCESS_METADATA,
-            options,
-            descriptor.value as object,
-        );
-    };
+const PRODUCER_TRACE_ID = '0af7651916cd43dd8448eb211c80319c';
+const PRODUCER_SPAN_ID = 'b7ad6b7169203331';
 
 class Processor {
     calls: Job[] = [];
 
-    @markAsProcess({ name: 'decorator-above' })
     @TraceJob()
     process(job: Job): Promise<string> {
         this.calls.push(job);
@@ -38,19 +35,26 @@ class Processor {
     }
 
     @TraceJob()
-    @markAsProcess({ name: 'decorator-below' })
     fail(_job: Job): Promise<void> {
         return Promise.reject(new Error('broken file'));
     }
 }
 
-const job = (name: string): Job =>
+const job = (name: string, options?: object, attemptsMade = 1): Job =>
     ({
-        id: 7,
+        id: '7',
         name,
-        attemptsMade: 1,
-        queue: { name: 'file-queue' },
+        attemptsMade,
+        opts: options,
+        queueName: 'files',
     }) as unknown as Job;
+
+const queuedInRequest = {
+    attempts: 3,
+    [TRACE_CONTEXT_OPTION]: {
+        traceparent: `00-${PRODUCER_TRACE_ID}-${PRODUCER_SPAN_ID}-01`,
+    },
+};
 
 describe('TraceJob', () => {
     afterEach(() => {
@@ -65,24 +69,52 @@ describe('TraceJob', () => {
         expect(result).toBe('done');
         expect(processor.calls).toHaveLength(1);
         const [span] = exporter.getFinishedSpans();
-        expect(span.name).toBe('process file-queue processS3File');
+        expect(span.name).toBe('process files processS3File');
         expect(span.kind).toBe(SpanKind.CONSUMER);
         expect(span.parentSpanContext).toBeUndefined();
         expect(span.attributes).toMatchObject({
             /* eslint-disable @typescript-eslint/naming-convention -- OpenTelemetry attribute names */
-            'messaging.destination.name': 'file-queue',
+            'messaging.system': 'bullmq',
+            'messaging.destination.name': 'files',
             'messaging.message.id': '7',
-            'bull.job.attempts_made': 1,
+            'bullmq.job.attempts_made': 1,
             /* eslint-enable @typescript-eslint/naming-convention */
         });
     });
 
-    test('should leave the job name out for unnamed jobs', async () => {
-        await new Processor().process(job('__default__'));
+    test('should start a new trace that links to the span that queued the job', async () => {
+        await new Processor().process(job('processS3File', queuedInRequest));
 
-        expect(exporter.getFinishedSpans().map((s) => s.name)).toEqual([
-            'process file-queue',
+        const [span] = exporter.getFinishedSpans();
+        expect(span.parentSpanContext).toBeUndefined();
+        expect(span.spanContext().traceId).not.toBe(PRODUCER_TRACE_ID);
+        expect(span.links.map((link) => link.context)).toMatchObject([
+            { traceId: PRODUCER_TRACE_ID, spanId: PRODUCER_SPAN_ID },
         ]);
+    });
+
+    test('should link every attempt of a job to the same producer', async () => {
+        const processor = new Processor();
+
+        await processor.process(job('processS3File', queuedInRequest, 0));
+        await processor.process(job('processS3File', queuedInRequest, 1));
+
+        const spans = exporter.getFinishedSpans();
+        expect(new Set(spans.map((s) => s.spanContext().traceId)).size).toBe(2);
+        expect(spans.map((s) => s.links[0]?.context.spanId)).toEqual([
+            PRODUCER_SPAN_ID,
+            PRODUCER_SPAN_ID,
+        ]);
+    });
+
+    test('if the job carries no trace context, should run it without a link', async () => {
+        const result = await new Processor().process(
+            job('processS3File', { attempts: 1 }),
+        );
+
+        expect(result).toBe('done');
+        const [span] = exporter.getFinishedSpans();
+        expect(span.links).toEqual([]);
     });
 
     test('should record a failure and rethrow it', async () => {
@@ -93,20 +125,5 @@ describe('TraceJob', () => {
         const [span] = exporter.getFinishedSpans();
         expect(span.status.code).toBe(SpanStatusCode.ERROR);
         expect(span.events.map((event) => event.name)).toContain('exception');
-    });
-
-    test('should keep the metadata of @Process in either decorator order', () => {
-        const { process, fail } = Object.getOwnPropertyDescriptors(
-            Processor.prototype,
-        );
-
-        expect(
-            Reflect.getMetadata(PROCESS_METADATA, process.value as object),
-        ).toEqual({ name: 'decorator-above' });
-        expect(
-            Reflect.getMetadata(PROCESS_METADATA, fail.value as object),
-        ).toEqual({
-            name: 'decorator-below',
-        });
     });
 });

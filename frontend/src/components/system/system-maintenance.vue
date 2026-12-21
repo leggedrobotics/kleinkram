@@ -121,6 +121,7 @@ function start(job: Job): void {
             .catch((error: unknown) => {
                 notify.error(
                     `Could not start the job: ${getErrorMessage(error)}`,
+                    { error },
                 );
             });
         return;

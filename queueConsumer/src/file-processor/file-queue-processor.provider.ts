@@ -2,18 +2,29 @@ import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
-import { ATTACHMENT_INDEX_BACKFILL_JOB } from '@kleinkram/backend-common/services/attachment-index-backfill';
-import { RECORDING_TIMES_BACKFILL_JOB } from '@kleinkram/backend-common/services/recording-times-backfill';
-import { TOPIC_STATS_BACKFILL_JOB } from '@kleinkram/backend-common/services/topic-stats-backfill';
+import {
+    enqueue,
+    FileJob,
+    FileJobs,
+    QueueName,
+    TypedJob,
+    TypedQueue,
+    unknownJob,
+} from '@kleinkram/backend-common/queues/contracts';
 import { FileLocation, FileState, QueueState } from '@kleinkram/shared';
-import { InjectQueue, Process, Processor } from '@nestjs/bull';
+import { InjectQueue, Processor } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Job, Queue } from 'bull';
 import { Repository } from 'typeorm';
 import logger from '../logger';
+import { LoggedWorkerHost } from '../worker-host';
 import { AttachmentIndexBackfillService } from './attachment-index-backfill.service';
 import { FileIngestionService } from './file-ingestion.service';
+import {
+    driveFileType,
+    normalizeDriveFilename,
+    unsupportedDriveFileMessage,
+} from './helper/drive-file-type';
 import { RecordingTimesBackfillService } from './recording-times-backfill.service';
 import { GoogleDriveStrategy } from './strategies/google-drive.strategy';
 import { S3Strategy } from './strategies/s3.strategy';
@@ -22,9 +33,17 @@ import { TopicStatsBackfillService } from './topic-stats-backfill.service';
 import { createHash } from 'node:crypto';
 import { TraceJob } from '../tracing';
 
-@Processor('file-queue')
+/**
+ * Jobs of any kind a queue consumer runs at the same time: ingestion, hashes
+ * and backfills share these slots.
+ */
+const FILE_QUEUE_CONCURRENCY = 9;
+
+const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
+
+@Processor(QueueName.FILES, { concurrency: FILE_QUEUE_CONCURRENCY })
 @Injectable()
-export class FileQueueProcessorProvider {
+export class FileQueueProcessorProvider extends LoggedWorkerHost {
     constructor(
         @InjectRepository(IngestionJobEntity)
         private queueRepo: Repository<IngestionJobEntity>,
@@ -35,19 +54,59 @@ export class FileQueueProcessorProvider {
         private readonly fileIngestionService: FileIngestionService,
         private readonly driveStrategy: GoogleDriveStrategy,
         private readonly s3Strategy: S3Strategy,
-        @InjectQueue('file-queue') private fileQueue: Queue,
+        @InjectQueue(QueueName.FILES)
+        private fileQueue: TypedQueue<FileJobs>,
         private readonly recordingTimesBackfillService: RecordingTimesBackfillService,
         private readonly topicStatsBackfillService: TopicStatsBackfillService,
         private readonly attachmentIndexBackfillService: AttachmentIndexBackfillService,
-    ) {}
+    ) {
+        super();
+    }
 
-    @Process({ name: 'processDriveFile', concurrency: 1 })
     @TraceJob()
-    async processDriveFile(job: Job<{ queueUuid: string }>): Promise<void> {
-        logger.debug(`Processing Drive File Job: ${job.data.queueUuid}`);
+    async process(job: TypedJob<FileJobs>): Promise<void> {
+        switch (job.name) {
+            case FileJob.PROCESS_DRIVE_FILE: {
+                await this.processDriveFile(job.data);
+                return;
+            }
+            case FileJob.PROCESS_S3_FILE: {
+                await this.processS3File(job.data);
+                return;
+            }
+            case FileJob.EXTRACT_HASH: {
+                await this.extractHashFromS3(job.data);
+                return;
+            }
+            case FileJob.RECORDING_TIMES_BACKFILL: {
+                await this.recordingTimesBackfillService.backfillFile(
+                    job.data.fileUuid,
+                );
+                return;
+            }
+            case FileJob.TOPIC_STATS_BACKFILL: {
+                await this.topicStatsBackfillService.backfillFile(
+                    job.data.fileUuid,
+                );
+                return;
+            }
+            case FileJob.ATTACHMENT_INDEX_BACKFILL: {
+                await this.attachmentIndexBackfillService.backfillFile(
+                    job.data.fileUuid,
+                );
+                return;
+            }
+            default: {
+                throw unknownJob(job);
+            }
+        }
+    }
+
+    private async processDriveFile(job: { queueUuid: string }): Promise<void> {
+        logger.debug(`Processing Drive File Job: ${job.queueUuid}`);
 
         const queueItem = await this.queueRepo.findOneOrFail({
-            where: { uuid: job.data.queueUuid },
+            where: { uuid: job.queueUuid },
             relations: {
                 mission: {
                     project: true,
@@ -63,11 +122,26 @@ export class FileQueueProcessorProvider {
                 queueItem.identifier,
             );
 
-            if (metadata.mimeType === 'application/vnd.google-apps.folder') {
+            if (metadata.mimeType === DRIVE_FOLDER_MIME_TYPE) {
                 logger.debug(
                     `Found Google Drive Folder: ${queueItem.displayName}. EXPANDING...`,
                 );
                 await this.expandDriveFolder(queueItem);
+                return;
+            }
+
+            // Without the API the name is known only once the download starts,
+            // and the ingestion checks it there.
+            if (
+                metadata.name !== undefined &&
+                driveFileType(metadata.name) === undefined
+            ) {
+                queueItem.displayName = normalizeDriveFilename(metadata.name);
+                queueItem.state = QueueState.UNSUPPORTED_FILE_TYPE;
+                queueItem.errorMessage = unsupportedDriveFileMessage(
+                    metadata.name,
+                );
+                await this.queueRepo.save(queueItem);
                 return;
             }
         }
@@ -75,12 +149,10 @@ export class FileQueueProcessorProvider {
         return this.runPipeline(queueItem);
     }
 
-    @Process({ name: 'processS3File', concurrency: 1 })
-    @TraceJob()
-    async processS3File(job: Job<{ queueUuid: string }>): Promise<void> {
-        logger.debug(`Processing S3 File Job: ${job.data.queueUuid}`);
+    private async processS3File(job: { queueUuid: string }): Promise<void> {
+        logger.debug(`Processing S3 File Job: ${job.queueUuid}`);
         const queueItem = await this.queueRepo.findOneOrFail({
-            where: { uuid: job.data.queueUuid },
+            where: { uuid: job.queueUuid },
             relations: {
                 mission: {
                     project: true,
@@ -92,10 +164,11 @@ export class FileQueueProcessorProvider {
         return this.runPipeline(queueItem);
     }
 
-    @Process({ name: 'extractHashFromS3' })
-    @TraceJob()
-    async extractHashFromS3(job: Job<{ fileUuid: string }>): Promise<void> {
-        const { fileUuid } = job.data;
+    private async extractHashFromS3({
+        fileUuid,
+    }: {
+        fileUuid: string;
+    }): Promise<void> {
         logger.debug(`Extracting hash for file ${fileUuid}`);
 
         const file = await this.fileRepo.findOne({
@@ -145,44 +218,6 @@ export class FileQueueProcessorProvider {
         }
     }
 
-    /**
-     * Recovers the recording window of an already ingested file. Scheduled
-     * by the periodic backfill and by the maintenance endpoint.
-     */
-    @Process({ name: RECORDING_TIMES_BACKFILL_JOB, concurrency: 2 })
-    @TraceJob()
-    async extractRecordingTimesFromS3(
-        job: Job<{ fileUuid: string }>,
-    ): Promise<void> {
-        await this.recordingTimesBackfillService.backfillFile(
-            job.data.fileUuid,
-        );
-    }
-
-    /**
-     * Computes the per-topic statistics of an already ingested file.
-     * Scheduled by the topic stats backfill.
-     */
-    @Process({ name: TOPIC_STATS_BACKFILL_JOB, concurrency: 2 })
-    @TraceJob()
-    async backfillTopicStats(job: Job<{ fileUuid: string }>): Promise<void> {
-        await this.topicStatsBackfillService.backfillFile(job.data.fileUuid);
-    }
-
-    /**
-     * Indexes the attachments of an already ingested MCAP. Scheduled by the
-     * attachment index backfill.
-     */
-    @Process({ name: ATTACHMENT_INDEX_BACKFILL_JOB, concurrency: 2 })
-    @TraceJob()
-    async backfillAttachmentIndex(
-        job: Job<{ fileUuid: string }>,
-    ): Promise<void> {
-        await this.attachmentIndexBackfillService.backfillFile(
-            job.data.fileUuid,
-        );
-    }
-
     private calculateHash(stream: NodeJS.ReadableStream): Promise<string> {
         return new Promise((resolve, reject) => {
             const hash = createHash('md5');
@@ -209,20 +244,35 @@ export class FileQueueProcessorProvider {
             );
 
             for (const file of files) {
-                // If it's a folder, we recurse (by adding it to the queue)
-                // If it's a file, we add it to the queue
-                // We basically clone the parent job but change identifier/name
+                // A subfolder is queued like a file and expanded in turn. A
+                // file of a type Kleinkram does not store is listed as
+                // unsupported and never downloaded.
+                const isFolder = file.mimeType === DRIVE_FOLDER_MIME_TYPE;
+                const unsupported =
+                    !isFolder && driveFileType(file.name) === undefined;
                 const newJob = this.queueRepo.create({
                     identifier: file.id,
-                    displayName: file.name,
-                    state: QueueState.AWAITING_PROCESSING,
+                    displayName: isFolder
+                        ? file.name
+                        : normalizeDriveFilename(file.name),
+                    state: unsupported
+                        ? QueueState.UNSUPPORTED_FILE_TYPE
+                        : QueueState.AWAITING_PROCESSING,
+                    ...(unsupported
+                        ? {
+                              errorMessage: unsupportedDriveFileMessage(
+                                  file.name,
+                              ),
+                          }
+                        : {}),
                     mission: parentJob.mission,
                     creator: parentJob.creator,
                     location: parentJob.location,
                 });
 
                 const savedJob = await this.queueRepo.save(newJob);
-                await this.fileQueue.add('processDriveFile', {
+                if (unsupported) continue;
+                await enqueue(this.fileQueue, FileJob.PROCESS_DRIVE_FILE, {
                     queueUuid: savedJob.uuid,
                 });
             }

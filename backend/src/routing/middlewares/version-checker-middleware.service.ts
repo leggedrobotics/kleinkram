@@ -1,8 +1,11 @@
-import { appVersion } from '@/app-version';
+import {
+    CLIENT_VERSION_HEADER,
+    MIN_CLIENT_VERSION,
+    setVersionHeaders,
+} from '@/routing/client-version';
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { HttpException } from '@nestjs/common/exceptions/http.exception';
 import { NextFunction, Request, Response } from 'express';
-import logger from '../../logger';
 
 /**
  * Configuration for forbidden version ranges.
@@ -10,56 +13,34 @@ import logger from '../../logger';
  * - `<x.y.z`: Block all versions strictly less than x.y.z.
  * - `x.y.*`: Block all versions in the x.y family (wildcard *).
  * - `x.y.z`: Block an exact version match.
- *
  */
-/**
- * Oldest client version the API accepts. Also published to the CLI through
- * `GET /cli/config` so it can refuse to log in with an unsupported version.
- */
-export const MIN_CLIENT_VERSION = '0.67.0';
-
 const FORBIDDEN_RANGES = [`<${MIN_CLIENT_VERSION}`];
 
 /**
- * Enforces client version compatibility by inspecting the request headers.
+ * Enforces client version compatibility for clients that name their version.
  *
- * This middleware extracts the `kleinkram-client-version`, sanitizes it,
- * and validates it against a defined blocklist (`FORBIDDEN_RANGES`).
- *
- * If the version is missing, invalid, or forbidden, the request is rejected
- * with a 426 (Upgrade Required) status.
+ * The CLI and the SDK send `kleinkram-client-version`; a version that is not
+ * semver or matches `FORBIDDEN_RANGES` is rejected with 426 (Upgrade
+ * Required). A request without the header passes: the web app compares its
+ * build with the `kleinkram-min-client-version` response header itself, so
+ * its requests carry no custom header and need no CORS preflight.
  */
 @Injectable()
 export class VersionCheckerMiddlewareService implements NestMiddleware {
     use(request: Request, response: Response, next: NextFunction): void {
-        let clientVersion = request.headers['kleinkram-client-version'] as
-            string | undefined;
-
-        const requestPath = request.originalUrl;
+        const header = request.headers[CLIENT_VERSION_HEADER];
+        if (header === undefined) {
+            next();
+            return;
+        }
 
         // strip away everything after .dev
-        if (clientVersion !== undefined) {
-            clientVersion = clientVersion.split('.dev')[0];
-        }
+        const clientVersion = String(header).split('.dev')[0] ?? '';
 
-        // verify if version is of semver format
-        const validVersion = /^\d+\.\d+\.\d+$/;
-        if (clientVersion !== undefined && !validVersion.test(clientVersion)) {
-            this.rejectRequest(response, clientVersion);
-            return;
-        }
-
-        logger.debug(
-            // eslint-disable-next-line @typescript-eslint/restrict-template-expressions
-            `Check Client Version for call to endpoint: ${requestPath} is: ${clientVersion}`,
-        );
-
-        if (clientVersion === undefined) {
-            this.rejectRequest(response, 'undefined');
-            return;
-        }
-
-        if (this.isVersionForbidden(clientVersion, FORBIDDEN_RANGES)) {
+        if (
+            !/^\d+\.\d+\.\d+$/.test(clientVersion) ||
+            this.isVersionForbidden(clientVersion, FORBIDDEN_RANGES)
+        ) {
             this.rejectRequest(response, clientVersion);
             return;
         }
@@ -71,19 +52,18 @@ export class VersionCheckerMiddlewareService implements NestMiddleware {
      * Terminates the request with a 426 Upgrade Required error.
      *
      * Side Effect:
-     * - Sets the `kleinkram-version` header to the current `appVersion`
-     * so the client knows which version the server is running.
+     * - Sets the version headers so the client knows which version the
+     * server runs and which it needs.
      *
      * @throws HttpException (426)
      */
     private rejectRequest(response: Response, clientVersion: string): void {
-        // Set the version header to inform the client about the required version
-        response.header('kleinkram-version', appVersion);
+        setVersionHeaders(response);
 
         throw new HttpException(
             {
                 statusCode: 426,
-                message: `Client version ${clientVersion} is not supported. Please upgrade to at least version ${appVersion}.`,
+                message: `Client version ${clientVersion} is not supported. Please upgrade to at least version ${MIN_CLIENT_VERSION}.`,
                 error: 'Upgrade Required',
             },
             426, // HTTP 426 Upgrade Required

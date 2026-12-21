@@ -4,7 +4,6 @@ import { creatorRights } from '@/services/file-guard.service';
 import { TriggerService } from '@/services/trigger.service';
 import { TemporaryFileAccessesDto, UpdateFile } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
-import { redis } from '@kleinkram/backend-common/consts';
 import { ActionTemplateEntity } from '@kleinkram/backend-common/entities/action/action-template.entity';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
@@ -42,9 +41,18 @@ import {
     StorageCredentials,
 } from '@kleinkram/backend-common/modules/storage/types';
 import {
-    FILE_COPY_QUEUE,
+    createQueue,
+    enqueue,
+    FileCopyJobName,
+    FileCopyJobs,
+    FileRepairJob,
+    FileRepairJobs,
+    QueueName,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import { fileCopyJobId } from '@kleinkram/backend-common/queues/job-ids';
+import {
     FileCopyJob,
-    fileCopyJobId,
     fileCopyJobOptions,
 } from '@kleinkram/backend-common/services/file-copy';
 import {
@@ -80,12 +88,12 @@ import {
     Injectable,
     Logger,
     NotFoundException,
+    OnModuleDestroy,
     OnModuleInit,
     UnsupportedMediaTypeException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
-import Queue from 'bull';
 import { Counter } from 'prom-client';
 import {
     DataSource,
@@ -131,9 +139,9 @@ const withTimeout = async <T>(
 };
 
 @Injectable()
-export class FileLifecycleService implements OnModuleInit {
-    private fileCleanupQueue!: Queue.Queue;
-    private fileCopyQueue!: Queue.Queue<FileCopyJob>;
+export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
+    private fileRepairQueue!: TypedQueue<FileRepairJobs>;
+    private fileCopyQueue!: TypedQueue<FileCopyJobs>;
 
     constructor(
         @InjectRepository(FileEntity)
@@ -158,12 +166,17 @@ export class FileLifecycleService implements OnModuleInit {
     ) {}
 
     onModuleInit(): void {
-        this.fileCleanupQueue = new Queue('file-cleanup', {
-            redis,
-        });
-        this.fileCopyQueue = new Queue<FileCopyJob>(FILE_COPY_QUEUE, {
-            redis,
-        });
+        this.fileRepairQueue = createQueue<FileRepairJobs>(
+            QueueName.FILE_REPAIR,
+        );
+        this.fileCopyQueue = createQueue<FileCopyJobs>(QueueName.FILE_COPIES);
+    }
+
+    async onModuleDestroy(): Promise<void> {
+        await Promise.all([
+            this.fileRepairQueue.close(),
+            this.fileCopyQueue.close(),
+        ]);
     }
 
     async update(
@@ -784,7 +797,9 @@ export class FileLifecycleService implements OnModuleInit {
         const results = await Promise.allSettled(
             jobs.map((job) =>
                 withTimeout(
-                    this.fileCopyQueue.add(
+                    enqueue(
+                        this.fileCopyQueue,
+                        FileCopyJobName.COPY,
                         job,
                         fileCopyJobOptions(job.copyUuid),
                     ),
@@ -1592,7 +1607,7 @@ export class FileLifecycleService implements OnModuleInit {
         logger.debug(`Found ${filesToFix.length} bag files missing topics.`);
 
         for (const file of filesToFix) {
-            await this.fileCleanupQueue.add('extract-topics-repair', {
+            await enqueue(this.fileRepairQueue, FileRepairJob.EXTRACT_TOPICS, {
                 fileUuid: file.uuid,
                 filename: file.filename,
             });

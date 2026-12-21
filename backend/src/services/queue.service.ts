@@ -6,7 +6,6 @@ import {
     DriveCreate,
 } from '@kleinkram/api-dto';
 import { FileAuditService } from '@kleinkram/backend-common/audit/file-audit.service';
-import { redis } from '@kleinkram/backend-common/consts';
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { findFileOfVersion } from '@kleinkram/backend-common/entities/file/file-version.helpers';
@@ -28,8 +27,17 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import env from '@kleinkram/backend-common/environment';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
+    createQueue,
+    enqueue,
+    FileJob,
+    FileJobs,
+    PENDING_JOB_STATES,
+    QueueName,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import { ingestionJobId } from '@kleinkram/backend-common/queues/job-ids';
+import {
     findFilesMissingRecordingTimes,
-    RECORDING_TIMES_BACKFILL_JOB,
     recordingTimesBackfillJobOptions,
 } from '@kleinkram/backend-common/services/recording-times-backfill';
 import {
@@ -45,15 +53,16 @@ import { getGoogleDriveInfo } from '@kleinkram/validation';
 import {
     BadRequestException,
     ConflictException,
+    ForbiddenException,
     Inject,
     Injectable,
     NotFoundException,
+    OnModuleDestroy,
     OnModuleInit,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
-import Queue from 'bull';
 import * as fs from 'node:fs';
 import { Gauge } from 'prom-client';
 import { EntityManager, IsNull, LessThan, Repository } from 'typeorm';
@@ -98,13 +107,11 @@ export const parseQueueStateFilter = (
     return states;
 };
 
-const ingestionJobId = (jobUuid: string): string => `processS3File:${jobUuid}`;
-const QUEUED_STATES = new Set<string>([
-    'waiting',
-    'active',
-    'delayed',
-    'paused',
-]);
+/** Whether a job of the file queue processes the given ingestion job. */
+const isJobOfEntry = (
+    data: FileJobs[keyof FileJobs],
+    queueUuid: string,
+): boolean => 'queueUuid' in data && data.queueUuid === queueUuid;
 
 /**
  * How long an upload may take. Its credentials expire after four hours, so
@@ -113,13 +120,16 @@ const QUEUED_STATES = new Set<string>([
 const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const UPLOAD_CLEANUP_BATCH_SIZE = 1000;
 
+export const DRIVE_IMPORT_DISABLED_MESSAGE =
+    'Importing from Google Drive is turned off on this server. Ask its operator to set GOOGLE_DRIVE_IMPORT_ENABLED=true.';
+
 const UPLOAD_SUPERSEDED_MESSAGE = 'The upload was started again';
 const UPLOAD_CANCELED_MESSAGE = 'Cannot confirm a canceled upload';
 const UPLOAD_MISSING_MESSAGE = 'File not found in storage. Upload it again.';
 
 @Injectable()
-export class QueueService implements OnModuleInit {
-    private fileQueue!: Queue.Queue;
+export class QueueService implements OnModuleInit, OnModuleDestroy {
+    private fileQueue!: TypedQueue<FileJobs>;
 
     constructor(
         @InjectRepository(IngestionJobEntity)
@@ -146,14 +156,21 @@ export class QueueService implements OnModuleInit {
     ) {}
 
     onModuleInit(): void {
-        this.fileQueue = new Queue('file-queue', { redis });
+        this.fileQueue = createQueue<FileJobs>(QueueName.FILES);
         logger.debug('File Queue initialized');
+    }
+
+    async onModuleDestroy(): Promise<void> {
+        await this.fileQueue.close();
     }
 
     async importFromDrive(
         driveCreate: DriveCreate,
         user: UserEntity,
     ): Promise<void> {
+        if (!env.GOOGLE_DRIVE_IMPORT_ENABLED) {
+            throw new ForbiddenException(DRIVE_IMPORT_DISABLED_MESSAGE);
+        }
         const mission = await this.missionRepository.findOneOrFail({
             where: { uuid: driveCreate.missionUUID },
         });
@@ -188,9 +205,9 @@ export class QueueService implements OnModuleInit {
             }),
         );
 
-        await this.fileQueue
-            .add('processDriveFile', { queueUuid: queueEntry.uuid })
-            .catch((error: unknown) => logger.error(error));
+        await enqueue(this.fileQueue, FileJob.PROCESS_DRIVE_FILE, {
+            queueUuid: queueEntry.uuid,
+        }).catch((error: unknown) => logger.error(error));
 
         logger.debug('Added drive file to queue');
     }
@@ -216,7 +233,7 @@ export class QueueService implements OnModuleInit {
 
         for (const file of files) {
             try {
-                await this.fileQueue.add('extractHashFromS3', {
+                await enqueue(this.fileQueue, FileJob.EXTRACT_HASH, {
                     fileUuid: file.uuid,
                 });
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -248,8 +265,9 @@ export class QueueService implements OnModuleInit {
 
         for (const file of files) {
             try {
-                await this.fileQueue.add(
-                    RECORDING_TIMES_BACKFILL_JOB,
+                await enqueue(
+                    this.fileQueue,
+                    FileJob.RECORDING_TIMES_BACKFILL,
                     { fileUuid: file.uuid },
                     recordingTimesBackfillJobOptions(file.uuid),
                 );
@@ -548,8 +566,19 @@ export class QueueService implements OnModuleInit {
         const queued = await this.fileQueue.getJob(ingestionJobId(jobUuid));
         if (!queued) return false;
         const state = await queued.getState();
-        if (QUEUED_STATES.has(state)) return true;
-        await queued.remove();
+        if (PENDING_JOB_STATES.has(state)) return true;
+        // A job stopped while it runs stays locked until its worker is done
+        // with it, and only then can it be replaced.
+        try {
+            await queued.remove();
+        } catch (error) {
+            logger.debug(
+                `Ingestion job of ${jobUuid} is still locked: ${String(error)}`,
+            );
+            throw new ConflictException(
+                'The stopped processing of this file is still finishing, try again shortly',
+            );
+        }
         return false;
     }
 
@@ -558,10 +587,11 @@ export class QueueService implements OnModuleInit {
         md5: string,
     ): Promise<void> {
         if (await this.isIngestionQueued(job.uuid)) return;
-        await this.fileQueue.add(
-            'processS3File',
+        await enqueue(
+            this.fileQueue,
+            FileJob.PROCESS_S3_FILE,
             { queueUuid: job.uuid, md5 },
-            // Bull adds a job only once per id, also when confirms overlap
+            // a job is added only once per id, also when confirms overlap
             { jobId: ingestionJobId(job.uuid) },
         );
     }
@@ -617,9 +647,8 @@ export class QueueService implements OnModuleInit {
         }
 
         const waitingJobs = await this.fileQueue.getWaiting();
-        const jobToRemove = waitingJobs.find(
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            (job) => job.data.queueUuid === queueUUID,
+        const jobToRemove = waitingJobs.find((job) =>
+            isJobOfEntry(job.data, queueUUID),
         );
         if (jobToRemove) await jobToRemove.remove();
 
@@ -664,9 +693,8 @@ export class QueueService implements OnModuleInit {
         }
 
         const waitingJobs = await this.fileQueue.getWaiting();
-        const jobToRemove = waitingJobs.find(
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            (job) => job.data.queueUuid === queueUUID,
+        const jobToRemove = waitingJobs.find((job) =>
+            isJobOfEntry(job.data, queueUUID),
         );
         if (jobToRemove) await jobToRemove.remove();
 
@@ -700,14 +728,14 @@ export class QueueService implements OnModuleInit {
 
         // To stop a job we need to find the active job in the queue
         const activeJobs = await this.fileQueue.getActive();
-        const jobToStop = activeJobs.find(
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-            (job) => job.data.queueUuid === queueUUID,
+        const jobToStop = activeJobs.find((job) =>
+            isJobOfEntry(job.data, queueUUID),
         );
 
         if (jobToStop) {
-            // This moves the job to failed
-            await jobToStop.moveToFailed({ message: 'Stopped by user' });
+            // The worker holds the lock of the job; token '0' fails it
+            // without that lock.
+            await jobToStop.moveToFailed(new Error('Stopped by user'), '0');
             queue.state = QueueState.ERROR;
             await this.queueRepository.save(queue);
         } else {
@@ -722,7 +750,13 @@ export class QueueService implements OnModuleInit {
      */
     @Cron(CronExpression.EVERY_SECOND)
     async checkQueueState(): Promise<void> {
-        const jobsCount = await this.fileQueue.getJobCounts();
+        const jobsCount = await this.fileQueue.getJobCounts(
+            'waiting',
+            'delayed',
+            'active',
+            'completed',
+            'failed',
+        );
         const label = { queue: 'fileQueue' };
 
         this.pendingJobs.set(label, jobsCount.waiting + jobsCount.delayed);

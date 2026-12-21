@@ -52,8 +52,7 @@ def _parse_log_time(value: Optional[str], flag: str) -> Optional[int]:
         parsed = dateutil.parser.isoparse(value)
     except ValueError as e:
         raise typer.BadParameter(
-            f"{flag} must be an ISO 8601 timestamp (e.g. 2026-09-18T08:08:28Z) "
-            f"or nanoseconds since the epoch, got {value!r}"
+            f"{flag} must be an ISO 8601 timestamp (e.g. 2026-09-18T08:08:28Z) or nanoseconds since the epoch, got {value!r}"
         ) from e
 
     if parsed.tzinfo is None:

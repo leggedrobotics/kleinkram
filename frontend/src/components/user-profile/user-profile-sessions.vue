@@ -246,6 +246,7 @@ const notifyError = (error: unknown): void => {
         error instanceof Error
             ? `Could not sign out: ${error.message}`
             : 'Could not sign out',
+        { error },
     );
 };
 

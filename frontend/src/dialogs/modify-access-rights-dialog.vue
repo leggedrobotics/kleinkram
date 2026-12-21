@@ -52,7 +52,7 @@ import {
 } from 'src/hooks/query-hooks';
 import { useEditablePaginatedResponse } from 'src/hooks/utility-hooks';
 import { isExpired } from 'src/services/date-formating';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { formatSize } from 'src/services/general-formatting';
 import { computed, ref } from 'vue';
 
@@ -152,7 +152,7 @@ const confirmAccessRightsModification: () => void = () => {
     }
 };
 
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 
 /** Saves the access rights; the dialog stays open if that fails */
 async function saveAccessRights(): Promise<void> {
@@ -160,7 +160,7 @@ async function saveAccessRights(): Promise<void> {
     try {
         await changeAccessRights();
     } catch (error: unknown) {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
         return;
     }
     onDialogOK();

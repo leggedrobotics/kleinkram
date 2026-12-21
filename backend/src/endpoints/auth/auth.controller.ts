@@ -32,6 +32,7 @@ import {
     Post,
     Req,
     Res,
+    UnauthorizedException,
     UseGuards,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -278,9 +279,7 @@ export class AuthController {
         const refreshToken: unknown =
             request.cookies[CookieNames.REFRESH_TOKEN];
         if (typeof refreshToken !== 'string' || refreshToken === '') {
-            return response
-                .status(401)
-                .json({ message: 'Refresh token not found' });
+            throw new UnauthorizedException('Refresh token not found');
         }
 
         if (isSessionRefreshToken(refreshToken)) {
@@ -307,13 +306,13 @@ export class AuthController {
             } catch (error) {
                 if (!(error instanceof InvalidSessionError)) throw error;
                 clearAuthCookies(response);
-                return response
-                    .status(401)
-                    .json({ message: 'Session ended, please log in again' });
+                throw new UnauthorizedException(
+                    'Session ended, please log in again',
+                );
             }
         }
 
-        return response.status(401).json({ message: 'Invalid refresh token' });
+        throw new UnauthorizedException('Invalid refresh token');
     }
 
     /**

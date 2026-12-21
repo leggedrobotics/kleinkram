@@ -30,7 +30,7 @@ import AddUserToAccessGroup from 'components/add-user-access-group.vue';
 import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { computed, ref } from 'vue';
 
 const { dialogRef, onDialogOK } = useDialogPluginComponent();
@@ -43,7 +43,7 @@ const { accessGroupUuid } = defineProps<{
     accessGroupUuid: string;
 }>();
 
-const error = ref('');
+const error = ref<DialogError>('');
 const count = ref(0);
 const isPending = ref(false);
 
@@ -62,7 +62,7 @@ const add = async (): Promise<void> => {
         await addUserReference.value.mutateAsync();
         onDialogOK();
     } catch (error_: unknown) {
-        error.value = getDialogErrorMessage(error_);
+        error.value = getDialogError(error_);
     } finally {
         isPending.value = false;
     }

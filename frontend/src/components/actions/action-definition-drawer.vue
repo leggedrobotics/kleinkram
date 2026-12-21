@@ -574,7 +574,9 @@ async function saveTemplate(): Promise<void> {
         emits('saved');
         closeDrawer();
     } catch (error: unknown) {
-        notify.error(getErrorMessage(error, 'Error saving template'));
+        notify.error(getErrorMessage(error, 'Error saving template'), {
+            error,
+        });
     } finally {
         isSaving.value = false;
     }

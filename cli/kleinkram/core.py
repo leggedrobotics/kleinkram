@@ -37,7 +37,8 @@ from uuid import UUID
 from uuid import uuid4
 
 import httpx
-from tqdm import tqdm
+from rich.console import Console
+from rich.progress import track
 
 import kleinkram.api.file_transfer
 import kleinkram.api.mcap_summary
@@ -76,9 +77,7 @@ from kleinkram.models import TriggerType
 from kleinkram.models import UploadAction
 from kleinkram.models import UploadPlan
 from kleinkram.models import WebhookConfig
-from kleinkram.naming import (  # noqa: F401 (part of the public interface of core)
-    NAME_MAX_LENGTH,
-)
+from kleinkram.naming import NAME_MAX_LENGTH  # noqa: F401 (part of the public interface of core)
 from kleinkram.naming import NAME_MIN_LENGTH  # noqa: F401
 from kleinkram.naming import NAME_REGEX  # noqa: F401
 from kleinkram.naming import SCRIPT_FILENAME_PATTERN
@@ -606,11 +605,11 @@ def verify(
 
     # verify files
     file_status: Dict[Path, FileVerificationStatus] = {}
-    for name, file in tqdm(
+    for name, file in track(
         filename_map.items(),
-        desc="verifying files",
-        unit="file",
+        description="verifying files",
         disable=not verbose,
+        console=Console(stderr=True),
     ):
         if name not in remote_files:
             file_status[file] = FileVerificationStatus.MISSING
@@ -621,7 +620,6 @@ def verify(
         if remote_file.state == FileState.UPLOADING:
             file_status[file] = FileVerificationStatus.UPLOADING
         elif remote_file.state == FileState.OK:
-
             # default case, will be overwritten if we find a mismatch
             file_status[file] = FileVerificationStatus.UPLOADED
 
@@ -792,7 +790,7 @@ def update_trigger(
             mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
             mission_uuid = mission.id
         except kleinkram.errors.MissionNotFound as e:
-            raise kleinkram.errors.TriggerValidationError(str(e)) from e
+            raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
         except kleinkram.errors.InvalidMissionQuery as e:
             raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
         except Exception as e:
@@ -813,7 +811,7 @@ def update_trigger(
         try:
             _validate_template_existence(client, template_uuid)
         except kleinkram.errors.TemplateNotFound as e:
-            raise kleinkram.errors.TriggerValidationError(str(e)) from e
+            raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
         except Exception as e:
             raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 
@@ -1313,7 +1311,7 @@ def resolve_template_owner(
 
     noun = "project" if kind == "PROJECT" else "group"
     needed = "Write access to" if kind == "PROJECT" else "membership of"
-    names = [option.name for option in candidates]
+    names = [option.name for option in candidates if option.name]
     suggestions = close_matches(str(wanted), names)
     hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
     raise kleinkram.errors.TemplateValidationError(
@@ -1405,7 +1403,7 @@ def create_trigger(
     try:
         mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
     except kleinkram.errors.MissionNotFound as e:
-        raise kleinkram.errors.TriggerValidationError(str(e)) from e
+        raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
     except kleinkram.errors.InvalidMissionQuery as e:
         raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
     except Exception as e:
@@ -1418,7 +1416,7 @@ def create_trigger(
     try:
         _validate_template_existence(client, template_uuid)
     except kleinkram.errors.TemplateNotFound as e:
-        raise kleinkram.errors.TriggerValidationError(str(e)) from e
+        raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
     except Exception as e:
         raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 
@@ -1528,7 +1526,8 @@ def _validate_resource_limits(
 def _template_name_is_available(client: AuthenticatedClient, template_name: str) -> bool:
     resp = client.get("/templates/availability", params={"name": template_name})
     resp.raise_for_status()
-    return resp.json().get("available", False)
+    available: bool = resp.json().get("available", False)
+    return available
 
 
 def _validate_template_name(client: AuthenticatedClient, template_name: str, description: str) -> None:

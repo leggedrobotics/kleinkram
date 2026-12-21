@@ -80,6 +80,8 @@ footer with Cancel and the main button.
 - The main button is `<dialog-action label="Save" />`; add `danger` for destructive actions
   (`components/common/dialog-action.vue`).
 - A dialog that shows something without changing it has no main button and `cancel-label="Close"`.
+- An error that belongs to no field goes into the error strip with `v-model:error`. For a failed request, set it to
+  `getDialogError(error)` (`src/services/error-handling.ts`): the strip then shows the request ID next to the message.
 
 ### Menus
 
@@ -136,6 +138,12 @@ table selection bar. The check is the confirmation, so no toast follows.
 Use `notify.success`, `notify.info`, `notify.warning` or `notify.error` from `src/services/notify.ts` instead of
 `Notify.create`. Each kind has its own icon, colour and duration; errors stay until they are dismissed. Call
 `Notify.create` directly only for a toast that updates itself, such as upload progress.
+
+When a request to the API failed, pass the error along: `notify.error(getErrorMessage(error), { error })`. The toast
+then shows the request ID of the failed request, which the user quotes when reporting the problem: its first 8
+characters on a chip that copies the full ID. A page that could not load its resource (`page-error-state.vue`) shows
+the ID the same way, with `<request-id-chip>` (`components/common/request-id-chip.vue`). Toasts about something the
+browser did (a failed copy, a missing selection) have no request and take no `error`.
 
 ## Development
 

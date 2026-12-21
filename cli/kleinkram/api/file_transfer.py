@@ -55,6 +55,7 @@ from kleinkram.errors import AccessDenied
 from kleinkram.errors import FileTypeNotSupported
 from kleinkram.errors import InsufficientStorageError
 from kleinkram.errors import TransferCanceledError
+from kleinkram.errors import extract_request_id
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
 from kleinkram.models import FileState
@@ -167,7 +168,11 @@ BUCKET_FIELD = "bucket"
 
 @retrying(UPLOAD_CREDENTIALS_RETRY)
 def _get_upload_creditials(
-    client: AuthenticatedClient, internal_filename: str, mission_id: UUID, file_size: int, new_version: bool = False
+    client: AuthenticatedClient,
+    internal_filename: str,
+    mission_id: UUID,
+    file_size: int,
+    new_version: bool = False,
 ) -> UploadCredentials:
     dct: Dict[str, Any] = {
         "filenames": [internal_filename],
@@ -182,7 +187,10 @@ def _get_upload_creditials(
     if resp.status_code == 409:
         raise FileExistsError()
     if resp.status_code == 507:
-        raise InsufficientStorageError("Insufficient storage space on the server")
+        raise InsufficientStorageError(
+            "Insufficient storage space on the server",
+            request_id=extract_request_id(resp),
+        )
     resp.raise_for_status()
 
     data = resp.json()["data"][0]
@@ -322,7 +330,13 @@ class _BackgroundHash:
     page cache for it; `unbound` lets it finish at full speed.
     """
 
-    def __init__(self, path: Path, cancel_event: Optional[threading.Event], *, lead: int = HASH_LEAD) -> None:
+    def __init__(
+        self,
+        path: Path,
+        cancel_event: Optional[threading.Event],
+        *,
+        lead: int = HASH_LEAD,
+    ) -> None:
         self._path = path
         self._cancel_event = cancel_event
         self._lead = lead
@@ -465,7 +479,13 @@ def upload_file(
                     on_file_progress_cb(path, bytes_amount)
 
             try:
-                _s3_upload(path, endpoint=s3_endpoint, credentials=creds, callback=boto3_cb, s3=s3)
+                _s3_upload(
+                    path,
+                    endpoint=s3_endpoint,
+                    credentials=creds,
+                    callback=boto3_cb,
+                    s3=s3,
+                )
             except Exception as e:
                 # Check cancellation first — TransferCanceledError or any other
                 # exception raised while cancel_event is set means user-requested abort.
@@ -538,12 +558,14 @@ def _get_file_download(client: AuthenticatedClient, id: UUID, version_id: Option
 
     if 400 <= resp.status_code < 500:
         raise AccessDenied(
-            f"Failed to download file: {resp.json()['message']}" f" Status Code: {resp.status_code}",
+            f"Failed to download file: {resp.json()['message']} Status Code: {resp.status_code}",
+            request_id=extract_request_id(resp),
         )
 
     resp.raise_for_status()
 
-    return resp.json()["url"]
+    url: str = resp.json()["url"]
+    return url
 
 
 def _download_error(e: Exception) -> Exception:
@@ -768,7 +790,10 @@ def _check_range_response(response: httpx.Response, start: int, end: int, size: 
         # the object is not the one the file record describes.
         content_range = response.headers.get("Content-Range", "")
         total = content_range.rpartition("/")[2]
-        if not content_range.startswith(f"bytes {start}-") or total not in (str(size), "*"):
+        if not content_range.startswith(f"bytes {start}-") or total not in (
+            str(size),
+            "*",
+        ):
             raise RuntimeError(f"Expected bytes {start}-{end - 1} of {size}, got Content-Range {content_range!r}")
         return
     if response.status_code == 200 and start == 0 and end == size and _content_length(response) in (None, size):
@@ -1133,7 +1158,6 @@ def download_file(
 
     was_overwritten = False
     if path.exists():
-
         # A matching hash can confirm a previous download even when the recorded size is stale.
         if file.size == path.stat().st_size or (file.size == 0 and file.hash is not None):
             if file.hash is None:
@@ -1200,8 +1224,10 @@ def download_file(
         )  # 0 bytes considered successful transfer
     downloaded_size = file.size or path.stat().st_size
     if is_corrupted:
-        return DownloadState.OVERWRITTEN_CORRUPTED if was_overwritten else DownloadState.DOWNLOADED_CORRUPTED, downloaded_size
-    return DownloadState.OVERWRITTEN_OK if was_overwritten else DownloadState.DOWNLOADED_OK, downloaded_size
+        return (
+            DownloadState.OVERWRITTEN_CORRUPTED if was_overwritten else DownloadState.DOWNLOADED_CORRUPTED
+        ), downloaded_size
+    return (DownloadState.OVERWRITTEN_OK if was_overwritten else DownloadState.DOWNLOADED_OK), downloaded_size
 
 
 @dataclass
@@ -1263,9 +1289,18 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
             f"overwritten {path} (remote state is CORRUPTED; treat as potentially harmful)",
             True,
         ),
-        DownloadState.DOWNLOADED_INVALID_HASH: (f"discarded download of {path} after failed hash check", True),
-        DownloadState.SKIPPED_OK: (f"skipped {path} already downloaded (hash ok)", False),
-        DownloadState.SKIPPED_INVALID_HASH: (f"skipped {path}, exists with hash mismatch (use --overwrite?)", True),
+        DownloadState.DOWNLOADED_INVALID_HASH: (
+            f"discarded download of {path} after failed hash check",
+            True,
+        ),
+        DownloadState.SKIPPED_OK: (
+            f"skipped {path} already downloaded (hash ok)",
+            False,
+        ),
+        DownloadState.SKIPPED_INVALID_HASH: (
+            f"skipped {path}, exists with hash mismatch (use --overwrite?)",
+            True,
+        ),
         DownloadState.SKIPPED_FILE_SIZE_MISMATCH: (
             f"skipped {path}, exists with file size mismatch (use --overwrite?)",
             True,
@@ -1294,7 +1329,7 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
             True,
         ),
         DownloadState.SKIPPED_CORRUPTED_LOCAL_OK: (
-            f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; " "treat as potentially harmful",
+            f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; treat as potentially harmful",
             True,
         ),
         DownloadState.SKIPPED_UNVERIFIED: (
@@ -1376,7 +1411,7 @@ def _resolve_upload_future(
         on_overall_progress_cb()
 
 
-def _wait_for_canceled_workers(futures: Dict[Future, object]) -> None:
+def _wait_for_canceled_workers(futures: Collection[Future]) -> None:
     """After Ctrl+C, wait until the running workers have seen the cancel event.
 
     They stop at their next chunk or callback, cancel unconfirmed uploads and
@@ -1712,7 +1747,10 @@ def download_mcap_attachments(
             on_message_cb(message, is_error)
 
     if not is_mcap(Path(file.name)):
-        tell(f"skipped attachments of {file.name}, only .mcap files have attachments", False)
+        tell(
+            f"skipped attachments of {file.name}, only .mcap files have attachments",
+            False,
+        )
         return
     if file.state not in (FileState.OK, FileState.CORRUPTED):
         tell(f"skipped attachments of {file.name}, the file is {file.state.value}", True)
@@ -1741,7 +1779,10 @@ def download_mcap_attachments(
         try:
             records = indexed[1] if indexed else read_attachment_index(stream)
         except Exception as e:
-            tell(f"Error reading the attachments of {file.name}: {redact_urls(str(e))}", True)
+            tell(
+                f"Error reading the attachments of {file.name}: {redact_urls(str(e))}",
+                True,
+            )
             result.attachments_not_done += 1
             return
         if not records:
@@ -1762,7 +1803,10 @@ def download_mcap_attachments(
                     continue
                 if path.exists() and not overwrite:
                     result.attachments_not_done += 1
-                    tell(f"skipped {path}, a different file exists (use --overwrite to replace it)", True)
+                    tell(
+                        f"skipped {path}, a different file exists (use --overwrite to replace it)",
+                        True,
+                    )
                     continue
                 result.total_bytes += save_attachment(stream, record, path)
                 result.attachments_saved += 1

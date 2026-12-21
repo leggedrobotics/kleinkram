@@ -131,6 +131,7 @@ const recoverFile = async (): Promise<void> => {
         const error = error_ as { response?: { data?: { message?: string } } };
         notify.error(
             error.response?.data?.message ?? 'Could not start recovery',
+            { error: error_ },
         );
     } finally {
         recovering.value = false;

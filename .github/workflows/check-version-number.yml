@@ -14,20 +14,13 @@ jobs:
             - name: Checkout repository
               uses: actions/checkout@v7
 
-            - uses: pnpm/action-setup@v6
-              with:
-                  run_install: false
-
             - uses: actions/setup-node@v7
               with:
                   node-version: '22.23.5'
-                  cache: 'pnpm'
 
-            - name: Validate Version Number by calling grunt validateVersions
-              run: |
-                  pnpm install --frozen-lockfile --ignore-scripts
-                  pnpm run validateVersions
-              working-directory: .
+            # The version script has no dependencies, so no install is needed.
+            - name: Check that every package and the CLI share one version
+              run: node scripts/version.mjs validate
 
             - uses: del-systems/check-if-version-bumped@v2
               with:

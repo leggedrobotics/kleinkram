@@ -36,6 +36,10 @@ Its content does not match its file type, or it cannot be read, e.g. an `.mcap` 
 See the [Access Control documentation](/usage/access-control/base-concepts) for more information.
 :::
 
+::: details How do I report a problem with a request?
+Send the operators of your Kleinkram server the request ID, the time it happened and the Kleinkram version. The web UI shows the first characters of the request ID next to an error; click them to copy the full ID. The CLI and the Python SDK end their error messages with `Request ID: …`. The web UI shows its version at the bottom of the page; `klein --version` prints the CLI's. With the ID, the operators find the request in the server's logs.
+:::
+
 ::: details I found a bug, what should I do?
-Please report any issues on our [GitHub repository](https://github.com/leggedrobotics/kleinkram/issues).
+Please report any issues on our [GitHub repository](https://github.com/leggedrobotics/kleinkram/issues). For a failed request, include the request ID (see above).
 :::

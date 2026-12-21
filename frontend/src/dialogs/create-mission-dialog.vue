@@ -176,8 +176,9 @@ import { useScopeSelection } from 'src/composables/use-scope-selection';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { canCreateMission, usePermissionsQuery } from 'src/hooks/query-hooks';
 import {
+    type DialogError,
     focusField,
-    getDialogErrorMessage,
+    getDialogError,
     getErrorMessage,
     getFieldErrors,
     isNameError,
@@ -214,7 +215,7 @@ const nameId = `new-mission-name-${useId()}`;
 const missionName = ref('');
 const creating = ref(false);
 // a failure that is not about the name itself
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 // error returned by the server, e.g. if the name is already taken
 const serverErrorMessage = ref('');
 const formReference = ref<QForm>();
@@ -299,7 +300,7 @@ const submitNewMission = async (): Promise<void> => {
             serverErrorMessage.value = getErrorMessage(error);
             focusField(nameId);
         } else {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         }
         return;
     } finally {

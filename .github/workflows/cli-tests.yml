@@ -83,13 +83,19 @@ jobs:
                   python -m venv .venv
                   source .venv/bin/activate
 
-                  # Install CLI in development mode and dev dependencies
-                  pip install -e . -r requirements.txt -r requirements-dev.txt
+                  # Install the CLI in development mode with the dev dependency
+                  # group (`--group` needs pip 25.1)
+                  python -m pip install --upgrade pip
+                  pip install -e . --group dev
 
                   # Verify installation
                   klein --version
 
                   echo "CLI installed successfully"
+
+            - name: Type-check the CLI
+              working-directory: ./cli
+              run: .venv/bin/mypy kleinkram
 
             - name: Check that every CLI option is documented
               # offline: inspects the typer app only

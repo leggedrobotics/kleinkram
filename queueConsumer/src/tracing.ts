@@ -1,11 +1,13 @@
+import { producerLinks } from '@kleinkram/backend-common/tracing/bullmq-trace-context';
 import {
     Exception,
     ROOT_CONTEXT,
     SpanKind,
     SpanStatusCode,
     trace,
+    type Span,
 } from '@opentelemetry/api';
-import type { Job } from 'bull';
+import type { Job } from 'bullmq';
 
 /**
  * Exports the spans that are still buffered. `main.ts` calls it on SIGTERM,
@@ -28,6 +30,18 @@ export const flushTraces = async (): Promise<void> => {
 };
 
 const tracer = trace.getTracer('queue-consumer');
+
+/**
+ * Tempo, its span metrics and the Traces Drilldown count a span as failed only
+ * by its status; the exception event alone leaves it unset.
+ */
+const recordFailure = (span: Span, error: unknown): void => {
+    span.recordException(error as Exception);
+    span.setStatus({
+        code: SpanStatusCode.ERROR,
+        ...(error instanceof Error && { message: error.message }),
+    });
+};
 
 /**
  *
@@ -88,15 +102,13 @@ export const traceWrapper =
                     if (result instanceof Promise)
                         result
                             .catch((error: unknown) => {
-                                span.recordException(error as Exception);
-                                span.setAttribute('error', true);
+                                recordFailure(span, error);
                             })
                             .finally(() => {
                                 span.end();
                             });
                 } catch (error) {
-                    span.recordException(error as Exception);
-                    span.setAttribute('error', true);
+                    recordFailure(span, error);
                     throw error;
                 } finally {
                     // @ts-expect-error result is intentionally possibly unassigned for Promise handling
@@ -192,23 +204,20 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
         job: Job,
         ...rest: unknown[]
     ): Promise<unknown> {
-        const queue = job.queue.name;
-        const name =
-            job.name === '__default__'
-                ? `process ${queue}`
-                : `process ${queue} ${job.name}`;
+        const queue = job.queueName;
         return tracer.startActiveSpan(
-            name,
+            `process ${queue} ${job.name}`,
             {
                 kind: SpanKind.CONSUMER,
+                links: producerLinks(job.opts),
                 /* eslint-disable @typescript-eslint/naming-convention -- OpenTelemetry attribute names */
                 attributes: {
-                    'messaging.system': 'bull',
+                    'messaging.system': 'bullmq',
                     'messaging.operation.type': 'process',
                     'messaging.destination.name': queue,
                     'messaging.message.id': String(job.id),
-                    'bull.job.name': job.name,
-                    'bull.job.attempts_made': job.attemptsMade,
+                    'bullmq.job.name': job.name,
+                    'bullmq.job.attempts_made': job.attemptsMade,
                 },
                 /* eslint-enable @typescript-eslint/naming-convention */
             },
@@ -217,8 +226,7 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
                 try {
                     return await Reflect.apply(handler, this, [job, ...rest]);
                 } catch (error) {
-                    span.recordException(error as Exception);
-                    span.setStatus({ code: SpanStatusCode.ERROR });
+                    recordFailure(span, error);
                     throw error;
                 } finally {
                     span.end();
@@ -227,20 +235,22 @@ const traceJob: MethodDecorator = (_target, _propertyKey, descriptor) => {
         );
     };
 
-    // `@Process` stores its options as metadata on the handler function;
-    // copy it so the order of the two decorators does not matter.
-    for (const key of Reflect.getMetadataKeys(handler)) {
-        Reflect.defineMetadata(key, Reflect.getMetadata(key, handler), traced);
-    }
     descriptor.value = traced as unknown as typeof descriptor.value;
     return descriptor;
 };
 
 /**
- * Runs a Bull job handler in a span of its own, the root of the job's trace.
- * Bull calls handlers outside of any request, and the pg, Redis and HTTP
- * instrumentations only record inside a parent span, so a job without this
- * decorator leaves no trace of its queries and S3 calls.
+ * Runs the `process` method of a worker in a span of its own, the root of the
+ * job's trace. BullMQ calls it outside of any request, and the pg, Redis and
+ * HTTP instrumentations only record inside a parent span, so a job without
+ * this decorator leaves no trace of its queries and S3 calls.
+ *
+ * The span links to the span that queued the job (see
+ * `bullmq-trace-context.ts` in backend-common) instead of becoming its child:
+ * a job can wait, retry and run for hours, long after the request that queued
+ * it has ended, and every attempt is a trace of its own that links to the same
+ * request. The job is sampled on its own, so the link may point to a trace
+ * that was not kept.
  */
 export function TraceJob(): MethodDecorator {
     return traceJob;

@@ -63,7 +63,7 @@ import DialogAction from 'components/common/dialog-action.vue';
 import DialogTabs from 'components/common/dialog-tabs.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { addManyCategories } from 'src/services/mutations/categories';
 import { notify } from 'src/services/notify';
 import { Ref, ref } from 'vue';
@@ -81,7 +81,7 @@ const { missionUuid, projectUuid, files } = defineProps<{
 }>();
 const queryClient = useQueryClient();
 const selected: Ref<CategoryDto[]> = ref<CategoryDto[]>([]);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 
 const tab = ref('add');
 
@@ -111,7 +111,7 @@ const { mutate, isPending } = useMutation({
         });
     },
     onError: (error: Error) => {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
     },
 });
 

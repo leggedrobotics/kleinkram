@@ -1,7 +1,6 @@
-import { InjectQueue } from '@nestjs/bull';
+import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Queue } from 'bull';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs';
 import path from 'node:path';
@@ -19,11 +18,16 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
+    enqueue,
+    QueueName,
+    TriggerJob,
+    TriggerJobs,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import {
     FileLocation,
     FileOrigin,
     FileState,
-    FileType,
-    fileTypeOfFilename,
     QueueState,
     TriggerEvent,
 } from '@kleinkram/shared';
@@ -33,6 +37,11 @@ import {
     FileHandler,
     FileProcessingContext,
 } from './handlers/file-handler.interface';
+import {
+    driveFileType,
+    normalizeDriveFilename,
+    unsupportedDriveFileMessage,
+} from './helper/drive-file-type';
 import { createHashingStream } from './helper/hash-helper';
 import { MagicNumberValidator } from './helper/magic-number.validator';
 import { FileSourceStrategy } from './strategies/file-source.interface';
@@ -53,7 +62,8 @@ export class FileIngestionService {
         private queueRepo: Repository<IngestionJobEntity>,
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
-        @InjectQueue('trigger-queue') private readonly triggerQueue: Queue,
+        @InjectQueue(QueueName.TRIGGERS)
+        private readonly triggerQueue: TypedQueue<TriggerJobs>,
     ) {}
 
     /**
@@ -72,7 +82,7 @@ export class FileIngestionService {
         try {
             const current = await this.fileRepo.findOneBy({ uuid: file.uuid });
             if (current?.activeVersionUuid !== version.uuid) return;
-            await this.triggerQueue.add('fileEvent', {
+            await enqueue(this.triggerQueue, TriggerJob.FILE_EVENT, {
                 fileUuid: file.uuid,
                 event: TriggerEvent.CORRUPTED,
             });
@@ -96,6 +106,7 @@ export class FileIngestionService {
                         strategy,
                         workDirectory,
                     );
+                    if (fileData === null) return;
 
                     const primaryFile = await this.createAndSaveFileEntity(
                         queueItem,
@@ -218,7 +229,7 @@ export class FileIngestionService {
             version.uuid,
         );
         if (!becameCurrent || version.uploadedByAction) return;
-        await this.triggerQueue.add('fileEvent', {
+        await enqueue(this.triggerQueue, TriggerJob.FILE_EVENT, {
             fileUuid: file.uuid,
             event: TriggerEvent.NEW_VERSION,
         });
@@ -256,14 +267,33 @@ export class FileIngestionService {
         }
     }
 
+    /**
+     * Downloads the file into the workspace while hashing it. Returns `null`
+     * for a Drive file of a type Kleinkram does not store, which is marked
+     * unsupported in the upload list instead of being downloaded.
+     */
     private async downloadAndHash(
         queueItem: IngestionJobEntity,
         strategy: FileSourceStrategy,
         workDirectory: string,
-    ): Promise<DownloadResult> {
+    ): Promise<DownloadResult | null> {
         await this.updateQueueState(queueItem, QueueState.DOWNLOADING);
 
         const source = await strategy.fetch(queueItem.identifier);
+
+        if (queueItem.location === FileLocation.DRIVE) {
+            source.filename = normalizeDriveFilename(source.filename);
+            if (driveFileType(source.filename) === undefined) {
+                source.stream.destroy();
+                queueItem.displayName = source.filename;
+                await this.updateQueueState(
+                    queueItem,
+                    QueueState.UNSUPPORTED_FILE_TYPE,
+                    unsupportedDriveFileMessage(source.filename),
+                );
+                return null;
+            }
+        }
 
         queueItem.displayName = source.filename;
         await this.queueRepo.save(queueItem);
@@ -337,9 +367,10 @@ export class FileIngestionService {
             );
         }
 
-        // A Drive folder lists any file; one of another type fails the MCAP
-        // check that follows.
-        const type = fileTypeOfFilename(data.filename) ?? FileType.MCAP;
+        // downloadAndHash skips Drive files of other types
+        const type = driveFileType(data.filename);
+        if (type === undefined)
+            throw new Error(unsupportedDriveFileMessage(data.filename));
 
         const entity = buildFile({
             ...(queueItem.mission ? { mission: queueItem.mission } : {}),

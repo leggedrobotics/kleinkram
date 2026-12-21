@@ -1,3 +1,4 @@
+import { ErrorResponseDto } from '@kleinkram/api-dto';
 import { Type } from '@nestjs/common';
 import { DocumentBuilder, OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import { Test } from '@nestjs/testing';
@@ -129,7 +130,9 @@ async function generateOpenApi() {
         .addBearerAuth()
         .build();
 
-    const document = SwaggerModule.createDocument(app, config);
+    const document = SwaggerModule.createDocument(app, config, {
+        extraModels: [ErrorResponseDto],
+    });
 
     fs.writeFileSync(
         path.join(outputDirectory, 'swagger.json'),

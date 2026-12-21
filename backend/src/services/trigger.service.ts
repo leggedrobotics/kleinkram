@@ -18,8 +18,16 @@ import {
     TemplateAccessService,
     UserEntity,
 } from '@kleinkram/backend-common';
-import { redis } from '@kleinkram/backend-common/consts';
 import { ActionDispatcherService } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
+import {
+    createQueue,
+    enqueue,
+    QueueName,
+    TriggerJob,
+    TriggerJobs,
+    TypedQueue,
+} from '@kleinkram/backend-common/queues/contracts';
+import { cronCheckJobOptions } from '@kleinkram/backend-common/queues/job-options';
 import {
     AccessGroupRights,
     ActionTriggerSource,
@@ -34,20 +42,20 @@ import {
     ForbiddenException,
     Injectable,
     NotFoundException,
+    OnModuleDestroy,
     OnModuleInit,
     PayloadTooLargeException,
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import Queue from 'bull';
 import { isUUID } from 'class-validator';
 import { EntityManager, Not, Repository } from 'typeorm';
 
 const MAX_WEBHOOK_PAYLOAD_SIZE = 100 * 1024; // 100KB
 
 @Injectable()
-export class TriggerService implements OnModuleInit {
-    private triggerQueue!: Queue.Queue;
+export class TriggerService implements OnModuleInit, OnModuleDestroy {
+    private triggerQueue!: TypedQueue<TriggerJobs>;
 
     constructor(
         @InjectRepository(ActionTriggerEntity)
@@ -60,7 +68,11 @@ export class TriggerService implements OnModuleInit {
     ) {}
 
     onModuleInit(): void {
-        this.triggerQueue = new Queue('trigger-queue', { redis });
+        this.triggerQueue = createQueue<TriggerJobs>(QueueName.TRIGGERS);
+    }
+
+    async onModuleDestroy(): Promise<void> {
+        await this.triggerQueue.close();
     }
 
     async findAll(
@@ -516,7 +528,7 @@ export class TriggerService implements OnModuleInit {
     }
 
     async addFileEvent(fileUuid: string, event: TriggerEvent): Promise<void> {
-        await this.triggerQueue.add('fileEvent', {
+        await enqueue(this.triggerQueue, TriggerJob.FILE_EVENT, {
             fileUuid,
             event,
         });
@@ -528,26 +540,18 @@ export class TriggerService implements OnModuleInit {
      *
      * We use a deterministic job ID based on the current minute to ensure that
      * if multiple backend instances are running, they don't produce duplicate jobs.
-     * Bull's built-in deduplication will prevent multiple jobs with the same ID
-     * from being added.
+     * A job whose ID is taken is not added again.
      *
      */
     @Cron(CronExpression.EVERY_MINUTE)
     async addCronCheck(): Promise<void> {
         const timestamp = new Date();
-        const jobId = `cronCheck-${Math.floor(timestamp.getTime() / 60_000).toString()}`;
 
-        await this.triggerQueue.add(
-            'cronCheck',
-            {
-                timestamp,
-            },
-            {
-                jobId,
-                attempts: 3,
-                removeOnComplete: 100,
-                removeOnFail: 100,
-            },
+        await enqueue(
+            this.triggerQueue,
+            TriggerJob.CRON_CHECK,
+            { timestamp: timestamp.toISOString() },
+            { ...cronCheckJobOptions(timestamp), attempts: 3 },
         );
     }
 }

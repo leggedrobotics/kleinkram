@@ -1,5 +1,9 @@
 import { AxiosError, isAxiosError } from 'axios';
 
+import { getRequestId } from './request-id';
+
+export { getRequestId } from './request-id';
+
 /**
  * Message shown when the backend denied a request because the user lacks the
  * required rights. Guards that simply deny access answer with the generic
@@ -105,6 +109,19 @@ export const getDialogErrorMessage = (error: unknown): string => {
     if (isAxiosError(error) && error.response === undefined)
         return 'Could not reach the server. Try again.';
     return getErrorMessage(error);
+};
+
+/**
+ * What a dialog's error strip shows: a message, and for a failed API request
+ * its request ID, which the strip offers to copy.
+ */
+export type DialogError = string | { message: string; requestId?: string };
+
+/** {@link getDialogErrorMessage} with the request ID of the failed request. */
+export const getDialogError = (error: unknown): DialogError => {
+    const message = getDialogErrorMessage(error);
+    const requestId = getRequestId(error);
+    return requestId === undefined ? message : { message, requestId };
 };
 
 /**

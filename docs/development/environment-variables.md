@@ -37,13 +37,13 @@ reaches the API directly could otherwise name any address.
 
 These URLs are used for communication between services and for generating links.
 
-| Variable       | Description                                                  | Default                 |
-| :------------- | :----------------------------------------------------------- | :---------------------- |
-| `FRONTEND_URL` | The URL where the frontend application is accessible.        | `http://localhost:8003` |
-| `DOCS_URL`     | The URL where the documentation site is accessible.          | `http://localhost:4000` |
-| `BACKEND_URL`  | The URL where the backend API is accessible.                 | `http://localhost:3000` |
-| `REDIS_HOST`   | Optional. Hostname of the Redis server holding the queues.   | `localhost`             |
-| `LOKI_URL`     | Optional. Base URL of the Loki instance storing action logs. | `http://loki:3100`      |
+| Variable       | Description                                                                                                                                                                                                           | Default                 |
+| :------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------- |
+| `FRONTEND_URL` | The URL where the frontend application is accessible. Its origin is the only one CORS and the cross-origin check accept for the web app, so it must match the address in the browser exactly (scheme, host and port). | `http://localhost:8003` |
+| `DOCS_URL`     | The URL where the documentation site is accessible.                                                                                                                                                                   | `http://localhost:4000` |
+| `BACKEND_URL`  | The URL where the backend API is accessible.                                                                                                                                                                          | `http://localhost:3000` |
+| `REDIS_HOST`   | Optional. Hostname of the Redis server holding the queues.                                                                                                                                                            | `localhost`             |
+| `LOKI_URL`     | Optional. Base URL of the Loki instance storing action logs.                                                                                                                                                          | `http://loki:3100`      |
 
 ::: warning Use https outside local development
 Except on `localhost`, Kleinkram must be served over https. The login cookies are always marked `Secure`, so
@@ -57,13 +57,21 @@ The API server and the queue consumer read the standard
 [OpenTelemetry variables](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/). All are
 optional. See [Tempo](./application-structure/infrastructure.md#tempo) for what a trace contains.
 
-| Variable                             | Description                                                                                | Default                 |
-| :----------------------------------- | :----------------------------------------------------------------------------------------- | :---------------------- |
-| `OTEL_EXPORTER_OTLP_ENDPOINT`        | Optional. Base URL of the OTLP/HTTP receiver; `/v1/traces` is appended.                    | `http://tempo:4318`     |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Optional. Full URL for the traces. Takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`.    | -                       |
-| `OTEL_TRACES_SAMPLER`                | Optional. Which traces to keep, e.g. `parentbased_traceidratio` to keep a share of them.   | `parentbased_always_on` |
-| `OTEL_TRACES_SAMPLER_ARG`            | Optional. The share of traces to keep for the ratio samplers, between `0` and `1`.         | `1`                     |
-| `OTEL_SDK_DISABLED`                  | Optional. Set to `true` to turn tracing off, e.g. on an instance without an OTLP receiver. | `false`                 |
+| Variable                             | Description                                                                                                                                  | Default                 |
+| :----------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- | :---------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`        | Optional. Base URL of the OTLP/HTTP receiver; `/v1/traces` is appended.                                                                      | `http://tempo:4318`     |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | Optional. Full URL for the traces. Takes precedence over `OTEL_EXPORTER_OTLP_ENDPOINT`.                                                      | -                       |
+| `OTEL_TRACES_SAMPLER`                | Optional. Which traces to keep, e.g. `parentbased_traceidratio` to keep a share of them.                                                     | `parentbased_always_on` |
+| `OTEL_TRACES_SAMPLER_ARG`            | Optional. The share of traces to keep for the ratio samplers, between `0` and `1`.                                                           | `1`                     |
+| `OTEL_SDK_DISABLED`                  | Optional. Set to `true` to turn tracing off, e.g. on an instance without an OTLP receiver. Responses and log lines still carry a request ID. | `false`                 |
+| `OTEL_RESOURCE_ATTRIBUTES`           | Optional. Attributes added to every trace, as `key=value` pairs separated by commas.                                                         | -                       |
+| `OTEL_SERVICE_NAME`                  | Optional. Replaces the service name `backend` or `queue-consumer`.                                                                           | -                       |
+
+Every trace carries the resource attributes `service.name` (`backend` or `queue-consumer`), `service.namespace`
+(`kleinkram`) and `service.version` (the release, e.g. `0.71.3`). Set the deployment environment with
+`OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production` so that instances sharing a tracing backend can be told
+apart; the development compose file sets `development`. Values in `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME`
+take precedence over the ones Kleinkram sets.
 
 ## S3 Configuration (Object Storage)
 
@@ -124,7 +132,8 @@ Configuration for the PostgreSQL database.
 | Variable                              | Description                                                                                                                                                                                                                                                                                                                     | Default                       |
 | :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :---------------------------- |
 | `VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT` | Set to `true` to enable the mock OAuth provider for local dev. Read by the API and, at build time, by the web app.                                                                                                                                                                                                              | `true`                        |
-| `GOOGLE_KEY_FILE`                     | Path to the Google Cloud service account key file.                                                                                                                                                                                                                                                                              | `google-service-account.json` |
+| `GOOGLE_KEY_FILE`                     | Path to the Google Cloud service account key file. Needed to import Google Drive folders; see [Self-Hosting](./self-hosting.md#google-drive-import).                                                                                                                                                                            | `google-service-account.json` |
+| `GOOGLE_DRIVE_IMPORT_ENABLED`         | Optional. Set to `true` to let users import files and folders from Google Drive. Read by the API; the web app gets it from the API.                                                                                                                                                                                             | `false`                       |
 | `GOOGLE_CLIENT_ID`                    | Optional. Google OAuth Client ID. Google login is off without it.                                                                                                                                                                                                                                                               | -                             |
 | `GOOGLE_CLIENT_SECRET`                | Optional. Google OAuth Client Secret.                                                                                                                                                                                                                                                                                           | -                             |
 | `GITHUB_CLIENT_ID`                    | Optional. GitHub OAuth Client ID. GitHub login is off without it.                                                                                                                                                                                                                                                               | -                             |
@@ -174,11 +183,11 @@ in both files.
 
 ## Build and Compose
 
-| Variable              | Description                                                                                                                                                            | Default |
-| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| `GIT_COMMIT`          | Optional. Commit hash. The web app gets it as a build argument. The queue consumer reads it when it starts and stores it with each action runner (`unknown` if unset). | -       |
-| `USER_ID`, `GROUP_ID` | User and group ID the development images run as, so files written to mounted volumes belong to you.                                                                    | `1000`  |
-| `DEVBUILD`            | Set by the compose files. `true` starts the API in watch mode, generates the API docs and, with `SEED=true`, seeds the database.                                       | -       |
+| Variable              | Description                                                                                                                                                                                                                                                                                                                                                | Default |
+| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| `GIT_COMMIT`          | Optional. Commit hash, a build argument of the web app, API and queue consumer images; `docker-bake.hcl` passes it to all three. The API and queue consumer images carry it as the `org.opencontainers.image.revision` label. The queue consumer stores it with each action runner (`unknown` if unset); set at run time, it overrides the build argument. | -       |
+| `USER_ID`, `GROUP_ID` | User and group ID the development images run as, so files written to mounted volumes belong to you.                                                                                                                                                                                                                                                        | `1000`  |
+| `DEVBUILD`            | Set by the compose files. `true` starts the API in watch mode, generates the API docs and, with `SEED=true`, seeds the database.                                                                                                                                                                                                                           | -       |
 
 ## Self-Hosting
 

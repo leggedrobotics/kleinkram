@@ -36,7 +36,7 @@ import ConfigureMetadata from 'components/configure-metadata.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useProjectQuery } from 'src/hooks/query-hooks';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import {
     draftOf,
     MetadataFieldDraft,
@@ -56,7 +56,7 @@ const saved = computed<MetadataTypeDto[]>(
     () => project.value?.metadataTypes ?? [],
 );
 const fields = ref<MetadataFieldDraft[]>([]);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 
 watch(
     saved,
@@ -89,7 +89,7 @@ const { mutate, isPending } = useMutation({
         onDialogOK();
     },
     onError(error) {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
     },
     async onSettled() {
         // part of a save may have gone through

@@ -1,4 +1,5 @@
 import { redis } from '@kleinkram/backend-common/consts';
+import { ACTION_CANCELLATION_CHANNEL } from '@kleinkram/backend-common/queues/contracts';
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import Dockerode from 'dockerode';
 import { Redis } from 'ioredis';
@@ -15,9 +16,9 @@ export class ActionCancellationService
 
     async onModuleInit(): Promise<void> {
         this.redisSubscriber = new Redis(redis);
-        await this.redisSubscriber.subscribe('action-cancellation');
+        await this.redisSubscriber.subscribe(ACTION_CANCELLATION_CHANNEL);
         this.redisSubscriber.on('message', (channel, message) => {
-            if (channel === 'action-cancellation') {
+            if (channel === ACTION_CANCELLATION_CHANNEL) {
                 void this.handleActionCancellation(message);
             }
         });

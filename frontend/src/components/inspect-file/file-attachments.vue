@@ -735,6 +735,7 @@ async function load(
             `Failed to read attachment: ${
                 error instanceof Error ? error.message : String(error)
             }`,
+            { error },
         );
         return undefined;
     } finally {

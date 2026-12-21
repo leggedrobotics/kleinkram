@@ -51,7 +51,7 @@ import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import { useMission } from 'src/hooks/query-hooks';
 import ROUTES from 'src/router/routes';
-import { getErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { deleteMission } from 'src/services/mutations/mission';
 import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
@@ -71,7 +71,7 @@ const router = useRouter();
 const inputId = `delete-mission-${useId()}`;
 const missionNameCheck = ref('');
 const deleting = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const confirmed = computed(
     () => !!mission.value && missionNameCheck.value === mission.value.name,
 );
@@ -86,7 +86,7 @@ async function deleteMissionAction(): Promise<void> {
     } catch (error: unknown) {
         // the server says why, e.g. that the mission still has files
         // or running actions
-        errorMessage.value = getErrorMessage(error);
+        errorMessage.value = getDialogError(error);
         return;
     } finally {
         deleting.value = false;

@@ -6,6 +6,14 @@ import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { UserEntity } from '@backend-common/entities/user/user.entity';
 import { WorkerEntity } from '@backend-common/entities/worker/worker.entity';
 import { DependencyUnavailableException } from '@backend-common/exceptions/dependency-unavailable.exception';
+import {
+    ACTION_CANCELLATION_CHANNEL,
+    ActionJobs,
+    actionQueueName,
+    createQueue,
+    TypedQueue,
+} from '@backend-common/queues/contracts';
+import { actionJobId } from '@backend-common/queues/job-ids';
 import { addActionQueue } from '@backend-common/scheduling-logic';
 import { transitionAction } from '@backend-common/services/action-state-transition';
 import {
@@ -27,7 +35,6 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectMetric } from '@willsoto/nestjs-prometheus';
-import Queue from 'bull';
 import { Redis } from 'ioredis';
 import { Gauge } from 'prom-client';
 import { EntityManager, LessThan, Repository } from 'typeorm';
@@ -63,7 +70,7 @@ export interface ActionDispatchOverrides {
 @Injectable()
 export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
     private readonly logger = new Logger(ActionDispatcherService.name);
-    private actionQueues: Record<string, Queue.Queue> = {};
+    private actionQueues: Record<string, TypedQueue<ActionJobs>> = {};
     private redisPublisher!: Redis;
 
     constructor(
@@ -100,12 +107,11 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         try {
             await Promise.all(
                 availableWorkers.map(async (worker) => {
-                    this.actionQueues[worker.identifier] = new Queue(
-                        `action-queue-${worker.identifier}`,
-                        { redis },
+                    const queue = createQueue<ActionJobs>(
+                        actionQueueName(worker.identifier),
                     );
-                    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                    await this.actionQueues[worker.identifier]?.isReady();
+                    this.actionQueues[worker.identifier] = queue;
+                    await queue.waitUntilReady();
                 }),
             );
             this.logger.log('Action Queues initialized');
@@ -119,10 +125,13 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
 
     async onModuleDestroy(): Promise<void> {
         await this.redisPublisher.quit();
+        await Promise.all(
+            Object.values(this.actionQueues).map((queue) => queue.close()),
+        );
     }
 
     /**
-     * Core dispatch logic: Creates entity and schedules on Bull queue
+     * Core dispatch logic: Creates entity and schedules it on the worker's queue
      */
     async dispatch(
         templateUuid: string,
@@ -328,7 +337,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         if (!queue) throw new ConflictException('Worker queue not active');
 
-        const job = await queue.getJob(actionRunId);
+        const job = await queue.getJob(actionJobId(actionRunId));
         if (job) {
             try {
                 await job.remove();
@@ -343,7 +352,10 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
             );
         }
 
-        await this.redisPublisher.publish('action-cancellation', actionRunId);
+        await this.redisPublisher.publish(
+            ACTION_CANCELLATION_CHANNEL,
+            actionRunId,
+        );
         this.logger.log(`Action ${actionRunId} stopped successfully`);
     }
 
@@ -383,7 +395,6 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                             try {
                                 const action =
                                     await this.actionRepository.findOneOrFail({
-                                        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
                                         where: { uuid: job.data.uuid },
                                         relations: {
                                             template: true,
@@ -427,9 +438,9 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                         }),
                     );
 
-                    // Clean up the local queue reference
                     // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
                     delete this.actionQueues[worker.identifier];
+                    await actionQueue.close();
                 } catch (error) {
                     this.logger.error(
                         `Error handling dead worker ${worker.identifier}`,
@@ -447,9 +458,8 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         for (const worker of activeWorker) {
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
             if (!this.actionQueues[worker.identifier]) {
-                this.actionQueues[worker.identifier] = new Queue(
-                    `action-queue-${worker.identifier}`,
-                    { redis },
+                this.actionQueues[worker.identifier] = createQueue<ActionJobs>(
+                    actionQueueName(worker.identifier),
                 );
             }
         }
@@ -465,7 +475,15 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         const queues = Object.values(this.actionQueues);
 
         const jobCounts = await Promise.all(
-            queues.map((q) => q.getJobCounts()),
+            queues.map((q) =>
+                q.getJobCounts(
+                    'waiting',
+                    'delayed',
+                    'active',
+                    'completed',
+                    'failed',
+                ),
+            ),
         );
 
         for (const [index, count] of jobCounts.entries()) {

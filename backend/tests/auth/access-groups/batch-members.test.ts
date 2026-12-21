@@ -39,6 +39,18 @@ const post = (
     });
 };
 
+/** The body of an error response without its request ID, which every response has of its own */
+const bodyWithoutRequestId = async (
+    response: Response,
+): Promise<Record<string, unknown>> => {
+    const { requestId, ...body } = (await response.json()) as Record<
+        string,
+        unknown
+    >;
+    expect(requestId).toMatch(/^[0-9a-f]{32}$/);
+    return body;
+};
+
 const memberUuids = async (groupUuid: string): Promise<string[]> => {
     const memberships = await database
         .getRepository(GroupMembershipEntity)
@@ -490,7 +502,9 @@ describe('Batch Access Group Members', () => {
 
             expect(hidden.status).toBe(403);
             expect(missing.status).toBe(403);
-            expect(await hidden.json()).toEqual(await missing.json());
+            expect(await bodyWithoutRequestId(hidden)).toEqual(
+                await bodyWithoutRequestId(missing),
+            );
             expect(
                 await storedRights(projectUuids[0], groupUuid),
             ).toBeUndefined();

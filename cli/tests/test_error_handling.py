@@ -5,11 +5,15 @@ from unittest.mock import patch
 
 import httpx
 import pytest
+import typer
 
 from kleinkram.cli.error_handling import display_error
 from kleinkram.cli.error_handling import handle_generic_exception
 from kleinkram.cli.error_handling import handle_http_status_error
+from kleinkram.cli.error_handling import handle_insufficient_storage_error
 from kleinkram.cli.error_handling import handle_request_error
+from kleinkram.errors import AccessDenied
+from kleinkram.errors import InsufficientStorageError
 
 
 class MyException(Exception):
@@ -60,10 +64,10 @@ def _run_handle_request_error(capsys, exc, verbose, debug, expected_title, expec
     mock_state.verbose = verbose
     mock_state.debug = debug
 
-    with patch("kleinkram.cli.error_handling.get_config", return_value=mock_config), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=mock_state
+    with (
+        patch("kleinkram.cli.error_handling.get_config", return_value=mock_config),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=mock_state),
     ):
-
         if should_raise:
             with pytest.raises(type(exc)):
                 handle_request_error(exc)
@@ -171,8 +175,9 @@ def _run_handle_http_status_error(capsys, exc, verbose, debug, expected_title, e
     mock_state.verbose = verbose
     mock_state.debug = debug
 
-    with patch("kleinkram.cli.error_handling.get_config", return_value=mock_config), patch(
-        "kleinkram.cli.error_handling.get_shared_state", return_value=mock_state
+    with (
+        patch("kleinkram.cli.error_handling.get_config", return_value=mock_config),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=mock_state),
     ):
         if should_raise:
             with pytest.raises(type(exc)):
@@ -279,3 +284,80 @@ def test_handle_http_status_error_without_json_body(capsys):
     response = httpx.Response(502, request=request, content=b"<html>bad gateway</html>")
     exc = httpx.HTTPStatusError("error", request=request, response=response)
     _run_handle_http_status_error(capsys, exc, True, False, "Server Timeout", ["http://my-api-url.com"], False)
+
+
+REQUEST_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+
+
+@pytest.mark.parametrize("status_code", [400, 404, 500, 503])
+def test_handle_http_status_error_ends_verbose_panel_with_request_id(capsys, status_code):
+    exc = _http_status_error(
+        status_code, json={"statusCode": status_code, "message": "boom"}, headers={"X-Request-Id": REQUEST_ID}
+    )
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=True, debug=False)),
+    ):
+        handle_http_status_error(exc)
+    err = capsys.readouterr().err
+    lines = [line.strip("│ ") for line in err.splitlines() if line.strip("│ ")]
+    assert lines[-2] == f"Request ID: {REQUEST_ID}"
+
+
+def test_handle_http_status_error_appends_request_id_without_verbose(capsys):
+    exc = _http_status_error(500, json={"message": "boom"}, headers={"X-Request-Id": REQUEST_ID})
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
+    ):
+        handle_http_status_error(exc)
+    err = capsys.readouterr().err
+    assert err.rstrip("\n").endswith(f": boom (Request ID: {REQUEST_ID})")
+
+
+def test_handle_http_status_error_reads_request_id_from_body(capsys):
+    exc = _http_status_error(400, json={"message": "boom", "requestId": REQUEST_ID})
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
+    ):
+        handle_http_status_error(exc)
+    assert f"(Request ID: {REQUEST_ID})" in capsys.readouterr().err
+
+
+def test_handle_http_status_error_without_request_id(capsys):
+    exc = _http_status_error(400, json={"message": "boom"})
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
+    ):
+        handle_http_status_error(exc)
+    assert "Request ID" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("verbose", [True, False])
+def test_generic_handler_shows_request_id_of_kleinkram_errors_once(capsys, verbose):
+    exc = AccessDenied("cannot update file", request_id=REQUEST_ID)
+    with patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=verbose, debug=False)):
+        handle_generic_exception(exc)
+    err = capsys.readouterr().err
+    assert err.count(REQUEST_ID) == 1
+    if not verbose:
+        assert err == f"AccessDenied: cannot update file (Request ID: {REQUEST_ID})\n"
+
+
+def test_insufficient_storage_shows_request_id(capsys):
+    exc = InsufficientStorageError("full", request_id=REQUEST_ID)
+    with (
+        patch("kleinkram.cli.error_handling.get_config"),
+        patch("kleinkram.cli.error_handling.get_shared_state", return_value=MagicMock(verbose=False, debug=False)),
+    ):
+        handle_insufficient_storage_error(exc)
+    assert capsys.readouterr().err.endswith(f"(Request ID: {REQUEST_ID})\n")
+
+
+def test_if_the_command_line_is_wrong_the_usage_error_reaches_the_caller():
+    from kleinkram.cli.app import app
+
+    with pytest.raises(typer.TyperException, match="No such command"):
+        app(["nosuchcmd"], prog_name="klein", standalone_mode=False)

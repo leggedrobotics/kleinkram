@@ -192,6 +192,7 @@ export function useDownloadFiles(): {
             toast?.close();
             notify.error(
                 `Error downloading files: ${error instanceof Error ? error.message : String(error)}`,
+                { error },
             );
         } finally {
             downloading.value = false;
