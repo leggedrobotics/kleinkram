@@ -9,9 +9,20 @@ import {
     buildFile,
     insertFile,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
-import { AccessGroupRights, FileType, KeyTypes } from '@kleinkram/shared';
+import {
+    confirmVersion,
+    reserveVersion,
+    settleVersion,
+} from '@kleinkram/backend-common/entities/file/file-version.transitions';
+import {
+    AccessGroupRights,
+    DataType,
+    FileType,
+    KeyTypes,
+} from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
+    createMetadataTypeUsingPost,
     createMissionUsingPost,
     createProjectUsingPost,
     getAuthHeaders,
@@ -231,6 +242,161 @@ describe('Comprehensive API Query Parameters Tests', () => {
         expect(pagedUuids).toHaveLength(4);
         expect(new Set(pagedUuids).size).toBe(4);
         expect(pagedUuids.slice(2)).toEqual([projectUuid, biggerProjectUuid]);
+    });
+
+    test('if files are deleted, replaced or in deleted missions, should sort projects by the size of their active files (sortBy=size)', async () => {
+        const { user, projectUuid: emptyProjectUuid } =
+            await setupTestEnvironment(
+                'proj-size-active@leggedrobotics.com',
+                'Project Active Size User',
+            );
+        const fileRepository = database.getRepository(FileEntity);
+
+        const createProject = async (name: string): Promise<string> =>
+            createProjectUsingPost(
+                { name, description: name, requiredMetadataTypes: [] },
+                user,
+            );
+        const createMission = async (
+            name: string,
+            projectUuid: string,
+        ): Promise<string> =>
+            createMissionUsingPost(
+                {
+                    name,
+                    projectUUID: projectUuid,
+                    metadata: {},
+                    ignoreMissingMetadata: true,
+                },
+                user,
+            );
+        const addFile = async (
+            filename: string,
+            missionUuid: string,
+            size: number,
+        ): Promise<FileEntity> =>
+            insertFile(
+                fileRepository.manager,
+                buildFile({
+                    filename,
+                    mission: { uuid: missionUuid },
+                    creator: { uuid: user.uuid },
+                    date: new Date(),
+                    type: FileType.BAG,
+                    size,
+                }),
+            );
+
+        // Metadata fields repeat the project row in the list query. Its size
+        // is below that of the next project, and three times its size above.
+        const metadataProjectUuid = await createProject('metadata_project');
+        for (const name of ['field_a', 'field_b', 'field_c']) {
+            await createMetadataTypeUsingPost(
+                { name, type: DataType.STRING },
+                user,
+                metadataProjectUuid,
+            );
+        }
+        await addFile(
+            'metadata.bag',
+            await createMission('metadata_mission', metadataProjectUuid),
+            150,
+        );
+
+        // Only the active version counts, not the bigger one it replaced.
+        const replacedProjectUuid = await createProject('replaced_project');
+        const replacedFile = await addFile(
+            'replaced.bag',
+            await createMission('replaced_mission', replacedProjectUuid),
+            50_000,
+        );
+        const newVersion = await reserveVersion(
+            database.manager,
+            replacedFile.uuid,
+            { type: FileType.BAG },
+        );
+        await confirmVersion(database.manager, newVersion, { size: 300 });
+        expect(await settleVersion(database.manager, newVersion.uuid)).toBe(
+            true,
+        );
+
+        // Files of a deleted mission do not count.
+        const deletedMissionProjectUuid = await createProject(
+            'deleted_mission_project',
+        );
+        await addFile(
+            'kept.bag',
+            await createMission('kept_mission', deletedMissionProjectUuid),
+            200,
+        );
+        const deletedMissionUuid = await createMission(
+            'deleted_mission',
+            deletedMissionProjectUuid,
+        );
+        await addFile('in_deleted_mission.bag', deletedMissionUuid, 70_000);
+        await database
+            .getRepository(MissionEntity)
+            .softDelete(deletedMissionUuid);
+
+        // Deleted files do not count.
+        const deletedFileProjectUuid = await createProject(
+            'deleted_file_project',
+        );
+        const deletedFileMissionUuid = await createMission(
+            'deleted_file_mission',
+            deletedFileProjectUuid,
+        );
+        await addFile('live.bag', deletedFileMissionUuid, 100);
+        const deletedFile = await addFile(
+            'deleted.bag',
+            deletedFileMissionUuid,
+            90_000,
+        );
+        await fileRepository.softDelete(deletedFile.uuid);
+
+        // A project without missions; the setup project has a mission without
+        // files. Both have a size of 0 and tie, ordered by uuid.
+        const noMissionProjectUuid = await createProject('no_mission_project');
+        // eslint-disable-next-line unicorn/no-array-sort
+        const emptyProjects = [emptyProjectUuid, noMissionProjectUuid].sort();
+
+        const fetchSorted = async (
+            sortOrder: string,
+        ): Promise<{ uuid: string; size: number }[]> => {
+            const response = await fetch(
+                `${DEFAULT_URL}/projects?take=10&skip=0&sortBy=size&sortOrder=${sortOrder}`,
+                { headers: getAuthHeaders(user) },
+            );
+            expect(response.status).toBe(200);
+            const json = (await response.json()) as {
+                data: { uuid: string; size: number }[];
+            };
+            return json.data;
+        };
+
+        const descending = await fetchSorted('desc');
+        expect(descending.map((project) => project.uuid)).toEqual([
+            replacedProjectUuid,
+            deletedMissionProjectUuid,
+            metadataProjectUuid,
+            deletedFileProjectUuid,
+            ...emptyProjects,
+        ]);
+        expect(descending.map((project) => project.size)).toEqual([
+            300, 200, 150, 100, 0, 0,
+        ]);
+
+        const ascending = await fetchSorted('asc');
+        expect(ascending.map((project) => project.uuid)).toEqual([
+            ...emptyProjects,
+            deletedFileProjectUuid,
+            metadataProjectUuid,
+            deletedMissionProjectUuid,
+            replacedProjectUuid,
+        ]);
+        expect(ascending.map((project) => project.size)).toEqual([
+            0, 0, 100, 150, 200, 300,
+        ]);
     });
 
     test('should sort projects by mission count (sortBy=nrOfMissions)', async () => {
