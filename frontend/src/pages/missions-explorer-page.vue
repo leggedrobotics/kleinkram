@@ -270,6 +270,7 @@ import {
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useProjectUUID } from 'src/hooks/router-hooks';
+import { getPageLoadError } from 'src/services/error-handling';
 import { computed, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -280,13 +281,13 @@ const projectUuid = useProjectUUID();
 const {
     data: project,
     error: projectError,
+    fetchStatus,
     isRefetching,
     refetch,
 } = useProjectQuery(projectUuid);
 
-/** A failed refresh keeps the project on screen, only a failed load does not. */
 const loadError = computed(() =>
-    project.value === undefined ? projectError.value : null,
+    getPageLoadError(project.value, projectError.value, fetchStatus.value),
 );
 
 const { data: permissions } = usePermissionsQuery();

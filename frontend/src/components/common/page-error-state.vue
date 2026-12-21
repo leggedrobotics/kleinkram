@@ -22,7 +22,7 @@
             label="Try again"
             class="button-border q-px-sm q-mt-lg bg-white text-grey-9"
             :loading="isRetrying"
-            @click="retry"
+            @click="onRetry"
         />
         <q-btn
             v-else-if="backTo"
@@ -49,6 +49,7 @@
 </template>
 
 <script setup lang="ts">
+import { apiReachable, checkApiNow } from 'src/api/axios';
 import RequestIdChip from 'src/components/common/request-id-chip.vue';
 import { useUser } from 'src/hooks/query-hooks';
 import {
@@ -132,6 +133,15 @@ const showRetry = computed(
 
 /** Shown after the details, for the user to quote when reporting the bug. */
 const requestId = computed(() => getRequestId(properties.error));
+
+/**
+ * While the API is unreachable, queries wait for the health check, so ask it
+ * at once instead of after its next pause.
+ */
+const onRetry = (): void => {
+    if (!apiReachable.value) checkApiNow();
+    void properties.retry();
+};
 
 /**
  * The status and the server's message, for whoever reports the bug. On a

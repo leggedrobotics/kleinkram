@@ -235,6 +235,7 @@ import {
     useProjectQuery,
 } from 'src/hooks/query-hooks';
 import { useMissionUUID, useProjectUUID } from 'src/hooks/router-hooks';
+import { getPageLoadError } from 'src/services/error-handling';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
@@ -339,13 +340,13 @@ onBeforeUnmount(() => {
 const {
     data: mission,
     error: missionError,
+    fetchStatus,
     isRefetching,
     refetch,
 } = useMission(missionUuid);
 
-/** A failed refresh keeps the mission on screen, only a failed load does not. */
 const loadError = computed(() =>
-    mission.value === undefined ? missionError.value : null,
+    getPageLoadError(mission.value, missionError.value, fetchStatus.value),
 );
 
 // loaded by the breadcrumbs as well; the way back if the mission is gone
