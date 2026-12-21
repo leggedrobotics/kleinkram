@@ -70,9 +70,10 @@ approval, this is merged to create a new release.
    or the version was not bumped. The required `dev-build` check only runs on pushes to `dev`, so the head commit of the
    Pull Request must also be on `dev`.
 
-3. **Run the database migrations** on the production database if the release contains any, before merging. Pushing
-   to `main` rolls out the new backend within minutes, and it must not run against the old schema. Check that each
-   migration also works with the backend that is still running. See [Migrations](./migrations/migrations.md#release-checklist).
+3. **Review the database migrations** of the release before merging. Pushing to `main` rolls out the new backend
+   within minutes, and the new API runs the pending migrations when it starts. Check that each migration also works
+   with the queue consumers that are still running, and plan a quiet time for a long or locking one. See
+   [Migrations](./migrations/migrations.md#release-checklist).
 
 4. **Merge.** Pushing to `main` then:
     - creates a GitHub release with the tag `v<version>` (`create-release`). Its description is the merge commit

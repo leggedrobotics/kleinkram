@@ -38,12 +38,18 @@ Generate migrations against a pristine state to prevent local database drift fro
 pnpm run migration:generate:clean add-user-profile
 ```
 
+The API and the queue consumer are bundled with webpack and cannot find migrations by a file pattern, so
+`migration/index.ts` lists every migration class. `migration:generate:clean` adds the new migration to it. After adding
+or renaming a migration by hand, run `pnpm run migration:index`. The TypeORM CLI configurations below read the same
+list.
+
 ### CI Enforcement
 
 Robust pipelines require valid migrations. Our CI runs a check on every PR to `main` and `dev` that verifies:
 
-1. All migrations are generated.
-2. Current entities match the migration state.
+1. `migration/index.ts` lists every file in `migration/migrations`.
+2. All migrations are generated.
+3. Current entities match the migration state.
 
 **If CI fails:** You likely changed an entity but forgot to generate a migration. Run the clean generation command locally and commit the result. You can verify this locally before pushing (requires Docker, since the check spins up a temporary `postgres:19` container):
 
@@ -64,7 +70,27 @@ If Docker is unavailable or you prefer to generate migrations based on your loca
 pnpm run typeorm migration:generate migration/migrations/migration-name -d migration/dev/migration.config.ts
 ```
 
-## Production & Staging
+## Deployments
+
+The API runs the pending migrations when it starts, before it accepts requests:
+
+- It takes the Postgres advisory lock `hashtext('kleinkram:migrations')` first. A second API process that starts at the
+  same time waits for the lock and then finds nothing left to run.
+- All pending migrations run in one transaction. If one fails, none is applied, the API logs the error and exits, and
+  the container restarts.
+- The log names the migrations it runs (`Running 2 migration(s): ...`) and how long they took.
+
+The queue consumer never runs migrations. It waits until the database holds every migration its version contains, and
+logs `Waiting for N pending migration(s)` once a minute until then. Migrations of a newer version do not stop an older
+queue consumer, so during a rolling update it keeps working against the new schema as long as the migrations are
+compatible with it (see [Release Checklist](#release-checklist)).
+
+With `DEV=true` TypeORM synchronizes the schema with the entities, and neither process runs or waits for migrations.
+
+To run the migrations yourself, set `DB_SKIP_MIGRATIONS=true` on the API. It then waits for the pending migrations
+like the queue consumer, until you apply them with the commands below.
+
+## Running Migrations by Hand
 
 Apply migrations using the standard TypeORM CLI commands pointing to the environment-specific configuration.
 
@@ -103,10 +129,10 @@ pnpm run typeorm migration:run -d migration/dev/migration.config.ts
 pnpm run typeorm migration:run -d migration/prod/migration.config.ts
 ```
 
-TypeORM runs all pending migrations in a single transaction by default, so any table lock acquired by an earlier
-migration is held until the last pending migration commits. On a busy instance, running a batch that includes schema
-changes and backfills can pause reads or writes until the entire run finishes; run it during a quiet window or stop the
-API while `migration:run` executes.
+TypeORM runs all pending migrations in a single transaction by default, as the API does at start-up, so any table lock
+acquired by an earlier migration is held until the last pending migration commits. On a busy instance, running a batch
+that includes schema changes and backfills can pause reads or writes of the queue consumers until the entire run
+finishes.
 
 ### Revert Migrations
 
@@ -130,5 +156,9 @@ A value added with `ALTER TYPE ... ADD VALUE` cannot be used before the transact
 
 1. Merge all feature branches into `dev` and make sure the `Check Migrations` workflow is green.
 2. Run `migration:show` against the target database and review the pending list.
-3. Review each pending migration for backward compatibility with the backend version that is still running (adding columns, enum values or constraints is usually safe; dropping or renaming columns is not). Then run `migration:run` against the target database. Use an expand-and-contract rollout, deploying compatible application code first, when a migration is not safe to apply against the running version.
-4. Deploy the new backend.
+3. Review each pending migration for backward compatibility with the queue consumers of the version that is still
+   running: they keep working while the new API migrates (adding columns, enum values or constraints is usually safe;
+   dropping or renaming columns is not). Use an expand-and-contract rollout, deploying compatible application code
+   first, when a migration is not safe to apply against the running version.
+4. For a release with a long or locking migration, back up the database and deploy at a quiet time.
+5. Deploy the new version. The new API runs the migrations when it starts.

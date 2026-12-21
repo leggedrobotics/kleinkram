@@ -76,8 +76,7 @@ cp .env.example .env                                 # fill in the addresses and
 cp access_config.example.json access_config.json     # affiliation groups, see below
 stat -c '%g' /var/run/docker.sock                    # put this into DOCKER_GID in .env
 
-docker compose --profile migrate run --rm migrate    # create the database schema
-docker compose up -d --build
+docker compose up -d --build                         # the API creates the database schema
 ```
 
 Then sign in to the web app with the account that should administer the instance, and claim the administrator role
@@ -146,15 +145,14 @@ proxy in front of the web app must pass that header through.
    major version, follow [Upgrading PostgreSQL](#upgrading-postgresql) instead.
 2. Check out the new tag and set `KLEINKRAM_VERSION` in `.env` to it.
 3. Back up the database (see [Database Backups](./application-structure/infrastructure.md#database-backups)).
-4. Apply the migrations of the new version and restart the stack:
+4. Restart the stack with the new version:
 
 ```bash
-docker compose --profile migrate run --rm migrate
 docker compose up -d --build
 ```
 
-The `migrate` service builds the backend from the checkout and runs the TypeORM migrations against the `database`
-service. See [Migrations](./migrations/migrations.md) for what a migration does and how to check which are pending.
+The API applies the migrations of the new version when it starts; the queue consumer waits until they have run. See
+[Migrations](./migrations/migrations.md#deployments) for how this works and how to run the migrations yourself.
 
 ### Upgrading PostgreSQL
 

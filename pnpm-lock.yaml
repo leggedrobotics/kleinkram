@@ -674,6 +674,9 @@ importers:
       '@types/node':
         specifier: ^24.19.5
         version: 24.19.5
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       ts-node:
         specifier: ^10.9.2
         version: 10.9.2(@swc/core@1.16.30)(@swc/wasm@1.16.30)(@types/node@24.19.5)(typescript@5.9.3)

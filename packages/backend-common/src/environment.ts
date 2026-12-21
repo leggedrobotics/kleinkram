@@ -172,6 +172,14 @@ export default {
         }
         return size;
     },
+    /**
+     * @returns whether the API leaves the pending migrations to the operator
+     * and waits for them instead of running them at start-up
+     */
+    get DB_SKIP_MIGRATIONS(): boolean {
+        if (asOptionalString('DB_SKIP_MIGRATIONS') === undefined) return false;
+        return asBoolean('DB_SKIP_MIGRATIONS');
+    },
     get SEED(): boolean {
         if (process.env.SEED === undefined) {
             return false;

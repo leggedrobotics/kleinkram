@@ -55,6 +55,7 @@
         "@nestjs/core": "^12.6.3",
         "@nestjs/typeorm": "^12.0.3",
         "@types/node": "^24.19.5",
+        "@types/pg": "^8.23.1",
         "ts-node": "^10.9.2",
         "tsc-alias": "^1.9.12",
         "tsconfig-paths": "^4.2.0",
