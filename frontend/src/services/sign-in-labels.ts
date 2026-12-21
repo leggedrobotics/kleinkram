@@ -27,6 +27,7 @@ export const SIGN_IN_FAILURE_LABELS: Record<SignInFailureReason, string> = {
         'the account signs in with another provider',
     [SignInFailureReason.EMAIL_CHANGED_DURING_SIGN_IN]:
         'the email changed during the sign-in',
+    [SignInFailureReason.USER_DISABLED]: 'the account is disabled',
     [SignInFailureReason.OTHER]: 'other error',
 };
 

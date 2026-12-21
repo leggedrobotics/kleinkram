@@ -2,7 +2,14 @@
 import { IsNotUndefined } from '@kleinkram/validation';
 import { ApiProperty } from '@nestjs/swagger';
 import { Expose, Transform } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+    IsDate,
+    IsEmail,
+    IsOptional,
+    IsString,
+    IsUUID,
+    ValidateIf,
+} from 'class-validator';
 
 @Expose()
 export class UserDto {
@@ -40,4 +47,21 @@ export class UserDto {
             : null;
     })
     email!: string | null;
+
+    @ApiProperty({
+        description:
+            'When an admin disabled the user, or null for an active user. A disabled user cannot sign in, their sessions and personal API keys have ended, and nothing runs as them. Only admins receive this field.',
+        nullable: true,
+        required: false,
+        type: Date,
+    })
+    @ValidateIf((_, value) => value !== null && value !== undefined)
+    @IsDate()
+    @Expose()
+    @Transform(({ obj, options }) =>
+        options?.groups?.includes('includeStatus')
+            ? (obj.disabledAt ?? null)
+            : undefined,
+    )
+    disabledAt?: Date | null;
 }

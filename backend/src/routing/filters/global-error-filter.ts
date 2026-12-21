@@ -1,5 +1,9 @@
 import { appVersion } from '@/app-version';
-import { AuthFlowException } from '@/types/auth-flow-exception';
+import {
+    AuthFlowException,
+    loginErrorState,
+} from '@/types/auth-flow-exception';
+import { UserDisabledException } from '@/types/user-disabled.exception';
 import env from '@kleinkram/backend-common/environment';
 import {
     ArgumentsHost,
@@ -48,6 +52,9 @@ export class GlobalErrorFilter implements ExceptionFilter {
             response.status(exception.getStatus()).json({
                 statusCode: exception.getStatus(),
                 message: exception.message,
+                ...(exception instanceof UserDisabledException
+                    ? { code: exception.code }
+                    : {}),
             });
             return;
         }
@@ -76,7 +83,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
             response
                 .status(302)
                 .redirect(
-                    `${env.FRONTEND_URL}/login?error_state=auth_flow_failed&error_msg=${encodeURIComponent(
+                    `${env.FRONTEND_URL}/login?error_state=${loginErrorState(authFlowException)}&error_msg=${encodeURIComponent(
                         authFlowException.message,
                     )}`,
                 );

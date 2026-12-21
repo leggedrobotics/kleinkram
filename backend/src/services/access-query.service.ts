@@ -158,7 +158,13 @@ export class AccessQueryService {
             hidden: rawAccessGroup.hidden,
             memberships:
                 rawAccessGroup.memberships?.map((membership) =>
-                    groupMembershipEntityToDto(membership, includeEmail),
+                    groupMembershipEntityToDto(
+                        membership,
+                        includeEmail,
+                        undefined,
+                        false,
+                        isAdmin(dbuser),
+                    ),
                 ) ?? [],
             memberCount: countActive(rawAccessGroup.memberships),
             name: rawAccessGroup.name,
@@ -331,7 +337,9 @@ export class AccessQueryService {
         return {
             data: await this.toVisibleDtos(
                 requester,
-                groups.map((group) => this.toListDto(group, callerIsAdmin)),
+                groups.map((group) =>
+                    this.toListDto(group, callerIsAdmin, callerIsAdmin),
+                ),
             ),
             count,
             skip,
@@ -430,14 +438,14 @@ export class AccessQueryService {
             .andWhere('accessGroup.type <> :public', {
                 public: AccessGroupType.PUBLIC,
             })
-            // a hidden user's primary group is as hidden as the user
+            // the primary group of a hidden or disabled user is not offered
             .andWhere(
                 `("accessGroup"."type" <> :primary OR NOT EXISTS (
                     SELECT 1 FROM "group_membership" "primaryMembership"
                     INNER JOIN "user" "primaryUser" ON "primaryUser"."uuid" = "primaryMembership"."userUuid"
                     WHERE "primaryMembership"."accessGroupUuid" = "accessGroup"."uuid"
                         AND "primaryMembership"."deletedAt" IS NULL
-                        AND "primaryUser"."hidden" = true
+                        AND ("primaryUser"."hidden" = true OR "primaryUser"."disabledAt" IS NOT NULL)
                 ))`,
                 { primary: AccessGroupType.PRIMARY },
             )
@@ -623,6 +631,7 @@ export class AccessQueryService {
     private toListDto(
         accessGroup: AccessGroupEntity,
         includeEmail = false,
+        includeStatus = false,
     ): AccessGroupDto {
         return {
             creator: accessGroup.creator
@@ -630,7 +639,13 @@ export class AccessQueryService {
                 : null,
             memberships:
                 accessGroup.memberships?.map((membership) =>
-                    groupMembershipEntityToDto(membership, includeEmail),
+                    groupMembershipEntityToDto(
+                        membership,
+                        includeEmail,
+                        undefined,
+                        false,
+                        includeStatus,
+                    ),
                 ) ?? [],
             memberCount: countActive(accessGroup.memberships),
             createdAt: accessGroup.createdAt,

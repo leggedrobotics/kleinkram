@@ -21,3 +21,9 @@ export class AuthFlowException extends HttpException {
         super({ message }, HttpStatus.UNAUTHORIZED);
     }
 }
+
+/** The `error_state` the login page gets for a refused sign-in. */
+export const loginErrorState = (exception: AuthFlowException): string =>
+    exception.failure.reason === SignInFailureReason.USER_DISABLED
+        ? 'user_disabled'
+        : 'auth_flow_failed';

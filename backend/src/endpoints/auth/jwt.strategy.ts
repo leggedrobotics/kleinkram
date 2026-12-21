@@ -13,6 +13,7 @@ import {
     AccessTokenPayload,
     SessionService,
 } from '../../services/session.service';
+import { UserDisabledException } from '../../types/user-disabled.exception';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -50,6 +51,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
             sid: payload.sid,
         });
         if (session?.user === undefined) {
+            // disabling ends every session; the client learns why
+            if (await this.sessionService.isUserDisabled(payload.uuid)) {
+                throw new UserDisabledException();
+            }
             throw new UnauthorizedException('Session ended');
         }
         setRequestCredential({

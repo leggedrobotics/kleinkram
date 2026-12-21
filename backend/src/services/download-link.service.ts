@@ -159,6 +159,18 @@ export class DownloadLinkService {
             throw new GoneException('This download link was revoked');
         if (link.expiresAt.getTime() <= Date.now())
             throw new GoneException('This download link has expired');
+        // the check at creation and the revocation on disable can both miss a
+        // link created while its creator was being disabled
+        const creator = link.createdByUuid
+            ? await this.linkRepository.manager.findOne(UserEntity, {
+                  where: { uuid: link.createdByUuid },
+                  select: { uuid: true, disabledAt: true },
+              })
+            : null;
+        if (creator?.disabledAt)
+            throw new GoneException(
+                'This link was created by a user who is disabled',
+            );
 
         // a deleted file or version is gone for its links too, even while the
         // object waits in the storage to be purged

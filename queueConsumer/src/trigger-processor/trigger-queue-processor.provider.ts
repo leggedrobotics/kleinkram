@@ -384,6 +384,14 @@ export class TriggerQueueProcessorProvider {
         file?: FileEntity,
         overrides: ActionDispatchOverrides = {},
     ): Promise<void> {
+        // a trigger runs as its creator; one left with a disabled user
+        // waits until they are enabled again or it gets a new creator
+        if (trigger.creator.disabledAt) {
+            this.logger.log(
+                `Trigger ${trigger.uuid} skipped: its creator is disabled`,
+            );
+            return;
+        }
         // project triggers run in the mission of the file
         const mission = trigger.mission ?? targetMission;
         const isRecovery =

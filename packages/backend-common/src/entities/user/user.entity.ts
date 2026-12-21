@@ -12,7 +12,14 @@ import { MissionEntity } from '@backend-common/entities/mission/mission.entity';
 import { ProjectStarEntity } from '@backend-common/entities/project/project-star.entity';
 import { ProjectEntity } from '@backend-common/entities/project/project.entity';
 import { UserRole } from '@kleinkram/shared';
-import { Column, Entity, JoinColumn, OneToMany, OneToOne } from 'typeorm';
+import {
+    Column,
+    Entity,
+    JoinColumn,
+    ManyToOne,
+    OneToMany,
+    OneToOne,
+} from 'typeorm';
 import { ActionTriggerEntity } from '../action/action-trigger.entity';
 
 @Entity({ name: 'user' })
@@ -81,6 +88,26 @@ export class UserEntity extends BaseEntity {
      */
     @Column({ type: 'timestamptz', nullable: true, select: false })
     sessionsRevokedAt?: Date | null;
+
+    /**
+     * Set while an admin has disabled the user: no credential of the user
+     * resolves, and nothing runs as them. Selected by default, so every
+     * check that loads the user sees it.
+     */
+    @Column({ type: 'timestamptz', nullable: true })
+    disabledAt?: Date | null;
+
+    /** The admin who disabled the user. */
+    @ManyToOne(() => UserEntity, { nullable: true, onDelete: 'SET NULL' })
+    @JoinColumn({ name: 'disabledByUuid' })
+    disabledBy?: UserEntity | null;
+
+    @Column({ type: 'uuid', nullable: true, select: false })
+    disabledByUuid?: string | null;
+
+    /** Why the admin disabled the user, as they typed it. */
+    @Column({ type: 'varchar', length: 500, nullable: true, select: false })
+    disabledReason?: string | null;
 
     @OneToOne(() => AccountEntity, (account: AccountEntity) => account.user)
     @JoinColumn({ name: 'account_uuid' })

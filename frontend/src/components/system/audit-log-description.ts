@@ -430,6 +430,27 @@ const describeSystem = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
             strong(string(details.to)),
         ];
     }
+    if (
+        (entry.type as SystemEventType) === SystemEventType.USER_DISABLED ||
+        (entry.type as SystemEventType) === SystemEventType.USER_ENABLED
+    ) {
+        const user = entry.references.some(
+            (reference) => reference.uuid === details.userUuid,
+        )
+            ? nameOf(entry, details.userUuid)
+            : string(details.userName);
+        const disabled =
+            (entry.type as SystemEventType) === SystemEventType.USER_DISABLED;
+        const reason =
+            disabled && typeof details.reason === 'string' && details.reason
+                ? [text(`: ${details.reason}`)]
+                : [];
+        return [
+            text(disabled ? 'Disabled ' : 'Enabled '),
+            strong(user),
+            ...reason,
+        ];
+    }
     if ((entry.type as SystemEventType) === SystemEventType.API_KEY_RENAMED) {
         return [
             text('Renamed the API key '),

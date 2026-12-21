@@ -448,11 +448,8 @@ describe('Change user email (admin)', () => {
         ]);
 
         expect(
-            await sessions.confirmLoginEmail(
-                session,
-                'late@leggedrobotics.com',
-            ),
-        ).toBe(false);
+            await sessions.confirmLogin(session, 'late@leggedrobotics.com'),
+        ).toBe('email_changed');
         const stored = await database
             .getRepository(SessionEntity)
             .findOneByOrFail({ uuid: session.uuid });
@@ -467,11 +464,8 @@ describe('Change user email (admin)', () => {
         });
 
         expect(
-            await sessions.confirmLoginEmail(
-                session,
-                'kept@leggedrobotics.com',
-            ),
-        ).toBe(true);
+            await sessions.confirmLogin(session, 'kept@leggedrobotics.com'),
+        ).toBeUndefined();
     });
 
     test('if another user has the address in any case, should refuse with a conflict', async () => {

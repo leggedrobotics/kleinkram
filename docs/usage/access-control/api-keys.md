@@ -67,8 +67,8 @@ The ⋯ menu of a key has:
 
 **Profile → Sessions → Sign out all other sessions** can revoke all your active keys at once, together with your other
 logins. An admin who signs a user out of all logins (**Access control → Users**, ⋯ menu, **Sign out all logins**) can
-revoke that user's keys the same way, for example when someone leaves. Keys of actions are not affected, as they end
-with their action.
+revoke that user's keys the same way. [Disabling a user](disabling-users.md) revokes all their keys. Keys of actions
+are not affected by a sign-out, as they end with their action.
 
 ## Audit
 

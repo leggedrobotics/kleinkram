@@ -56,6 +56,7 @@ export class FileQueueProcessorProvider {
                 creator: true,
             },
         });
+        if (await this.cancelIfCreatorDisabled(queueItem)) return;
 
         // Check if it is a folder (recursive ingestion)
         if (queueItem.location === FileLocation.DRIVE) {
@@ -197,6 +198,24 @@ export class FileQueueProcessorProvider {
                 );
             });
         });
+    }
+
+    /**
+     * A Drive import keeps fetching files as its creator, so it ends when they
+     * are disabled. Its files get versions only in the pipeline, so there is no
+     * version to fail.
+     */
+    private async cancelIfCreatorDisabled(
+        queueItem: IngestionJobEntity,
+    ): Promise<boolean> {
+        if (!queueItem.creator?.disabledAt) return false;
+        logger.debug(
+            `Canceling ingestion job ${queueItem.uuid}: its creator is disabled`,
+        );
+        queueItem.state = QueueState.CANCELED;
+        queueItem.errorMessage = 'The user who started this import is disabled';
+        await this.queueRepo.save(queueItem);
+        return true;
     }
 
     private async expandDriveFolder(parentJob: IngestionJobEntity) {

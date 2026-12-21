@@ -7,6 +7,7 @@ import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types'
 import { FileEventType, FileType } from '@kleinkram/shared';
 import {
     BadRequestException,
+    GoneException,
     Inject,
     Injectable,
     NotFoundException,
@@ -123,6 +124,15 @@ export class FoxgloveService {
             !crypto.timingSafeEqual(expected, given)
         )
             throw new BadRequestException('Invalid signature');
+
+        const linkUser = await this.fileRepository.manager.findOne(UserEntity, {
+            where: { uuid: userUuid },
+            select: { uuid: true, disabledAt: true },
+        });
+        if (linkUser?.disabledAt)
+            throw new GoneException(
+                'This link was created by a user who is disabled',
+            );
 
         return await this.dataStorage.getPresignedDownloadUrl(
             file.storageUuid,

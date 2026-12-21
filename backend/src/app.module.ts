@@ -33,6 +33,7 @@ import { SystemSettingsModule } from './endpoints/system/system-settings.module'
 import { TemplatesModule } from './endpoints/templates/templates.module';
 import { TopicModule } from './endpoints/topic/topic.module';
 import { TriggerModule } from './endpoints/trigger/trigger.module';
+import { UserOffboardingModule } from './endpoints/user-offboarding/user-offboarding.module';
 import { UserModule } from './endpoints/user/user.module';
 import { WorkerModule } from './endpoints/worker/worker.module';
 import { APIKeyResolverMiddleware } from './routing/middlewares/api-key-resolver-middleware.service';
@@ -91,6 +92,7 @@ import { VersionCheckerMiddlewareService } from './routing/middlewares/version-c
         QueueModule,
         TriggerModule,
         UserModule,
+        UserOffboardingModule,
         AuthModule,
         AccessModule,
         PassportModule,

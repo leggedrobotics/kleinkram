@@ -399,7 +399,9 @@ export class TriggerService implements OnModuleInit {
 
         // a trigger whose mission was deleted can't run any more (newer
         // deletions remove the trigger with the mission)
-        if (!trigger?.mission) {
+        // a trigger left with a disabled creator answers like a missing
+        // one, so the webhook leaks nothing about the user
+        if (!trigger?.mission || trigger.creator.disabledAt) {
             throw new NotFoundException('Trigger not found');
         }
 

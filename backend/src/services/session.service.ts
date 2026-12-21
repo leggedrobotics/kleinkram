@@ -69,7 +69,15 @@ export interface RefreshResult {
     rotated: boolean;
 }
 
-export class InvalidSessionError extends Error {}
+export class InvalidSessionError extends Error {
+    constructor(
+        message: string,
+        /** Set when the session's user is disabled. */
+        readonly userDisabled = false,
+    ) {
+        super(message);
+    }
+}
 
 /** Payload of an access token. `sid` is missing in tokens from before sessions. */
 export interface AccessTokenPayload {
@@ -182,26 +190,50 @@ export class SessionService {
     }
 
     /**
-     * Whether the user may still sign in: with `allow_external_users: false`
-     * in the access config, only users whose stored email and Google hosted
-     * domain match an entry of `emails`. Checked on refresh, so a user who
-     * no longer qualifies (the config changed) cannot extend a session.
+     * Whether the user may still sign in (see {@link signInRefusal}). Checked
+     * on refresh, so a user who no longer qualifies cannot extend a session.
      */
     async userMaySignIn(userUuid: string): Promise<boolean> {
-        if (externalUsersAllowed(this.accessConfig)) return true;
+        return (await this.signInRefusal(userUuid)) === undefined;
+    }
+
+    /**
+     * Why the user may no longer sign in: an admin disabled them, or (with
+     * `allow_external_users: false`) their stored email and Google hosted
+     * domain no longer match an entry of `emails`.
+     */
+    async signInRefusal(
+        userUuid: string,
+    ): Promise<'disabled' | 'domain' | undefined> {
+        const restricted = !externalUsersAllowed(this.accessConfig);
         const user = await this.sessionRepository.manager.findOne(UserEntity, {
             where: { uuid: userUuid },
-            relations: { account: true },
+            relations: restricted ? { account: true } : {},
             select: {
                 uuid: true,
-                email: true,
-                account: { uuid: true, hostedDomain: true },
+                disabledAt: true,
+                email: restricted,
+                account: restricted
+                    ? { uuid: true, hostedDomain: true }
+                    : false,
             },
         });
+        if (user?.disabledAt) return 'disabled';
+        if (!restricted) return undefined;
         return isInternalLogin(this.accessConfig, {
             email: user?.email,
             googleHostedDomain: user?.account?.hostedDomain ?? null,
+        })
+            ? undefined
+            : 'domain';
+    }
+
+    async isUserDisabled(userUuid: string): Promise<boolean> {
+        const user = await this.sessionRepository.manager.findOne(UserEntity, {
+            where: { uuid: userUuid },
+            select: { uuid: true, disabledAt: true },
         });
+        return !!user?.disabledAt;
     }
 
     async create(
@@ -254,10 +286,15 @@ export class SessionService {
         return this.sessionRepository.manager.transaction(async (manager) => {
             const user = await manager.findOne(UserEntity, {
                 where: { uuid: userUuid },
-                select: { uuid: true, name: true, sessionsRevokedAt: true },
+                select: {
+                    uuid: true,
+                    name: true,
+                    sessionsRevokedAt: true,
+                    disabledAt: true,
+                },
                 lock: { mode: 'pessimistic_read' },
             });
-            if (user === null) return null;
+            if (user === null || user.disabledAt) return null;
             if (
                 user.sessionsRevokedAt &&
                 approvedAt <= user.sessionsRevokedAt
@@ -270,29 +307,33 @@ export class SessionService {
 
     /**
      * Ends a session just created by a login if the user's email changed
-     * since the login checked it. The share lock waits for an email change
-     * in progress, whose session revocation may not have seen this session.
+     * since the login checked it, or an admin disabled the user meanwhile.
+     * The share lock waits for an email change or a disabling in progress,
+     * whose session revocation may not have seen this session.
      *
-     * @returns whether the session stays
+     * @returns why the session was ended, or undefined if it stays
      */
-    async confirmLoginEmail(
+    async confirmLogin(
         session: SessionEntity,
         checkedEmail: string | undefined,
-    ): Promise<boolean> {
+    ): Promise<'email_changed' | 'disabled' | undefined> {
         return this.sessionRepository.manager.transaction(async (manager) => {
             const user = await manager.findOne(UserEntity, {
                 where: { uuid: session.userUuid },
-                select: { uuid: true, email: true },
+                select: { uuid: true, email: true, disabledAt: true },
                 lock: { mode: 'pessimistic_read' },
             });
-            if (user !== null && user.email === checkedEmail) return true;
+            let refusal: 'disabled' | 'email_changed' | undefined;
+            if (user?.disabledAt) refusal = 'disabled';
+            else if (user?.email !== checkedEmail) refusal = 'email_changed';
+            if (refusal === undefined) return;
             await manager
                 .getRepository(SessionEntity)
                 .update(
                     { uuid: session.uuid },
                     { revokedAt: new Date(), revokedReason: 'admin' },
                 );
-            return false;
+            return refusal;
         });
     }
 
@@ -318,10 +359,16 @@ export class SessionService {
         if (!this.macMatches(session, parsed.generation, parsed.mac)) {
             throw new InvalidSessionError('Invalid refresh token');
         }
+        // before the session check: disabling ends the session, and the
+        // client is told why
+        const refusal = await this.signInRefusal(session.userUuid);
+        if (refusal === 'disabled') {
+            throw new InvalidSessionError('User is disabled', true);
+        }
         if (!isSessionActive(session)) {
             throw new InvalidSessionError('Session ended');
         }
-        if (!(await this.userMaySignIn(session.userUuid))) {
+        if (refusal !== undefined) {
             throw new InvalidSessionError('User may no longer sign in');
         }
 
@@ -515,6 +562,7 @@ export class SessionService {
                     uuid: true,
                     role: true,
                     name: true,
+                    disabledAt: true,
                     email: restricted,
                     account: restricted
                         ? { uuid: true, hostedDomain: true }
@@ -523,6 +571,7 @@ export class SessionService {
             },
         });
         if (session?.userUuid !== payload.uuid) return null;
+        if (session.user?.disabledAt) return null;
         // with `allow_external_users: false`, access tokens of users who no
         // longer qualify stop working at once, not only at the next refresh
         if (

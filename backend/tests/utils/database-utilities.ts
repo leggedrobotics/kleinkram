@@ -23,6 +23,7 @@ import path from 'node:path';
 import process from 'node:process';
 import {
     DataSource,
+    EntityManager,
     EntitySubscriberInterface,
     EventSubscriber,
     InsertEvent,
@@ -52,19 +53,30 @@ class TestSessionSubscriber implements EntitySubscriberInterface<UserEntity> {
     async afterInsert(event: InsertEvent<UserEntity>): Promise<void> {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         if (event.entity?.uuid === undefined) return;
-        const sessionService = new SessionService(
-            event.manager.getRepository(SessionEntity),
-            new JwtService({ secret: signingKey('access-token') }),
-            new ConfigService(),
-            new AuthAuditService(event.manager.getRepository(AuthEventEntity)),
-        );
-        const { session } = await sessionService.create(event.entity, {
-            kind: SessionKind.WEB,
-            name: 'test session',
-        });
-        testSessions.set(event.entity.uuid, session.uuid);
+        await startTestSession(event.entity, event.manager);
     }
 }
+
+/**
+ * Starts a new session for `user`, which `getJwtToken` signs tokens for from
+ * then on: a sign-in without the OAuth round trip.
+ */
+export const startTestSession = async (
+    user: Pick<UserEntity, 'uuid'>,
+    manager: EntityManager = database.manager,
+): Promise<void> => {
+    const sessionService = new SessionService(
+        manager.getRepository(SessionEntity),
+        new JwtService({ secret: signingKey('access-token') }),
+        new ConfigService(),
+        new AuthAuditService(manager.getRepository(AuthEventEntity)),
+    );
+    const { session } = await sessionService.create(user, {
+        kind: SessionKind.WEB,
+        name: 'test session',
+    });
+    testSessions.set(user.uuid, session.uuid);
+};
 
 export const database = new DataSource({
     type: 'postgres',

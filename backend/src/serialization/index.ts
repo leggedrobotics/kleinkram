@@ -36,10 +36,14 @@ import { plainToInstance } from 'class-transformer';
 export const userEntityToDto = (
     user: UserEntity,
     includeEmail = false,
+    includeStatus = false,
 ): UserDto => {
+    const groups: string[] = [];
+    if (includeEmail) groups.push('includeEmail');
+    if (includeStatus) groups.push('includeStatus');
     return plainToInstance(UserDto, user, {
         excludeExtraneousValues: true,
-        groups: includeEmail ? ['includeEmail'] : [],
+        groups,
     });
 };
 
@@ -158,6 +162,7 @@ export function groupMembershipEntityToDto(
     includeEmail = false,
     userOverride?: UserEntity,
     includeAccessGroup = false,
+    includeStatus = false,
 ): GroupMembershipDto {
     const user = groupMembership.user ?? userOverride;
 
@@ -168,6 +173,7 @@ export function groupMembershipEntityToDto(
     const groups: string[] = [];
     if (includeEmail) groups.push('includeEmail');
     if (includeAccessGroup) groups.push('includeAccessGroup');
+    if (includeStatus) groups.push('includeStatus');
 
     const copy = Object.create(
         Object.getPrototypeOf(groupMembership) as object,

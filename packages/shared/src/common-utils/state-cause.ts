@@ -32,6 +32,7 @@ export enum ActionStateCause {
     TIME_LIMIT_EXCEEDED = 'TIME_LIMIT_EXCEEDED',
     MISSION_ACCESS_LOST = 'MISSION_ACCESS_LOST',
     TEMPLATE_ACCESS_LOST = 'TEMPLATE_ACCESS_LOST',
+    CREATOR_DISABLED = 'CREATOR_DISABLED',
 
     RUNNER_REPLACED = 'RUNNER_REPLACED',
     ORPHANED_CONTAINER_KILLED = 'ORPHANED_CONTAINER_KILLED',
@@ -184,6 +185,13 @@ export const STATE_CAUSES: Record<ActionStateCause, StateCauseDefinition> = {
             creatorName
                 ? `User ${creatorName} can no longer see the action template`
                 : 'The creator of this action can no longer see its template',
+    },
+    [ActionStateCause.CREATOR_DISABLED]: {
+        failureOrigin: ActionFailureOrigin.USER,
+        describe: (_cause, { creatorName }) =>
+            creatorName
+                ? `User ${creatorName} is disabled`
+                : 'The creator of this action is disabled',
     },
 
     [ActionStateCause.RUNNER_REPLACED]: {
