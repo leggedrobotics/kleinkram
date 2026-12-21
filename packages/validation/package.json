@@ -1,6 +1,6 @@
 {
     "name": "@kleinkram/validation",
-    "version": "0.71.3",
+    "version": "0.71.4",
     "main": "dist/index.js",
     "types": "dist/index.d.ts",
     "license": "MIT",
@@ -27,7 +27,7 @@
         "class-validator": "^0.15.1"
     },
     "devDependencies": {
-        "@nestjs/common": "^12.6.3",
+        "@nestjs/common": "^12.7.3",
         "typescript": "^5.9.3"
     },
     "peerDependencies": {
