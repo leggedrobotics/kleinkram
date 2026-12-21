@@ -31,10 +31,7 @@ import { TopicEntity } from '@kleinkram/backend-common/entities/topic/topic.enti
 import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity';
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
 import env from '@kleinkram/backend-common/environment';
-import {
-    QueueName,
-    queueConnection,
-} from '@kleinkram/backend-common/queues/contracts';
+import { queueConnection } from '@kleinkram/backend-common/queues/contracts';
 import configuration from '@kleinkram/backend-common/typeorm-config';
 import { MissionAccessViewEntity } from '@kleinkram/backend-common/viewEntities/mission-access-view.entity';
 import { ProjectAccessViewEntity } from '@kleinkram/backend-common/viewEntities/project-access-view.entity';
@@ -50,6 +47,7 @@ import { FileCopyModule } from './file-copy/file-copy.module';
 import { FileProcessorModule } from './file-processor/file-processor.module';
 import { FileCleanupQueueProcessorProvider } from './fileCleanup/file-cleanup-queue-processor.provider';
 import { MaintenanceProcessor } from './maintenance/maintenance.processor';
+import { QueuesModule } from './queues/queues.module';
 import { TriggerProcessorModule } from './trigger-processor/trigger-processor.module';
 
 @Module({
@@ -60,7 +58,7 @@ import { TriggerProcessorModule } from './trigger-processor/trigger-processor.mo
         FileCopyModule,
         FileProcessorModule,
         TriggerProcessorModule,
-        BullModule.registerQueue({ name: QueueName.MAINTENANCE }),
+        QueuesModule,
 
         ConfigModule.forRoot({
             isGlobal: true,

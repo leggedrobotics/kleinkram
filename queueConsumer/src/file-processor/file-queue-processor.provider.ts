@@ -6,13 +6,13 @@ import {
     enqueue,
     FileJob,
     FileJobs,
+    FilesQueue,
     QueueName,
     TypedJob,
-    TypedQueue,
     unknownJob,
 } from '@kleinkram/backend-common/queues/contracts';
 import { FileLocation, FileState, QueueState } from '@kleinkram/shared';
-import { InjectQueue, Processor } from '@nestjs/bullmq';
+import { Processor } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -47,8 +47,7 @@ export class FileQueueProcessorProvider extends LoggedWorkerHost {
         private readonly fileIngestionService: FileIngestionService,
         private readonly driveStrategy: GoogleDriveStrategy,
         private readonly s3Strategy: S3Strategy,
-        @InjectQueue(QueueName.FILES)
-        private fileQueue: TypedQueue<FileJobs>,
+        private fileQueue: FilesQueue,
         private readonly recordingTimesBackfillService: RecordingTimesBackfillService,
         private readonly topicStatsBackfillService: TopicStatsBackfillService,
         private readonly attachmentIndexBackfillService: AttachmentIndexBackfillService,

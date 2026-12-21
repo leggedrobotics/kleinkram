@@ -2,13 +2,10 @@ import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.e
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
 import {
     ActionJobs,
-    actionQueueName,
     enqueue,
-    QueueName,
     TriggerJob,
-    TriggerJobs,
+    TriggersQueue,
     TypedJob,
-    TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import { actionCompletedJobId } from '@kleinkram/backend-common/queues/job-ids';
 import { transitionAction } from '@kleinkram/backend-common/services/action-state-transition';
@@ -21,7 +18,7 @@ import {
     stateCauseOfError,
     TERMINAL_ACTION_STATES,
 } from '@kleinkram/shared';
-import { InjectQueue, OnWorkerEvent, Processor } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import {
     Injectable,
     OnApplicationBootstrap,
@@ -32,6 +29,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import os from 'node:os';
 import { Repository } from 'typeorm';
 import logger from '../logger';
+import { OwnActionQueue } from '../queues/queues.module';
 import { TraceJob } from '../tracing';
 import { LoggedWorkerHost } from '../worker-host';
 import { HardwareDependencyError } from './helper/hardware-dependency-error';
@@ -55,7 +53,7 @@ const jobIdOf = (job: ActionJob): string => job.id ?? job.data.uuid;
  *
  * The worker starts once `onModuleInit` has registered this machine.
  */
-@Processor(actionQueueName(os.hostname()), { concurrency: 1, autorun: false })
+@Processor(OwnActionQueue.queueName, { concurrency: 1, autorun: false })
 @Injectable()
 export class ActionQueueProcessorProvider
     extends LoggedWorkerHost
@@ -64,10 +62,8 @@ export class ActionQueueProcessorProvider
     private workerEntity: WorkerEntity | undefined;
 
     constructor(
-        @InjectQueue(actionQueueName(os.hostname()))
-        private readonly analysisQueue: TypedQueue<ActionJobs>,
-        @InjectQueue(QueueName.TRIGGERS)
-        private readonly triggerQueue: TypedQueue<TriggerJobs>,
+        private readonly analysisQueue: OwnActionQueue,
+        private readonly triggerQueue: TriggersQueue,
         @InjectRepository(ActionEntity)
         private actionRepository: Repository<ActionEntity>,
         private actionController: ActionManagerService,
