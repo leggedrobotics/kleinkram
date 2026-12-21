@@ -53,7 +53,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     if not config.pluginmanager.hasplugin("socket"):
-        raise pytest.UsageError("pytest-socket is missing, install the dev requirements: pip install -r requirements-dev.txt")
+        raise pytest.UsageError("pytest-socket is missing, install the dev dependencies: pip install -e . --group dev")
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:

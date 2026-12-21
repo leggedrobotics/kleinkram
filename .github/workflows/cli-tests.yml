@@ -83,8 +83,10 @@ jobs:
                   python -m venv .venv
                   source .venv/bin/activate
 
-                  # Install CLI in development mode and dev dependencies
-                  pip install -e . -r requirements.txt -r requirements-dev.txt
+                  # Install the CLI in development mode with the dev dependency
+                  # group (`--group` needs pip 25.1)
+                  python -m pip install --upgrade pip
+                  pip install -e . --group dev
 
                   # Verify installation
                   klein --version

@@ -184,7 +184,7 @@ def delete(
 
 @execution_typer.command(help=CANCEL_HELP, name="cancel")
 def cancel(
-    execution: str = typer.Argument(..., metavar="EXECUTION_ID", help="The ID (UUID) of the execution to cancel.")
+    execution: str = typer.Argument(..., metavar="EXECUTION_ID", help="The ID (UUID) of the execution to cancel."),
 ) -> None:
     """
     Cancel a running action execution by its ID.
@@ -200,7 +200,7 @@ def cancel(
 
 @execution_typer.command(name="info", help=INFO_HELP)
 def get_info(
-    execution: str = typer.Argument(..., metavar="EXECUTION_ID", help="The ID of the execution to get information for.")
+    execution: str = typer.Argument(..., metavar="EXECUTION_ID", help="The ID of the execution to get information for."),
 ) -> None:
     """
     Get detailed information for a single execution.
@@ -216,7 +216,7 @@ def get_info(
 
 @execution_typer.command(name="diagnostics", help=DIAGNOSTICS_HELP)
 def diagnostics(
-    execution: str = typer.Argument(..., metavar="EXECUTION_ID", help="The ID of the execution to list diagnostics for.")
+    execution: str = typer.Argument(..., metavar="EXECUTION_ID", help="The ID of the execution to list diagnostics for."),
 ) -> None:
     """
     List what an execution reported about itself through `klein action warn` / `fail`.
@@ -247,7 +247,6 @@ def logs(
     if follow:
         typer.echo(f"Watching logs for execution {execution_id}. Press Ctrl+C to stop.")
         try:
-
             # TODO: fine for now, but ideally we would have a streaming endpoint
             # currently there is no following, thus we just poll every 2 seconds
             # from the get_execution endpoint

@@ -31,8 +31,8 @@ For code completion, linting and running tests outside Docker you also need:
 
 This project uses [pre-commit](https://pre-commit.com/) to ensure code quality and consistency. The hooks are configured to run:
 
-- `black` for Python formatting.
-- `flake8` and `isort` for CLI Python code.
+- `ruff format` for Python formatting.
+- `ruff check` for linting and sorting the imports of the CLI Python code.
 - `prettier` for JavaScript, TypeScript, Vue, JSON, YAML, and Markdown formatting.
 
 ### Installation
@@ -115,9 +115,10 @@ machine. This is necessary for code completion and linting in your IDE.
     ```bash
     cd cli
 
-    virtualenv -ppython3.10 .venv
+    python3.10 -m venv .venv
     source .venv/bin/activate
-    pip install -e . -r requirements.txt -r requirements-dev.txt
+    pip install --upgrade pip # --group needs pip 25.1
+    pip install -e . --group dev
     ```
 
 ### Local Ports

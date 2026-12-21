@@ -38,9 +38,10 @@ function versionFiles() {
             file,
             pattern: packageJsonVersion,
         })),
+        // The first `version = "..."` line is the one in [project].
         {
-            file: join(root, 'cli/setup.cfg'),
-            pattern: /^(version\s*=\s*)(.*?)([ \t]*)$/m,
+            file: join(root, 'cli/pyproject.toml'),
+            pattern: /^(version\s*=\s*")([^"]*)(")/m,
         },
         // The example pins the images of the release it ships with.
         {
