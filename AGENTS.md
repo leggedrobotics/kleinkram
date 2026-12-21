@@ -45,8 +45,9 @@ when you touched `cli/`.
 docker compose up --build -d && docker compose watch --no-up
 ```
 
-API on 3000, frontend on 8003, SeaweedFS on 9333, docs on 4000. Every API request needs the header
-`kleinkram-client-version: <version in the root package.json>`, except `/api/health` and `/metrics`. Setup details:
+API on 3000, frontend on 8003, SeaweedFS on 9333, docs on 4000. A request that names its version in
+`kleinkram-client-version` must name a supported one, or it gets `426`. A `POST`, `PUT`, `PATCH` or `DELETE` with an
+`Origin` header must come from `FRONTEND_URL` or `BACKEND_URL`, or it gets `403`. Setup details:
 `docs/development/getting-started.md`.
 
 ## Testing

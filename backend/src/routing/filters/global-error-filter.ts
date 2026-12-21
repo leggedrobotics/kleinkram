@@ -1,4 +1,5 @@
 import { appVersion } from '@/app-version';
+import { setVersionHeaders } from '@/routing/client-version';
 import { AuthFlowException } from '@/types/auth-flow-exception';
 import env from '@kleinkram/backend-common/environment';
 import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
@@ -33,11 +34,7 @@ const DEFAULT_RETRY_AFTER_SECONDS = 15;
 export class GlobalErrorFilter implements ExceptionFilter {
     public catch(exception: Error, host: ArgumentsHost): void {
         const response: Response = host.switchToHttp().getResponse();
-        response.header('kleinkram-version', appVersion);
-        response.header(
-            'Access-Control-Expose-Headers',
-            'kleinkram-version, Date',
-        );
+        setVersionHeaders(response);
 
         //////////////////////////////
         // Errors that don't get logged
@@ -55,10 +52,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
 
         // the guard that refused the request has logged it already
         if (exception instanceof ThrottlerException) {
-            response.header(
-                'Access-Control-Expose-Headers',
-                'kleinkram-version, Date, Retry-After',
-            );
+            setVersionHeaders(response, 'Retry-After');
             response.status(exception.getStatus()).json({
                 statusCode: exception.getStatus(),
                 message: exception.message,
@@ -211,7 +205,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
             return;
         }
 
-        // a request the API refused, e.g. an unknown route or a missing client
+        // a request the API refused, e.g. an unknown route or an unsupported client
         // version: the client's mistake, so one line without a stack trace
         if (exception instanceof HttpException && exception.getStatus() < 500) {
             logger.warn(
@@ -293,10 +287,7 @@ export class GlobalErrorFilter implements ExceptionFilter {
         );
 
         response.header('Retry-After', retryAfterSeconds.toString());
-        response.header(
-            'Access-Control-Expose-Headers',
-            'kleinkram-version, Date, Retry-After',
-        );
+        setVersionHeaders(response, 'Retry-After');
         response.status(503).json({
             statusCode: 503,
             ...(typeof resp === 'object' && resp !== null
