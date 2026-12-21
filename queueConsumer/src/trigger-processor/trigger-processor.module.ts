@@ -9,10 +9,9 @@ import {
     UserEntity,
 } from '@kleinkram/backend-common';
 import { ActionDispatcherModule } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.module';
-import { QueueName } from '@kleinkram/backend-common/queues/contracts';
-import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { QueuesModule } from '../queues/queues.module';
 import { TriggerQueueProcessorProvider } from './trigger-queue-processor.provider';
 
 @Module({
@@ -26,7 +25,7 @@ import { TriggerQueueProcessorProvider } from './trigger-queue-processor.provide
             FileEventEntity,
             ActionEntity,
         ]),
-        BullModule.registerQueue({ name: QueueName.TRIGGERS }),
+        QueuesModule,
         ActionDispatcherModule,
         AccessControlModule,
     ],

@@ -1,4 +1,3 @@
-import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomUUID } from 'node:crypto';
@@ -19,10 +18,8 @@ import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/inge
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
     enqueue,
-    QueueName,
     TriggerJob,
-    TriggerJobs,
-    TypedQueue,
+    TriggersQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import {
     FileLocation,
@@ -62,8 +59,7 @@ export class FileIngestionService {
         private queueRepo: Repository<IngestionJobEntity>,
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
-        @InjectQueue(QueueName.TRIGGERS)
-        private readonly triggerQueue: TypedQueue<TriggerJobs>,
+        private readonly triggerQueue: TriggersQueue,
     ) {}
 
     /**

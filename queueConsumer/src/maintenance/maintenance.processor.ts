@@ -1,14 +1,14 @@
 import { redis } from '@kleinkram/backend-common/consts';
 import {
+    MaintenanceQueue,
     QueueName,
     ScheduledJob,
     ScheduledJobName,
     ScheduledJobs,
     TypedJob,
-    TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import { runWithLock } from '@kleinkram/backend-common/queues/task-lock';
-import { InjectQueue, OnWorkerEvent, Processor } from '@nestjs/bullmq';
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq';
 import {
     Injectable,
     OnApplicationBootstrap,
@@ -62,8 +62,7 @@ export class MaintenanceProcessor
     private lockClient: Redis | undefined;
 
     constructor(
-        @InjectQueue(QueueName.MAINTENANCE)
-        private readonly maintenanceQueue: TypedQueue<ScheduledJobs>,
+        private readonly maintenanceQueue: MaintenanceQueue,
         accessGroupExpiry: AccessGroupExpiryProvider,
         fileCleanup: FileCleanupQueueProcessorProvider,
         recordingTimesBackfill: RecordingTimesBackfillProvider,

@@ -2,9 +2,7 @@ import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity'
 import {
     enqueue,
     FileJob,
-    FileJobs,
-    QueueName,
-    TypedQueue,
+    FilesQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import {
     findMissionsWithStaleRecordingRange,
@@ -14,7 +12,6 @@ import {
     findFilesMissingRecordingTimes,
     recordingTimesBackfillJobOptions,
 } from '@kleinkram/backend-common/services/recording-times-backfill';
-import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -49,8 +46,7 @@ export class RecordingTimesBackfillProvider {
     constructor(
         @InjectRepository(FileEntity)
         private readonly fileRepository: Repository<FileEntity>,
-        @InjectQueue(QueueName.FILES)
-        private readonly fileQueue: TypedQueue<FileJobs>,
+        private readonly fileQueue: FilesQueue,
     ) {}
 
     async backfillRecordingTimes(): Promise<void> {

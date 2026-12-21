@@ -107,7 +107,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         try {
             await Promise.all(
                 availableWorkers.map(async (worker) => {
-                    const queue = createQueue<ActionJobs>(
+                    const queue = createQueue(
                         actionQueueName(worker.identifier),
                     );
                     this.actionQueues[worker.identifier] = queue;
@@ -458,7 +458,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         for (const worker of activeWorker) {
             // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
             if (!this.actionQueues[worker.identifier]) {
-                this.actionQueues[worker.identifier] = createQueue<ActionJobs>(
+                this.actionQueues[worker.identifier] = createQueue(
                     actionQueueName(worker.identifier),
                 );
             }
