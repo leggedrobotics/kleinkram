@@ -20,6 +20,11 @@ import logger from '../logger';
 import { LoggedWorkerHost } from '../worker-host';
 import { AttachmentIndexBackfillService } from './attachment-index-backfill.service';
 import { FileIngestionService } from './file-ingestion.service';
+import {
+    driveFileType,
+    normalizeDriveFilename,
+    unsupportedDriveFileMessage,
+} from './helper/drive-file-type';
 import { RecordingTimesBackfillService } from './recording-times-backfill.service';
 import { GoogleDriveStrategy } from './strategies/google-drive.strategy';
 import { S3Strategy } from './strategies/s3.strategy';
@@ -33,6 +38,8 @@ import { TraceJob } from '../tracing';
  * and backfills share these slots.
  */
 const FILE_QUEUE_CONCURRENCY = 9;
+
+const DRIVE_FOLDER_MIME_TYPE = 'application/vnd.google-apps.folder';
 
 @Processor(QueueName.FILES, { concurrency: FILE_QUEUE_CONCURRENCY })
 @Injectable()
@@ -115,11 +122,26 @@ export class FileQueueProcessorProvider extends LoggedWorkerHost {
                 queueItem.identifier,
             );
 
-            if (metadata.mimeType === 'application/vnd.google-apps.folder') {
+            if (metadata.mimeType === DRIVE_FOLDER_MIME_TYPE) {
                 logger.debug(
                     `Found Google Drive Folder: ${queueItem.displayName}. EXPANDING...`,
                 );
                 await this.expandDriveFolder(queueItem);
+                return;
+            }
+
+            // Without the API the name is known only once the download starts,
+            // and the ingestion checks it there.
+            if (
+                metadata.name !== undefined &&
+                driveFileType(metadata.name) === undefined
+            ) {
+                queueItem.displayName = normalizeDriveFilename(metadata.name);
+                queueItem.state = QueueState.UNSUPPORTED_FILE_TYPE;
+                queueItem.errorMessage = unsupportedDriveFileMessage(
+                    metadata.name,
+                );
+                await this.queueRepo.save(queueItem);
                 return;
             }
         }
@@ -222,19 +244,34 @@ export class FileQueueProcessorProvider extends LoggedWorkerHost {
             );
 
             for (const file of files) {
-                // If it's a folder, we recurse (by adding it to the queue)
-                // If it's a file, we add it to the queue
-                // We basically clone the parent job but change identifier/name
+                // A subfolder is queued like a file and expanded in turn. A
+                // file of a type Kleinkram does not store is listed as
+                // unsupported and never downloaded.
+                const isFolder = file.mimeType === DRIVE_FOLDER_MIME_TYPE;
+                const unsupported =
+                    !isFolder && driveFileType(file.name) === undefined;
                 const newJob = this.queueRepo.create({
                     identifier: file.id,
-                    displayName: file.name,
-                    state: QueueState.AWAITING_PROCESSING,
+                    displayName: isFolder
+                        ? file.name
+                        : normalizeDriveFilename(file.name),
+                    state: unsupported
+                        ? QueueState.UNSUPPORTED_FILE_TYPE
+                        : QueueState.AWAITING_PROCESSING,
+                    ...(unsupported
+                        ? {
+                              errorMessage: unsupportedDriveFileMessage(
+                                  file.name,
+                              ),
+                          }
+                        : {}),
                     mission: parentJob.mission,
                     creator: parentJob.creator,
                     location: parentJob.location,
                 });
 
                 const savedJob = await this.queueRepo.save(newJob);
+                if (unsupported) continue;
                 await enqueue(this.fileQueue, FileJob.PROCESS_DRIVE_FILE, {
                     queueUuid: savedJob.uuid,
                 });
