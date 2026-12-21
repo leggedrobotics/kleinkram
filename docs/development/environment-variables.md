@@ -182,11 +182,11 @@ in both files.
 
 ## Build and Compose
 
-| Variable              | Description                                                                                                                                                            | Default |
-| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
-| `GIT_COMMIT`          | Optional. Commit hash. The web app gets it as a build argument. The queue consumer reads it when it starts and stores it with each action runner (`unknown` if unset). | -       |
-| `USER_ID`, `GROUP_ID` | User and group ID the development images run as, so files written to mounted volumes belong to you.                                                                    | `1000`  |
-| `DEVBUILD`            | Set by the compose files. `true` starts the API in watch mode, generates the API docs and, with `SEED=true`, seeds the database.                                       | -       |
+| Variable              | Description                                                                                                                                                                                                                                                                                                                                                | Default |
+| :-------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :------ |
+| `GIT_COMMIT`          | Optional. Commit hash, a build argument of the web app, API and queue consumer images; `docker-bake.hcl` passes it to all three. The API and queue consumer images carry it as the `org.opencontainers.image.revision` label. The queue consumer stores it with each action runner (`unknown` if unset); set at run time, it overrides the build argument. | -       |
+| `USER_ID`, `GROUP_ID` | User and group ID the development images run as, so files written to mounted volumes belong to you.                                                                                                                                                                                                                                                        | `1000`  |
+| `DEVBUILD`            | Set by the compose files. `true` starts the API in watch mode, generates the API docs and, with `SEED=true`, seeds the database.                                                                                                                                                                                                                           | -       |
 
 ## Self-Hosting
 

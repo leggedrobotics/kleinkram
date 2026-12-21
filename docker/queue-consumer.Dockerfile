@@ -62,6 +62,12 @@ WORKDIR /app
 COPY --from=build /app/queueConsumer/dist ./queueConsumer/dist
 COPY --from=build /prod/queueConsumer/node_modules ./queueConsumer/node_modules
 
+# Declared last, so that a new commit does not rebuild the layers above.
+ARG GIT_COMMIT=""
+# Stored with each action runner.
+ENV GIT_COMMIT=$GIT_COMMIT
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
+
 WORKDIR /app/queueConsumer
 
 CMD ["node", "--require", "./dist/instrumentation.js", "dist/main.js"]
