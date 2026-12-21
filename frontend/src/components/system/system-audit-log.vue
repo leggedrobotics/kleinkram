@@ -85,9 +85,11 @@
                     {{
                         isPolling
                             ? 'Checks for new entries every 10 seconds'
-                            : live
-                              ? 'Paused while you look at older entries'
-                              : 'New entries appear after a refresh'
+                            : !live
+                              ? 'New entries appear after a refresh'
+                              : !apiReachable
+                                ? 'Paused while the server cannot be reached'
+                                : 'Paused while you look at older entries'
                     }}
                 </q-tooltip>
             </div>
@@ -290,6 +292,7 @@ import {
     EVENT_TYPES,
 } from 'components/system/audit-log-description';
 import { exportFile, type QTableColumn, useQuasar } from 'quasar';
+import { apiReachable } from 'src/api/axios';
 import { credentialLabel } from 'src/services/audit-credential-labels';
 import { getErrorMessage } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
@@ -479,7 +482,11 @@ onMounted(() => {
 });
 
 const isPolling = computed(
-    () => live.value && scrollY.value < 200 && !isPending.value,
+    () =>
+        live.value &&
+        scrollY.value < 200 &&
+        !isPending.value &&
+        apiReachable.value,
 );
 
 async function poll(): Promise<void> {
