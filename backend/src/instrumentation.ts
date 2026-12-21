@@ -10,6 +10,7 @@
  * Sampling, the exporter endpoint and the resource attributes follow the
  * standard `OTEL_*` environment variables, see `docs/development/environment-variables.md`.
  */
+import { BullMqProducerInstrumentation } from '@kleinkram/backend-common/tracing/bullmq-instrumentation';
 import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
 import { serializeRedisCommand } from '@kleinkram/backend-common/tracing/redis-statement';
 import { serviceResource } from '@kleinkram/backend-common/tracing/service-resource';
@@ -141,6 +142,8 @@ const sdk = new NodeSDK({
             dbStatementSerializer: serializeRedisCommand,
         }),
         new AwsInstrumentation({ suppressInternalInstrumentation: true }),
+        // Links the trace of every job to the request or job that queued it.
+        new BullMqProducerInstrumentation(),
     ],
 });
 

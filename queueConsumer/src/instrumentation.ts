@@ -11,6 +11,7 @@
  * standard `OTEL_*` environment variables, see `docs/development/environment-variables.md`. `main.ts`
  * flushes the spans on SIGTERM through `flushTraces` in `tracing.ts`.
  */
+import { BullMqProducerInstrumentation } from '@kleinkram/backend-common/tracing/bullmq-instrumentation';
 import { serializeRedisCommand } from '@kleinkram/backend-common/tracing/redis-statement';
 import { serviceResource } from '@kleinkram/backend-common/tracing/service-resource';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
@@ -77,6 +78,8 @@ const sdk = new NodeSDK({
             dbStatementSerializer: serializeRedisCommand,
         }),
         new AwsInstrumentation({ suppressInternalInstrumentation: true }),
+        // Links the trace of every job to the request or job that queued it.
+        new BullMqProducerInstrumentation(),
     ],
 });
 
