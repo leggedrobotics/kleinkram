@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from datetime import timezone
+from unittest.mock import Mock
 from uuid import UUID
 from uuid import uuid4
 
@@ -10,11 +11,14 @@ import pytest
 import kleinkram.api.routes
 import kleinkram.core
 from kleinkram.api.deser import _parse_metadata
+from kleinkram.api.query import MissionQuery
 from kleinkram.core import _get_metadata_map
 from kleinkram.core import _merge_mission_metadata
 from kleinkram.core import _metadata_value_to_payload
 from kleinkram.core import _validate_metadata_value
 from kleinkram.errors import InvalidMissionMetadata
+from kleinkram.errors import MissionNotFound
+from kleinkram.errors import MissionValidationError
 from kleinkram.models import MetadataValue
 from kleinkram.models import MetadataValueType
 from kleinkram.models import Mission
@@ -345,3 +349,29 @@ def test_create_mission_can_ignore_missing_required_metadata(create_mission_call
     )
     assert mission_id == MISSION_ID
     assert create_mission_calls == [{"metadata": {}, "ignore_missing_metadata": True}]
+
+
+@pytest.mark.parametrize("visible", [True, False], ids=["visible", "missing"])
+def test_create_mission_checks_new_mission_by_id_without_creating_a_file(monkeypatch, visible):
+    client = object()
+    monkeypatch.setattr(kleinkram.core, "_validate_mission_name", lambda *_: None)
+    monkeypatch.setattr(kleinkram.core, "_get_metadata_map", lambda *_: {})
+    monkeypatch.setattr(kleinkram.api.routes, "_create_mission", Mock(return_value=MISSION_ID))
+    error = None if visible else MissionNotFound(name="new mission")
+    lookup = Mock(return_value=_mission({}), side_effect=error)
+    monkeypatch.setattr(kleinkram.api.routes, "get_mission", lookup)
+    upload = Mock(side_effect=AssertionError("mission validation must not upload a file"))
+    delete = Mock(side_effect=AssertionError("mission validation must not delete a file"))
+    monkeypatch.setattr(kleinkram.core, "upload", upload)
+    monkeypatch.setattr(kleinkram.core, "delete_files", delete)
+
+    if visible:
+        assert kleinkram.core.create_mission(client, PROJECT_ID, "run-1") == MISSION_ID
+    else:
+        with pytest.raises(MissionValidationError, match="Mission validation failed") as failure:
+            kleinkram.core.create_mission(client, PROJECT_ID, "run-1")
+        assert failure.value.__cause__ is error
+
+    lookup.assert_called_once_with(client, MissionQuery(ids=[MISSION_ID]))
+    upload.assert_not_called()
+    delete.assert_not_called()

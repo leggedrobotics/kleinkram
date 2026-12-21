@@ -440,7 +440,12 @@ klein mission update testMission --project testProject --metadata metadata.yaml
 klein mission create testMission --project testProject --meta robot=anymal-d --meta experiment_date=2023-02-12
 klein mission update testMission --project testProject -M experiment_date=2023-02-12
 klein mission delete testMission --project testProject
+```
 
+`klein mission create` verifies the new mission with a read by its ID. If that check fails after creation, use
+`klein mission info` to check whether the mission exists before retrying.
+
+```bash
 klein file info data.bag --project testProject --mission testMission
 klein file delete data.bag other.bag --project testProject --mission testMission
 
