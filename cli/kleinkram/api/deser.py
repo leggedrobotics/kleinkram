@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 from typing import Dict
+from typing import Final
 from typing import List
 from typing import Literal
 from typing import Mapping
@@ -53,8 +54,8 @@ ExecutionObject = NewType("ExecutionObject", Dict[str, Any])
 TemplateObject = NewType("TemplateObject", Dict[str, Any])
 TriggerObject = NewType("TriggerObject", Dict[str, Any])
 
-MISSION = "mission"
-PROJECT = "project"
+MISSION: Final = "mission"
+PROJECT: Final = "project"
 
 
 class FileObjectKeys(str, Enum):
@@ -251,18 +252,21 @@ def _parse_metadata_value(metadata: Dict) -> MetadataValue:
     else:
         value = str(raw)
 
-    datatype = metadata.get("datatype")
-    if datatype == MetadataValueType.DATE.value:
+    datatype = MetadataValueType(metadata.get("datatype"))
+    if datatype == MetadataValueType.DATE:
         value = _parse_date_metadata(value)
 
     return MetadataValue(value, datatype, _parse_metadata_type_id(metadata))
 
 
 def _parse_metadata(metadata: List[Dict]) -> Dict[str, MetadataValue]:
-    result = {}
+    result: Dict[str, MetadataValue] = {}
     try:
         for entry in metadata:
-            result[entry.get("name")] = _parse_metadata_value(entry)
+            name = entry.get("name")
+            if not isinstance(name, str):
+                raise ValueError(f"metadata entry without a name: {entry!r}")
+            result[name] = _parse_metadata_value(entry)
         return result
     except ValueError as e:
         raise ParsingError(f"error parsing metadata: {e}") from e

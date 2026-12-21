@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
+from typing import IO
 from typing import Callable
 from typing import Deque
 from typing import Dict
@@ -18,6 +19,7 @@ from typing import Optional
 from typing import Sequence
 from typing import Set
 from typing import Tuple
+from typing import cast
 
 import httpx
 
@@ -127,7 +129,8 @@ def filter_mcap_from_url(
     partial = dest.with_name(f"{dest.name}.{secrets.token_hex(6)}{PARTIAL_SUFFIX}")
 
     try:
-        reader = SeekingReader(stream)
+        # SeekingReader only reads, seeks and tells, which HttpRangeReader implements
+        reader = SeekingReader(cast(IO[bytes], stream))
         summary = reader.get_summary()
         header = reader.get_header()
         profile = header.profile if header is not None else ""
@@ -152,6 +155,8 @@ def filter_mcap_from_url(
             stream.on_fetch = on_progress
             _write_with_reader(reader, partial, profile, wanted_topics, start_time, end_time, result)
         else:
+            # extents are only planned from a summary
+            assert summary is not None
             _write_from_extents(
                 stream,
                 partial,

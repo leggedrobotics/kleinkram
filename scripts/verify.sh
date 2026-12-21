@@ -23,6 +23,14 @@ else
     echo "skipping the docs cli check: install the CLI with pip install -e cli" >&2
 fi
 
+# mypy needs the CLI's dependencies installed next to it
+if "$PYTHON" -c 'import kleinkram, mypy' 2>/dev/null; then
+    step "mypy (cli)"
+    (cd cli && "../$PYTHON" -m mypy kleinkram)
+else
+    echo "skipping mypy: install the CLI with its dev group, pip install -e cli --group cli/pyproject.toml:dev" >&2
+fi
+
 step "pre-commit (ruff, yaml, whitespace)"
 SKIP=eslint,prettier pre-commit run --all-files --show-diff-on-failure
 

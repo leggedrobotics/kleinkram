@@ -930,7 +930,7 @@ def _update_trigger(
     if all(v is None for v in [name, description, template_uuid, mission_uuid, type_, config]):
         raise ValueError("at least one field must be updated")
 
-    body = {}
+    body: Dict[str, Any] = {}
     if name is not None:
         body["name"] = name
     if description is not None:
@@ -1052,7 +1052,8 @@ def get_project_readme(client: AuthenticatedClient, project_id: UUID) -> Optiona
     """
     resp = client.get(PROJECT_README.format(project_id))
     _check_readme_response(resp, project_id)
-    return resp.json()["content"]
+    content: Optional[str] = resp.json()["content"]
+    return content
 
 
 def _update_project_readme(client: AuthenticatedClient, project_id: UUID, *, content: str) -> None:

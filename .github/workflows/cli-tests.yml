@@ -93,6 +93,10 @@ jobs:
 
                   echo "CLI installed successfully"
 
+            - name: Type-check the CLI
+              working-directory: ./cli
+              run: .venv/bin/mypy kleinkram
+
             - name: Check that every CLI option is documented
               # offline: inspects the typer app only
               run: cli/.venv/bin/python .github/scripts/check_docs_drift.py cli
