@@ -142,10 +142,7 @@ export class FileCleanupQueueProcessorProvider {
                 );
                 return new Set(uploads.map((upload) => upload.uuid));
             },
-        ).catch((error: unknown) => {
-            logger.error(`Storage reconciliation failed: ${String(error)}`);
-        });
-        if (!result) return;
+        );
         const summary = `Storage reconciliation: ${JSON.stringify(result)}`;
         // anything repaired or suspicious is a warning, so it can be
         // alerted on; a clean run is only debug output

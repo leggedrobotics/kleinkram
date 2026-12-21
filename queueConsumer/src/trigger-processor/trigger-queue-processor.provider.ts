@@ -18,6 +18,7 @@ import {
     TriggerJob,
     TriggerJobs,
     TypedJob,
+    unknownJob,
 } from '@kleinkram/backend-common/queues/contracts';
 import {
     ActionState,
@@ -82,6 +83,9 @@ export class TriggerQueueProcessorProvider extends WorkerHost {
             case TriggerJob.CRON_CHECK: {
                 await this.handleCronCheck(job);
                 return;
+            }
+            default: {
+                throw unknownJob(job);
             }
         }
     }

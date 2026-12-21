@@ -12,7 +12,10 @@ import {
     createQueue,
     TypedQueue,
 } from '@backend-common/queues/contracts';
-import { ACTION_CANCELLATION_CHANNEL } from '@backend-common/queues/job-ids';
+import {
+    ACTION_CANCELLATION_CHANNEL,
+    actionJobId,
+} from '@backend-common/queues/job-ids';
 import { addActionQueue } from '@backend-common/scheduling-logic';
 import { transitionAction } from '@backend-common/services/action-state-transition';
 import {
@@ -336,7 +339,7 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         if (!queue) throw new ConflictException('Worker queue not active');
 
-        const job = await queue.getJob(actionRunId);
+        const job = await queue.getJob(actionJobId(actionRunId));
         if (job) {
             try {
                 await job.remove();

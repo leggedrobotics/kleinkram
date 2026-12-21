@@ -7,10 +7,7 @@ import type { FileCopyJob } from '../services/file-copy';
 import { RECORDING_TIMES_BACKFILL_JOB } from '../services/recording-times-backfill';
 import { TOPIC_STATS_BACKFILL_JOB } from '../services/topic-stats-backfill';
 
-/**
- * Prefix of the Redis keys of every queue. Not the default `bull`, so these
- * keys stay apart from queues in the Bull 4 format.
- */
+/** Prefix of the Redis keys of every queue. */
 export const QUEUE_PREFIX = 'bullmq';
 
 /** Connection and key prefix shared by every queue and worker. */
@@ -114,10 +111,10 @@ export type ScheduledJobs = Record<ScheduledJobName, Record<string, never>>;
 /** Job names of a queue, from its map of job name to payload. */
 export type JobName<Jobs> = Extract<keyof Jobs, string>;
 
-export type TypedQueue<Jobs> = Queue<
-    Jobs[JobName<Jobs>],
-    unknown,
-    JobName<Jobs>
+/** A queue that takes jobs only through {@link enqueue}. */
+export type TypedQueue<Jobs> = Omit<
+    Queue<Jobs[JobName<Jobs>], unknown, JobName<Jobs>>,
+    'add' | 'addBulk'
 >;
 
 /**
@@ -131,6 +128,13 @@ export type TypedJob<Jobs, Name extends JobName<Jobs> = JobName<Jobs>> = {
 interface JobAdder {
     add: (name: string, data: unknown, options?: JobsOptions) => Promise<Job>;
 }
+
+/**
+ * The error for a job name its worker has no case for. Taking `never` makes
+ * the compiler check that a `switch` on `job.name` covers every name.
+ */
+export const unknownJob = (job: never): Error =>
+    new Error(`Unknown job name ${(job as { name: string }).name}`);
 
 /** Adds a job whose payload is checked against its name. */
 export const enqueue = <Jobs, Name extends JobName<Jobs>>(

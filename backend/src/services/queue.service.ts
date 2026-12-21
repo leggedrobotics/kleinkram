@@ -560,7 +560,16 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         if (!queued) return false;
         const state = await queued.getState();
         if (PENDING_JOB_STATES.has(state)) return true;
-        await queued.remove();
+        // A job stopped while it runs stays locked by its worker until that
+        // worker lets go of it; until then it counts as queued.
+        try {
+            await queued.remove();
+        } catch (error) {
+            logger.debug(
+                `Ingestion job of ${jobUuid} is still locked: ${String(error)}`,
+            );
+            return true;
+        }
         return false;
     }
 

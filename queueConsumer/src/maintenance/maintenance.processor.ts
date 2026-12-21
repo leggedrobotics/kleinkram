@@ -1,3 +1,4 @@
+import { redis } from '@kleinkram/backend-common/consts';
 import {
     QueueName,
     ScheduledJob,
@@ -12,8 +13,13 @@ import {
     Processor,
     WorkerHost,
 } from '@nestjs/bullmq';
-import { Injectable, OnApplicationBootstrap } from '@nestjs/common';
+import {
+    Injectable,
+    OnApplicationBootstrap,
+    OnModuleDestroy,
+} from '@nestjs/common';
 import { CronExpression } from '@nestjs/schedule';
+import { Redis } from 'ioredis';
 import { AccessGroupExpiryProvider } from '../accessGroupExpiry/access-group-expiry.provider';
 import { LostCopiesProvider } from '../file-copy/lost-copies.provider';
 import { AttachmentIndexBackfillProvider } from '../file-processor/attachment-index-backfill.provider';
@@ -22,9 +28,10 @@ import { TopicStatsBackfillProvider } from '../file-processor/topic-stats-backfi
 import { FileCleanupQueueProcessorProvider } from '../fileCleanup/file-cleanup-queue-processor.provider';
 import logger from '../logger';
 import { TraceJob } from '../tracing';
+import { runWithLock } from './task-lock';
 
 interface MaintenanceTask {
-    /** Cron expression with seconds, in the time zone of the process. */
+    /** Cron expression (5 or 6 fields), in the time zone of the process. */
     pattern: string;
     run: () => Promise<void>;
 }
@@ -33,17 +40,6 @@ interface MaintenanceTask {
 const MAINTENANCE_CONCURRENCY = Object.keys(ScheduledJob).length;
 
 const KEEP_FINISHED_JOBS = 100;
-
-/** Orders by activation time, then by id for jobs activated in the same millisecond. */
-const startedBefore = (
-    a: Pick<TypedJob<ScheduledJobs>, 'id' | 'processedOn'>,
-    b: Pick<TypedJob<ScheduledJobs>, 'id' | 'processedOn'>,
-): boolean => {
-    const aStart = a.processedOn ?? 0;
-    const bStart = b.processedOn ?? 0;
-    if (aStart !== bStart) return aStart < bStart;
-    return (a.id ?? '') < (b.id ?? '');
-};
 
 /**
  * Runs the recurring jobs of the queue consumer. Each has a job scheduler in
@@ -54,9 +50,10 @@ const startedBefore = (
 @Injectable()
 export class MaintenanceProcessor
     extends WorkerHost
-    implements OnApplicationBootstrap
+    implements OnApplicationBootstrap, OnModuleDestroy
 {
     private readonly tasks: Record<ScheduledJobName, MaintenanceTask>;
+    private readonly lockClient = new Redis(redis);
 
     constructor(
         @InjectQueue(QueueName.MAINTENANCE)
@@ -110,49 +107,73 @@ export class MaintenanceProcessor
     }
 
     /**
-     * Every replica writes the same schedulers on start; a scheduler is kept
-     * once per name. Schedulers of tasks that no longer exist are removed.
+     * Every replica makes sure each task has its scheduler on start. An
+     * unchanged scheduler is left alone, so a start never re-adds a run that
+     * is due or already done. Schedulers of tasks that no longer exist are
+     * removed.
      */
     async onApplicationBootstrap(): Promise<void> {
-        for (const [name, { pattern }] of Object.entries(this.tasks)) {
-            await this.maintenanceQueue.upsertJobScheduler(
-                name as ScheduledJobName,
-                { pattern },
-                {
-                    name: name as ScheduledJobName,
-                    data: {},
-                    opts: {
-                        removeOnComplete: KEEP_FINISHED_JOBS,
-                        removeOnFail: KEEP_FINISHED_JOBS,
-                    },
-                },
-            );
-        }
         const schedulers = await this.maintenanceQueue.getJobSchedulers();
-        for (const scheduler of schedulers) {
-            if (!scheduler.key || scheduler.key in this.tasks) continue;
-            await this.maintenanceQueue.removeJobScheduler(scheduler.key);
+        const patterns = new Map(
+            schedulers.map((scheduler) => [scheduler.key, scheduler.pattern]),
+        );
+        for (const name of Object.values(ScheduledJob)) {
+            const { pattern } = this.tasks[name];
+            if (patterns.get(name) === pattern) continue;
+            await this.maintenanceQueue
+                .upsertJobScheduler(
+                    name,
+                    { pattern },
+                    {
+                        name,
+                        data: {},
+                        opts: {
+                            removeOnComplete: KEEP_FINISHED_JOBS,
+                            removeOnFail: KEEP_FINISHED_JOBS,
+                        },
+                    },
+                )
+                .catch((error: unknown) => {
+                    logger.error(
+                        `Could not schedule ${name}: ${String(error)}`,
+                    );
+                });
+        }
+        for (const { key } of schedulers) {
+            if (!key || key in this.tasks) continue;
+            await this.maintenanceQueue.removeJobScheduler(key);
         }
     }
 
+    /**
+     * A lock per task keeps one run of it in progress at a time, across
+     * replicas; a run that finds the lock taken is skipped.
+     */
     @TraceJob()
     async process(job: TypedJob<ScheduledJobs>): Promise<void> {
-        // Of the active jobs of one task, the one that became active first
-        // runs it and the others skip, so one run of a task is in progress
-        // at a time.
-        const active = await this.maintenanceQueue.getActive();
-        if (
-            active.some(
-                (other) =>
-                    other.name === job.name &&
-                    other.id !== job.id &&
-                    startedBefore(other, job),
-            )
-        ) {
-            logger.debug(`${job.name} is still running, skipping this run`);
+        if (!Object.hasOwn(this.tasks, job.name)) {
+            logger.warn(`Unknown maintenance task ${job.name}, skipping`);
             return;
         }
-        await this.tasks[job.name].run();
+        const task = this.tasks[job.name];
+        const ran = await runWithLock(
+            this.lockClient,
+            this.maintenanceQueue.toKey(`lock-${job.name}`),
+            job.id ?? job.name,
+            task.run,
+            (error) => {
+                logger.error(
+                    `Lock of ${job.name} could not be renewed or released: ${String(error)}`,
+                );
+            },
+        );
+        if (!ran) {
+            logger.debug(`${job.name} is still running, skipping this run`);
+        }
+    }
+
+    async onModuleDestroy(): Promise<void> {
+        await this.lockClient.quit();
     }
 
     @OnWorkerEvent('failed')

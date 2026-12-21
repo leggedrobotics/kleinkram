@@ -27,7 +27,11 @@ import {
     Processor,
     WorkerHost,
 } from '@nestjs/bullmq';
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import {
+    Injectable,
+    OnApplicationBootstrap,
+    OnModuleInit,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import os from 'node:os';
@@ -59,11 +63,12 @@ const jobIdOf = (job: ActionJob): string => job.id ?? job.data.uuid;
  */
 type ActionJob = TypedJob<ActionJobs>;
 
-@Processor(actionQueueName(os.hostname()), { concurrency: 1 })
+// The worker starts once `onModuleInit` has registered this machine.
+@Processor(actionQueueName(os.hostname()), { concurrency: 1, autorun: false })
 @Injectable()
 export class ActionQueueProcessorProvider
     extends WorkerHost
-    implements OnModuleInit
+    implements OnModuleInit, OnApplicationBootstrap
 {
     private workerEntity: WorkerEntity | undefined;
 
@@ -104,6 +109,12 @@ export class ActionQueueProcessorProvider
             throw error;
         });
         logger.debug('Connected to Redis');
+    }
+
+    onApplicationBootstrap(): void {
+        this.worker.run().catch((error: unknown) => {
+            logger.error(`Action worker stopped: ${String(error)}`);
+        });
     }
 
     @TraceJob()
@@ -150,8 +161,15 @@ export class ActionQueueProcessorProvider
     @OnWorkerEvent('completed')
     async onCompleted(job: ActionJob): Promise<void> {
         logger.debug(`Job ${jobIdOf(job)} of type ${job.name} completed.`);
-        await this.markJobAsCompleted(job);
-        await this.announceCompletion(job);
+        // Worker events do not wait for their handler, so its errors end here.
+        try {
+            await this.markJobAsCompleted(job);
+            await this.announceCompletion(job);
+        } catch (error) {
+            logger.error(
+                `Could not finish job ${jobIdOf(job)}: ${String(error)}`,
+            );
+        }
     }
 
     @OnWorkerEvent('failed')
@@ -160,14 +178,20 @@ export class ActionQueueProcessorProvider
         logger.error(
             `Error processing job ${jobIdOf(job)} of type ${job.name}. Error handled by ${os.hostname()}`,
         );
-        if (error instanceof HardwareDependencyError) {
-            await this.handleHardwareDependencyError(job, error);
-            return;
+        // Worker events do not wait for their handler, so its errors end here.
+        try {
+            if (error instanceof HardwareDependencyError) {
+                await this.handleHardwareDependencyError(job, error);
+                return;
+            }
+            const normalizedError =
+                error instanceof Error ? error : new Error(String(error));
+            await this.handleUnexpectedError(job, normalizedError);
+        } catch (handlerError) {
+            logger.error(
+                `Could not handle the failure of job ${jobIdOf(job)}: ${String(handlerError)}`,
+            );
         }
-
-        const normalizedError =
-            error instanceof Error ? error : new Error(String(error));
-        await this.handleUnexpectedError(job, normalizedError);
     }
 
     /**

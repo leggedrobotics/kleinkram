@@ -9,6 +9,7 @@ import {
     QueueName,
     TypedJob,
     TypedQueue,
+    unknownJob,
 } from '@kleinkram/backend-common/queues/contracts';
 import { FileLocation, FileState, QueueState } from '@kleinkram/shared';
 import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
@@ -86,6 +87,9 @@ export class FileQueueProcessorProvider extends WorkerHost {
                     job.data.fileUuid,
                 );
                 return;
+            }
+            default: {
+                throw unknownJob(job);
             }
         }
     }

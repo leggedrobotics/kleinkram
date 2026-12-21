@@ -25,10 +25,8 @@ export class LostCopiesProvider {
             this.fileRepository.manager,
             this.fileCopyQueue,
             logger,
-        ).catch((error: unknown) => {
-            logger.error(`Looking for lost copies failed: ${String(error)}`);
-        });
-        if (result && result.requeued + result.failed > 0) {
+        );
+        if (result.requeued + result.failed > 0) {
             logger.warn(
                 `Copies without a job: ${result.requeued.toString()} queued again, ${result.failed.toString()} marked as failed`,
             );

@@ -3,10 +3,11 @@
 Cron jobs are recurring tasks used for database cleanup, synchronization, and system maintenance.
 
 Most jobs run on the Queue Consumer service, which can have several replicas. Its recurring jobs are BullMQ job
-schedulers in the `maintenance` queue (`queueConsumer/src/maintenance/maintenance.processor.ts`): every replica writes
-the same schedulers when it starts, and each run is a job that one replica takes. A run that is still going when the
-next one is due skips the next one. A run whose replica dies is picked up by another replica. The times are in the
-time zone of the queue consumer process.
+schedulers in the `maintenance` queue (`queueConsumer/src/maintenance/maintenance.processor.ts`): every replica adds
+missing or changed schedulers when it starts, and each run is a job that one replica takes. A lock per task in Redis
+keeps one run of a task in progress at a time, so a run that is due while the previous one is still going is skipped.
+A run whose replica dies is picked up by another replica. The times are in the time zone of the queue consumer
+process.
 
 Jobs that check the state of their own replica (Worker Healthcheck, Container Cleanup) and the jobs on the Backend use
 `@Cron` from `@nestjs/schedule` and run on every instance. A recurring job that must run once per deployment gets an
