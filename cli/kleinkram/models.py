@@ -101,7 +101,8 @@ class Mission:
 class File:
     id: UUID
     name: str
-    hash: str
+    # None when the server has no hash for the file
+    hash: Optional[str]
     size: int
     type_: str
     # deprecated: the recording start where known, the upload time otherwise;
@@ -239,12 +240,15 @@ class TemplateOwner:
     """An owner the logged-in user may give a template: an access group or a project."""
 
     kind: str  # "GROUP" or "PROJECT"
-    uuid: UUID
-    name: str
+    # None for a project the logged-in user cannot read
+    uuid: Optional[UUID]
+    name: Optional[str]
     personal: bool = False
 
     @property
     def label(self) -> str:
+        if self.name is None:
+            return "private project"
         if self.personal:
             return f"{self.name} (personal)"
         return f"{self.name} ({'project' if self.kind == 'PROJECT' else 'group'})"

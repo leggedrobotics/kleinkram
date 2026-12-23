@@ -52,6 +52,22 @@ subclass of `kleinkram.errors.NotFound`: `ProjectNotFound`, `MissionNotFound`, `
 `No mission 'run 1' in project 'robot'.` Listing files or missions below a project or mission that does not exist
 raises `ProjectNotFound` or `MissionNotFound` for that part.
 
+Errors the server reported derive from `kleinkram.errors.KleinkramError`. Their `request_id` is the ID of the failed
+request, which identifies it in the server's logs; `str(exc)` ends with `(Request ID: …)`. Other failed requests raise
+`httpx.HTTPStatusError`. `kleinkram.errors.get_request_id(exc)` returns the request ID of either, also of an exception
+they caused, or `None`. Quote the ID when you report a problem:
+
+```python
+import kleinkram
+from kleinkram.errors import get_request_id
+
+try:
+    kleinkram.update_file(file_id, new_name="run_2.mcap")
+except Exception as exc:
+    print(f"failed: {exc}, request ID: {get_request_id(exc)}")
+    raise
+```
+
 ### Reusing a Client
 
 Each call creates and closes its own HTTP client unless you pass one. Clients supplied through `client=` stay open
@@ -250,6 +266,8 @@ kleinkram.download(
 `download` fetches each file in parts over `concurrency` parallel connections (8 by default), shared by all files; see
 [Downloading Resources](./cli.md#downloading-resources).
 
+`upload` sends `workers` files at once (4 by default), like `klein upload --workers`.
+
 A file whose name is taken in the mission is skipped. Pass `new_version=True` to upload it as a
 [new version](../files/files.md#file-versions) if its content changed:
 
@@ -259,14 +277,17 @@ kleinkram.upload(project_name="testProject", mission_name="testMission", files=[
 
 ### Verifying Files
 
-Check the verification status of your uploaded files.
+Compare local files with the files of a mission. `files` takes the paths of the local files, as strings or
+`pathlib.Path` objects.
 
 ```python
+from pathlib import Path
+
 # Verify if files were successfully uploaded and processed
 status = kleinkram.verify(
     project_name="testProject",
     mission_name="testMission",
-    files=["data.bag"]
+    files=["data.bag", Path("logs") / "run.mcap"]
 )
 ```
 

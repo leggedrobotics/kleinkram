@@ -13,6 +13,7 @@ from kleinkram.utils import b64_md5
 from kleinkram.utils import check_file_paths
 from kleinkram.utils import check_filename_is_sanatized
 from kleinkram.utils import file_extension
+from kleinkram.utils import format_bytes
 from kleinkram.utils import get_filename
 from kleinkram.utils import get_filename_map
 from kleinkram.utils import is_valid_uuid4
@@ -106,8 +107,8 @@ def test_is_valid_uuid4():
             "invalid_sybmols_____.txt",
             id="invalid symbols",
         ),
-        pytest.param(Path(f'{"a" * 100}.txt'), f'{"a" * 40}38bf3e475f.txt', id="too long"),
-        pytest.param(Path(f'{"a" * 50}.txt'), f'{"a" * 50}.txt', id="max length"),
+        pytest.param(Path(f"{'a' * 100}.txt"), f"{'a' * 40}38bf3e475f.txt", id="too long"),
+        pytest.param(Path(f"{'a' * 50}.txt"), f"{'a' * 50}.txt", id="max length"),
         pytest.param(Path("in/a/folder.txt"), "folder.txt", id="in folder"),
         pytest.param(Path("run.2024-05-14.bag"), "run.2024-05-14.bag", id="dots are kept"),
         pytest.param(Path("log(1).bag"), "log_1_.bag", id="brackets"),
@@ -222,3 +223,30 @@ def test_upper_camel_case_to_words() -> None:
 def test_file_extension_does_not_depend_on_the_python_version(name, extension):
     """`Path.suffix` splits names with leading dots differently from Python 3.14 on"""
     assert file_extension(Path(name)) == extension
+
+
+@pytest.mark.parametrize(
+    "size, speed, expected",
+    [
+        (0, False, "0 B"),
+        (0, True, "0 B/s"),
+        (0.5, True, "0.50 B/s"),
+        (0.0001, False, "0.00 B"),
+        (1, False, "1.00 B"),
+        (999, False, "999.00 B"),
+        (1000, False, "1.00 KB"),
+        (1500, True, "1.50 KB/s"),
+        (10**6, False, "1.00 MB"),
+        (10**27, False, "1000.00 YB"),
+        (-0.5, True, "-0.50 B/s"),
+        (-1500, False, "-1.50 KB"),
+        (999.99, False, "999.99 B"),
+        (999.999, False, "1.00 KB"),
+        (999_999, True, "1.00 MB/s"),
+        (999_999_000_000, False, "1.00 TB"),
+        (-999_999, False, "-1.00 MB"),
+    ],
+)
+def test_format_bytes(size, speed, expected):
+    """a value below 1 B stays in bytes, a negative one keeps its sign, one that rounds to 1000 takes the next unit"""
+    assert format_bytes(size, speed=speed) == expected

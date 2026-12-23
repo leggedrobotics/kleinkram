@@ -294,6 +294,7 @@ const onError = (error: unknown): void => {
         error instanceof Error
             ? `Could not update the login: ${error.message}`
             : 'Could not update the login',
+        { error },
     );
     void queryClient.invalidateQueries({ queryKey: queryKey.value });
 };

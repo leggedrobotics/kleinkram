@@ -45,7 +45,7 @@ import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import { useChangeTemplateVisibility } from 'src/composables/use-action-mutations';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
 import { ownerOnlyLabel } from 'src/services/template-owner';
 import { computed, ref } from 'vue';
@@ -56,7 +56,7 @@ const { dialogRef, onDialogOK } = useDialogPluginComponent();
 
 const visibility = ref<TemplateVisibility>(template.visibility);
 const saving = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const { mutateAsync: changeVisibility } = useChangeTemplateVisibility();
 
 const options = [
@@ -82,7 +82,7 @@ async function save(): Promise<void> {
             visibility: visibility.value,
         });
     } catch (error: unknown) {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
         return;
     } finally {
         saving.value = false;

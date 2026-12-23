@@ -84,6 +84,7 @@ services:
             DEVBUILD: 'true'
             S3_ENDPOINT_INTERNAL: 'seaweedfs'
             REDIS_HOST: redis
+            OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=development
 
         depends_on:
             database:
@@ -111,7 +112,7 @@ services:
             - ./docs:/app/docs
 
     database:
-        image: postgres:17
+        image: postgres:19
 
         container_name: kleinkram-postgres
 
@@ -129,7 +130,7 @@ services:
             POSTGRES_PASSWORD: ${DB_PASSWORD}
 
         volumes:
-            - db_data:/var/lib/postgresql/data
+            - db_data:/var/lib/postgresql
 
     seaweedfs:
         image: chrislusf/seaweedfs:4.57
@@ -183,7 +184,7 @@ services:
                 kleinkram-base: service:base
 
         ports:
-            - '8003:8003'
+            - '127.0.0.1:8003:8003'
 
         volumes:
             - ./frontend:/app/frontend
@@ -341,6 +342,7 @@ services:
 
         environment:
             REDIS_HOST: redis
+            OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=development
 
         networks:
             - private-network
@@ -464,7 +466,7 @@ services:
         environment:
             DEVBUILD: 'true'
         ports:
-            - '4000:4000'
+            - '127.0.0.1:4000:4000'
         volumes:
             - ./docs:/app/docs
             - vitepress_dist:/app/docs/.vitepress/dist

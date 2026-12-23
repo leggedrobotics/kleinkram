@@ -1,6 +1,9 @@
 /** @type {import('ts-jest').JestConfigWithTsJest} **/
 module.exports = {
     testEnvironment: 'node',
+    // Jest's default cache sits in os.tmpdir(), one folder per checkout, and nothing removes it.
+    // Inside node_modules it goes away with the worktree.
+    cacheDirectory: '<rootDir>/node_modules/.cache/jest',
     transform: {
         // Nest v12 (and typeorm-extension v4) ship ESM-only builds. Jest runs
         // them as CommonJS, so they have to be downlevelled: ts-jest leaves

@@ -27,6 +27,16 @@ action, click **Run** in its row. This opens a side panel where you select the m
 
 ![Launch Kleinkram Actions](../../assets/launch_action.png)
 
+### Run an action on several missions
+
+1. On the **Missions** tab of a project, select the missions.
+2. Click **Run action** in the selection bar. The side panel lists the selected missions as the execution scope; remove
+   any you want to leave out.
+3. Pick the action template under **Action**, check its configuration, and click **Run on N missions**.
+4. Confirm. Kleinkram starts one run per mission, all with the same template, and opens the "Executions" tab.
+
+You need the rights to run the template on every selected mission (see below); otherwise no run starts.
+
 Actions are executed within the context of a specific mission or project. The action will have access to all files
 within that mission. It has no access to files of other missions, not even of missions in the same project.
 
@@ -61,7 +71,8 @@ Every template has an owner: you, an access group or a project. Its maintainers 
 the users with Write on the project) and administrators can save new versions of it, change its owner or visibility,
 or delete it. A new template belongs to you and only you see it until you give it to a group or project or make it
 visible to everyone. Set both when you create the template, or later with "Change owner" and "Change visibility" in
-its menu. If you want to change a template you do not maintain, save your changes as a new template with its own name.
+its menu. A template visible to everyone that belongs to a project you cannot read shows "Private project" as its owner.
+If you want to change a template you do not maintain, save your changes as a new template with its own name.
 See [Access Control for Actions](../access-control/action.md#action-template).
 
 Deleting a template removes it if it never ran. A template with executions is archived instead, so the executions keep

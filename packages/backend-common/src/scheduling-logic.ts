@@ -6,6 +6,9 @@ import {
 import { MoreThanOrEqual, Repository } from 'typeorm';
 import { ActionEntity } from './entities/action/action.entity';
 import { WorkerEntity } from './entities/worker/worker.entity';
+import { ActionJob } from './queues/contracts';
+import { actionJobId } from './queues/job-ids';
+import { ACTION_JOB_RETENTION } from './queues/job-options';
 import { transitionAction } from './services/action-state-transition';
 import { RuntimeDescription } from './types';
 
@@ -114,16 +117,15 @@ export async function addActionQueue(
         );
         // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return
         return await actionQueues[worker.identifier].add(
-            `action`,
+            ActionJob.RUN,
             { uuid: action.uuid },
             {
-                jobId: action.uuid,
+                jobId: actionJobId(action.uuid),
                 backoff: {
                     delay: 60 * 1000, // 60 seconds
                     type: 'exponential',
                 },
-                removeOnComplete: true,
-                removeOnFail: false,
+                ...ACTION_JOB_RETENTION,
                 attempts: 60, // one hour of attempts
             },
         );

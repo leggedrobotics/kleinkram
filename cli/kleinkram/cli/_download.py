@@ -52,8 +52,7 @@ def _parse_log_time(value: Optional[str], flag: str) -> Optional[int]:
         parsed = dateutil.parser.isoparse(value)
     except ValueError as e:
         raise typer.BadParameter(
-            f"{flag} must be an ISO 8601 timestamp (e.g. 2026-09-18T08:08:28Z) "
-            f"or nanoseconds since the epoch, got {value!r}"
+            f"{flag} must be an ISO 8601 timestamp (e.g. 2026-09-18T08:08:28Z) or nanoseconds since the epoch, got {value!r}"
         ) from e
 
     if parsed.tzinfo is None:
@@ -97,12 +96,15 @@ def _echo_file_summary(result: DownloadResult) -> None:
         f"{result.state_counts.get(DownloadState.OVERWRITTEN_OK, 0)} overwritten OK, "
         f"{result.state_counts.get(DownloadState.OVERWRITTEN_CORRUPTED, 0)} overwritten corrupted, "
         f"{result.state_counts.get(DownloadState.SKIPPED_OK, 0)} skipped already-present, "
+        f"{result.state_counts.get(DownloadState.SKIPPED_UNVERIFIED, 0)} skipped already-present (size only), "
         f"{result.state_counts.get(DownloadState.SKIPPED_CORRUPTED, 0)} skipped corrupted (blocked), "
         f"{result.state_counts.get(DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0)} skipped corrupted (already present), "
+        f"{result.state_counts.get(DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED, 0)} skipped corrupted "
+        "(already present, size only), "
         f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_HASH, 0)} skipped hash mismatch, "
         f"{result.state_counts.get(DownloadState.SKIPPED_FILE_SIZE_MISMATCH, 0)} skipped size mismatch, "
         f"{result.state_counts.get(DownloadState.SKIPPED_INVALID_REMOTE_STATE, 0)} skipped invalid remote state, "
-        f"{result.state_counts.get(DownloadState.DOWNLOADED_INVALID_HASH, 0)} downloaded with invalid hash, "
+        f"{result.state_counts.get(DownloadState.DOWNLOADED_INVALID_HASH, 0)} discarded after hash mismatch, "
         f"{result.state_counts.get(DownloadState.CANCELED, 0)} canceled, "
         f"{result.failed} failed"
     )
@@ -327,6 +329,9 @@ def download(
         present = result.state_counts.get(DownloadState.SKIPPED_OK, 0) + result.state_counts.get(
             DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
         )
+        present_size_only = result.state_counts.get(DownloadState.SKIPPED_UNVERIFIED, 0) + result.state_counts.get(
+            DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED, 0
+        )
         canceled = result.state_counts.get(DownloadState.CANCELED, 0)
         not_done = _count_not_done(result)
         parts = [] if attachments_only else [f"Downloaded {downloaded} file(s)"]
@@ -334,6 +339,8 @@ def download(
             parts.append(_attachments_summary(result))
         if present > 0:
             parts.append(f"{present} already present")
+        if present_size_only > 0:
+            parts.append(f"{present_size_only} already present (size only)")
         if not_done > 0 or canceled > 0:
             if not_done > 0:
                 parts.append(f"{not_done} NOT downloaded")

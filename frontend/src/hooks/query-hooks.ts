@@ -26,6 +26,7 @@ import type { CurrentAPIUserDto } from '@kleinkram/api-dto/types/user/current-ap
 import type { UserSearchResultsDto } from '@kleinkram/api-dto/types/user/user-search.dto';
 import {
     AccessGroupRights,
+    PersonalApiKeyStatus,
     rightsRequiredToRunAction,
     UserRole,
 } from '@kleinkram/shared';
@@ -35,6 +36,7 @@ import {
     UseQueryReturnType,
 } from '@tanstack/vue-query';
 import { isAxiosError } from 'axios';
+import { awaitsNewVersion } from 'src/composables/awaits-new-version';
 import { getUser } from 'src/services/auth';
 import {
     getAccessGroup,
@@ -43,6 +45,7 @@ import {
     getProjectAccess,
     searchAccessCandidates,
 } from 'src/services/queries/access';
+import { getPersonalApiKeys } from 'src/services/queries/api-key';
 import { getCategories } from 'src/services/queries/categories';
 import {
     fetchFile,
@@ -651,14 +654,26 @@ export const useAllMetadataTypes = (): UseQueryReturnType<
     });
 };
 
+/**
+ * The newest `take` events of a file. Each refresh loads all of them again, so
+ * events that changed since, such as the count of a repeated download, are
+ * current too.
+ */
 export const useFileEvents = (
     fileUuid: Ref<string | undefined>,
+    take: Ref<number>,
 ): UseQueryReturnType<FileEventsDto | undefined, Error> =>
     useQuery<FileEventsDto>({
-        queryKey: ['file-events', fileUuid],
-        queryFn: () => getFileEvents(unref(fileUuid) ?? ''),
+        queryKey: ['file-events', fileUuid, take],
+        queryFn: () => getFileEvents(unref(fileUuid) ?? '', take.value),
         enabled: () => !!fileUuid.value,
         refetchInterval: 5000,
+        // keeps the loaded events on screen while older ones of the same
+        // file load
+        placeholderData: (previous, previousQuery) =>
+            previousQuery?.queryKey[1] === fileUuid.value
+                ? previous
+                : undefined,
     });
 
 export const useCategories = (
@@ -677,17 +692,24 @@ export const useFile = (
     return useQuery({
         queryKey: ['file', uuid],
         queryFn: async () => fetchFile(unref(uuid) ?? ''),
+        // A new version becomes current only after the worker has read it.
+        refetchInterval: (query) =>
+            awaitsNewVersion(query.state.data) ? 5000 : false,
         enabled: computed(() => unref(uuid) !== undefined),
     });
 };
 
-/** Stored per file version, so it changes only with a new version. */
+/**
+ * Stored per file version, so it changes only when `versionUuid`, the
+ * current version of the file, does.
+ */
 export const useMcapAttachments = (
     uuid: Ref<string | undefined>,
+    versionUuid: Ref<string | undefined>,
     enabled: Ref<boolean>,
 ): UseQueryReturnType<McapAttachmentsDto | undefined, Error> =>
     useQuery({
-        queryKey: ['mcap-attachments', uuid],
+        queryKey: ['mcap-attachments', uuid, versionUuid],
         queryFn: async () => fetchMcapAttachments(unref(uuid) ?? ''),
         enabled: computed(() => unref(uuid) !== undefined && enabled.value),
     });
@@ -734,5 +756,31 @@ export const useAccessGroupAuditLogs = (
         enabled: computed(
             () => !!unref(uuid) && (unref(options?.enabled) ?? true),
         ),
+    });
+};
+
+/** Personal API keys read to count the active ones. */
+const KEYS_COUNTED = 100;
+
+/**
+ * How many of your personal API keys are active. The list puts active keys
+ * first, so `more` is set when all keys read are active and others follow.
+ */
+export const useActivePersonalKeyCount = (): ComputedRef<
+    { count: number; more: boolean } | undefined
+> => {
+    const { data } = useQuery({
+        queryKey: ['personal-api-keys', 0, KEYS_COUNTED],
+        queryFn: () => getPersonalApiKeys(KEYS_COUNTED, 0),
+    });
+    return computed(() => {
+        if (!data.value) return;
+        const count = data.value.data.filter(
+            (key) => key.status === PersonalApiKeyStatus.ACTIVE,
+        ).length;
+        return {
+            count,
+            more: count === data.value.data.length && data.value.count > count,
+        };
     });
 };

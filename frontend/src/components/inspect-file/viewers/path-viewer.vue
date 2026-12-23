@@ -49,7 +49,11 @@
                 class="canvas-container bg-grey-1 rounded-borders relative-position"
             >
                 <canvas ref="canvasReference" class="path-canvas"></canvas>
-                <PendingOverlay :show="cursor.isPending.value" unit="Path" />
+                <PendingOverlay
+                    :show="cursor.isPending.value"
+                    :failed="cursor.isUnavailable.value"
+                    unit="Path"
+                />
 
                 <div
                     v-if="!currentMessage && timeline.total > 0"
@@ -72,6 +76,7 @@
                 :position="cursor.position.value"
                 :current="currentMessage"
                 :is-pending="cursor.isPending.value"
+                :is-unavailable="cursor.isUnavailable.value"
                 unit="Path"
                 playable
                 :is-playing="cursor.isPlaying.value"

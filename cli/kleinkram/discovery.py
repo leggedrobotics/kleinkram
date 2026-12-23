@@ -79,7 +79,7 @@ def require_secure(url: str, *, what: str) -> str:
     if parsed.scheme == "http" and _is_loopback(parsed.netloc):
         return url
     raise ServerDiscoveryError(
-        f"Refusing the insecure {what} {url}: Kleinkram servers must use https " "(plain http is only allowed for localhost)."
+        f"Refusing the insecure {what} {url}: Kleinkram servers must use https (plain http is only allowed for localhost)."
     )
 
 

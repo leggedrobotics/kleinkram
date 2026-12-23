@@ -520,6 +520,14 @@ export class FileQueryService {
         // and allow 'HAVING' clauses for topics and metadata
         idQuery.groupBy('file.uuid');
 
+        // The HAVING clauses filter the group of each file, so the total
+        // counts the groups of the id query rather than the files it joins.
+        const countQuery = this.fileRepository.manager
+            .createQueryBuilder()
+            .select('COUNT(*)', 'count')
+            .from(`(${idQuery.getQuery()})`, 'ids')
+            .setParameters(idQuery.getParameters());
+
         const sortField = query.sort ?? query.sortBy ?? 'createdAt';
         let order = query.sortOrder;
         if (query.sortDirection) {
@@ -547,7 +555,11 @@ export class FileQueryService {
         const skip = query.skip;
         idQuery.offset(skip).limit(take);
 
-        const [fileIdObjects, count] = await idQuery.getManyAndCount();
+        const [fileIdObjects, countRow] = await Promise.all([
+            idQuery.getMany(),
+            countQuery.getRawOne<{ count: string }>(),
+        ]);
+        const count = Number(countRow?.count ?? 0);
 
         if (fileIdObjects.length === 0) {
             logger.silly('No files found');
@@ -901,12 +913,15 @@ export class FileQueryService {
         return result;
     }
 
+    /** The events of a file, newest first; `count` is the number of all of them. */
     async getFileEvents(
         fileUuid: string,
         user: UserEntity,
+        skip: number,
+        take: number,
         apiKey?: ApiKeyEntity,
     ): Promise<FileEventsDto> {
-        const events = await this.eventRepo.find({
+        const [events, count] = await this.eventRepo.findAndCount({
             where: {
                 file: { uuid: fileUuid },
             },
@@ -919,9 +934,12 @@ export class FileQueryService {
                     creator: true,
                 },
             },
-            order: { createdAt: 'DESC' },
+            // the uuid breaks ties, so pages neither repeat nor skip an event
+            order: { createdAt: 'DESC', uuid: 'DESC' },
             // a revoked key still names the events it caused
             withDeleted: true,
+            skip,
+            take,
         });
 
         const missions = await this.findEventMissions(events, user, apiKey);
@@ -929,7 +947,7 @@ export class FileQueryService {
             typeof uuid === 'string' ? missions.get(uuid) : undefined;
 
         return {
-            count: events.length,
+            count,
             data:
                 // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
                 events.map((event) => ({
@@ -1157,7 +1175,7 @@ export class FileQueryService {
         // If 'matchAllTopics' is true, add a HAVING clause
         // to ensure the file has *all* requested topics.
         if (matchAllTopics) {
-            query.having('COUNT(DISTINCT topic.name) = :topicCount', {
+            query.andHaving('COUNT(DISTINCT topic.name) = :topicCount', {
                 topicCount: splitTopics.length,
             });
         }
@@ -1283,7 +1301,7 @@ export class FileQueryService {
         );
 
         // every filtered name must match, whatever its spelling per project
-        query.having(
+        query.andHaving(
             'COUNT(DISTINCT lower(metadataType.name)) = :metadataTypeCount',
             { metadataTypeCount: matchableNames.size },
         );

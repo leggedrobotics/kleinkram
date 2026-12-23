@@ -189,7 +189,9 @@ const { mutate, isPending } = useMutation({
         void queryClient.invalidateQueries({ queryKey: ['systemAuditLog'] });
     },
     onError: (error: unknown) => {
-        notify.error(`Could not save the setting: ${getErrorMessage(error)}`);
+        notify.error(`Could not save the setting: ${getErrorMessage(error)}`, {
+            error,
+        });
     },
 });
 

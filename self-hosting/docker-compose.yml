@@ -101,14 +101,14 @@ services:
             - public
 
     database:
-        image: postgres:17
+        image: postgres:19
         restart: unless-stopped
         environment:
             POSTGRES_DB: ${DB_DATABASE}
             POSTGRES_USER: ${DB_USER}
             POSTGRES_PASSWORD: ${DB_PASSWORD}
         volumes:
-            - postgres_data:/var/lib/postgresql/data
+            - postgres_data:/var/lib/postgresql
         healthcheck:
             test:
                 [
@@ -179,7 +179,7 @@ services:
 
     # Stores the logs of the actions; the API rejects new actions while Loki is unreachable.
     loki:
-        image: grafana/loki:3.7.10
+        image: grafana/loki:3.7.11
         restart: unless-stopped
         # the config keeps its chunks and WAL under /tmp, which only root may write on a fresh volume
         user: '0:0'
@@ -244,7 +244,7 @@ services:
 
     prometheus:
         profiles: [observability]
-        image: prom/prometheus:v3.16.0
+        image: prom/prometheus:v3.17.0
         restart: unless-stopped
         command:
             - --config.file=/etc/prometheus/prometheus.yml
@@ -272,7 +272,7 @@ services:
     tempo:
         profiles: [observability]
         # the config in observability/tempo is written for Tempo 2
-        image: grafana/tempo:2.10.8
+        image: grafana/tempo:2.10.11
         restart: unless-stopped
         user: '0:0'
         command: ['-config.file=/etc/tempo/tempo.yml']
@@ -284,7 +284,7 @@ services:
 
     grafana:
         profiles: [observability]
-        image: grafana/grafana:13.1.1
+        image: grafana/grafana:13.4.0
         restart: unless-stopped
         environment:
             GF_LOG_LEVEL: warn

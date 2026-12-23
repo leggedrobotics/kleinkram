@@ -3,12 +3,17 @@
  * before the application. The instrumentations patch packages when they are
  * first required, so the SDK has to run before anything else loads them. For
  * the same reason this file must not import application code (the logger
- * would load winston before it is patched); `redis-statement` imports nothing.
+ * would load winston before it is patched); the helpers from
+ * `backend-common/tracing` import nothing from Kleinkram. Webpack bundles the
+ * version from `package.json`, so the image does not need to ship that file.
  *
- * Sampling and the exporter endpoint follow the standard `OTEL_*` environment
- * variables, see `docs/development/environment-variables.md`.
+ * Sampling, the exporter endpoint and the resource attributes follow the
+ * standard `OTEL_*` environment variables, see `docs/development/environment-variables.md`.
  */
+import { BullMqProducerInstrumentation } from '@kleinkram/backend-common/tracing/bullmq-instrumentation';
+import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
 import { serializeRedisCommand } from '@kleinkram/backend-common/tracing/redis-statement';
+import { serviceResource } from '@kleinkram/backend-common/tracing/service-resource';
 import { PrometheusExporter } from '@opentelemetry/exporter-prometheus';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { AwsInstrumentation } from '@opentelemetry/instrumentation-aws-sdk';
@@ -23,8 +28,13 @@ import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import { WinstonInstrumentation } from '@opentelemetry/instrumentation-winston';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { BatchSpanProcessor } from '@opentelemetry/sdk-trace';
+import {
+    BatchSpanProcessor,
+    type Span,
+    type SpanProcessor,
+} from '@opentelemetry/sdk-trace';
 import type { IncomingMessage } from 'node:http';
+import { version } from '../package.json';
 
 /** Polled every few seconds; tracing them only adds noise. */
 const UNTRACED_PATHS = new Set(['/metrics', '/api/health']);
@@ -62,6 +72,28 @@ const httpInstrumentation = new HttpInstrumentation({
     },
 });
 
+const URL_ATTRIBUTES = ['url.path', 'url.full', 'http.target', 'http.url'];
+
+/**
+ * Masks the signed token of download links in the URL attributes the HTTP and
+ * Nest instrumentations set when they start a span.
+ */
+const downloadTokenMasker: SpanProcessor = {
+    onStart: (span: Span) => {
+        for (const key of URL_ATTRIBUTES) {
+            const value = span.attributes[key];
+            if (typeof value === 'string') {
+                span.setAttribute(key, maskDownloadToken(value));
+            }
+        }
+    },
+    onEnd: () => {
+        // the attributes are masked when the span starts
+    },
+    forceFlush: () => Promise.resolve(),
+    shutdown: () => Promise.resolve(),
+};
+
 const exporter = new OTLPTraceExporter({
     url: tracesEndpoint,
     concurrencyLimit: 10,
@@ -70,6 +102,7 @@ const exporter = new OTLPTraceExporter({
 
 const sdk = new NodeSDK({
     spanProcessors: [
+        downloadTokenMasker,
         new BatchSpanProcessor({
             exporter,
             exportTimeoutMillis: 20_000,
@@ -86,7 +119,7 @@ const sdk = new NodeSDK({
             prefix: 'backend_trace_',
         }),
     ],
-    serviceName: 'backend',
+    resource: serviceResource('backend', version),
     autoDetectResources: true,
     instrumentations: [
         new NestInstrumentation(),
@@ -102,13 +135,15 @@ const sdk = new NodeSDK({
             requireParentSpan: true,
             ignoreConnectSpans: true,
         }),
-        // Bull polls Redis all the time; `requireParentSpan` (the default)
+        // BullMQ polls Redis all the time; `requireParentSpan` (the default)
         // keeps those commands out unless a request or job issued them.
         new IORedisInstrumentation({
             requireParentSpan: true,
             dbStatementSerializer: serializeRedisCommand,
         }),
         new AwsInstrumentation({ suppressInternalInstrumentation: true }),
+        // Links the trace of every job to the request or job that queued it.
+        new BullMqProducerInstrumentation(),
     ],
 });
 

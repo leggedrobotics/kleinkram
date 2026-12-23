@@ -49,8 +49,8 @@ async function setupProjectWithAccess(
 /**
  * Inserts an ingestion job directly.
  *
- * Going through the real upload flow would also enqueue a Bull job, which none
- * of the handlers under test need: `delete` and `cancelProcessing` look the Bull
+ * Going through the real upload flow would also enqueue a BullMQ job, which none
+ * of the handlers under test need: `delete` and `cancelProcessing` look the BullMQ
  * job up by uuid and simply skip the removal when it is not there, and `stopJob`
  * answers with a conflict.
  */
@@ -170,7 +170,7 @@ describe('Queue entry access control', () => {
             AccessGroupRights.DELETE,
         );
         // `/stop` only ever succeeds for a job that a worker is currently
-        // running, which a test cannot arrange without a live Bull job. Both
+        // running, which a test cannot arrange without a live BullMQ job. Both
         // reachable states answer with a conflict; what matters here is that
         // authorization no longer fails with a 403 on a route that carries no
         // mission uuid at all.

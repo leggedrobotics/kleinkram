@@ -7,11 +7,9 @@ import time
 from enum import Enum
 from pathlib import Path
 from typing import Any
-from typing import List
 from typing import Optional
 
 import typer
-from click import Context
 from rich.console import Console
 from typer.core import TyperGroup
 
@@ -110,12 +108,9 @@ DEPRECATED_COMMAND_ALIASES = {
 }
 
 
-class OrderCommands(TyperGroup):
-    def list_commands(self, ctx: Context) -> List[str]:
-        _ = ctx  # suppress unused variable warning
-        return list(self.commands)
-
-    def get_command(self, ctx: Context, cmd_name: str) -> Any:
+class DeprecatedAliasGroup(TyperGroup):
+    # `ctx` is a Context of the click that typer vendors and does not export
+    def get_command(self, ctx: Any, cmd_name: str) -> Any:
         if cmd_name in DEPRECATED_COMMAND_ALIASES:
             new_name = DEPRECATED_COMMAND_ALIASES[cmd_name]
             warn_deprecated(f"`klein {cmd_name}`", f"`klein {new_name}`")
@@ -124,7 +119,7 @@ class OrderCommands(TyperGroup):
 
 
 app = ErrorHandledTyper(
-    cls=OrderCommands,
+    cls=DeprecatedAliasGroup,
     help=CLI_HELP,
     context_settings={"help_option_names": ["-h", "--help"]},
     no_args_is_help=True,
@@ -172,7 +167,7 @@ def login(
     oAuthProvider: Optional[str] = typer.Option(
         None,
         "--oauth-provider",
-        help="Log in with this provider through a local callback instead of a login code " "(google, github, fake-oauth).",
+        help="Log in with this provider through a local callback instead of a login code (google, github, oidc, fake-oauth).",
     ),
     key: Optional[str] = typer.Option(None, help="Log in with an API key instead."),
     headless: bool = typer.Option(False, help="Do not open a browser, print the login code instead."),
@@ -189,9 +184,9 @@ def login(
         oAuthProvider = None
 
     # validate oAuthProvider
-    if oAuthProvider is not None and oAuthProvider not in ["google", "github", "fake-oauth"]:
+    if oAuthProvider is not None and oAuthProvider not in ["google", "github", "oidc", "fake-oauth"]:
         raise typer.BadParameter(
-            f"Unsupported OAuth provider '{oAuthProvider}'. Supported providers: google, github, fake-oauth."
+            f"Unsupported OAuth provider '{oAuthProvider}'. Supported providers: google, github, oidc, fake-oauth."
         )
 
     # validate that user parameter is only used with fake-oauth

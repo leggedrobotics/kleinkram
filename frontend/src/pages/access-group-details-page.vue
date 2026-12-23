@@ -1115,8 +1115,8 @@ const { mutate: removeUsers } = useMutation({
         });
         notify.success('User(s) removed successfully');
     },
-    onError: () => {
-        notify.error('Error removing user(s) from access group');
+    onError: (error: unknown) => {
+        notify.error('Error removing user(s) from access group', { error });
     },
 });
 
@@ -1145,7 +1145,7 @@ const toggleUserRole = async (membership: GroupMembershipDto) => {
         const message =
             (error as { response?: { data?: { message?: string } } }).response
                 ?.data?.message ?? 'Failed to update user permissions';
-        notify.error(message);
+        notify.error(message, { error });
     }
 };
 

@@ -143,7 +143,7 @@ const { mutate } = useMutation({
         });
         notify.success('Description updated');
     },
-    onError: (error: Error) => notify.error(getErrorMessage(error)),
+    onError: (error: Error) => notify.error(getErrorMessage(error), { error }),
     onSettled: (_data, _error, { uuid }: DescriptionUpdate) => {
         if (savingUuid.value === uuid) savingUuid.value = undefined;
     },

@@ -41,8 +41,9 @@ import NameField from 'components/common/name-field.vue';
 import { QForm, useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
 import {
+    type DialogError,
     focusField,
-    getDialogErrorMessage,
+    getDialogError,
     getErrorMessage,
     isNameError,
 } from 'src/services/error-handling';
@@ -56,7 +57,7 @@ const queryClient = useQueryClient();
 const nameId = `create-access-group-name-${useId()}`;
 const name = ref('');
 const creating = ref(false);
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 // the server rejected the name, e.g. it is already taken
 const serverNameError = ref('');
 const clearServerNameError = (): void => {
@@ -77,7 +78,7 @@ async function createAction(): Promise<void> {
             serverNameError.value = getErrorMessage(error);
             focusField(nameId);
         } else {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
         }
         return;
     } finally {

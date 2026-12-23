@@ -188,7 +188,7 @@ describe('Access Group Deletion', () => {
             database.query(`DELETE FROM "access_group" WHERE "uuid" = $1`, [
                 groupUuid,
             ]),
-        ).rejects.toMatchObject({ code: '23503' });
+        ).rejects.toMatchObject({ code: '23001' });
 
         await database.query(
             `DELETE FROM "project_access" WHERE "accessGroupUuid" = $1`,

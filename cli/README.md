@@ -64,9 +64,10 @@ cd kleinkram/cli
 Setup the environment
 
 ```bash
-virtualenv -ppython3.10 .venv
+python3.10 -m venv .venv
 source .venv/bin/activate
-pip install -e . -r requirements.txt -r requirements-dev.txt
+pip install --upgrade pip # --group needs pip 25.1
+pip install -e . --group dev
 ```
 
 Install `pre-commit` hooks

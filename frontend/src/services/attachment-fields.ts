@@ -26,22 +26,21 @@ export const isMediaKind = (kind: RenderKind | undefined): kind is MediaKind =>
     kind === 'pdf' || kind === 'image' || kind === 'video';
 
 /** By extension; the media type an attachment names is often generic. */
-const IMAGE_TYPES: Record<string, string> = {
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    webp: 'image/webp',
-    gif: 'image/gif',
-    bmp: 'image/bmp',
-    avif: 'image/avif',
-    svg: 'image/svg+xml',
-};
-const VIDEO_TYPES: Record<string, string> = {
-    mp4: 'video/mp4',
-    m4v: 'video/mp4',
-    webm: 'video/webm',
-    ogv: 'video/ogg',
-};
+const MEDIA_TYPES = new Map([
+    ['png', 'image/png'],
+    ['jpg', 'image/jpeg'],
+    ['jpeg', 'image/jpeg'],
+    ['webp', 'image/webp'],
+    ['gif', 'image/gif'],
+    ['bmp', 'image/bmp'],
+    ['avif', 'image/avif'],
+    ['svg', 'image/svg+xml'],
+    ['mp4', 'video/mp4'],
+    ['m4v', 'video/mp4'],
+    ['webm', 'video/webm'],
+    ['ogv', 'video/ogg'],
+]);
+const KNOWN_MEDIA_TYPES = new Set(MEDIA_TYPES.values());
 
 const extensionOf = (name: string): string => {
     const base = baseNameOf(name);
@@ -55,12 +54,10 @@ const extensionOf = (name: string): string => {
  */
 export function mediaMimeType(attachment: RecordingAttachment): string {
     const extension = extensionOf(attachment.name);
-    const known = IMAGE_TYPES[extension] ?? VIDEO_TYPES[extension];
+    const known = MEDIA_TYPES.get(extension);
     if (known) return known;
     const mediaType = attachment.mediaType.toLowerCase();
-    return Object.values({ ...IMAGE_TYPES, ...VIDEO_TYPES }).includes(mediaType)
-        ? mediaType
-        : '';
+    return KNOWN_MEDIA_TYPES.has(mediaType) ? mediaType : '';
 }
 
 const isPdf = (attachment: RecordingAttachment): boolean =>
@@ -88,14 +85,14 @@ export function renderKindOf(
         return 'gpx';
     }
     if (
-        isText(attachment) &&
+        isTextType(attachment) &&
         (/markdown/i.test(attachment.mediaType) ||
             /\.(md|markdown)$/i.test(attachment.name))
     ) {
         return 'markdown';
     }
     if (
-        isText(attachment) &&
+        isTextType(attachment) &&
         (/csv/i.test(attachment.mediaType) || /\.csv$/i.test(attachment.name))
     ) {
         return 'csv';
@@ -116,9 +113,12 @@ export function renderKindOf(
 export const isYaml = (attachment: RecordingAttachment): boolean =>
     /yaml/i.test(attachment.mediaType) || /\.ya?ml$/i.test(attachment.name);
 
+const isTextType = (attachment: RecordingAttachment): boolean =>
+    TEXT_TYPES.test(attachment.mediaType) || TEXT_NAMES.test(attachment.name);
+
+/** Text small enough to show as source. */
 export const isText = (attachment: RecordingAttachment): boolean =>
-    attachment.size <= MAX_INLINE_BYTES &&
-    (TEXT_TYPES.test(attachment.mediaType) || TEXT_NAMES.test(attachment.name));
+    attachment.size <= MAX_INLINE_BYTES && isTextType(attachment);
 
 /** JSON or YAML small enough to parse into fields. */
 export const isStructured = (attachment: RecordingAttachment): boolean =>

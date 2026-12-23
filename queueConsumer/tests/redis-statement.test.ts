@@ -5,14 +5,14 @@ describe('Redis Statement Serializer', () => {
         const statement = serializeRedisCommand('evalsha', [
             '27ea40f2',
             2,
-            'bull:trigger-queue:wait',
-            'bull:trigger-queue:id',
+            'bullmq:triggers:wait',
+            'bullmq:triggers:id',
             'fileEvent',
             '{"fileUuid":"47eed8e8","event":"CORRUPTED"}',
         ]);
 
         expect(statement).toBe(
-            'evalsha 27ea40f2 2 bull:trigger-queue:wait bull:trigger-queue:id [2 other arguments]',
+            'evalsha 27ea40f2 2 bullmq:triggers:wait bullmq:triggers:id [2 other arguments]',
         );
     });
 

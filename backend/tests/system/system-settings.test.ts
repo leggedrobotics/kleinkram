@@ -16,6 +16,7 @@ import { setupDatabaseHooks } from '../utils/test-helpers';
 interface Settings {
     foxglovePreviewEnabled: boolean;
     dockerHubNamespace: string;
+    googleDriveImportEnabled: boolean;
 }
 
 const getSettings = async (user: UserEntity): Promise<Response> =>
@@ -50,6 +51,7 @@ describe('System Settings', () => {
         expect((await response.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
             dockerHubNamespace: '',
+            googleDriveImportEnabled: false,
         });
     });
 
@@ -76,11 +78,13 @@ describe('System Settings', () => {
         expect((await response.json()) as Settings).toEqual({
             foxglovePreviewEnabled: false,
             dockerHubNamespace: '',
+            googleDriveImportEnabled: false,
         });
         const seenByUser = await getSettings(user);
         expect((await seenByUser.json()) as Settings).toEqual({
             foxglovePreviewEnabled: false,
             dockerHubNamespace: '',
+            googleDriveImportEnabled: false,
         });
     });
 
@@ -101,6 +105,7 @@ describe('System Settings', () => {
             expect((await after.json()) as Settings).toEqual({
                 foxglovePreviewEnabled: true,
                 dockerHubNamespace: '',
+                googleDriveImportEnabled: false,
             });
         },
     );
@@ -120,6 +125,7 @@ describe('System Settings', () => {
         expect((await after.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
             dockerHubNamespace: '',
+            googleDriveImportEnabled: false,
         });
     });
 
@@ -135,6 +141,7 @@ describe('System Settings', () => {
         expect((await after.json()) as Settings).toEqual({
             foxglovePreviewEnabled: true,
             dockerHubNamespace: '',
+            googleDriveImportEnabled: false,
         });
     });
 

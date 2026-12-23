@@ -5,6 +5,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 from typing import Dict
+from typing import Final
 from typing import List
 from typing import Literal
 from typing import Mapping
@@ -53,8 +54,8 @@ ExecutionObject = NewType("ExecutionObject", Dict[str, Any])
 TemplateObject = NewType("TemplateObject", Dict[str, Any])
 TriggerObject = NewType("TriggerObject", Dict[str, Any])
 
-MISSION = "mission"
-PROJECT = "project"
+MISSION: Final = "mission"
+PROJECT: Final = "project"
 
 
 class FileObjectKeys(str, Enum):
@@ -162,7 +163,7 @@ class LogEntryObjectKeys(str, Enum):
 def _get_nested_info(data, key: Literal["mission", "project"]) -> Tuple[UUID, str]:
     nested_data = data[key]
     return (
-        UUID(nested_data[ProjectObjectKeys.UUID], version=4),
+        UUID(nested_data[ProjectObjectKeys.UUID]),
         nested_data[ProjectObjectKeys.NAME],
     )
 
@@ -229,7 +230,7 @@ def _parse_metadata_type_id(metadata: Dict) -> Optional[UUID]:
         return None
 
     try:
-        return UUID(str(raw), version=4)
+        return UUID(str(raw))
     except ValueError as e:
         raise ParsingError(f"error parsing metadata type uuid: {raw}") from e
 
@@ -251,18 +252,21 @@ def _parse_metadata_value(metadata: Dict) -> MetadataValue:
     else:
         value = str(raw)
 
-    datatype = metadata.get("datatype")
-    if datatype == MetadataValueType.DATE.value:
+    datatype = MetadataValueType(metadata.get("datatype"))
+    if datatype == MetadataValueType.DATE:
         value = _parse_date_metadata(value)
 
     return MetadataValue(value, datatype, _parse_metadata_type_id(metadata))
 
 
 def _parse_metadata(metadata: List[Dict]) -> Dict[str, MetadataValue]:
-    result = {}
+    result: Dict[str, MetadataValue] = {}
     try:
         for entry in metadata:
-            result[entry.get("name")] = _parse_metadata_value(entry)
+            name = entry.get("name")
+            if not isinstance(name, str):
+                raise ValueError(f"metadata entry without a name: {entry!r}")
+            result[name] = _parse_metadata_value(entry)
         return result
     except ValueError as e:
         raise ParsingError(f"error parsing metadata: {e}") from e
@@ -274,7 +278,7 @@ def _parse_required_metadata_types(metadata_types: List[Dict]) -> list[str]:
 
 def _parse_project(project_object: ProjectObject) -> Project:
     try:
-        id_ = UUID(project_object[ProjectObjectKeys.UUID], version=4)
+        id_ = UUID(project_object[ProjectObjectKeys.UUID])
         name = project_object[ProjectObjectKeys.NAME]
         description = project_object[ProjectObjectKeys.DESCRIPTION]
         created_at = _parse_datetime(project_object[ProjectObjectKeys.CREATED_AT])
@@ -300,7 +304,7 @@ def _parse_project(project_object: ProjectObject) -> Project:
 
 def _parse_mission(mission: MissionObject) -> Mission:
     try:
-        id_ = UUID(mission[MissionObjectKeys.UUID], version=4)
+        id_ = UUID(mission[MissionObjectKeys.UUID])
         name = mission[MissionObjectKeys.NAME]
         created_at = _parse_datetime(mission[MissionObjectKeys.CREATED_AT])
         updated_at = _parse_datetime(mission[MissionObjectKeys.UPDATED_AT])
@@ -345,7 +349,7 @@ def _parse_names(objects: List[Any]) -> List[str]:
 def _parse_file(file: FileObject) -> File:
     try:
         name = file[FileObjectKeys.FILENAME]
-        id_ = UUID(file[FileObjectKeys.UUID], version=4)
+        id_ = UUID(file[FileObjectKeys.UUID])
         fsize = file[FileObjectKeys.SIZE]
         fhash = file[FileObjectKeys.HASH]
         ftype = file[FileObjectKeys.TYPE].split(".")[-1]
@@ -397,7 +401,7 @@ def _parse_file(file: FileObject) -> File:
 
 def _parse_action_template(template_object: TemplateObject) -> ActionTemplate:
     try:
-        uuid = UUID(template_object[TemplateObjectKeys.UUID], version=4)
+        uuid = UUID(template_object[TemplateObjectKeys.UUID])
         access_rights = template_object[TemplateObjectKeys.ACCESS_RIGHTS]
         command = template_object[TemplateObjectKeys.COMMAND]
         cpu_cores = template_object[TemplateObjectKeys.CPU_CORES]
@@ -443,7 +447,7 @@ def _parse_template_owner(owner_object: Dict[str, Any]) -> TemplateOwner:
     try:
         return TemplateOwner(
             kind=owner_object["kind"],
-            uuid=UUID(owner_object["uuid"], version=4),
+            uuid=UUID(owner_object["uuid"]) if owner_object["uuid"] is not None else None,
             name=owner_object["name"],
             personal=owner_object.get("groupType") == "PRIMARY",
         )
@@ -454,7 +458,7 @@ def _parse_template_owner(owner_object: Dict[str, Any]) -> TemplateOwner:
 def _parse_diagnostic(diagnostic_object: Dict[str, Any]) -> Diagnostic:
     try:
         return Diagnostic(
-            uuid=UUID(diagnostic_object["uuid"], version=4),
+            uuid=UUID(diagnostic_object["uuid"]),
             severity=diagnostic_object["severity"],
             message=diagnostic_object["message"],
             code=diagnostic_object.get("code"),
@@ -468,7 +472,7 @@ def _parse_diagnostic(diagnostic_object: Dict[str, Any]) -> Diagnostic:
 
 def _parse_execution(execution_object: ExecutionObject) -> Execution:
     try:
-        uuid = UUID(execution_object[ExecutionObjectKeys.UUID], version=4)
+        uuid = UUID(execution_object[ExecutionObjectKeys.UUID])
         state = execution_object[ExecutionObjectKeys.STATE]
         # Optional: a backend older than the severity feature omits these.
         severity = execution_object.get(ExecutionObjectKeys.SEVERITY)
@@ -487,14 +491,14 @@ def _parse_execution(execution_object: ExecutionObject) -> Execution:
         )
 
         mission_dict = execution_object[ExecutionObjectKeys.MISSION]
-        mission_id = UUID(mission_dict[MissionObjectKeys.UUID], version=4)
+        mission_id = UUID(mission_dict[MissionObjectKeys.UUID])
         mission_name = mission_dict[MissionObjectKeys.NAME]
 
         project_dict = mission_dict[PROJECT]
         project_name = project_dict[ProjectObjectKeys.NAME]
 
         template_dict = execution_object[ExecutionObjectKeys.TEMPLATE]
-        template_id = UUID(template_dict[TemplateObjectKeys.UUID], version=4)
+        template_id = UUID(template_dict[TemplateObjectKeys.UUID])
         template_name = template_dict[TemplateObjectKeys.NAME]
         logs = []
         for log_entry in execution_object.get(ExecutionObjectKeys.LOGS, []):
@@ -535,15 +539,15 @@ def _parse_execution(execution_object: ExecutionObject) -> Execution:
 
 def _parse_action_trigger(trigger_object: TriggerObject) -> ActionTrigger:
     try:
-        uuid = UUID(trigger_object[ActionTriggerObjectKeys.UUID], version=4)
+        uuid = UUID(trigger_object[ActionTriggerObjectKeys.UUID])
         name = trigger_object[ActionTriggerObjectKeys.NAME]
         description = trigger_object[ActionTriggerObjectKeys.DESCRIPTION]
-        mission_uuid = UUID(trigger_object[ActionTriggerObjectKeys.MISSION_UUID], version=4)
-        template_uuid = UUID(trigger_object[ActionTriggerObjectKeys.TEMPLATE_UUID], version=4)
+        mission_uuid = UUID(trigger_object[ActionTriggerObjectKeys.MISSION_UUID])
+        template_uuid = UUID(trigger_object[ActionTriggerObjectKeys.TEMPLATE_UUID])
         template_name = trigger_object[ActionTriggerObjectKeys.TEMPLATE_NAME]
         type_ = TriggerType(trigger_object[ActionTriggerObjectKeys.TYPE])
         creator_name = trigger_object[ActionTriggerObjectKeys.CREATOR_NAME]
-        creator_uuid = UUID(trigger_object[ActionTriggerObjectKeys.CREATOR_UUID], version=4)
+        creator_uuid = UUID(trigger_object[ActionTriggerObjectKeys.CREATOR_UUID])
 
         config: TriggerConfig
         if type_ is TriggerType.FILE:

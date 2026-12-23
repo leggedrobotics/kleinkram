@@ -394,7 +394,7 @@ async function load(): Promise<void> {
     } catch (error: unknown) {
         if (generation !== loadGeneration) return;
         console.error(error);
-        notify.error('Failed to prepare the files for Foxglove');
+        notify.error('Failed to prepare the files for Foxglove', { error });
     } finally {
         if (generation === loadGeneration) isLoadingLinks.value = false;
     }

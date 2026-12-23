@@ -14,6 +14,13 @@ import {
     ActionDispatcherService,
 } from '@kleinkram/backend-common/modules/action-dispatcher/action-dispatcher.service';
 import {
+    QueueName,
+    TriggerJob,
+    TriggerJobs,
+    TypedJob,
+    unknownJob,
+} from '@kleinkram/backend-common/queues/contracts';
+import {
     ActionState,
     ActionTriggerSource,
     FileEventType,
@@ -21,14 +28,15 @@ import {
     TriggerType,
     isValidCron,
 } from '@kleinkram/shared';
-import { Process, Processor } from '@nestjs/bull';
+import { Processor } from '@nestjs/bullmq';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Job } from 'bull';
+import type { Job } from 'bullmq';
 import { CronExpressionParser } from 'cron-parser';
 import { minimatch } from 'minimatch';
 import { Repository } from 'typeorm';
 import { TraceJob } from '../tracing';
+import { LoggedWorkerHost } from '../worker-host';
 
 /**
  * Longest chain of actions that completion triggers start one after another.
@@ -37,9 +45,14 @@ import { TraceJob } from '../tracing';
  */
 export const MAX_PIPELINE_DEPTH = 10;
 
-@Processor('trigger-queue')
+/**
+ * Trigger jobs of any kind a queue consumer runs at the same time.
+ */
+const TRIGGER_QUEUE_CONCURRENCY = 3;
+
+@Processor(QueueName.TRIGGERS, { concurrency: TRIGGER_QUEUE_CONCURRENCY })
 @Injectable()
-export class TriggerQueueProcessorProvider {
+export class TriggerQueueProcessorProvider extends LoggedWorkerHost {
     private readonly logger = new Logger(TriggerQueueProcessorProvider.name);
 
     constructor(
@@ -53,10 +66,31 @@ export class TriggerQueueProcessorProvider {
         private actionRepository: Repository<ActionEntity>,
         private readonly actionDispatcher: ActionDispatcherService,
         private readonly templateAccessService: TemplateAccessService,
-    ) {}
+    ) {
+        super();
+    }
 
-    @Process('fileEvent')
     @TraceJob()
+    async process(job: TypedJob<TriggerJobs>): Promise<void> {
+        switch (job.name) {
+            case TriggerJob.FILE_EVENT: {
+                await this.handleFileEvent(job);
+                return;
+            }
+            case TriggerJob.ACTION_COMPLETED: {
+                await this.handleActionCompleted(job);
+                return;
+            }
+            case TriggerJob.CRON_CHECK: {
+                await this.handleCronCheck(job);
+                return;
+            }
+            default: {
+                throw unknownJob(job);
+            }
+        }
+    }
+
     async handleFileEvent(
         job: Job<{ fileUuid: string; event: TriggerEvent }>,
     ): Promise<void> {
@@ -178,8 +212,6 @@ export class TriggerQueueProcessorProvider {
         return creatorSeesUpstream;
     }
 
-    @Process('actionCompleted')
-    @TraceJob()
     async handleActionCompleted(
         job: Job<{ actionUuid: string }>,
     ): Promise<void> {
@@ -295,8 +327,6 @@ export class TriggerQueueProcessorProvider {
         return template?.name;
     }
 
-    @Process('cronCheck')
-    @TraceJob()
     async handleCronCheck(job: Job<{ timestamp: string }>): Promise<void> {
         const timestamp = new Date(job.data.timestamp);
         this.logger.debug(

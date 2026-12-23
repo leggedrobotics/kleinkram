@@ -6,7 +6,11 @@ import { ActionTriggerEntity } from '@kleinkram/backend-common/entities/action/a
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
 import { ApiKeyEntity } from '@kleinkram/backend-common/entities/auth/api-key.entity';
 import { WorkerEntity } from '@kleinkram/backend-common/entities/worker/worker.entity';
-import { BullModule } from '@nestjs/bull';
+import {
+    actionQueueName,
+    QueueName,
+} from '@kleinkram/backend-common/queues/contracts';
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import os from 'node:os';
@@ -25,10 +29,8 @@ import { ResourceMonitorService } from './services/resource-monitor.service';
 
 @Module({
     imports: [
-        BullModule.registerQueue({
-            name: `action-queue-${os.hostname()}`,
-        }),
-        BullModule.registerQueue({ name: 'trigger-queue' }),
+        BullModule.registerQueue({ name: actionQueueName(os.hostname()) }),
+        BullModule.registerQueue({ name: QueueName.TRIGGERS }),
         TypeOrmModule.forFeature([
             ActionEntity,
             ActionDiagnosticEntity,

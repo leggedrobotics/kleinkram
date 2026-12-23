@@ -43,7 +43,11 @@ import {
     getUserFromDatabase,
     mockDatabaseUser,
 } from '../utils/database-utilities';
-import { setupDatabaseHooks } from '../utils/test-helpers';
+import {
+    runDuringKeyRename,
+    setupDatabaseHooks,
+    waitForBlockedQuery,
+} from '../utils/test-helpers';
 
 const RSL_GROUP = '00000000-aaaa-bbbb-cccc-000000000011';
 const ETH_GROUP = '00000000-aaaa-bbbb-cccc-000000000012';
@@ -106,19 +110,6 @@ const groupsOf = async (userUuid: string): Promise<string[]> => {
     return memberships
         .map((membership) => membership.accessGroup?.uuid)
         .filter((uuid) => uuid === RSL_GROUP || uuid === ETH_GROUP);
-};
-
-/** Waits until some query waits for a row lock. */
-const waitForBlockedQuery = async (): Promise<void> => {
-    const deadline = Date.now() + 3000;
-    while (Date.now() < deadline) {
-        const rows = (await database.query(
-            'SELECT 1 FROM pg_locks WHERE NOT granted',
-        )) as unknown[];
-        if (rows.length > 0) return;
-        await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    throw new Error('no query waited for the lock');
 };
 
 const storedEmail = async (userUuid: string): Promise<string | undefined> => {
@@ -328,6 +319,37 @@ describe('Change user email (admin)', () => {
             where: { type: SystemEventType.API_KEY_REVOKED },
         });
         expect(revoked).toBe(1);
+    });
+
+    test('if a rename of a personal key of the user runs at the same time, should finish both', async () => {
+        const user = await createUser('gh-rename', 'rename@leggedrobotics.com');
+        const keys = database.getRepository(ApiKeyEntity);
+        const issued = issueApiKey(ApiKeyPrefix.PERSONAL);
+        const key = await keys.save(
+            keys.create({
+                keyDigest: issued.keyDigest,
+                displayHint: issued.displayHint,
+                key_type: KeyTypes.PERSONAL,
+                user,
+                name: 'laptop',
+                rights: AccessGroupRights.READ,
+                allProjects: true,
+                expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+            }),
+        );
+
+        const outcome = await runDuringKeyRename(
+            { uuid: key.uuid, ownerUuid: user.uuid },
+            () =>
+                serviceFor(baseConfig).changeEmail(
+                    admin,
+                    user.uuid,
+                    'rename@gmail.com',
+                ),
+        );
+
+        expect(outcome).not.toHaveProperty('error');
+        expect(await storedEmail(user.uuid)).toBe('rename@gmail.com');
     });
 
     test('should record the change in the audit log', async () => {

@@ -68,6 +68,7 @@ from kleinkram.errors import MissionExists
 from kleinkram.errors import MissionNotFound
 from kleinkram.errors import MissionValidationError
 from kleinkram.errors import NoMatchingResources
+from kleinkram.errors import NotFound
 from kleinkram.errors import NotSupportedByServer
 from kleinkram.errors import ProjectExists
 from kleinkram.errors import ProjectNotFound
@@ -75,6 +76,7 @@ from kleinkram.errors import ProjectValidationError
 from kleinkram.errors import TemplateExists
 from kleinkram.errors import TemplateNotFound
 from kleinkram.errors import TemplateValidationError
+from kleinkram.errors import extract_request_id
 from kleinkram.models import ActionCompletedConfig
 from kleinkram.models import ActionTemplate
 from kleinkram.models import ActionTrigger
@@ -203,23 +205,29 @@ def _unmatched_names_as_not_found(mission_query: MissionQuery, exact_match: bool
     try:
         yield
     except NoMatchingResources as e:
-        message = str(e)
-        project_query = mission_query.project_query
-        if message.startswith("The following Project patterns"):
-            missing = _patterns_named_in(message, project_query.patterns)
-            raise project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match) from e
-        if message.startswith("The following Project UUIDs"):
-            missing_ids = _ids_named_in(message, project_query.ids)
-            raise project_not_found(ProjectQuery(ids=missing_ids), exact_match=exact_match) from e
-        if message.startswith("The following Mission patterns"):
-            missing = _patterns_named_in(message, mission_query.patterns)
-            raise mission_not_found(
-                MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match
-            ) from e
-        if message.startswith("The following Mission UUIDs"):
-            missing_ids = _ids_named_in(message, mission_query.ids)
-            raise mission_not_found(MissionQuery(ids=missing_ids, project_query=project_query), exact_match=exact_match) from e
-        raise
+        not_found = _not_found_for(e.raw_message(), mission_query, exact_match)
+        if not_found is None:
+            raise
+        not_found.request_id = e.request_id
+        raise not_found from e
+
+
+def _not_found_for(message: str, mission_query: MissionQuery, exact_match: bool) -> Optional[NotFound]:
+    """the `NotFound` for the part of the query a "matched nothing" message names"""
+    project_query = mission_query.project_query
+    if message.startswith("The following Project patterns"):
+        missing = _patterns_named_in(message, project_query.patterns)
+        return project_not_found(ProjectQuery(patterns=missing), exact_match=exact_match)
+    if message.startswith("The following Project UUIDs"):
+        missing_ids = _ids_named_in(message, project_query.ids)
+        return project_not_found(ProjectQuery(ids=missing_ids), exact_match=exact_match)
+    if message.startswith("The following Mission patterns"):
+        missing = _patterns_named_in(message, mission_query.patterns)
+        return mission_not_found(MissionQuery(patterns=missing, project_query=project_query), exact_match=exact_match)
+    if message.startswith("The following Mission UUIDs"):
+        missing_ids = _ids_named_in(message, mission_query.ids)
+        return mission_not_found(MissionQuery(ids=missing_ids, project_query=project_query), exact_match=exact_match)
+    return None
 
 
 def _patterns_named_in(message: str, patterns: List[str]) -> List[str]:
@@ -402,7 +410,7 @@ def get_execution(
 ) -> Execution:
     resp = client.get(f"{ACTION_ENDPOINT}s/{execution_id}")
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
     execution_object = resp.json()
 
@@ -494,7 +502,7 @@ def get_trigger(
 ) -> ActionTrigger:
     resp = client.get(TRIGGER_ENDPOINT.format(trigger_uuid))
     if resp.status_code == 404:
-        raise kleinkram.errors.TriggerNotFound(name=f"with id {trigger_uuid}")
+        raise kleinkram.errors.TriggerNotFound(name=f"with id {trigger_uuid}", request_id=extract_request_id(resp))
     resp.raise_for_status()
     return _parse_action_trigger(TriggerObject(resp.json()))
 
@@ -576,7 +584,7 @@ def get_file_by_id(client: AuthenticatedClient, file_id: UUID) -> File:
     """
     resp = client.get(FILE_BY_ID_ENDPOINT.format(file_id))
     if resp.status_code == 404:
-        raise kleinkram.errors.FileNotFound(name=f"with id {file_id}")
+        raise kleinkram.errors.FileNotFound(name=f"with id {file_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
     return _parse_file(FileObject(resp.json()))
 
@@ -638,7 +646,7 @@ def _create_trigger(
     resp = client.post("/triggers", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _launch_execution(client: AuthenticatedClient, mission_uuid: UUID, template_uuid: UUID) -> UUID:
@@ -740,7 +748,7 @@ def _create_template_version(
     resp = client.post(f"/templates/{template_id}/versions", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _create_template(
@@ -782,7 +790,7 @@ def _create_template(
     resp = client.post("/templates", json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _owner_payload(owner: TemplateOwner) -> Dict[str, str]:
@@ -828,7 +836,7 @@ def _create_mission(
     resp = client.post(CREATE_MISSION, json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
 
 def _create_project(client: AuthenticatedClient, project_name: str, description: str) -> UUID:
@@ -836,7 +844,7 @@ def _create_project(client: AuthenticatedClient, project_name: str, description:
     resp = client.post(CREATE_PROJECT, json=payload)
     resp.raise_for_status()
 
-    return UUID(resp.json()["uuid"], version=4)
+    return UUID(resp.json()["uuid"])
 
     # TODO: add check for LOCATION metadata datatype
 
@@ -855,9 +863,9 @@ def _update_mission(client: AuthenticatedClient, mission_id: UUID, *, metadata: 
     resp = client.post(f"/missions/{mission_id}/metadata", json=payload)
 
     if resp.status_code == 404:
-        raise MissionNotFound(name=f"with id {mission_id}")
+        raise MissionNotFound(name=f"with id {mission_id}", request_id=extract_request_id(resp))
     if resp.status_code == 403:
-        raise AccessDenied(f"cannot update mission: {mission_id}")
+        raise AccessDenied(f"cannot update mission: {mission_id}", request_id=extract_request_id(resp))
 
     resp.raise_for_status()
 
@@ -889,9 +897,9 @@ def _update_file(
     resp = client.put(FILE_BY_ID_ENDPOINT.format(file_id), json=body)
 
     if resp.status_code == 404:
-        raise kleinkram.errors.FileNotFound(name=f"with id {file_id}")
+        raise kleinkram.errors.FileNotFound(name=f"with id {file_id}", request_id=extract_request_id(resp))
     if resp.status_code == 403:
-        raise AccessDenied(f"cannot update file: {file_id}")
+        raise AccessDenied(f"cannot update file: {file_id}", request_id=extract_request_id(resp))
 
     resp.raise_for_status()
 
@@ -930,7 +938,7 @@ def _update_trigger(
     if all(v is None for v in [name, description, template_uuid, mission_uuid, type_, config]):
         raise ValueError("at least one field must be updated")
 
-    body = {}
+    body: Dict[str, Any] = {}
     if name is not None:
         body["name"] = name
     if description is not None:
@@ -1039,10 +1047,12 @@ def _check_readme_response(resp: httpx.Response, project_id: UUID) -> None:
     if resp.status_code == 404:
         # an unknown route is also a 404, with a message of its own
         if resp.text and "Cannot " in resp.text:
-            raise NotSupportedByServer("the server does not support project READMEs, it has to be updated first")
-        raise ProjectNotFound(name=f"with id {project_id}")
+            raise NotSupportedByServer(
+                "the server does not support project READMEs, it has to be updated first", request_id=extract_request_id(resp)
+            )
+        raise ProjectNotFound(name=f"with id {project_id}", request_id=extract_request_id(resp))
     if resp.status_code == 403:
-        raise AccessDenied(f"cannot access the README of project: {project_id}")
+        raise AccessDenied(f"cannot access the README of project: {project_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
 
 
@@ -1052,7 +1062,8 @@ def get_project_readme(client: AuthenticatedClient, project_id: UUID) -> Optiona
     """
     resp = client.get(PROJECT_README.format(project_id))
     _check_readme_response(resp, project_id)
-    return resp.json()["content"]
+    content: Optional[str] = resp.json()["content"]
+    return content
 
 
 def _update_project_readme(client: AuthenticatedClient, project_id: UUID, *, content: str) -> None:
@@ -1076,16 +1087,23 @@ def _set_mission_readme_file(client: AuthenticatedClient, mission_id: UUID, file
     if resp.status_code == 404:
         # an unknown route is also a 404, with a message of its own
         if resp.text and "Cannot " in resp.text:
-            raise NotSupportedByServer("the server does not support README files, it has to be updated first")
-        raise kleinkram.errors.FileNotFound(name=f"with id {file_id} in mission {mission_id}")
+            raise NotSupportedByServer(
+                "the server does not support README files, it has to be updated first", request_id=extract_request_id(resp)
+            )
+        raise kleinkram.errors.FileNotFound(
+            name=f"with id {file_id} in mission {mission_id}", request_id=extract_request_id(resp)
+        )
     if resp.status_code == 403:
-        raise AccessDenied(f"cannot change the README of mission: {mission_id}")
+        raise AccessDenied(f"cannot change the README of mission: {mission_id}", request_id=extract_request_id(resp))
     if resp.status_code == 400:
         try:
             message = resp.json().get("message")
         except ValueError:
             message = None
-        raise MissionValidationError(message or "only a Markdown file or a PDF can be the README")
+        raise MissionValidationError(
+            message or "only a Markdown file or a PDF can be the README",
+            request_id=extract_request_id(resp),
+        )
     resp.raise_for_status()
 
 
@@ -1095,7 +1113,7 @@ TEMPLATE_DELETE_ONE = "/templates/{}"
 def _delete_template(client: AuthenticatedClient, template_id: UUID) -> None:
     resp = client.delete(TEMPLATE_DELETE_ONE.format(template_id))
     if resp.status_code == 404:
-        raise TemplateNotFound(name=f"with id {template_id}")
+        raise TemplateNotFound(name=f"with id {template_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
 
 
@@ -1105,7 +1123,7 @@ EXECUTION_DELETE_ONE = "/actions/{}"
 def _delete_execution(client: AuthenticatedClient, execution_id: UUID) -> None:
     resp = client.delete(EXECUTION_DELETE_ONE.format(execution_id))
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
 
 
@@ -1119,7 +1137,7 @@ def _get_diagnostics(client: AuthenticatedClient, execution_id: UUID) -> Tuple[L
     """
     resp = client.get(REPORT_DIAGNOSTIC_ENDPOINT.format(execution_id))
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
 
     payload = resp.json()
@@ -1153,19 +1171,19 @@ def _report_diagnostic(
 
     resp = client.post(REPORT_DIAGNOSTIC_ENDPOINT.format(execution_id), json=payload)
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
 
 
 def _cancel_execution(client: AuthenticatedClient, execution_id: UUID) -> None:
     resp = client.post(f"/actions/{execution_id}/cancel")
     if resp.status_code == 404:
-        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}")
+        raise kleinkram.errors.ExecutionNotFound(name=f"with id {execution_id}", request_id=extract_request_id(resp))
     resp.raise_for_status()
 
 
 def _delete_trigger(client: AuthenticatedClient, trigger_uuid: UUID) -> None:
     resp = client.delete(TRIGGER_ENDPOINT.format(trigger_uuid))
     if resp.status_code == 404:
-        raise kleinkram.errors.TriggerNotFound(name=f"with id {trigger_uuid}")
+        raise kleinkram.errors.TriggerNotFound(name=f"with id {trigger_uuid}", request_id=extract_request_id(resp))
     resp.raise_for_status()

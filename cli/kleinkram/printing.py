@@ -270,7 +270,7 @@ def format_bytes(size: int) -> str:
     index = 0
 
     fsize: float = size
-    while fsize >= 1000 and index < len(units) - 1:
+    while round(fsize, 2) >= 1000 and index < len(units) - 1:
         fsize /= 1000.0
         index += 1
 
@@ -285,6 +285,8 @@ MetadataValueInternalType = Union[str, float, bool, date]
 
 
 def parse_metadata_value(value: MetadataValue) -> MetadataValueInternalType:
+    if value.value == "" and value.type_ in (MetadataValueType.NUMBER, MetadataValueType.DATE):
+        return value.value
     if value.type_ in [
         MetadataValueType.STRING,
         MetadataValueType.LINK,
@@ -1067,7 +1069,7 @@ def trigger_info_table(trigger: ActionTrigger) -> Table:
             table.add_row("time trigger cron expression", cron)
         case WebhookConfig():
             curr_config = get_config()
-            url = curr_config.endpoints[curr_config.selected_endpoint].api + f"/hooks/actions/{trigger.uuid}"
+            url = curr_config.endpoint.api + f"/hooks/actions/{trigger.uuid}"
             table.add_row("webhook trigger url", url)
         case ActionCompletedConfig(upstream_template_uuid=upstream_template_uuid, states=states):
             table.add_row("runs after template uuid", Text(str(upstream_template_uuid), style="green"))
@@ -1216,6 +1218,7 @@ def generate_live_layout(execution_details: Execution) -> Group:
 
     state_upper = execution_details.state.upper()
 
+    icon: Union[Text, Spinner]
     if state_upper == "DONE":
         status_color = "green"
         icon = Text("[✔]", style="green")
@@ -1309,7 +1312,7 @@ def follow_execution_logs(client: AuthenticatedClient, execution_uuid: UUID) -> 
 
         # After the Live block finishes, print the final state clearly
         try:
-            execution_details: Execution = kleinkram.api.routes.get_execution(client, execution_uuid)
+            execution_details = kleinkram.api.routes.get_execution(client, execution_uuid)
             state_upper = execution_details.state.upper()
 
             has_warnings = False

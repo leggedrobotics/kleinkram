@@ -11,7 +11,11 @@
                 v-if="shownState"
                 class="row q-col-gutter-md relative-position"
             >
-                <PendingOverlay :show="cursor.isPending.value" unit="State" />
+                <PendingOverlay
+                    :show="cursor.isPending.value"
+                    :failed="cursor.isUnavailable.value"
+                    unit="State"
+                />
                 <!-- State & Frame -->
                 <div class="col-12 row q-col-gutter-md">
                     <div class="col-6">
@@ -143,6 +147,7 @@
                     :position="cursor.position.value"
                     :current="cursor.current.value"
                     :is-pending="cursor.isPending.value"
+                    :is-unavailable="cursor.isUnavailable.value"
                     unit="State"
                     playable
                     :is-playing="cursor.isPlaying.value"

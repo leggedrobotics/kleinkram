@@ -1,13 +1,85 @@
 from __future__ import annotations
 
+import re
 from typing import Any
 from typing import Mapping
 from typing import Optional
 from typing import Sequence
 from uuid import UUID
 
+import httpx
+
 LOGIN_MESSAGE = "Please login using `klein login`."
 UPDATE_MESSAGE = "Please update your CLI using `pip install --upgrade kleinkram`."
+
+REQUEST_ID_HEADER = "x-request-id"
+_REQUEST_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def extract_request_id(response: Optional[httpx.Response]) -> Optional[str]:
+    """\
+    the request ID the server gave a response: the `X-Request-Id` header, or
+    `requestId` in a JSON error body when a proxy dropped the header
+    """
+    if response is None:
+        return None
+    header = response.headers.get(REQUEST_ID_HEADER)
+    if isinstance(header, str) and _REQUEST_ID.fullmatch(header):
+        return header
+    try:
+        body = response.json()
+    except Exception:
+        return None
+    value = body.get("requestId") if isinstance(body, dict) else None
+    if isinstance(value, str) and _REQUEST_ID.fullmatch(value):
+        return value
+    return None
+
+
+class KleinkramError(Exception):
+    """\
+    an error the Kleinkram server reported
+
+    `request_id` is the ID of the failed request, if the server sent one; quote
+    it when you report a problem to the operators of the server. `str()` of the
+    error ends with it.
+    """
+
+    def __init__(self, *args: Any, request_id: Optional[str] = None) -> None:
+        self.request_id = request_id
+        super().__init__(*args)
+
+    def raw_message(self) -> str:
+        """the message without the request ID"""
+        return super().__str__()
+
+    def __str__(self) -> str:
+        message = self.raw_message()
+        if not self.request_id:
+            return message
+        if not message:
+            return f"Request ID: {self.request_id}"
+        return f"{message} (Request ID: {self.request_id})"
+
+
+def get_request_id(exc: BaseException) -> Optional[str]:
+    """\
+    the request ID of a failed request: of a `KleinkramError`, of an
+    `httpx.HTTPStatusError`, or of an exception either of them caused
+    """
+    seen = set()
+    current: Optional[BaseException] = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        request_id = getattr(current, "request_id", None)
+        if isinstance(request_id, str) and request_id:
+            return request_id
+        if isinstance(current, httpx.HTTPStatusError):
+            request_id = extract_request_id(current.response)
+            if request_id is not None:
+                return request_id
+        current = current.__cause__ or current.__context__
+    return None
 
 
 class ParsingError(Exception): ...
@@ -22,13 +94,13 @@ class InvalidMissionQuery(Exception): ...
 class InvalidProjectQuery(Exception): ...
 
 
-class MissionExists(Exception): ...
+class MissionExists(KleinkramError): ...
 
 
-class ProjectExists(Exception): ...
+class ProjectExists(KleinkramError): ...
 
 
-class NotFound(Exception):
+class NotFound(KleinkramError):
     """\
     something the user named does not exist, or they cannot see it
 
@@ -53,6 +125,7 @@ class NotFound(Exception):
         suggestions: Sequence[str] = (),
         list_command: Optional[str] = None,
         advice: Optional[str] = None,
+        request_id: Optional[str] = None,
     ) -> None:
         self.name = name
         self.parent = parent
@@ -61,7 +134,7 @@ class NotFound(Exception):
         self.suggestions = list(suggestions)
         self.list_command = list_command
         self.advice = advice
-        super().__init__(message or self.summary)
+        super().__init__(message or self.summary, request_id=request_id)
 
     @property
     def summary(self) -> str:
@@ -73,7 +146,7 @@ class NotFound(Exception):
         return " ".join(parts) + "."
 
 
-class NoMatchingResources(ValueError):
+class NoMatchingResources(KleinkramError, ValueError):
     """the server found nothing for the project or mission names of a listing"""
 
 
@@ -89,10 +162,10 @@ class FileNotFound(NotFound):
     kind = "file"
 
 
-class AccessDenied(Exception): ...
+class AccessDenied(KleinkramError): ...
 
 
-class NotSupportedByServer(Exception): ...
+class NotSupportedByServer(KleinkramError): ...
 
 
 class InvalidCLIVersion(Exception): ...
@@ -111,18 +184,18 @@ class McapSummaryUnavailable(Exception):
 class DatatypeNotSupported(Exception): ...
 
 
-class InvalidMissionMetadata(Exception): ...
+class InvalidMissionMetadata(KleinkramError): ...
 
 
-class MissionValidationError(Exception): ...
+class MissionValidationError(KleinkramError): ...
 
 
-class ProjectValidationError(Exception): ...
+class ProjectValidationError(KleinkramError): ...
 
 
-class NotAuthenticated(Exception):
-    def __init__(self) -> None:
-        super().__init__(LOGIN_MESSAGE)
+class NotAuthenticated(KleinkramError):
+    def __init__(self, *, request_id: Optional[str] = None) -> None:
+        super().__init__(LOGIN_MESSAGE, request_id=request_id)
 
 
 NO_ENDPOINT_MESSAGE = (
@@ -157,39 +230,39 @@ class HostNotFound(NotFound, ValueError):
     kind = "saved server"
 
 
-class UpdateCLIVersion(Exception):
-    def __init__(self) -> None:
-        super().__init__(UPDATE_MESSAGE)
+class UpdateCLIVersion(KleinkramError):
+    def __init__(self, *, request_id: Optional[str] = None) -> None:
+        super().__init__(UPDATE_MESSAGE, request_id=request_id)
 
 
 class ExecutionNotFound(NotFound):
     kind = "execution"
 
 
-class ExecutionValidationError(Exception): ...
+class ExecutionValidationError(KleinkramError): ...
 
 
 class TemplateNotFound(NotFound):
     kind = "template"
 
 
-class TemplateExists(Exception): ...
+class TemplateExists(KleinkramError): ...
 
 
-class TemplateValidationError(Exception): ...
+class TemplateValidationError(KleinkramError): ...
 
 
-class TemplateDeletionError(Exception): ...
+class TemplateDeletionError(KleinkramError): ...
 
 
-class TriggerValidationError(Exception): ...
+class TriggerValidationError(KleinkramError): ...
 
 
 class TriggerNotFound(NotFound):
     kind = "trigger"
 
 
-class InsufficientStorageError(Exception): ...
+class InsufficientStorageError(KleinkramError): ...
 
 
 class TransferCanceledError(Exception):
@@ -220,7 +293,7 @@ def get_transfer_result(exc: BaseException) -> Optional[Any]:
     return getattr(exc, TRANSFER_RESULT_ATTR, None)
 
 
-class FileCopyError(Exception):
+class FileCopyError(KleinkramError):
     """Some copies of `copy_files` failed; the others are finished.
 
     `file_ids` are the ids of all copies in the order of the request, `failed`
@@ -234,7 +307,7 @@ class FileCopyError(Exception):
         super().__init__(f"{len(self.failed)} of {len(self.file_ids)} copies failed:\n{reasons}")
 
 
-class FileCopyStatusUnknown(Exception):
+class FileCopyStatusUnknown(KleinkramError):
     """`copy_files` could not check its copies; they continue on the server.
 
     `file_ids` are the ids of all copies in the order of the request.

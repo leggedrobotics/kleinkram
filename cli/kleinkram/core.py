@@ -19,7 +19,6 @@ import os
 import re
 import shutil
 import tarfile
-import tempfile
 import time
 import warnings
 from datetime import datetime
@@ -38,7 +37,8 @@ from uuid import UUID
 from uuid import uuid4
 
 import httpx
-from tqdm import tqdm
+from rich.console import Console
+from rich.progress import track
 
 import kleinkram.api.file_transfer
 import kleinkram.api.mcap_summary
@@ -77,9 +77,7 @@ from kleinkram.models import TriggerType
 from kleinkram.models import UploadAction
 from kleinkram.models import UploadPlan
 from kleinkram.models import WebhookConfig
-from kleinkram.naming import (  # noqa: F401 (part of the public interface of core)
-    NAME_MAX_LENGTH,
-)
+from kleinkram.naming import NAME_MAX_LENGTH  # noqa: F401 (part of the public interface of core)
 from kleinkram.naming import NAME_MIN_LENGTH  # noqa: F401
 from kleinkram.naming import NAME_REGEX  # noqa: F401
 from kleinkram.naming import SCRIPT_FILENAME_PATTERN
@@ -346,6 +344,7 @@ def upload(
     metadata: Optional[Dict[str, str]] = None,
     ignore_missing_metadata: bool = False,
     new_version: bool = False,
+    workers: int = kleinkram.api.file_transfer.UPLOAD_WORKERS,
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
@@ -362,7 +361,11 @@ def upload(
 
     set `new_version` to upload files that already exist with other content as
     a new version instead of skipping them
+
+    `workers` is how many files are uploaded at once
     """
+    if workers < 1:
+        raise ValueError("workers must be at least 1")
     # check that file paths are for valid files and have valid suffixes
     check_file_paths(file_paths, check_filename=not fix_filenames)
     # fail on clashing upload names before touching the server
@@ -407,6 +410,7 @@ def upload(
         client,
         filename_map,
         mission.id,
+        n_workers=workers,
         new_versions=new_versions,
         on_overall_progress_cb=on_overall_progress_cb,
         on_file_start_cb=on_file_start_cb,
@@ -472,10 +476,12 @@ def _check_existing_files(
 
 
 def _check_required_metadata(required_metadata_types: Optional[List[str]], metadata: Mapping[str, Any]) -> None:
-    if required_metadata_types and not set(required_metadata_types).issubset(metadata.keys()):
-        raise kleinkram.errors.InvalidMissionMetadata(
-            f"Mission metadata `{required_metadata_types}` is required but missing from metadata: {metadata}"
-        )
+    if not required_metadata_types:
+        return
+    supplied = {name.lower() for name in metadata}
+    missing = [name for name in required_metadata_types if name.lower() not in supplied]
+    if missing:
+        raise kleinkram.errors.InvalidMissionMetadata(f"Missing required mission metadata: {', '.join(missing)}")
 
 
 def _planned_action(path: Path, remote_file: Optional[kleinkram.models.File], *, new_version: bool = False) -> UploadAction:
@@ -599,11 +605,11 @@ def verify(
 
     # verify files
     file_status: Dict[Path, FileVerificationStatus] = {}
-    for name, file in tqdm(
+    for name, file in track(
         filename_map.items(),
-        desc="verifying files",
-        unit="file",
+        description="verifying files",
         disable=not verbose,
+        console=Console(stderr=True),
     ):
         if name not in remote_files:
             file_status[file] = FileVerificationStatus.MISSING
@@ -614,7 +620,6 @@ def verify(
         if remote_file.state == FileState.UPLOADING:
             file_status[file] = FileVerificationStatus.UPLOADING
         elif remote_file.state == FileState.OK:
-
             # default case, will be overwritten if we find a mismatch
             file_status[file] = FileVerificationStatus.UPLOADED
 
@@ -785,7 +790,7 @@ def update_trigger(
             mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
             mission_uuid = mission.id
         except kleinkram.errors.MissionNotFound as e:
-            raise kleinkram.errors.TriggerValidationError(str(e)) from e
+            raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
         except kleinkram.errors.InvalidMissionQuery as e:
             raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
         except Exception as e:
@@ -806,7 +811,7 @@ def update_trigger(
         try:
             _validate_template_existence(client, template_uuid)
         except kleinkram.errors.TemplateNotFound as e:
-            raise kleinkram.errors.TriggerValidationError(str(e)) from e
+            raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
         except Exception as e:
             raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 
@@ -1211,7 +1216,7 @@ def create_mission(
         metadata=metadata_map,
         ignore_missing_metadata=ignore_missing_metadata,
     )
-    _validate_mission_created(client, str(project_id), mission_name)
+    _validate_mission_created(client, mission_id)
     return mission_id
 
 
@@ -1306,7 +1311,7 @@ def resolve_template_owner(
 
     noun = "project" if kind == "PROJECT" else "group"
     needed = "Write access to" if kind == "PROJECT" else "membership of"
-    names = [option.name for option in candidates]
+    names = [option.name for option in candidates if option.name]
     suggestions = close_matches(str(wanted), names)
     hint = f" Did you mean: {', '.join(suggestions)}?" if suggestions else ""
     raise kleinkram.errors.TemplateValidationError(
@@ -1398,7 +1403,7 @@ def create_trigger(
     try:
         mission = kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_uuid]))
     except kleinkram.errors.MissionNotFound as e:
-        raise kleinkram.errors.TriggerValidationError(str(e)) from e
+        raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
     except kleinkram.errors.InvalidMissionQuery as e:
         raise kleinkram.errors.TriggerValidationError(f"Invalid mission query: {e}") from e
     except Exception as e:
@@ -1411,7 +1416,7 @@ def create_trigger(
     try:
         _validate_template_existence(client, template_uuid)
     except kleinkram.errors.TemplateNotFound as e:
-        raise kleinkram.errors.TriggerValidationError(str(e)) from e
+        raise kleinkram.errors.TriggerValidationError(e.raw_message(), request_id=e.request_id) from e
     except Exception as e:
         raise kleinkram.errors.TriggerValidationError(f"Unexpected error occurred: {e}") from e
 
@@ -1521,7 +1526,8 @@ def _validate_resource_limits(
 def _template_name_is_available(client: AuthenticatedClient, template_name: str) -> bool:
     resp = client.get("/templates/availability", params={"name": template_name})
     resp.raise_for_status()
-    return resp.json().get("available", False)
+    available: bool = resp.json().get("available", False)
+    return available
 
 
 def _validate_template_name(client: AuthenticatedClient, template_name: str, description: str) -> None:
@@ -1585,45 +1591,12 @@ def _trigger_name_is_available(
     return True
 
 
-def _validate_mission_created(client: AuthenticatedClient, project_id: str, mission_name: str) -> None:
-    """
-    validate that a mission is successfully created
-    """
-    mission_ids, mission_patterns = split_args([mission_name])
-    project_ids, project_patterns = split_args([project_id])
-
-    project_query = ProjectQuery(ids=project_ids, patterns=project_patterns)
-    mission_query = MissionQuery(
-        ids=mission_ids,
-        patterns=mission_patterns,
-        project_query=project_query,
-    )
+def _validate_mission_created(client: AuthenticatedClient, mission_id: UUID) -> None:
+    """Confirm the newly created mission is readable by its ID."""
     try:
-        with tempfile.NamedTemporaryFile(suffix=".mcap", delete=False) as tmp:
-            tmp.write(b"dummy content")
-            tmp_path = Path(tmp.name)
-
-        upload(
-            client=client,
-            query=mission_query,
-            file_paths=[tmp_path],
-        )
-
-        file_query = FileQuery(
-            ids=[],
-            patterns=[tmp_path.name],
-            mission_query=mission_query,
-        )
-        file_parsed = kleinkram.api.routes.get_file(client, file_query)
-
-        delete_files(client=client, file_ids=[file_parsed.id])
-
+        kleinkram.api.routes.get_mission(client, MissionQuery(ids=[mission_id]))
     except Exception as e:
-        raise kleinkram.errors.MissionValidationError(f"Mission validation failed: {e}")
-
-    finally:
-        if tmp_path.exists():
-            tmp_path.unlink()
+        raise kleinkram.errors.MissionValidationError(f"Mission validation failed: {e}") from e
 
 
 def _validate_metadata_value(value, datatype) -> None:
@@ -1651,7 +1624,7 @@ def _get_project_metadata_fields(client: AuthenticatedClient, project_id: UUID) 
     """
     resp = client.get(kleinkram.api.routes.PROJECT_METADATA_TYPES.format(project_id))
     resp.raise_for_status()
-    return {str(field["name"]).lower(): (UUID(field["uuid"], version=4), str(field["datatype"])) for field in resp.json()}
+    return {str(field["name"]).lower(): (UUID(field["uuid"]), str(field["datatype"])) for field in resp.json()}
 
 
 def _get_metadata_map(

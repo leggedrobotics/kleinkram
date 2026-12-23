@@ -279,7 +279,7 @@ const handleRouteUpdate = async () => {
                 await ActionService.getTemplate(templateId);
         } catch (error) {
             console.error('Failed to load template', error);
-            notify.error('Failed to load template');
+            notify.error('Failed to load template', { error });
             return;
         }
     }
@@ -304,8 +304,8 @@ const handleRouteUpdate = async () => {
                     queryFn: () => ActionService.getTemplateRevisions(uuid),
                 });
                 isHistoryOpen.value = true;
-            } catch {
-                notify.error('Failed to load version history');
+            } catch (error: unknown) {
+                notify.error('Failed to load version history', { error });
             }
             break;
         }

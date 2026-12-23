@@ -295,9 +295,9 @@ export class ProjectService {
     }
 
     /**
-     * Adds the total size of a project (the summed size of all files of all its
-     * non-deleted missions) as a computed column, so that the database can sort
-     * by it.
+     * Adds the total size of a project (the summed size of the active versions
+     * of all files of all its non-deleted missions) as a computed column, so
+     * that the database can sort by it. Projects without files get 0.
      *
      * The size is not stored on the project and `_getProjectSizes` only fetches
      * it for the rows of the current page, which is too late for sorting.
@@ -305,30 +305,35 @@ export class ProjectService {
     private _addProjectSizeForSorting(
         query: SelectQueryBuilder<ProjectEntity>,
     ): SelectQueryBuilder<ProjectEntity> {
-        // Correlated on purpose: the aggregate is evaluated for the projects
-        // that survive the access constraints and filters of the outer query,
-        // and not at all for the count query, which drops the select list.
-        const totalSize = this.projectRepository.manager
-            .createQueryBuilder()
-            .select('COALESCE(SUM(sizeVersion.size), 0)')
-            .from(MissionEntity, 'sizeMission')
+        // One aggregate over all files, joined by project, sums the files of
+        // each project once per query, however often the metadata type join
+        // repeats the project row.
+        return query
             .leftJoin(
-                'sizeMission.files',
-                'sizeFile',
-                'sizeFile.deletedAt IS NULL',
+                (subQuery) =>
+                    subQuery
+                        .select('"sizeMission"."projectUuid"', 'projectUuid')
+                        .addSelect('SUM(sizeVersion.size)', 'totalSize')
+                        .from(MissionEntity, 'sizeMission')
+                        .innerJoin(
+                            'sizeMission.files',
+                            'sizeFile',
+                            'sizeFile.deletedAt IS NULL',
+                        )
+                        .innerJoin(
+                            'sizeFile.activeVersion',
+                            'sizeVersion',
+                            'sizeVersion.deletedAt IS NULL',
+                        )
+                        .where('sizeMission.deletedAt IS NULL')
+                        .groupBy('"sizeMission"."projectUuid"'),
+                'projectSize',
+                '"projectSize"."projectUuid" = project.uuid',
             )
-            .leftJoin(
-                'sizeFile.activeVersion',
-                'sizeVersion',
-                'sizeVersion.deletedAt IS NULL',
-            )
-            .where('"sizeMission"."projectUuid" = "project"."uuid"')
-            .andWhere('sizeMission.deletedAt IS NULL');
-
-        return query.addSelect(
-            `(${totalSize.getQuery()})`,
-            PROJECT_SIZE_SORT_ALIAS,
-        );
+            .addSelect(
+                'COALESCE("projectSize"."totalSize", 0)',
+                PROJECT_SIZE_SORT_ALIAS,
+            );
     }
 
     /**
@@ -342,8 +347,8 @@ export class ProjectService {
     private _addMissionCountForSorting(
         query: SelectQueryBuilder<ProjectEntity>,
     ): SelectQueryBuilder<ProjectEntity> {
-        // Correlated for the same reason as the size aggregate, see
-        // `_addProjectSizeForSorting`.
+        // Correlated: each count is a lookup in the mission index, run only
+        // for the projects that pass the access constraints and filters.
         const missionCount = this.projectRepository.manager
             .createQueryBuilder()
             .select('COUNT(countMission.uuid)')

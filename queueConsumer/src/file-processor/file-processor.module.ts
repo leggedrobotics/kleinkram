@@ -1,4 +1,5 @@
-import { BullModule } from '@nestjs/bull';
+import { QueueName } from '@kleinkram/backend-common/queues/contracts';
+import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -30,6 +31,8 @@ import { Db3MetadataService } from './handlers/db3-metadata.service';
 import { Db3Handler } from './handlers/db3.handler';
 import { LogMetadataService } from './handlers/log-metadata.service';
 import { LogHandler } from './handlers/log.handler';
+import { SbpMetadataService } from './handlers/sbp-metadata.service';
+import { SbpHandler } from './handlers/sbp.handler';
 import { TumHandler } from './handlers/tum.handler';
 
 @Module({
@@ -40,8 +43,11 @@ import { TumHandler } from './handlers/tum.handler';
             TopicEntity,
             FileEventEntity,
         ]),
-        BullModule.registerQueue({ name: 'file-queue' }),
-        BullModule.registerQueue({ name: 'trigger-queue' }),
+        BullModule.registerQueue(
+            { name: QueueName.FILES },
+            { name: QueueName.FILE_REPAIR },
+            { name: QueueName.TRIGGERS },
+        ),
         StorageModule,
     ],
     providers: [
@@ -61,10 +67,12 @@ import { TumHandler } from './handlers/tum.handler';
         McapMetadataService,
         Db3MetadataService,
         LogMetadataService,
+        SbpMetadataService,
         McapHandler,
         RosBagHandler,
         Db3Handler,
         LogHandler,
+        SbpHandler,
         TumHandler,
 
         ...METRIC_PROVIDERS,
@@ -76,16 +84,23 @@ import { TumHandler } from './handlers/tum.handler';
                 mcap: McapHandler,
                 db3: Db3Handler,
                 log: LogHandler,
+                sbp: SbpHandler,
                 tum: TumHandler,
-            ): FileHandler[] => [bag, mcap, db3, log, tum],
+            ): FileHandler[] => [bag, mcap, db3, log, sbp, tum],
             inject: [
                 McapHandler,
                 RosBagHandler,
                 Db3Handler,
                 LogHandler,
+                SbpHandler,
                 TumHandler,
             ],
         },
+    ],
+    exports: [
+        RecordingTimesBackfillProvider,
+        TopicStatsBackfillProvider,
+        AttachmentIndexBackfillProvider,
     ],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class

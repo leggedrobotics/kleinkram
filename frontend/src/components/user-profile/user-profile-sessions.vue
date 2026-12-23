@@ -12,7 +12,9 @@
                 no-caps
                 class="button-border"
                 label="Sign out all other sessions"
-                :disable="otherSessions.length === 0"
+                :disable="
+                    otherSessions.length === 0 && !(activeKeys?.count ?? 0)
+                "
                 :loading="isRevokingOthers"
                 @click="confirmRevokeOthers"
             />
@@ -164,6 +166,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { QTableColumn } from 'quasar';
 import { Dialog } from 'quasar';
 import SignOutOtherSessionsDialog from 'src/dialogs/sign-out-other-sessions-dialog.vue';
+import { useActivePersonalKeyCount } from 'src/hooks/query-hooks';
 import { logout } from 'src/services/auth';
 import { formatDate } from 'src/services/date-formating';
 import { notify } from 'src/services/notify';
@@ -197,6 +200,7 @@ const sessions = computed(() => data.value?.sessions ?? []);
 const otherSessions = computed(() =>
     sessions.value.filter((session) => !session.current),
 );
+const activeKeys = useActivePersonalKeyCount();
 
 const deviceName = (session: SessionDto): string =>
     session.name ??
@@ -242,6 +246,7 @@ const notifyError = (error: unknown): void => {
         error instanceof Error
             ? `Could not sign out: ${error.message}`
             : 'Could not sign out',
+        { error },
     );
 };
 
@@ -272,11 +277,14 @@ const apiKeyCount = (count: number): string =>
 const { mutateAsync: revokeOthers, isPending: isRevokingOthers } = useMutation({
     mutationFn: revokeMyOtherSessions,
     onSuccess: (result) => {
-        notify.success(
-            result.apiKeyCount > 0
-                ? `Signed out all other sessions and revoked ${apiKeyCount(result.apiKeyCount)}`
-                : 'Signed out all other sessions',
-        );
+        const keys = apiKeyCount(result.apiKeyCount);
+        if (result.apiKeyCount === 0) {
+            notify.success('Signed out all other sessions');
+        } else if (result.sessionCount === 0) {
+            notify.success(`Revoked ${keys}`);
+        } else {
+            notify.success(`Signed out all other sessions and revoked ${keys}`);
+        }
     },
     onSettled: async () => {
         await invalidateSessionQueries();

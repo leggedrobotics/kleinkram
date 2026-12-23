@@ -31,8 +31,8 @@ For code completion, linting and running tests outside Docker you also need:
 
 This project uses [pre-commit](https://pre-commit.com/) to ensure code quality and consistency. The hooks are configured to run:
 
-- `black` for Python formatting.
-- `flake8` and `isort` for CLI Python code.
+- `ruff format` for Python formatting.
+- `ruff check` for linting and sorting the imports of the CLI Python code.
 - `prettier` for JavaScript, TypeScript, Vue, JSON, YAML, and Markdown formatting.
 
 ### Installation
@@ -115,9 +115,10 @@ machine. This is necessary for code completion and linting in your IDE.
     ```bash
     cd cli
 
-    virtualenv -ppython3.10 .venv
+    python3.10 -m venv .venv
     source .venv/bin/activate
-    pip install -e . -r requirements.txt -r requirements-dev.txt
+    pip install --upgrade pip # --group needs pip 25.1
+    pip install -e . --group dev
     ```
 
 ### Local Ports
@@ -127,10 +128,10 @@ machine. This is necessary for code completion and linting in your IDE.
 | Port | Service                                                               |
 | ---- | --------------------------------------------------------------------- |
 | 3000 | API server (`SERVER_PORT` in `.env`; only on `127.0.0.1`)             |
-| 4000 | Documentation                                                         |
+| 4000 | Documentation (only on `127.0.0.1`)                                   |
 | 5432 | PostgreSQL                                                            |
 | 6379 | Redis                                                                 |
-| 8003 | Frontend                                                              |
+| 8003 | Frontend (only on `127.0.0.1`)                                        |
 | 8004 | Fake OAuth provider (see [Fake OAuth Provider](#fake-oauth-provider)) |
 | 9000 | SeaweedFS S3 API (only on `127.0.0.1`)                                |
 | 9333 | SeaweedFS management console (only on `127.0.0.1`)                    |
@@ -183,6 +184,20 @@ docker compose up --build --watch
 ```
 
 Set `SEED=false` in `.env` to start with an empty database instead.
+
+### PostgreSQL Major Versions
+
+The compose files pin the major version of PostgreSQL. A database volume written by another major version cannot be
+opened: the `database` container exits with an error that names the data it found. Recreate the volume, which seeds the
+database again:
+
+```bash
+docker compose down --volumes                               # development stack
+docker compose -f docker-compose.testing.yml down --volumes # testing stack
+```
+
+To keep the data of a development stack, dump it with the old image and restore it into the new volume as described
+in [Upgrading PostgreSQL](./self-hosting.md#upgrading-postgresql); the volume of the development stack is `db_data`.
 
 ### Seeded Entities
 
@@ -258,7 +273,7 @@ Users 1 and 2 carry `"hd": "leggedrobotics.com"` like Google accounts of a Works
 [Google Workspace accounts](./access-control/base-concepts.md#google-workspace-accounts) locally.
 
 ::: tip
-The `--user` parameter only works with the `fake-oauth` provider. Using it with other providers (Google, GitHub) will result in an error.
+The `--user` parameter only works with the `fake-oauth` provider. Using it with other providers (Google, GitHub, OIDC) will result in an error.
 :::
 
 ::: info

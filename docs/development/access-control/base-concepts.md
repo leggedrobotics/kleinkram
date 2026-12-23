@@ -153,8 +153,9 @@ their `primary` and `verified` flags (`GET /user/emails`), Google reports one ad
 verified address wins, otherwise the first verified one. Without a verified address the login is refused.
 
 On a first login, the selected email links the login to an existing user with that email and no linked account, or
-becomes the email of a new user, and is matched against `emails` for the affiliation groups. On every later login the
-affiliation groups follow the stored email of the user, as they do on every start.
+becomes the email of a new user, and is matched against `emails` for the affiliation groups. Every later login syncs
+the user's affiliation memberships with the stored email and the hosted domain of that login, as the sync on every start
+does: the user joins the groups whose entries match and leaves the other affiliation groups of the config.
 
 The email stored for a user does not follow the provider, and the affiliation sync on every start reads it. A login of
 an existing user is therefore refused unless the provider still reports the stored email (case-insensitive) as
@@ -171,9 +172,16 @@ The change locks the user row. A login reads the stored email with a share lock 
 groups, so a login running during a change waits for it and then checks the new address. After creating the session,
 the login reads the stored email again (`SessionService.confirmLoginEmail`) and ends the session if it changed.
 
+#### OpenID Connect Accounts
+
+Logins through the OpenID Connect provider (see [Self-Hosting](../self-hosting.md#sign-in-with-openid-connect)) count
+the `email` from the provider's userinfo response, and only if its `email_verified` claim is `true` (or missing, with
+`OIDC_ASSUME_EMAIL_VERIFIED=true`). Entries with `google_hosted_domain` never match them; give the provider's users an
+entry without the field.
+
 ### Restricting Sign-In to Internal Users
 
-By default anyone with a Google or GitHub account can sign in; users whose email matches no entry in `emails` get an
+By default anyone with an account at one of the configured login providers can sign in; users whose email matches no entry in `emails` get an
 account without affiliation groups ("external" users). A deployment that should only be open to its own organization
 sets `allow_external_users` to `false`:
 
@@ -202,7 +210,8 @@ The option is optional and defaults to `true` (no restriction). With `false`, `e
   accounts are checked against all their verified addresses (the primary one is preferred), so a user whose primary
   address is private but who verified a work address on GitHub can sign in; the work address becomes the account's
   email. Google accounts are checked against their email address, which must be verified
-  (`email_verified`).
+  (`email_verified`). OpenID Connect accounts are checked the same way, see
+  [OpenID Connect Accounts](#openid-connect-accounts).
 - **Entries with `google_hosted_domain`** only admit Google logins of that Workspace organization, see
   [Google Workspace Accounts](#google-workspace-accounts). A personal Google account with a company address is refused
   if all entries of its domain require a hosted domain.

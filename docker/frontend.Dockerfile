@@ -48,7 +48,7 @@ RUN pnpm --filter kleinkram-frontend build
 # Fail the image build if the configured backend URL did not make it into the bundle
 RUN sh ./frontend/scripts/check-backend-url.sh frontend/dist/spa
 
-FROM debian:bookworm-slim AS nginx-base
+FROM debian:trixie-slim AS nginx-base
 RUN apt-get update && \
     apt-get install -y nginx && \
     rm -rf /var/lib/apt/lists/* && \
@@ -65,7 +65,7 @@ RUN sed -i 's/user www-data;//g' /etc/nginx/nginx.conf && \
     chmod -R 777 /var/lib/nginx /var/log/nginx
 
 
-FROM gcr.io/distroless/base-debian12 AS production
+FROM gcr.io/distroless/base-debian13 AS production
 
 # Copy nginx binary and config
 COPY --from=nginx-base /usr/sbin/nginx /usr/sbin/nginx
@@ -73,10 +73,9 @@ COPY --from=nginx-base /etc/nginx /etc/nginx
 COPY --from=nginx-base /var/lib/nginx /var/lib/nginx
 COPY --from=nginx-base /var/log/nginx /var/log/nginx
 
-# Copy required shared libraries (identified via ldd on debian:bookworm-slim)
+# Libraries nginx links that the distroless base does not ship (ldd on debian:trixie-slim)
 COPY --from=nginx-base /lib/x86_64-linux-gnu/libcrypt.so.1 /lib/x86_64-linux-gnu/libcrypt.so.1
 COPY --from=nginx-base /lib/x86_64-linux-gnu/libpcre2-8.so.0 /lib/x86_64-linux-gnu/libpcre2-8.so.0
-COPY --from=nginx-base /lib/x86_64-linux-gnu/libz.so.1 /lib/x86_64-linux-gnu/libz.so.1
 
 COPY --from=build /app/frontend/dist/spa /usr/share/nginx/html
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf

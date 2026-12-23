@@ -64,7 +64,7 @@ These options go before the command, e.g. `klein --no-verbose file list -m testM
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--no-verbose`        | Output for scripts: `list` commands print one ID per line instead of a table, `info` commands print JSON, `upload` and `download` show no progress bars, and errors are shorter. When listing files, files that are not in the `OK` state are printed to stderr instead of stdout. `upload`, `download` and `verify` still print every problem on stderr, and their exit code does not change (see [Exit Codes](#exit-codes)). |
 | `--max-lines <n>`     | Maximum number of rows in the tables of `upload` and `file inspect`. `-1` prints all rows. `list` commands take `-n` instead.                                                                                                                                                                                                                                                                                                  |
-| `--debug`             | Show the Python traceback when a command fails, and write the log file at `DEBUG` level.                                                                                                                                                                                                                                                                                                                                       |
+| `--debug`             | Show the Python traceback when a command fails, and write the log file at `DEBUG` level. The log file then has a line for every request to the server, with its request ID.                                                                                                                                                                                                                                                    |
 | `--log-level <level>` | Log level for the log file (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). Each run writes a log file to `~/.local/state/kleinkram/` (on Windows `%LOCALAPPDATA%\kleinkram`).                                                                                                                                                                                                                                               |
 | `--version`, `-v`     | Print the CLI version.                                                                                                                                                                                                                                                                                                                                                                                                         |
 
@@ -72,6 +72,22 @@ These options go before the command, e.g. `klein --no-verbose file list -m testM
 # the IDs of all bag files in a mission, for use in a script
 klein --no-verbose file list -p testProject -m testMission "*.bag"
 ```
+
+When a request to the server fails, the error ends with the request ID of that request, which identifies it in the
+server's logs. Quote it when you report the problem:
+
+```text
+╭──────────────────────────── Internal Server Error ────────────────────────────╮
+│ The Kleinkram backend server at:                                              │
+│   https://datasets.example.org/api encountered an internal error.             │
+│                                                                               │
+│ Internal server error                                                         │
+│                                                                               │
+│ Request ID: 4bf92f3577b34da6a3ce929d0e0e4736                                  │
+╰───────────────────────────────────────────────────────────────────────────────╯
+```
+
+With `--no-verbose`, the one-line error ends with `(Request ID: 4bf92f3577b34da6a3ce929d0e0e4736)`.
 
 ## Exit Codes
 
@@ -91,10 +107,11 @@ What counts as handled:
 - **`upload`**: the file is in the mission, either uploaded now or already there with the same content. A file whose
   upload failed, or whose name is taken by a file with different content (or content that cannot be compared yet), is
   not.
-- **`download`**: the file is in the destination, either downloaded now or already there with the right hash. Files
-  that are skipped because a local file with the same name differs (use `--overwrite`), because the remote file is
-  corrupted (use `--include-corrupt-files`) or not in a downloadable state, or that fail the hash check, are not. Non-`.mcap`
-  files skipped by `--topics` / `--start-time` / `--end-time` only get a warning.
+- **`download`**: the file is in the destination, either downloaded now or already there with the right hash (or with
+  the same size, when the server has no hash for the file). Files that are skipped because a local file with the same
+  name differs (use `--overwrite`), because the remote file is corrupted (use `--include-corrupt-files`) or not in a
+  downloadable state, or that fail the hash check, are not. Non-`.mcap` files skipped by `--topics` / `--start-time` /
+  `--end-time` only get a warning.
 - **`verify`**: the file is in the mission with the same size and hash. A file that is still being uploaded or
   processed is not verified yet: run `klein verify` again later.
 
@@ -191,9 +208,13 @@ the recording times of its files.
 | `--recorded-before <time>` | Only missions or files whose recording starts at or before this.                                                                                                                              |
 | `--sort <key>`             | Sort by `name` (A to Z), `recorded`, `created`, `size` or, for files, `uploaded` (newest or largest first). Missions and files without a recording time come last. `-n` keeps the first ones. |
 
-A time is a date (`2024-03-14`), which covers that whole day in UTC, or an ISO 8601 time with an offset
-(`2024-03-14T10:00+01:00`); a time without an offset is UTC. Both options together list what was recorded in that
-range, also when it started before or ended after it. They never list missions or files without a recording time.
+A date covers a whole UTC day (`2024-03-14`, `20240314` or `2024-074`), week (`2024-W11`, Monday through Sunday),
+month (`2024-03`) or year (`2024`). `--recorded-after` uses the start of the period and `--recorded-before` uses its
+end. For example, using `2024-03` for both bounds lists recordings that overlap March, including those that start
+before March or end after it.
+
+An ISO 8601 timestamp (`2024-03-14T10:00+01:00`) specifies an exact instant. Times without an offset are UTC.
+Both filters exclude missions and files without a recording time.
 Without `--sort`, a table groups the entries by project and mission.
 
 ```bash
@@ -251,9 +272,9 @@ klein upload --project testProject --mission testMission *.bag
 ```
 
 To upload files from subdirectories, pass a directory with `--recursive` (`-r`). The CLI collects every file with a
-supported type below it, in any case (`REC.MCAP` too), and ignores everything else (including hidden files and
-directories). A file whose name doesn't follow the naming rules stops the upload, unless you add `--fix-filenames` or
-`--skip` (see below):
+supported type below it, in any case (`REC.MCAP` too), and lists the files of other types it leaves out. Hidden files
+and directories are ignored. A file whose name doesn't follow the naming rules stops the upload, unless you add
+`--fix-filenames` or `--skip` (see below):
 
 ```bash
 klein upload --project testProject --mission testMission --recursive ./recordings
@@ -326,6 +347,7 @@ The other options of `upload`:
 | `--fix-filenames`           | Upload files whose names Kleinkram does not accept under a fixed name, instead of failing. The local files are not renamed. See below.                                                                                                                                                                                               |
 | `--new-version`             | Upload files whose content differs from the file of that name in the mission as a [new version](#uploading-a-new-version).                                                                                                                                                                                                           |
 | `--skip`, `-s`              | Skip files that cannot be uploaded (unsupported type, bad name, directories) instead of failing, and upload the rest.                                                                                                                                                                                                                |
+| `--workers`, `-j <n>`       | Number of files uploaded at once, 4 by default. Each file is sent in parts over up to 10 parallel connections.                                                                                                                                                                                                                       |
 
 File names follow the [naming rules](../getting-started.md#naming-rules): the part before the extension is 3 to 50
 characters of letters, digits, `.`, `_` and `-`, not starting with `.` or `-`, and the extension is lowercase. The CLI
@@ -364,13 +386,19 @@ klein download -p testProject -m testMission --dest ./downloaded_data --nested
 
 A file that already exists in the destination is kept if its hash matches. If it differs, it is skipped and the
 command exits with code 1; pass `--overwrite` to replace it. See [Exit Codes](#exit-codes).
+When the server has no hash for a file, an existing file of the same size is kept and counted as done; the summary
+counts it as already present "(size only)", since its content was not compared. Pass `--overwrite` to download it
+again.
 
-Each file is fetched in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
+Files with a recorded size of zero are fetched in one request to determine their actual size. Other files are fetched
+in 8 MiB parts over parallel connections to the storage server, 8 by default. The connections
 are shared by all files, including `--topics`, `--start-time` and `--end-time` downloads: a large file uses all of them,
 small files are downloaded several at a time. Change the number with `--concurrency`; more connections help on links
-with a long round trip or packet loss. A file is written to a hidden `.<name>.<random>.part` next to it and renamed once
-complete, and its MD5 hash is checked while it downloads. On Ctrl+C or an error the `.part` file is removed, and a file
-that `--overwrite` would have replaced stays as it was; it also stays when the downloaded file's hash does not match.
+with a long round trip or packet loss.
+
+The CLI writes the download to a hidden `.<name>.<random>.part` file next to the destination. It renames the file
+only after the transfer finishes and the MD5 matches the recorded hash, if available. A hash mismatch, an error or
+Ctrl+C removes the temporary file and leaves any existing destination intact.
 
 #### MCAP Attachments
 
@@ -428,7 +456,12 @@ klein mission update testMission --project testProject --metadata metadata.yaml
 klein mission create testMission --project testProject --meta robot=anymal-d --meta experiment_date=2023-02-12
 klein mission update testMission --project testProject -M experiment_date=2023-02-12
 klein mission delete testMission --project testProject
+```
 
+`klein mission create` verifies the new mission with a read by its ID. If that check fails after creation, use
+`klein mission info` to check whether the mission exists before retrying.
+
+```bash
 klein file info data.bag --project testProject --mission testMission
 klein file delete data.bag other.bag --project testProject --mission testMission
 
@@ -464,10 +497,11 @@ experiment_date: 2023-02-12
 
 `--meta name=value` (`-M`) sets one field on the command line, for `klein mission create`, `klein mission update` and
 `klein upload --create`. Repeat it for several fields. Together with `--metadata`, it wins over the same field in the
-file. A date field takes a date like `2023-02-12`; `klein mission info` shows it the same way.
+file. A date field takes a date like `2023-02-12`. The `klein mission info` command displays dates in that format and
+leaves empty numeric and date fields blank.
 
-Each name must be a metadata field of the mission's project; the names are matched ignoring case. The fields are
-defined on the project page in the web UI (**Metadata fields**). A name the project does not have fails before
+Field names match the project's **Metadata fields** in the web UI regardless of case. For example,
+`--meta Robot=anymal` satisfies a required field named `robot`. A name the project does not have fails before
 anything is changed:
 
 ```text

@@ -1,6 +1,7 @@
 import { FileState, FileType } from '@kleinkram/shared';
 import { In, LessThan, Repository } from 'typeorm';
 import { FileEntity } from '../entities/file/file.entity';
+import { topicStatsBackfillJobId } from '../queues/job-ids';
 import { RECORDING_FILE_TYPES } from './recording-times-backfill';
 
 /**
@@ -14,7 +15,7 @@ import { RECORDING_FILE_TYPES } from './recording-times-backfill';
 export const TOPIC_STATS_VERSION = 1;
 
 /**
- * Name of the `file-queue` job that recomputes the topic statistics of a
+ * Name of the `files` queue job that recomputes the topic statistics of a
  * single already ingested file.
  */
 export const TOPIC_STATS_BACKFILL_JOB = 'backfillTopicStats';
@@ -29,7 +30,7 @@ export const TOPIC_STATS_BACKFILL_JOB = 'backfillTopicStats';
 export const topicStatsBackfillJobOptions = (
     fileUuid: string,
 ): { jobId: string; removeOnComplete: boolean; removeOnFail: boolean } => ({
-    jobId: `topic-stats:${fileUuid}`,
+    jobId: topicStatsBackfillJobId(fileUuid),
     removeOnComplete: true,
     removeOnFail: true,
 });
@@ -38,7 +39,7 @@ export const topicStatsBackfillJobOptions = (
  * Selects files whose topic statistics are older than
  * {@link TOPIC_STATS_VERSION}: healthy, not deleted, and of a type that has
  * topics. `.log` files uploaded before their messages were indexed have no
- * topics yet; the backfill reads them in full.
+ * topics yet; the backfill reads them, and `.sbp` files, in full.
  *
  * A file leaves the selection as soon as it has been looked at, whether or not
  * its index could be read, so there is no retry rotation to manage. Newest
@@ -53,7 +54,7 @@ export const findFilesNeedingTopicStats = async (
         where: {
             activeVersion: {
                 state: FileState.OK,
-                type: In([...RECORDING_FILE_TYPES, FileType.LOG]),
+                type: In([...RECORDING_FILE_TYPES, FileType.LOG, FileType.SBP]),
                 topicStatsVersion: LessThan(TOPIC_STATS_VERSION),
             },
         },

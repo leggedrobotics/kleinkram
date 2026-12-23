@@ -24,6 +24,7 @@ export const FILE_TYPE_EXTENSIONS: Readonly<
     [FileType.JPEG]: ['.jpg', '.jpeg'],
     [FileType.WEBP]: ['.webp'],
     [FileType.SVG]: ['.svg'],
+    [FileType.SBP]: ['.sbp'],
 };
 
 /** Every supported extension, in the order of `FILE_TYPE_EXTENSIONS`. */

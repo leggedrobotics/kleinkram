@@ -50,6 +50,8 @@ The storage system uses a bucket-based abstraction (`IStorageBucket`). Specific 
 
 Every request passes through these middlewares (`src/routing/middlewares/`):
 
+- `request-tracking.ts` - Runs first. Gives the request its request ID (see [Request IDs](#request-ids)), returns it in
+  the `X-Request-Id` header and writes one access log line per request once the response is done.
 - `response-compression.ts` - Compresses responses, see `API_COMPRESSION_ENABLED` in the
   [Environment Variables](../environment-variables.md).
 - `request-origin-middleware.service.ts` - Holds the client address and user agent of the request for the audit log, so
@@ -66,7 +68,18 @@ Every request passes through these middlewares (`src/routing/middlewares/`):
   the response is sent; for a download it holds the size of the version the download handler served. Entries are
   appended in SQL, so concurrent requests keep all their entries.
 - `nul-character-middleware.service.ts` - Rejects requests whose query or JSON body contains a NUL character.
-- `version-checker-middleware.service.ts` - Rejects clients whose version is too old with `426 Upgrade Required`.
+- `cross-origin-protection-middleware.service.ts` - Rejects state-changing requests (any method but `GET`, `HEAD` and
+  `OPTIONS`) that a browser sends from a page other than the web app (`FRONTEND_URL`) or the API itself
+  (`BACKEND_URL`), with `403`. It decides by the `Sec-Fetch-Site` and `Origin` headers, like Go's
+  `http.CrossOriginProtection`. The session cookies are `SameSite=Strict`, but every subdomain of the site counts as
+  same-site and would send them. Clients that send neither header (CLI, SDK, actions, webhooks) are not browsers and
+  pass. Webhooks under `/hooks/` are exempt, since the secret in their URL authenticates them.
+- `version-checker-middleware.service.ts` - Rejects clients that name an unsupported version in
+  `kleinkram-client-version` with `426 Upgrade Required`.
+
+Every response carries `kleinkram-version` (the API version) and `kleinkram-min-client-version` (`MIN_CLIENT_VERSION`).
+The web app sends no version header, so its reads need no CORS preflight. It compares its build with these headers:
+an API older than the minimum shows a reload prompt, a newer API a banner that offers to reload.
 
 ## Development
 
@@ -90,6 +103,33 @@ sets up OpenTelemetry and is built into its own file, `dist/instrumentation.js`,
 matched route (`GET /files/:uuid`). What a trace contains is described under [Tempo](./infrastructure.md#tempo).
 Prometheus metrics are served at `/metrics`, which skips the client version check so Prometheus can scrape it. See
 [Infrastructure](./infrastructure.md) for the observability stack.
+
+### Request IDs
+
+Every response carries a request ID in the `X-Request-Id` header: 32 lowercase hexadecimal characters. It is the trace
+ID of the request's server span, so the same value finds the trace in Tempo and every log line of the request in Loki,
+where the logger records it as `trace_id`. With tracing disabled (`OTEL_SDK_DISABLED=true`) the API generates a random
+ID of the same form, and the log lines still carry it. `src/routing/request-id.ts` holds the ID for the rest of the
+request in an `AsyncLocalStorage`.
+
+JSON error responses repeat the ID as `requestId` in the body (`ErrorResponseDto` in `packages/api-dto`), for clients
+behind a proxy that does not pass the header on. The CORS setup in `src/main.ts` exposes `X-Request-Id` to the browser,
+together with `kleinkram-version`, `Date` and `Retry-After`. The web UI and the CLI show the ID on every failed request,
+so users can quote it when they report a problem.
+
+For every request except `OPTIONS`, `/metrics` and `/api/health`, `request-tracking.ts` writes one `info` line once the
+response is done, with these fields:
+
+| Field         | Content                                                                          |
+| ------------- | -------------------------------------------------------------------------------- |
+| `trace_id`    | The request ID.                                                                  |
+| `method`      | The HTTP method.                                                                 |
+| `path`        | The path without the query string, with the token of a download link masked.     |
+| `route`       | The route that matched, e.g. `/files/:uuid`; missing if no route matched.        |
+| `status`      | The status code of the response.                                                 |
+| `duration_ms` | The time from receiving the request to the end of the response, in milliseconds. |
+| `user_uuid`   | The signed-in user, or the user of the API key; missing for anonymous requests.  |
+| `aborted`     | `true` if the client closed the connection before the response was complete.     |
 
 ## Authentication
 

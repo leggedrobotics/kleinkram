@@ -87,8 +87,9 @@ import { useUnsavedChanges } from 'src/composables/use-unsaved-changes';
 import ReadmeVersionDialog from 'src/dialogs/readme-version-dialog.vue';
 import { formatDate } from 'src/services/date-formating';
 import {
-    getDialogErrorMessage,
+    getDialogError,
     getErrorStatus,
+    type DialogError,
 } from 'src/services/error-handling';
 import { notify } from 'src/services/notify';
 import { Readme, ReadmeVersion } from 'src/types/readme';
@@ -137,7 +138,7 @@ const $q = useQuasar();
 const editing = ref(false);
 const draft = ref('');
 const saving = ref(false);
-const saveError = ref('');
+const saveError = ref<DialogError>('');
 
 /** The README the draft started from. */
 const original = ref<Readme | undefined>();
@@ -193,7 +194,7 @@ async function saveOver(base: Readme | undefined): Promise<void> {
         if (getErrorStatus(error) === 409) {
             await showConflict();
         } else {
-            saveError.value = getDialogErrorMessage(error);
+            saveError.value = getDialogError(error);
         }
     } finally {
         saving.value = false;
@@ -205,7 +206,7 @@ async function showConflict(): Promise<void> {
         theirs.value = await properties.loadLatest();
         conflict.value = { by: theirs.value?.updatedBy };
     } catch (error: unknown) {
-        saveError.value = getDialogErrorMessage(error);
+        saveError.value = getDialogError(error);
     }
 }
 

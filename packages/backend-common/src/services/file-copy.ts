@@ -1,34 +1,15 @@
-import { JobOptions } from 'bull';
-
-/**
- * Queue of the jobs that copy the data of a file inside the storage.
- *
- * Its own queue: Bull adds up the concurrency of all named processors of a
- * queue, so copies on the `file-queue` would compete with the ingestion.
- */
-export const FILE_COPY_QUEUE = 'file-copy';
+import type { JobsOptions } from 'bullmq';
+import { fileCopyJobId } from '../queues/job-ids';
 
 /** Copies a single queue consumer makes at the same time. */
 export const FILE_COPY_CONCURRENCY = 4;
 
 /**
  * How often a copy may be picked up again after its queue consumer died.
- * Every deployment kills the running copies, so this is above Bull's default
+ * Every deployment kills the running copies, so this is above BullMQ's default
  * of 1.
  */
 export const FILE_COPY_MAX_STALLED_COUNT = 5;
-
-/**
- * States of a Bull job that will still run, or is running. A finished job
- * that was kept (see `removeOnFail` below) is not one of them, but still makes
- * Bull ignore a new job with the same id.
- */
-export const PENDING_JOB_STATES: ReadonlySet<string> = new Set([
-    'waiting',
-    'active',
-    'delayed',
-    'paused',
-]);
 
 export interface FileCopyJob {
     /** The new file, created as `UPLOADING` before the job is queued. */
@@ -42,23 +23,8 @@ export interface FileCopyJob {
     actorUuid: string;
 }
 
-/** One job per copy, so a copy is never queued twice. */
-export const fileCopyJobId = (copyUuid: string): string =>
-    `file-copy:${copyUuid}`;
-
-export const fileCopyJobOptions = (copyUuid: string): JobOptions => ({
+export const fileCopyJobOptions = (copyUuid: string): JobsOptions => ({
     jobId: fileCopyJobId(copyUuid),
     attempts: 3,
     backoff: { type: 'exponential', delay: 10_000 },
-    removeOnComplete: true,
-    // Not `true`: Bull would drop a job that stalled too often before its
-    // `failed` event is handled, and the copy could not be marked as ERROR.
-    removeOnFail: 1000,
 });
-
-/**
- * Job id of the upload trigger of a copy. The same id for every attempt, so
- * a copy whose worker died after it was finished still triggers only once.
- */
-export const fileCopyTriggerJobId = (copyUuid: string): string =>
-    `file-copy-trigger:${copyUuid}`;

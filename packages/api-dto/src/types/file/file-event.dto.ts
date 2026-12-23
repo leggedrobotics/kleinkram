@@ -158,6 +158,10 @@ export class FileEventsDto {
     @Type(() => FileEventDto)
     data!: FileEventDto[];
 
+    @ApiProperty({
+        description:
+            'Number of all matching events, including those not in `data`',
+    })
     @IsNumber()
     count!: number;
 }

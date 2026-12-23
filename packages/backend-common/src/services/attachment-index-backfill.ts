@@ -1,6 +1,7 @@
 import { FileState, FileType } from '@kleinkram/shared';
 import { LessThan, Repository } from 'typeorm';
 import { FileEntity } from '../entities/file/file.entity';
+import { attachmentIndexBackfillJobId } from '../queues/job-ids';
 
 /**
  * Version of the MCAP attachment index stored in `McapAttachmentEntity`.
@@ -19,7 +20,7 @@ export const ATTACHMENT_INDEX_VERSION = 1;
 export const MAX_ATTACHMENT_INDEX_FAILURES = 3;
 
 /**
- * Name of the `file-queue` job that indexes the attachments of a single
+ * Name of the `files` queue job that indexes the attachments of a single
  * already ingested MCAP.
  */
 export const ATTACHMENT_INDEX_BACKFILL_JOB = 'backfillAttachmentIndex';
@@ -28,7 +29,7 @@ export const ATTACHMENT_INDEX_BACKFILL_JOB = 'backfillAttachmentIndex';
 export const attachmentIndexBackfillJobOptions = (
     fileUuid: string,
 ): { jobId: string; removeOnComplete: boolean; removeOnFail: boolean } => ({
-    jobId: `attachment-index:${fileUuid}`,
+    jobId: attachmentIndexBackfillJobId(fileUuid),
     removeOnComplete: true,
     removeOnFail: true,
 });

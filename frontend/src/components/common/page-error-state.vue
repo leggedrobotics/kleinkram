@@ -35,18 +35,27 @@
             :to="backTo"
         />
 
-        <div v-if="details" class="q-mt-lg page-error-state__details">
+        <div
+            v-if="details || requestId"
+            class="q-mt-lg page-error-state__details"
+        >
             {{ details }}
+            <template v-if="requestId">
+                <template v-if="details">·</template>
+                <request-id-chip :request-id="requestId" />
+            </template>
         </div>
     </section>
 </template>
 
 <script setup lang="ts">
+import RequestIdChip from 'src/components/common/request-id-chip.vue';
 import { useUser } from 'src/hooks/query-hooks';
 import {
     getErrorMessage,
     getErrorStatus,
     getLoadErrorKind,
+    getRequestId,
 } from 'src/services/error-handling';
 import { computed } from 'vue';
 import type { RouteLocationRaw } from 'vue-router';
@@ -120,6 +129,9 @@ const presentation = computed(() => {
 const showRetry = computed(
     () => kind.value === 'network' || kind.value === 'server',
 );
+
+/** Shown after the details, for the user to quote when reporting the bug. */
+const requestId = computed(() => getRequestId(properties.error));
 
 /**
  * The status and the server's message, for whoever reports the bug. On a

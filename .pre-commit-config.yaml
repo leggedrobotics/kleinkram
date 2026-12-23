@@ -9,25 +9,15 @@ repos:
       - id: requirements-txt-fixer
       - id: trailing-whitespace
 
-  - repo: https://github.com/psf/black
-    rev: 25.11.0
+  # Formats all Python in the repository; lints and sorts the imports of the CLI.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
     hooks:
-      - id: black
-        language_version: python3
-
-  - repo: https://github.com/PyCQA/flake8
-    rev: 7.0.0
-    hooks:
-      - id: flake8
+      - id: ruff-check
         files: ^cli/
-        args: [--config, cli/setup.cfg]
-
-  - repo: https://github.com/pycqa/isort
-    rev: 5.12.0
-    hooks:
-      - id: isort
-        files: ^cli/
-        args: [--sl]
+        args: [--fix]
+      - id: ruff-format
+        types_or: [python, pyi]
 
   - repo: local
     hooks:

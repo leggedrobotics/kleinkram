@@ -320,12 +320,15 @@ export enum FileType {
     JPEG = 'JPEG',
     WEBP = 'WEBP',
     SVG = 'SVG',
+    SBP = 'SBP',
     ALL = 'ALL',
 }
 
 export enum Providers {
     GOOGLE = 'google',
     GITHUB = 'github',
+    /** the OpenID Connect provider configured with `OIDC_ISSUER` */
+    OIDC = 'oidc',
     FakeOAuth = 'fake-oauth', // for local dev only
 }
 

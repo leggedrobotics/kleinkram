@@ -326,7 +326,7 @@ const toggleKeep = async (version: FileVersionDto): Promise<void> => {
             !version.keepForever,
         );
     } catch (error) {
-        notify.error(getErrorMessage(error));
+        notify.error(getErrorMessage(error), { error });
     }
     await refresh();
 };
@@ -347,6 +347,7 @@ const download = async (version: FileVersionDto): Promise<void> => {
         console.error(error);
         notify.error(
             `Failed to download version ${version.versionNumber.toString()}`,
+            { error },
         );
     }
 };

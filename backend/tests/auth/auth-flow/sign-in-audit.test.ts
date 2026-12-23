@@ -269,6 +269,7 @@ describe('Sign-in Audit', () => {
             });
             const [signedIn] = await events(AuthEventType.SIGN_IN_SUCCEEDED);
             expect(signedIn.userUuid).toBe(user.uuid);
+            expect(signedIn.identity).toBe('device-audit@leggedrobotics.com');
             expect(signedIn.details).toMatchObject({
                 method: 'device-authorization',
                 client: SessionKind.CLI,

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import base64
+import calendar
 import datetime
 import difflib
 import hashlib
 import logging
-import math
 import re
 import string
 import threading
@@ -102,7 +102,7 @@ def split_args(args: Sequence[str]) -> Tuple[List[UUID], List[str]]:
     names = []
     for arg in args:
         if is_valid_uuid4(arg):
-            uuids.append(UUID(arg, version=4))
+            uuids.append(UUID(arg))
         else:
             names.append(arg)
     return uuids, names
@@ -162,7 +162,7 @@ def styled_string(*objects: Any, **kwargs: Any) -> str:
 
 def is_valid_uuid4(uuid: str) -> bool:
     try:
-        UUID(uuid, version=4)
+        UUID(uuid)
         return True
     except ValueError:
         return False
@@ -316,29 +316,25 @@ def merge_metadata(base: Dict[str, str], overrides: Dict[str, str]) -> Dict[str,
     return merged
 
 
-_DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
 def parse_time_bound(value: str, *, end: bool) -> datetime.datetime:
-    """\
-    a date (`2024-03-14`) or an ISO 8601 time as the bound of a time range
-
-    a date covers the whole UTC day, so as an `end` it is the last instant of
-    that day; a time without an offset is read as UTC
-    """
+    """An ISO date covers its whole UTC period. A timestamp denotes an instant."""
     text = value.strip()
     try:
-        if _DATE_ONLY.fullmatch(text):
-            day = datetime.date.fromisoformat(text)
-            return datetime.datetime.combine(
-                day, datetime.time.max if end else datetime.time.min, tzinfo=datetime.timezone.utc
-            )
-        moment = dateutil.parser.isoparse(text)
-    except ValueError as e:
-        raise ValueError(f"not a date (YYYY-MM-DD) or ISO 8601 time: {value!r}") from e
-    if moment.tzinfo is None:
-        return moment.replace(tzinfo=datetime.timezone.utc)
-    return moment
+        try:
+            day = dateutil.parser.isoparser().parse_isodate(text)
+        except ValueError:
+            moment = dateutil.parser.isoparse(text)
+            return moment if moment.tzinfo is not None else moment.replace(tzinfo=datetime.timezone.utc)
+
+        if re.fullmatch(r"\d{4}-?W\d{2}", text):
+            day = datetime.date.fromisocalendar(int(text[:4]), int(text[-2:]), 7 if end else 1)
+        elif end and re.fullmatch(r"\d{4}-\d{2}", text):
+            day = day.replace(day=calendar.monthrange(day.year, day.month)[1])
+        elif end and re.fullmatch(r"\d{4}", text):
+            day = day.replace(month=12, day=31)
+    except (ValueError, OverflowError) as e:
+        raise ValueError(f"not an ISO 8601 date or time: {value!r}") from e
+    return datetime.datetime.combine(day, datetime.time.max if end else datetime.time.min, tzinfo=datetime.timezone.utc)
 
 
 MINUTES_PER_HOUR = 60
@@ -383,8 +379,9 @@ def format_bytes(size_bytes: int | float, speed: bool = False) -> str:
         return "0 B/s" if speed else "0 B"
 
     units = ["B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB"]
-    power = math.floor(math.log(size_bytes, 1000))
-    unit_index = min(power, len(units) - 1)
+    unit_index = 0
+    while unit_index < len(units) - 1 and round(abs(size_bytes) / 1000**unit_index, 2) >= 1000:
+        unit_index += 1
 
     value = size_bytes / (1000**unit_index)
 
@@ -399,7 +396,7 @@ def close_matches(name: str, candidates: Iterable[str], limit: int = 3) -> List[
     a candidate also counts as close when it starts with something close to
     `name`, so `robtics` finds `Robotics Manipulation`
     """
-    scores = {}
+    scores: Dict[str, float] = {}
     for candidate in candidates:
         lower, typed = candidate.lower(), name.lower()
         score = difflib.SequenceMatcher(None, typed, lower).ratio()

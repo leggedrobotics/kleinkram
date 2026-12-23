@@ -21,11 +21,15 @@
             >
                 <q-tab
                     name="content"
-                    :label="displayTopics || logTable ? 'Messages' : 'Preview'"
+                    :label="
+                        displayTopics || logTable || isSbp
+                            ? 'Messages'
+                            : 'Preview'
+                    "
                     style="color: #222"
                 />
                 <q-tab
-                    v-if="logFormat === 'novatel'"
+                    v-if="logFormat === 'novatel' || sbpHasTrack"
                     name="track"
                     label="Track"
                     style="color: #222"
@@ -296,6 +300,35 @@
             </div>
         </div>
 
+        <!-- SBP receiver logs: the message types are stored as topics at
+             ingestion; fix modes and the track are read here. -->
+        <div v-else-if="isSbp" class="q-mb-lg">
+            <LogFacts
+                format="sbp"
+                :topics="sbpTopics"
+                :indexed="true"
+                :sbp-summary="sbp.summary.value"
+                :summary-failed="sbpFailed"
+            />
+            <FileTopicTable
+                :topics="sbpTopics"
+                :is-loading="false"
+                :stats="topicStats"
+                :previews="{}"
+                :loading-state="{}"
+                :topic-errors="{}"
+                :labels="{ name: 'Message', type: 'Type', search: 'messages' }"
+            >
+                <template #preview>
+                    <div class="text-caption text-grey-7">
+                        The preview counts SBP messages but does not decode
+                        them. Download the file to read them, for example with
+                        libsbp.
+                    </div>
+                </template>
+            </FileTopicTable>
+        </div>
+
         <!-- SVO2 Preview -->
         <div v-else-if="isSvo2" class="q-mb-lg">
             <Svo2Viewer :url="svo2Url" @download="handleDownload" />
@@ -416,6 +449,12 @@
         </PreviewFullscreen>
     </div>
 
+    <div v-if="file && isSbp && activeTab === 'track'" class="q-my-lg">
+        <PreviewFullscreen>
+            <SbpTrack :summary="sbp.summary.value" :failed="sbpFailed" />
+        </PreviewFullscreen>
+    </div>
+
     <div v-if="file && activeTab === 'versions'" class="q-my-lg">
         <FileVersions :file="file" />
     </div>
@@ -427,6 +466,8 @@
             :versions="file.versions ?? []"
             :file-uuid="file.uuid"
             :can-revoke-links="canWrite"
+            :has-older="events.count > events.data.length"
+            @load-older="loadOlderEvents"
         />
     </div>
 
@@ -463,7 +504,9 @@ import { useMissionImages } from 'src/composables/use-markdown-images';
 import { useNovatelSummary } from 'src/composables/use-novatel-summary';
 import { useRosmsgPreview } from 'src/composables/use-rosmsg-preview';
 import { useRouteTab } from 'src/composables/use-route-tab';
+import { useSbpSummary } from 'src/composables/use-sbp-summary';
 import { useStoredAttachments } from 'src/composables/use-stored-attachments';
+import { watchFilePreview } from 'src/composables/watch-file-preview';
 import {
     canModifyFiles,
     useFile,
@@ -486,6 +529,7 @@ import { notify } from 'src/services/notify';
 import {
     createDownloadLink,
     downloadFile,
+    FILE_EVENTS_PAGE,
     getFoxgloveLink,
 } from 'src/services/queries/file';
 import { fetchTextPreview } from 'src/services/text-preview';
@@ -509,6 +553,7 @@ import LogTopicPreview from './viewers/log-topic-preview.vue';
 import MarkdownViewer from './viewers/markdown-viewer.vue';
 import NovatelTrack from './viewers/novatel-track.vue';
 import PdfViewer from './viewers/pdf-viewer.vue';
+import SbpTrack from './viewers/sbp-track.vue';
 import Svo2Viewer from './viewers/svo2-viewer.vue';
 import TextLogViewer from './viewers/text-log-viewer.vue';
 import TumPosesTable from './viewers/tum-poses-table.vue';
@@ -557,7 +602,14 @@ const backTo = computed(() => {
         };
     return { to: { name: 'ProjectsPage' }, label: 'All projects' };
 });
-const { data: events } = useFileEvents(fileUuid);
+const eventLimit = ref(FILE_EVENTS_PAGE);
+watch(fileUuid, () => {
+    eventLimit.value = FILE_EVENTS_PAGE;
+});
+const { data: events } = useFileEvents(fileUuid, eventLimit);
+const loadOlderEvents = (): void => {
+    eventLimit.value += FILE_EVENTS_PAGE;
+};
 const { data: permissions } = usePermissionsQuery();
 const { data: me } = useUser();
 const canWrite = computed(
@@ -594,6 +646,7 @@ const hasMultipleVersions = computed(
 const insights = computed(() => preview.insights.value);
 const attachmentSource = useStoredAttachments(
     fileUuid,
+    computed(() => file.value?.versionUuid),
     computed(() => file.value?.type === FileType.MCAP),
     {
         attachments: computed(() => insights.value?.attachments ?? []),
@@ -632,13 +685,27 @@ const textContent = ref<string | undefined>(undefined);
 const textTruncated = ref(false);
 const svo2Url = ref<string | undefined>(undefined);
 const logUrl = ref<string | undefined>(undefined);
+const sbpUrl = ref<string | undefined>(undefined);
+const sbpUrlFailed = ref(false);
 /** Where a PDF or an image is read from. */
 const documentUrl = ref<string | undefined>(undefined);
 // `failed`: the first bytes could not be read, so the format is not known.
 const logFormat = ref<LogFormat | 'failed' | undefined>(undefined);
-// Tracks which file the loaded preview belongs to, so navigating to another
-// file clears it instead of showing the previous file's content.
-const loadedFileUuid = ref<string | undefined>(undefined);
+const isSbp = computed(
+    () =>
+        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
+        file.value?.type === FileType.SBP && file.value?.state === FileState.OK,
+);
+
+const sbp = useSbpSummary(
+    sbpUrl,
+    computed(() => file.value?.size ?? 0),
+);
+const sbpFailed = computed(() => sbpUrlFailed.value || sbp.failed.value);
+/** Until the log has been read, its track may still turn up. */
+const sbpHasTrack = computed(
+    () => isSbp.value && (sbp.summary.value?.track.length ?? 1) > 0,
+);
 
 /**
  * The details tab only exists once the file's index has been read, the
@@ -661,7 +728,7 @@ const { tab: activeTab } = useRouteTab(FILE_TABS, 'content', {
                 return hasMultipleVersions.value;
             }
             case 'track': {
-                return logFormat.value === 'novatel';
+                return logFormat.value === 'novatel' || sbpHasTrack.value;
             }
             case 'poses': {
                 return !!tumPreview.value?.trajectory.count;
@@ -771,6 +838,13 @@ const novatel = useNovatelSummary(
     computed(() => file.value?.size ?? 0),
 );
 
+/** Message types by count. */
+const sbpTopics = computed<TopicDto[]>(() =>
+    (file.value?.topics ?? []).toSorted(
+        (a, b) => Number(b.nrMessages ?? 0) - Number(a.nrMessages ?? 0),
+    ),
+);
+
 /** Stored at ingestion; logs uploaded before that wait for the backfill. */
 const logIndexed = computed(
     () =>
@@ -829,29 +903,24 @@ async function loadLogPreview(
 }
 
 // --- Init ---
-watch(
-    () => file.value,
-    async (currentFile) => {
-        if (currentFile?.uuid !== loadedFileUuid.value) {
-            loadedFileUuid.value = currentFile?.uuid;
-            yamlContent.value = undefined;
-            tumPreview.value = undefined;
-            textContent.value = undefined;
-            textTruncated.value = false;
-            svo2Url.value = undefined;
-            logUrl.value = undefined;
-            logFormat.value = undefined;
-            documentUrl.value = undefined;
-            preview.reset();
-        }
-
-        if (currentFile?.state !== FileState.OK || preview.isReaderReady.value)
+watchFilePreview(
+    file,
+    () => {
+        yamlContent.value = undefined;
+        tumPreview.value = undefined;
+        textContent.value = undefined;
+        textTruncated.value = false;
+        svo2Url.value = undefined;
+        logUrl.value = undefined;
+        sbpUrl.value = undefined;
+        sbpUrlFailed.value = false;
+        logFormat.value = undefined;
+        documentUrl.value = undefined;
+        preview.reset();
+    },
+    async (currentFile, isStale) => {
+        if (currentFile.state !== FileState.OK || preview.isReaderReady.value)
             return;
-
-        // Navigating away mid-request must not let a late response overwrite
-        // the preview of the file now on screen.
-        const requestedUuid = currentFile.uuid;
-        const isStale = (): boolean => file.value?.uuid !== requestedUuid;
 
         try {
             const url = await downloadFile(currentFile.uuid, false, true);
@@ -872,6 +941,9 @@ watch(
                 textTruncated.value = loaded?.truncated ?? false;
             } else if (isLog.value) {
                 await loadLogPreview(url, currentFile.size, isStale);
+            } else if (isSbp.value) {
+                sbpUrlFailed.value = false;
+                sbpUrl.value = url;
             } else if (isPdf.value || isImage.value) {
                 documentUrl.value = url;
             } else if (isSvo2.value) {
@@ -890,11 +962,11 @@ watch(
             console.error(error_);
             // The download link itself failed: say so instead of spinning.
             if (isLog.value && !isStale()) logFormat.value = 'failed';
+            if (isSbp.value && !isStale()) sbpUrlFailed.value = true;
             // Topics expanded meanwhile wait for a file that will not open
             if (isSupportedBinary.value && !isStale()) preview.reset();
         }
     },
-    { immediate: true },
 );
 
 onUnmounted(() => {
@@ -927,6 +999,7 @@ async function copyFoxgloveLink(): Promise<void> {
                 foxgloveLinkError,
                 'Failed to generate Foxglove link',
             ),
+            { error: foxgloveLinkError },
         );
     }
 }
@@ -939,6 +1012,7 @@ async function copyDownloadLink(): Promise<void> {
     } catch (linkError: unknown) {
         notify.error(
             getErrorMessage(linkError, 'Failed to create download link'),
+            { error: linkError },
         );
     }
 }

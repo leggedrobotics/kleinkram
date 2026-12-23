@@ -1,5 +1,6 @@
 import logger from '@/logger';
 import { clientIp } from '@/routing/client-ip';
+import { maskDownloadToken } from '@kleinkram/backend-common/tracing/download-token';
 import { ExecutionContext, Injectable } from '@nestjs/common';
 import { ThrottlerGuard, ThrottlerLimitDetail } from '@nestjs/throttler';
 import { Request } from 'express';
@@ -14,7 +15,7 @@ export class ThrottlerLoggerGuard extends ThrottlerGuard {
         const ip = clientIp(request);
 
         logger.warn(
-            `Throttling request from IP: ${String(ip)} Endpoint: ${request.method} ${request.originalUrl}. Limit exceeded: ${String(throttlerLimitDetail.limit)} requests within ${String(throttlerLimitDetail.ttl)}ms`,
+            `Throttling request from IP: ${String(ip)} Endpoint: ${request.method} ${maskDownloadToken(request.originalUrl)}. Limit exceeded: ${String(throttlerLimitDetail.limit)} requests within ${String(throttlerLimitDetail.ttl)}ms`,
         );
 
         await super.throwThrottlingException(context, throttlerLimitDetail);

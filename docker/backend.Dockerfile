@@ -31,7 +31,7 @@ RUN pnpm --filter @kleinkram/backend-common build
 RUN NODE_ENV=production pnpm --filter kleinkram-backend build
 RUN pnpm deploy --filter=kleinkram-backend --prod --legacy /prod/backend
 
-FROM gcr.io/distroless/nodejs22-debian12 AS production
+FROM gcr.io/distroless/nodejs22-debian13 AS production
 
 WORKDIR /app
 
@@ -39,6 +39,10 @@ COPY --from=build /app/backend/dist ./backend/dist
 COPY --from=build /app/backend/package.json ./backend/package.json
 COPY --from=build /app/backend/assets/favicon.png ./backend/assets/favicon.png
 COPY --from=build /prod/backend/node_modules ./backend/node_modules
+
+# Declared last, so that a new commit does not rebuild the layers above.
+ARG GIT_COMMIT=""
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
 
 WORKDIR /app/backend
 

@@ -651,7 +651,9 @@ const saveTrigger = async () => {
         emit('saved');
         closeDrawer();
     } catch (error: unknown) {
-        notify.error(getErrorMessage(error, 'Failed to save trigger'));
+        notify.error(getErrorMessage(error, 'Failed to save trigger'), {
+            error,
+        });
     } finally {
         isSaving.value = false;
     }

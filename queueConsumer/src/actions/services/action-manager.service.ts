@@ -30,10 +30,9 @@ import {
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import Dockerode from 'dockerode';
-import fs from 'node:fs';
-import path from 'node:path';
 import si from 'systeminformation';
 import { IsNull, Repository } from 'typeorm';
+import { version } from '../../../package.json';
 import logger from '../../logger';
 import { DisposableAPIKey } from '../helper/disposable-api-key';
 import { maskSecret } from '../helper/redact-environment';
@@ -177,28 +176,15 @@ export class ActionManagerService implements OnModuleInit {
         const osInfo = await si.osInfo();
         const hostname = osInfo.hostname;
 
-        let packageJsonVersion = 'unknown';
-        try {
-            const packageJsonPath = path.resolve(
-                __dirname,
-                '../../../package.json',
-            );
-            const packageJson = JSON.parse(
-                fs.readFileSync(packageJsonPath, 'utf8'),
-            ) as { version: string };
-            packageJsonVersion = packageJson.version;
-        } catch (error) {
-            logger.warn(
-                `Failed to read package.json version: ${String(error)}`,
-            );
-        }
-
-        const gitHash = process.env.GIT_COMMIT ?? 'unknown';
+        // An empty build argument leaves GIT_COMMIT set but empty.
+        const gitCommit = process.env.GIT_COMMIT;
+        const gitHash =
+            gitCommit === undefined || gitCommit === '' ? 'unknown' : gitCommit;
 
         // Let DB generate UUID
         const runner = this.actionRunnerRepository.create({
             hostname,
-            version: packageJsonVersion,
+            version,
             gitHash,
             startedAt: new Date(),
             lastSeenAt: new Date(),

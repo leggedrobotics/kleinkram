@@ -75,7 +75,7 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query';
 import DialogAction from 'components/common/dialog-action.vue';
 import { useDialogPluginComponent } from 'quasar';
 import BaseDialog from 'src/dialogs/base-dialog.vue';
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { deleteAccessGroup } from 'src/services/mutations/access';
 import { notify } from 'src/services/notify';
 import { computed, ref, useId } from 'vue';
@@ -87,7 +87,7 @@ const queryClient = useQueryClient();
 
 const inputId = `delete-access-group-${useId()}`;
 const nameCheck = ref('');
-const errorMessage = ref('');
+const errorMessage = ref<DialogError>('');
 const confirmed = computed(() => nameCheck.value === accessGroup.name);
 
 const projectNames = computed(() =>
@@ -110,7 +110,7 @@ const { mutate, isPending } = useMutation({
         onDialogOK();
     },
     onError: (error: Error) => {
-        errorMessage.value = getDialogErrorMessage(error);
+        errorMessage.value = getDialogError(error);
     },
 });
 

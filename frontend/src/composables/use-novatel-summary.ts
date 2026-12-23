@@ -4,18 +4,18 @@ import type { Ref } from 'vue';
 import { ref, watch } from 'vue';
 
 /**
- * Receiver, solution and track of a NovAtel log, read in the browser from the
- * head of the file and windows sampled across it. The message statistics are
- * stored at ingestion; this is what they do not hold.
+ * What `load` reads from a receiver log in the browser, again whenever the
+ * URL changes; undefined while it is read or when there is no URL.
  */
-export function useNovatelSummary(
+export function useReceiverLogSummary<T>(
+    load: (url: string, size: number) => Promise<T | undefined>,
     url: Ref<string | undefined>,
     size: Ref<number>,
 ): {
-    summary: Ref<NovatelSummary | undefined>;
+    summary: Ref<T | undefined>;
     failed: Ref<boolean>;
 } {
-    const summary = ref<NovatelSummary | undefined>(undefined);
+    const summary = ref<T | undefined>(undefined) as Ref<T | undefined>;
     const failed = ref(false);
 
     watch(
@@ -25,7 +25,7 @@ export function useNovatelSummary(
             failed.value = false;
             if (current === undefined) return;
             try {
-                const loaded = await loadNovatelSummary(current, size.value);
+                const loaded = await load(current, size.value);
                 if (current !== url.value) return;
                 summary.value = loaded;
                 failed.value = loaded === undefined;
@@ -39,3 +39,16 @@ export function useNovatelSummary(
 
     return { summary, failed };
 }
+
+/**
+ * Receiver, solution and track of a NovAtel log, read in the browser from the
+ * head of the file and windows sampled across it. The message statistics are
+ * stored at ingestion; this is what they do not hold.
+ */
+export const useNovatelSummary = (
+    url: Ref<string | undefined>,
+    size: Ref<number>,
+): {
+    summary: Ref<NovatelSummary | undefined>;
+    failed: Ref<boolean>;
+} => useReceiverLogSummary(loadNovatelSummary, url, size);

@@ -31,7 +31,7 @@ const captureFindOptions = (): {
 };
 
 describe('findFilesNeedingTopicStats', () => {
-    test('should only select healthy files that can have topics, logs included', async () => {
+    test('should only select healthy files that can have topics, logs and SBP included', async () => {
         const { repository, options } = captureFindOptions();
         await findFilesNeedingTopicStats(repository, 10);
 
@@ -47,6 +47,7 @@ describe('findFilesNeedingTopicStats', () => {
                     FileType.MCAP,
                     FileType.DB3,
                     FileType.LOG,
+                    FileType.SBP,
                 ],
             }),
         );
@@ -84,7 +85,7 @@ describe('findFilesNeedingTopicStats', () => {
 describe('topicStatsBackfillJobOptions', () => {
     test('should give one job id per file, so a file is queued only once', () => {
         expect(topicStatsBackfillJobOptions('abc').jobId).toBe(
-            'topic-stats:abc',
+            'topic-stats-abc',
         );
         expect(topicStatsBackfillJobOptions('abc')).toEqual(
             topicStatsBackfillJobOptions('abc'),

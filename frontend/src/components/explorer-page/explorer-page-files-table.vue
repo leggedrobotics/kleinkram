@@ -743,6 +743,7 @@ async function selectAllMatching(): Promise<void> {
             `Could not select all matching files: ${
                 error_ instanceof Error ? error_.message : 'unknown error'
             }`,
+            { error: error_ },
         );
     } finally {
         isSelectingAllMatching.value = false;

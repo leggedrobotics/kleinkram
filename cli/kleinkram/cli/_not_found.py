@@ -160,7 +160,7 @@ def render_not_found(exc: NotFound) -> str:
     """\
     the panel body: what is missing, then how to go on
     """
-    lines = [escape(str(exc))]
+    lines = [escape(exc.raw_message())]
     follow_up = []
     if exc.advice:
         follow_up.append(escape(exc.advice))
@@ -178,7 +178,7 @@ def render_not_found_line(exc: NotFound) -> str:
     """\
     the same in one line, for `--no-verbose` and scripts reading stderr
     """
-    text = f"Error: {exc}"
+    text = f"Error: {exc.raw_message()}"
     if exc.advice:
         text += f" {exc.advice}"
     if exc.suggestions:

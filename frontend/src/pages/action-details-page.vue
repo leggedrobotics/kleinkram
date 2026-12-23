@@ -541,8 +541,8 @@ const downloadLogs = async () => {
         a.download = `action-${action.value.uuid}.log`;
         a.click();
         globalThis.URL.revokeObjectURL(url);
-    } catch {
-        notify.error('Failed to download logs');
+    } catch (error: unknown) {
+        notify.error('Failed to download logs', { error });
     }
 };
 
@@ -615,8 +615,8 @@ const cancelAction = async (): Promise<void> => {
 
         notify.success('Action cancellation requested');
         void refetch();
-    } catch {
-        notify.error('Failed to cancel action');
+    } catch (error: unknown) {
+        notify.error('Failed to cancel action', { error });
     }
 };
 
@@ -636,8 +636,8 @@ const restartAction = async (): Promise<void> => {
             params: { id: response.actionUUID },
         });
         globalThis.location.assign(routeData.href);
-    } catch {
-        notify.error('Failed to restart action');
+    } catch (error: unknown) {
+        notify.error('Failed to restart action', { error });
     }
 };
 

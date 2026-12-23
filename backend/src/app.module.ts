@@ -37,6 +37,7 @@ import { UserModule } from './endpoints/user/user.module';
 import { WorkerModule } from './endpoints/worker/worker.module';
 import { APIKeyResolverMiddleware } from './routing/middlewares/api-key-resolver-middleware.service';
 import { AuditLoggerMiddleware } from './routing/middlewares/audit-logger-middleware.service';
+import { CrossOriginProtectionMiddleware } from './routing/middlewares/cross-origin-protection-middleware.service';
 import { NulCharacterMiddleware } from './routing/middlewares/nul-character-middleware.service';
 import { RequestOriginMiddleware } from './routing/middlewares/request-origin-middleware.service';
 import { VersionCheckerMiddlewareService } from './routing/middlewares/version-checker-middleware.service';
@@ -125,6 +126,13 @@ export class AppModule implements NestModule {
                 AuditLoggerMiddleware,
                 NulCharacterMiddleware,
             )
+            .forRoutes('*');
+
+        consumer
+            .apply(CrossOriginProtectionMiddleware)
+            // webhooks are authenticated by the secret in their URL, not by
+            // cookies, and may be called from any page
+            .exclude('/hooks/{*path}')
             .forRoutes('*');
 
         consumer

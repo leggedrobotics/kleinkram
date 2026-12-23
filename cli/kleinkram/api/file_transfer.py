@@ -56,6 +56,7 @@ from kleinkram.errors import AccessDenied
 from kleinkram.errors import FileTypeNotSupported
 from kleinkram.errors import InsufficientStorageError
 from kleinkram.errors import TransferCanceledError
+from kleinkram.errors import extract_request_id
 from kleinkram.errors import transfer_interrupted
 from kleinkram.models import File
 from kleinkram.models import FileState
@@ -81,9 +82,14 @@ DOWNLOAD_PART_SIZE = 1024 * 1024 * 8
 # Bytes per read from a connection, and so per write to disk.
 DOWNLOAD_READ_SIZE = 1024 * 1024
 DOWNLOAD_URL = "/files/{}/download"
+# files uploaded at once; each one sends up to `UPLOAD_CONNECTIONS_PER_FILE` parts at once
+UPLOAD_WORKERS = 4
+UPLOAD_CONNECTIONS_PER_FILE = 10
+UPLOAD_PART_SIZE = 1024 * 1024 * 8
 ATTACHMENTS_URL = "/files/{}/attachments"
 
-S3_MAX_RETRIES = 60  # same as frontend
+# per S3 request, the first one included; rides out a network outage of several minutes
+S3_MAX_ATTEMPTS = 60
 S3_READ_TIMEOUT = 60 * 5  # 5 minutes
 
 # Requests to the Kleinkram API that are safe to repeat.
@@ -100,7 +106,7 @@ UPLOAD_CREDENTIALS_RETRY = RetryPolicy(max_attempts=5, retry_on=is_unsent)
 def _is_worth_restarting_upload(e: BaseException) -> bool:
     """Whether to start an upload again, with fresh credentials, after boto3 gave up.
 
-    boto3 already retries network and server errors itself (`S3_MAX_RETRIES`),
+    boto3 already retries network and server errors itself (`S3_MAX_ATTEMPTS`),
     so this sees what is left: mostly problems a new attempt with new
     credentials can fix (they expired during a very long upload, the storage
     backend restarted). That is why this lists what *not* to restart rather
@@ -114,7 +120,7 @@ def _is_worth_restarting_upload(e: BaseException) -> bool:
 UPLOAD_RESTART_RETRY = RetryPolicy(max_attempts=3, retry_on=_is_worth_restarting_upload)
 
 # Callback type aliases
-OnFileStartCb = Callable[[Path, int], None]  # (path, total_bytes)
+OnFileStartCb = Callable[[Path, Optional[int]], None]  # (path, total_bytes), None while the length is unknown
 OnFileProgressCb = Callable[[Path, int], None]  # (path, advance_bytes)
 OnOverallProgressCb = Callable[[], None]
 OnMessageCb = Callable[[str, bool], None]  # (message, is_error)
@@ -163,7 +169,11 @@ BUCKET_FIELD = "bucket"
 
 @retrying(UPLOAD_CREDENTIALS_RETRY)
 def _get_upload_creditials(
-    client: AuthenticatedClient, internal_filename: str, mission_id: UUID, file_size: int, new_version: bool = False
+    client: AuthenticatedClient,
+    internal_filename: str,
+    mission_id: UUID,
+    file_size: int,
+    new_version: bool = False,
 ) -> UploadCredentials:
     dct: Dict[str, Any] = {
         "filenames": [internal_filename],
@@ -178,13 +188,16 @@ def _get_upload_creditials(
     if resp.status_code == 409:
         raise FileExistsError()
     if resp.status_code == 507:
-        raise InsufficientStorageError("Insufficient storage space on the server")
+        raise InsufficientStorageError(
+            "Insufficient storage space on the server",
+            request_id=extract_request_id(resp),
+        )
     resp.raise_for_status()
 
     data = resp.json()["data"][0]
 
     bucket = data[BUCKET_FIELD]
-    file_id = UUID(data[FILE_ID_FIELD], version=4)
+    file_id = UUID(data[FILE_ID_FIELD])
 
     creds = data[CREDENTIALS_FIELD]
     access_key = creds[ACCESS_KEY_FIELD]
@@ -200,31 +213,71 @@ def _get_upload_creditials(
     )
 
 
+class S3Uploads:
+    """boto3 clients for the uploads of one run, sharing one session and one connection pool.
+
+    The upload credentials only allow writing one object, so every file needs a
+    client of its own. They share the pool so that a file starts on the open
+    connections of the files before it. boto3 sessions are not thread-safe, so
+    the clients are created under a lock.
+    """
+
+    def __init__(self, *, workers: int = 1) -> None:
+        self._session = boto3.session.Session()
+        self._lock = threading.Lock()
+        self._config = botocore.config.Config(
+            retries={"total_max_attempts": S3_MAX_ATTEMPTS},
+            read_timeout=S3_READ_TIMEOUT,
+            max_pool_connections=workers * UPLOAD_CONNECTIONS_PER_FILE,
+        )
+        self._http_session: Any = None
+
+    def client(self, endpoint: str, credentials: UploadCredentials) -> Any:
+        with self._lock:
+            client = self._session.client(
+                "s3",
+                endpoint_url=endpoint,
+                aws_access_key_id=credentials.access_key,
+                aws_secret_access_key=credentials.secret_key,
+                aws_session_token=credentials.session_token,
+                config=self._config,
+            )
+            # botocore has no public way to share a pool between clients
+            botocore_endpoint = getattr(client, "_endpoint", None)
+            if botocore_endpoint is not None and hasattr(botocore_endpoint, "http_session"):
+                if self._http_session is None:
+                    self._http_session = botocore_endpoint.http_session
+                else:
+                    botocore_endpoint.http_session = self._http_session
+            return client
+
+    def close(self) -> None:
+        if self._http_session is not None:
+            self._http_session.close()
+
+
+UPLOAD_TRANSFER_CONFIG = boto3.s3.transfer.TransferConfig(
+    multipart_chunksize=UPLOAD_PART_SIZE,
+    max_concurrency=UPLOAD_CONNECTIONS_PER_FILE,
+)
+
+
 def _s3_upload(
     local_path: Path,
     *,
     endpoint: str,
     credentials: UploadCredentials,
     callback: Optional[Callable[[int], None]] = None,
+    s3: Optional[S3Uploads] = None,
 ) -> None:
-    # configure boto3
-    config = botocore.config.Config(
-        retries={"max_attempts": S3_MAX_RETRIES},
-        read_timeout=S3_READ_TIMEOUT,
-    )
-    client = boto3.client(
-        "s3",
-        endpoint_url=endpoint,
-        aws_access_key_id=credentials.access_key,
-        aws_secret_access_key=credentials.secret_key,
-        aws_session_token=credentials.session_token,
-        config=config,
-    )
-    client.upload_file(
+    if s3 is None:
+        s3 = S3Uploads()
+    s3.client(endpoint, credentials).upload_file(
         str(local_path),
         credentials.bucket,
         str(credentials.file_id),
         Callback=callback,
+        Config=UPLOAD_TRANSFER_CONFIG,
     )
 
 
@@ -264,6 +317,106 @@ def _is_s3_out_of_space_error(e: Exception) -> bool:
     return False
 
 
+# How far the hash reader may read ahead of the bytes boto3 has sent, so the
+# pages it leaves in the cache are still there when boto3 reads them.
+HASH_LEAD = 1024 * 1024 * 256
+
+
+class _BackgroundHash:
+    """The base64 MD5 of a file, read by a thread of its own while boto3 uploads it.
+
+    boto3 reads the parts concurrently, out of order, and again when it retries
+    one, so the hash cannot be taken from the bytes it sends. This reader stays
+    up to `lead` bytes ahead of the upload (`sent`) and leaves the file in the
+    page cache for it; `unbound` lets it finish at full speed.
+    """
+
+    def __init__(
+        self,
+        path: Path,
+        cancel_event: Optional[threading.Event],
+        *,
+        lead: int = HASH_LEAD,
+    ) -> None:
+        self._path = path
+        self._cancel_event = cancel_event
+        self._lead = lead
+        self._sent = 0
+        self.hashed = 0
+        self._bound = True
+        self._progress = threading.Condition()
+        self._stop = threading.Event()
+        self._done = threading.Event()
+        self._hash: Optional[str] = None
+        self._hashed_version: Optional[Tuple[int, int, int, int]] = None
+        self._error: Optional[BaseException] = None
+        threading.Thread(target=self._run, name=f"md5 {path.name}", daemon=True).start()
+
+    def _stopped(self) -> bool:
+        return self._stop.is_set() or (self._cancel_event is not None and self._cancel_event.is_set())
+
+    def _wait_for_upload(self, hashed: int) -> None:
+        with self._progress:
+            while self._bound and hashed >= self._sent + self._lead and not self._stopped():
+                # with a timeout, since the shared cancel event cannot notify this condition
+                self._progress.wait(timeout=0.1)
+
+    def _run(self) -> None:
+        try:
+            md5 = hashlib.md5()
+            with open(self._path, "rb") as f:
+                self._hashed_version = _file_version(os.fstat(f.fileno()))
+                while True:
+                    self._wait_for_upload(self.hashed)
+                    if self._stopped():
+                        raise TransferCanceledError("Transfer canceled by user")
+                    chunk = f.read(HASH_CHUNK_SIZE)
+                    if not chunk:
+                        break
+                    md5.update(chunk)
+                    self.hashed += len(chunk)
+            self._hash = base64.b64encode(md5.digest()).decode("utf-8")
+        except BaseException as e:
+            self._error = e
+        finally:
+            self._done.set()
+
+    def sent(self, n_bytes: int) -> None:
+        with self._progress:
+            self._sent += n_bytes
+            self._progress.notify()
+
+    def unbound(self) -> None:
+        with self._progress:
+            self._bound = False
+            self._progress.notify()
+
+    def result(self) -> str:
+        """Waits for the hash; raises `TransferCanceledError` on cancel, or what reading the file raised."""
+        self.unbound()
+        self._done.wait()
+        if self._error is not None:
+            raise self._error
+        assert self._hash is not None
+        return self._hash
+
+    def stop(self) -> None:
+        self._stop.set()
+        self.unbound()
+
+    def file_changed(self) -> bool:
+        """Whether the file is no longer the one that was hashed; call after `result`."""
+        try:
+            return _file_version(os.stat(self._path)) != self._hashed_version
+        except OSError:
+            # e.g. removed, or its directory no longer readable
+            return True
+
+
+def _file_version(stat: os.stat_result) -> Tuple[int, int, int, int]:
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
 class UploadState(Enum):
     UPLOADED = 1
     EXISTS = 2
@@ -281,6 +434,7 @@ def upload_file(
     on_file_start_cb: Optional[OnFileStartCb] = None,
     on_file_progress_cb: Optional[OnFileProgressCb] = None,
     cancel_event: Optional[threading.Event] = None,
+    s3: Optional[S3Uploads] = None,
 ) -> Tuple[UploadState, int]:
     """
     returns UploadState and bytes uploaded (0 if not uploaded)
@@ -295,87 +449,103 @@ def upload_file(
     total_size = path.stat().st_size
 
     retrier = Retrier(UPLOAD_RESTART_RETRY, cancel_event=cancel_event, name=f"upload of {path.name}")
-    while True:
-        if cancel_event is not None and cancel_event.is_set():
-            return UploadState.CANCELED, 0
+    # Started before the credentials are requested, so the hash gets a head start;
+    # it is stopped at once if the file turns out to exist already.
+    file_hash = _BackgroundHash(path, cancel_event, lead=HASH_LEAD)
+    try:
+        while True:
+            if cancel_event is not None and cancel_event.is_set():
+                return UploadState.CANCELED, 0
 
-        if on_file_start_cb is not None:
-            on_file_start_cb(path, total_size)
+            if on_file_start_cb is not None:
+                on_file_start_cb(path, total_size)
 
-        # get per file upload credentials
-        try:
-            creds = _get_upload_creditials(
-                client,
-                internal_filename=filename,
-                mission_id=mission_id,
-                file_size=total_size,
-                new_version=new_version,
-            )
-        except FileExistsError:
-            return UploadState.EXISTS, 0
-
-        # build the boto3 callback that also checks for cancellation
-        if on_file_progress_cb is not None or cancel_event is not None:
+            # get per file upload credentials
+            try:
+                creds = _get_upload_creditials(
+                    client,
+                    internal_filename=filename,
+                    mission_id=mission_id,
+                    file_size=total_size,
+                    new_version=new_version,
+                )
+            except FileExistsError:
+                return UploadState.EXISTS, 0
 
             def boto3_cb(bytes_amount):
                 if cancel_event is not None and cancel_event.is_set():
                     raise TransferCanceledError("Transfer canceled by user")
+                file_hash.sent(bytes_amount)
                 if on_file_progress_cb is not None:
                     on_file_progress_cb(path, bytes_amount)
 
-        else:
-            boto3_cb = None
+            try:
+                _s3_upload(
+                    path,
+                    endpoint=s3_endpoint,
+                    credentials=creds,
+                    callback=boto3_cb,
+                    s3=s3,
+                )
+            except Exception as e:
+                # Check cancellation first — TransferCanceledError or any other
+                # exception raised while cancel_event is set means user-requested abort.
+                if cancel_event is not None and cancel_event.is_set():
+                    logger.info(f"Upload canceled for {path}")
+                    try:
+                        _cancel_file_upload(client, creds.file_id, mission_id)
+                    except Exception as cancel_e:
+                        logger.warning(f"Failed to cancel server-side upload for {creds.file_id}: {cancel_e}")
+                    return UploadState.CANCELED, 0
 
-        try:
-            _s3_upload(path, endpoint=s3_endpoint, credentials=creds, callback=boto3_cb)
-        except Exception as e:
-            # Check cancellation first — TransferCanceledError or any other
-            # exception raised while cancel_event is set means user-requested abort.
-            if cancel_event is not None and cancel_event.is_set():
-                logger.info(f"Upload canceled for {path}")
-                try:
-                    _cancel_file_upload(client, creds.file_id, mission_id)
-                except Exception as cancel_e:
-                    logger.warning(f"Failed to cancel server-side upload for {creds.file_id}: {cancel_e}")
-                return UploadState.CANCELED, 0
+                if _is_s3_out_of_space_error(e):
+                    logger.error("Upload failed: S3 storage is out of space.")
+                    try:
+                        _cancel_file_upload(client, creds.file_id, mission_id)
+                    except Exception as cancel_e:
+                        logger.error(f"Failed to cancel upload for {creds.file_id}: {cancel_e}")
+                    raise InsufficientStorageError("Insufficient storage space on the server") from e
 
-            if _is_s3_out_of_space_error(e):
-                logger.error("Upload failed: S3 storage is out of space.")
+                logger.error(format_traceback(e))
                 try:
                     _cancel_file_upload(client, creds.file_id, mission_id)
                 except Exception as cancel_e:
                     logger.error(f"Failed to cancel upload for {creds.file_id}: {cancel_e}")
-                raise InsufficientStorageError("Insufficient storage space on the server") from e
+                    raise RuntimeError(f"Upload failed and cancellation failed for {creds.file_id}: {cancel_e}") from e
 
-            logger.error(format_traceback(e))
-            try:
-                _cancel_file_upload(client, creds.file_id, mission_id)
-            except Exception as cancel_e:
-                logger.error(f"Failed to cancel upload for {creds.file_id}: {cancel_e}")
-                raise RuntimeError(f"Upload failed and cancellation failed for {creds.file_id}: {cancel_e}") from e
-
-            if not retrier.record_failure(e):
-                logger.error(f"Giving up on upload of {path} after {retrier.attempt} attempt(s)")
-                raise
-            try:
-                retrier.wait(e)
-            except TransferCanceledError:
-                return UploadState.CANCELED, 0
-            continue
-
-        else:
-            try:
-                file_hash = b64_md5(path, cancel_event=cancel_event)
-            except TransferCanceledError:
-                # The bytes are in S3 but unconfirmed; drop them like any other cancel.
-                logger.info(f"Upload canceled for {path} while hashing")
+                if not retrier.record_failure(e):
+                    logger.error(f"Giving up on upload of {path} after {retrier.attempt} attempt(s)")
+                    raise
                 try:
-                    _cancel_file_upload(client, creds.file_id, mission_id)
-                except Exception as cancel_e:
-                    logger.warning(f"Failed to cancel server-side upload for {creds.file_id}: {cancel_e}")
-                return UploadState.CANCELED, 0
-            _confirm_file_upload(client, creds.file_id, file_hash)
-            return UploadState.UPLOADED, total_size
+                    retrier.wait(e)
+                except TransferCanceledError:
+                    return UploadState.CANCELED, 0
+                continue
+
+            else:
+                try:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise TransferCanceledError("Transfer canceled by user")
+                    md5 = file_hash.result()
+                except TransferCanceledError:
+                    # The bytes are in S3 but unconfirmed; drop them like any other cancel.
+                    logger.info(f"Upload canceled for {path} before it was confirmed")
+                    try:
+                        _cancel_file_upload(client, creds.file_id, mission_id)
+                    except Exception as cancel_e:
+                        logger.warning(f"Failed to cancel server-side upload for {creds.file_id}: {cancel_e}")
+                    return UploadState.CANCELED, 0
+                if file_hash.file_changed():
+                    # S3 may hold bytes the hash does not describe
+                    try:
+                        _cancel_file_upload(client, creds.file_id, mission_id)
+                    except Exception as cancel_e:
+                        logger.warning(f"Failed to cancel server-side upload for {creds.file_id}: {cancel_e}")
+                    raise RuntimeError(f"{path} changed while it was uploaded")
+                _confirm_file_upload(client, creds.file_id, md5)
+                return UploadState.UPLOADED, total_size
+    finally:
+        file_hash.stop()
 
 
 def _get_file_download(client: AuthenticatedClient, id: UUID, version_id: Optional[str] = None) -> str:
@@ -389,12 +559,14 @@ def _get_file_download(client: AuthenticatedClient, id: UUID, version_id: Option
 
     if 400 <= resp.status_code < 500:
         raise AccessDenied(
-            f"Failed to download file: {resp.json()['message']}" f" Status Code: {resp.status_code}",
+            f"Failed to download file: {resp.json()['message']} Status Code: {resp.status_code}",
+            request_id=extract_request_id(resp),
         )
 
     resp.raise_for_status()
 
-    return resp.json()["url"]
+    url: str = resp.json()["url"]
+    return url
 
 
 def _download_error(e: Exception) -> Exception:
@@ -563,6 +735,14 @@ class _PartFile:
             os.lseek(self._fd, offset, os.SEEK_SET)
             return os.read(self._fd, n)
 
+    def size(self) -> int:
+        assert self._fd is not None
+        return os.fstat(self._fd).st_size
+
+    def truncate(self) -> None:
+        assert self._fd is not None
+        os.ftruncate(self._fd, 0)
+
     def _pwrite(self, view: memoryview, offset: int) -> int:
         assert self._fd is not None
         if hasattr(os, "pwrite"):
@@ -611,7 +791,10 @@ def _check_range_response(response: httpx.Response, start: int, end: int, size: 
         # the object is not the one the file record describes.
         content_range = response.headers.get("Content-Range", "")
         total = content_range.rpartition("/")[2]
-        if not content_range.startswith(f"bytes {start}-") or total not in (str(size), "*"):
+        if not content_range.startswith(f"bytes {start}-") or total not in (
+            str(size),
+            "*",
+        ):
             raise RuntimeError(f"Expected bytes {start}-{end - 1} of {size}, got Content-Range {content_range!r}")
         return
     if response.status_code == 200 and start == 0 and end == size and _content_length(response) in (None, size):
@@ -648,42 +831,57 @@ def _download_part(
     *,
     out: _PartFile,
     start: int,
-    end: int,
+    end: Optional[int],
     size: int,
     name: str,
     on_progress: Callable[[int], None],
     stop: Callable[[], bool],
     wake: threading.Event,
+    on_size: Optional[Callable[[Optional[int]], None]] = None,
 ) -> None:
     """Write bytes `start` to `end` of the object into `out` at the same offset.
 
-    A retry asks only for the bytes still missing from this part. `wake` ends
+    An open end requests the whole object, including a genuinely empty one.
+    A retry resumes the part when the length is known. `wake` ends
     the wait before a retry; it is set when the download stops.
     """
     retrier = Retrier(DOWNLOAD_RETRY, cancel_event=wake, name=f"download of {name}")
     renewed = False
     offset = start
-    while offset < end:
+    while end is None or offset < end:
         # Checked before every request too: a retry that waited out its backoff
         # must not start over once another part has failed.
         if stop():
             raise TransferCanceledError("Transfer canceled by user")
         current_url = url.value
         try:
-            headers = {"Range": f"bytes={offset}-{end - 1}", "Accept-Encoding": "identity"}
+            headers = {"Accept-Encoding": "identity"}
+            if end is not None:
+                headers["Range"] = f"bytes={offset}-{end - 1}"
             with client.stream("GET", current_url, headers=headers) as response:
-                _check_range_response(response, offset, end, size)
+                if end is not None:
+                    _check_range_response(response, offset, end, size)
+                else:
+                    response.raise_for_status()
+                    if response.status_code != 200:
+                        raise RuntimeError(f"Expected the whole object, got HTTP {response.status_code}")
+                    end = _content_length(response)
+                    size = end or 0
+                    if on_size is not None:
+                        on_size(end)
                 for chunk in response.iter_raw(DOWNLOAD_READ_SIZE):
                     if stop():
                         raise TransferCanceledError("Transfer canceled by user")
-                    if offset + len(chunk) > end:
-                        raise RuntimeError(f"Server sent more than the requested bytes {start}-{end - 1}")
+                    if end is not None and offset + len(chunk) > end:
+                        raise RuntimeError(f"Server sent more than the requested {end - start} bytes")
                     out.write_at(chunk, offset)
                     offset += len(chunk)
-                    retrier.reset()  # progress was made, so start counting failures again
+                    if end is not None:
+                        retrier.reset()  # a retry can resume from this offset
                     on_progress(len(chunk))
-            if offset < end:
+            if end is not None and offset < end:
                 raise httpx.ReadError(f"Connection closed after {offset - start} of {end - start} bytes")
+            return
         except TransferCanceledError:
             raise
         except Exception as e:
@@ -692,6 +890,10 @@ def _download_part(
                 continue
             if not retrier.record_failure(e):
                 raise _download_error(e) from e
+            if end is None and offset:
+                # Without a length, retry the entire stream from byte zero.
+                out.truncate()
+                offset = 0
             retrier.wait(e)
 
 
@@ -727,8 +929,8 @@ def _url_download(
     """Download `url` to `path` in parts over parallel connections; return its base64 MD5.
 
     `renew_url` fetches a new URL when the storage server refuses the current
-    one. An existing `path` is replaced only if `accept(md5)` is true, so a
-    corrupt download never destroys the file it was meant to replace.
+    one. When supplied, `accept(md5)` must pass before creating or replacing
+    the target.
 
     The parts go into a temporary `.<name>.<random>.part` next to `path`, each
     at its own offset, which replaces `path` once complete, so `path` never
@@ -739,8 +941,12 @@ def _url_download(
     if path.exists() and not overwrite:
         raise FileExistsError(f"file already exists: {path}")
 
-    if on_file_start_cb is not None:
-        on_file_start_cb(path, size)
+    def on_size(total: Optional[int]) -> None:
+        if on_file_start_cb is not None:
+            on_file_start_cb(path, total)
+
+    if size:
+        on_size(size)
 
     def on_progress(n: int) -> None:
         if on_file_progress_cb is not None:
@@ -769,7 +975,12 @@ def _url_download(
         if connections is None:
             connections = DownloadConnections()
         download_url = _DownloadUrl(url, renew_url)
-        parts = [(start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)]
+        parts: List[Tuple[int, Optional[int]]] = [
+            (start, min(start + DOWNLOAD_PART_SIZE, size)) for start in range(0, size, DOWNLOAD_PART_SIZE)
+        ]
+        # A zero in the file record can mean the object size is stale.
+        if size == 0:
+            parts = [(0, None)]
         file_priority = connections.next_file()
         for i, (start, end) in enumerate(parts):
             future = connections.scheduler.submit(
@@ -784,6 +995,7 @@ def _url_download(
                     size=size,
                     name=path.name,
                     on_progress=on_progress,
+                    on_size=on_size,
                     stop=stop,
                     wake=abort,
                 ),
@@ -794,7 +1006,7 @@ def _url_download(
         try:
             for (start, end), future in zip(parts, futures):
                 _wait_for_part(future, cancel_event)
-                _hash_range(out, start, end, md5, stop)
+                _hash_range(out, start, end if end is not None else out.size(), md5, stop)
             if stop():
                 raise TransferCanceledError("Transfer canceled by user")
         except TransferCanceledError:
@@ -803,7 +1015,7 @@ def _url_download(
                 raise failures[0] from None
             raise
         digest = base64.b64encode(md5.digest()).decode("utf-8")
-        if accept is None or accept(digest) or not path.exists():
+        if accept is None or accept(digest):
             out.move_to(path)
             complete = True
         return digest
@@ -887,6 +1099,9 @@ class DownloadState(Enum):
     SKIPPED_NOT_SLICEABLE = 13
     SKIPPED_SLICE_EXISTS = 14
     CANCELED = 15
+    # same size as the remote file, which has no hash to compare the content with
+    SKIPPED_UNVERIFIED = 16
+    SKIPPED_CORRUPTED_LOCAL_UNVERIFIED = 17
 
 
 def download_file(
@@ -904,7 +1119,7 @@ def download_file(
     connections: Optional[DownloadConnections] = None,
 ) -> Tuple[DownloadState, int]:
     """\
-    Returns DownloadState and bytes downloaded (file.size if successful or skipped ok, 0 otherwise)
+    Returns DownloadState and the number of bytes downloaded successfully.
 
     Pass `connections` to share connections with other downloads running at the same time.
     """
@@ -944,22 +1159,25 @@ def download_file(
 
     was_overwritten = False
     if path.exists():
-
-        # compare file size
-        if file.size == path.stat().st_size:
-            try:
-                local_hash = b64_md5(path, cancel_event=cancel_event)
-            except TransferCanceledError:
-                return DownloadState.CANCELED, 0
-            if local_hash != file.hash and not overwrite and file.hash is not None:
-                return DownloadState.SKIPPED_INVALID_HASH, 0
-
-            elif local_hash == file.hash:
-                if is_corrupted:
-                    return DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
-                return DownloadState.SKIPPED_OK, 0
-
-            elif overwrite:
+        # A matching hash can confirm a previous download even when the recorded size is stale.
+        if file.size == path.stat().st_size or (file.size == 0 and file.hash is not None):
+            if file.hash is None:
+                if not overwrite:
+                    if is_corrupted:
+                        return DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED, 0
+                    return DownloadState.SKIPPED_UNVERIFIED, 0
+                was_overwritten = True
+            else:
+                try:
+                    local_hash = b64_md5(path, cancel_event=cancel_event)
+                except TransferCanceledError:
+                    return DownloadState.CANCELED, 0
+                if local_hash == file.hash:
+                    if is_corrupted:
+                        return DownloadState.SKIPPED_CORRUPTED_LOCAL_OK, 0
+                    return DownloadState.SKIPPED_OK, 0
+                if not overwrite:
+                    return DownloadState.SKIPPED_INVALID_HASH, 0
                 was_overwritten = True
 
         elif not overwrite and file.size is not None:
@@ -1005,10 +1223,12 @@ def download_file(
             DownloadState.DOWNLOADED_INVALID_HASH,
             0,
         )  # 0 bytes considered successful transfer
-    # Hash matches or no remote hash to check against
+    downloaded_size = file.size or path.stat().st_size
     if is_corrupted:
-        return DownloadState.OVERWRITTEN_CORRUPTED if was_overwritten else DownloadState.DOWNLOADED_CORRUPTED, file.size
-    return DownloadState.OVERWRITTEN_OK if was_overwritten else DownloadState.DOWNLOADED_OK, file.size
+        return (
+            DownloadState.OVERWRITTEN_CORRUPTED if was_overwritten else DownloadState.DOWNLOADED_CORRUPTED
+        ), downloaded_size
+    return (DownloadState.OVERWRITTEN_OK if was_overwritten else DownloadState.DOWNLOADED_OK), downloaded_size
 
 
 @dataclass
@@ -1070,9 +1290,18 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
             f"overwritten {path} (remote state is CORRUPTED; treat as potentially harmful)",
             True,
         ),
-        DownloadState.DOWNLOADED_INVALID_HASH: (f"downloaded {path} but failed hash check", True),
-        DownloadState.SKIPPED_OK: (f"skipped {path} already downloaded (hash ok)", False),
-        DownloadState.SKIPPED_INVALID_HASH: (f"skipped {path}, exists with hash mismatch (use --overwrite?)", True),
+        DownloadState.DOWNLOADED_INVALID_HASH: (
+            f"discarded download of {path} after failed hash check",
+            True,
+        ),
+        DownloadState.SKIPPED_OK: (
+            f"skipped {path} already downloaded (hash ok)",
+            False,
+        ),
+        DownloadState.SKIPPED_INVALID_HASH: (
+            f"skipped {path}, exists with hash mismatch (use --overwrite?)",
+            True,
+        ),
         DownloadState.SKIPPED_FILE_SIZE_MISMATCH: (
             f"skipped {path}, exists with file size mismatch (use --overwrite?)",
             True,
@@ -1101,7 +1330,17 @@ def _download_state_message(state: DownloadState, path: Path, file: File) -> Opt
             True,
         ),
         DownloadState.SKIPPED_CORRUPTED_LOCAL_OK: (
-            f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; " "treat as potentially harmful",
+            f"skipped {path}, already present locally (hash ok) but remote file is CORRUPTED; treat as potentially harmful",
+            True,
+        ),
+        DownloadState.SKIPPED_UNVERIFIED: (
+            f"skipped {path}, already present with the same size; the remote file has no hash to compare the content "
+            "with (use --overwrite to download it again)",
+            False,
+        ),
+        DownloadState.SKIPPED_CORRUPTED_LOCAL_UNVERIFIED: (
+            f"skipped {path}, already present with the same size but remote file is CORRUPTED and has no hash to "
+            "compare the content with; treat as potentially harmful",
             True,
         ),
         DownloadState.CANCELED: (f"canceled {path} download", False),
@@ -1173,7 +1412,7 @@ def _resolve_upload_future(
         on_overall_progress_cb()
 
 
-def _wait_for_canceled_workers(futures: Dict[Future, object]) -> None:
+def _wait_for_canceled_workers(futures: Collection[Future]) -> None:
     """After Ctrl+C, wait until the running workers have seen the cancel event.
 
     They stop at their next chunk or callback, cancel unconfirmed uploads and
@@ -1189,12 +1428,36 @@ def _wait_for_canceled_workers(futures: Dict[Future, object]) -> None:
         logger.info("Interrupted again, not waiting for running transfers")
 
 
+def _close_when_workers_exit(s3: S3Uploads, futures: Dict[Future, Path]) -> None:
+    """Close the pool once no worker uses it.
+
+    After a second Ctrl+C some workers may still be running, so the last of
+    them closes it.
+    """
+    running = [f for f in futures if not f.done()]
+    if not running:
+        s3.close()
+        return
+    lock = threading.Lock()
+    left = [len(running)]
+
+    def on_done(_: Future) -> None:
+        with lock:
+            left[0] -= 1
+            last = left[0] == 0
+        if last:
+            s3.close()
+
+    for future in running:
+        future.add_done_callback(on_done)
+
+
 def upload_files(
     client: AuthenticatedClient,
     files: Dict[str, Path],
     mission_id: UUID,
     *,
-    n_workers: int = 2,
+    n_workers: int = UPLOAD_WORKERS,
     new_versions: Collection[str] = (),
     on_overall_progress_cb: Optional[OnOverallProgressCb] = None,
     on_file_start_cb: Optional[OnFileStartCb] = None,
@@ -1209,6 +1472,9 @@ def upload_files(
     interrupted = False
     recorded: Set[Future] = set()
 
+    if n_workers < 1:
+        raise ValueError("n_workers must be at least 1")
+    s3 = S3Uploads(workers=n_workers)
     executor = ThreadPoolExecutor(max_workers=n_workers)
     try:
         for name, path in files.items():
@@ -1232,6 +1498,7 @@ def upload_files(
                 on_file_start_cb=on_file_start_cb,
                 on_file_progress_cb=on_file_progress_cb,
                 cancel_event=cancel_event,
+                s3=s3,
             )
             futures[future] = path
 
@@ -1262,9 +1529,9 @@ def upload_files(
         raise
     else:
         executor.shutdown(wait=True)
-
     finally:
         _retain_client_for_workers(client, futures)
+        _close_when_workers_exit(s3, futures)
 
     if interrupted:
         for future, path in futures.items():
@@ -1482,7 +1749,10 @@ def download_mcap_attachments(
             on_message_cb(message, is_error)
 
     if not is_mcap(Path(file.name)):
-        tell(f"skipped attachments of {file.name}, only .mcap files have attachments", False)
+        tell(
+            f"skipped attachments of {file.name}, only .mcap files have attachments",
+            False,
+        )
         return
     if file.state not in (FileState.OK, FileState.CORRUPTED):
         tell(f"skipped attachments of {file.name}, the file is {file.state.value}", True)
@@ -1511,7 +1781,10 @@ def download_mcap_attachments(
         try:
             records = indexed[1] if indexed else read_attachment_index(stream)
         except Exception as e:
-            tell(f"Error reading the attachments of {file.name}: {redact_urls(str(e))}", True)
+            tell(
+                f"Error reading the attachments of {file.name}: {redact_urls(str(e))}",
+                True,
+            )
             result.attachments_not_done += 1
             return
         if not records:
@@ -1532,7 +1805,10 @@ def download_mcap_attachments(
                     continue
                 if path.exists() and not overwrite:
                     result.attachments_not_done += 1
-                    tell(f"skipped {path}, a different file exists (use --overwrite to replace it)", True)
+                    tell(
+                        f"skipped {path}, a different file exists (use --overwrite to replace it)",
+                        True,
+                    )
                     continue
                 result.total_bytes += save_attachment(stream, record, path)
                 result.attachments_saved += 1

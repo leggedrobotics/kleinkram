@@ -1,4 +1,4 @@
-import { getDialogErrorMessage } from 'src/services/error-handling';
+import { getDialogError, type DialogError } from 'src/services/error-handling';
 import { ref, type Ref } from 'vue';
 
 /**
@@ -13,11 +13,11 @@ export const useDialogAction = (
     close: () => void,
 ): {
     running: Ref<boolean>;
-    errorMessage: Ref<string>;
+    errorMessage: Ref<DialogError>;
     run: (action: () => Promise<unknown>) => Promise<void>;
 } => {
     const running = ref(false);
-    const errorMessage = ref('');
+    const errorMessage = ref<DialogError>('');
 
     const run = async (action: () => Promise<unknown>): Promise<void> => {
         if (running.value) return;
@@ -26,7 +26,7 @@ export const useDialogAction = (
         try {
             await action();
         } catch (error: unknown) {
-            errorMessage.value = getDialogErrorMessage(error);
+            errorMessage.value = getDialogError(error);
             return;
         } finally {
             running.value = false;

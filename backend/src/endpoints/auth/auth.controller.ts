@@ -32,11 +32,17 @@ import {
     Post,
     Req,
     Res,
+    UnauthorizedException,
     UseGuards,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AuthGuard } from '@nestjs/passport';
 import { Request, Response } from 'express';
+import {
+    OidcAuthGuard,
+    OidcCallbackGuard,
+    oidcSettingsFromEnvironment,
+} from './oidc.strategy';
 import { UserOnly } from './roles.decorator';
 import { SignInCallbackGuard } from './sign-in-callback.guard';
 
@@ -57,6 +63,8 @@ export class AuthController {
         return {
             google: !!env.GOOGLE_CLIENT_ID && !!env.GOOGLE_CLIENT_SECRET,
             github: !!env.GITHUB_CLIENT_ID && !!env.GITHUB_CLIENT_SECRET,
+            oidc: oidcSettingsFromEnvironment() !== undefined,
+            oidcDisplayName: env.OIDC_DISPLAY_NAME,
             fakeOauth: env.VITE_USE_FAKE_OAUTH_FOR_DEVELOPMENT,
         };
     }
@@ -80,6 +88,23 @@ export class AuthController {
     async googleAuth(): Promise<void> {
         // Initiates the Google OAuth flow
         // OAuth is handled by the AuthGuard
+    }
+
+    @Get('oidc')
+    @UseGuards(OidcAuthGuard)
+    async oidcAuth(): Promise<void> {
+        // Initiates the OpenID Connect flow
+        // OAuth is handled by the OidcAuthGuard
+    }
+
+    @Get('oidc/callback')
+    @UseGuards(OidcCallbackGuard)
+    @OutputDto(null)
+    async oidcAuthCallback(
+        @Req() request: Request,
+        @Res() response: Response,
+    ): Promise<void> {
+        await this.handleAuthRedirect(Providers.OIDC, request, response);
     }
 
     @Get('github/callback')
@@ -254,9 +279,7 @@ export class AuthController {
         const refreshToken: unknown =
             request.cookies[CookieNames.REFRESH_TOKEN];
         if (typeof refreshToken !== 'string' || refreshToken === '') {
-            return response
-                .status(401)
-                .json({ message: 'Refresh token not found' });
+            throw new UnauthorizedException('Refresh token not found');
         }
 
         if (isSessionRefreshToken(refreshToken)) {
@@ -283,13 +306,13 @@ export class AuthController {
             } catch (error) {
                 if (!(error instanceof InvalidSessionError)) throw error;
                 clearAuthCookies(response);
-                return response
-                    .status(401)
-                    .json({ message: 'Session ended, please log in again' });
+                throw new UnauthorizedException(
+                    'Session ended, please log in again',
+                );
             }
         }
 
-        return response.status(401).json({ message: 'Invalid refresh token' });
+        throw new UnauthorizedException('Invalid refresh token');
     }
 
     /**

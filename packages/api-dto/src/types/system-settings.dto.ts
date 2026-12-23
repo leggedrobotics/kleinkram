@@ -18,6 +18,13 @@ export class SystemSettingsDto {
     })
     @IsString()
     dockerHubNamespace!: string;
+
+    @ApiProperty({
+        description:
+            'Whether files and folders can be imported from Google Drive. Set by the operator (`GOOGLE_DRIVE_IMPORT_ENABLED`), not changeable through the API.',
+    })
+    @IsBoolean()
+    googleDriveImportEnabled!: boolean;
 }
 
 /** Changes to the instance-wide settings; omitted fields stay as they are. */

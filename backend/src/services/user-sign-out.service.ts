@@ -41,11 +41,13 @@ export class UserSignOutService {
         const { sessionCount, apiKeyCount } = await this.dataSource.transaction(
             async (manager) => {
                 // a personal key created during the sign-out waits for this
-                // lock and then finds its session ended
+                // lock and then finds its session ended; it leaves the key
+                // share lock free that the audit events of a key rename or
+                // revocation take on their user while holding the key row
                 await manager.findOne(UserEntity, {
                     where: { uuid: userUuid },
                     select: { uuid: true },
-                    lock: { mode: 'pessimistic_write' },
+                    lock: { mode: 'for_no_key_update' },
                 });
                 return {
                     sessionCount: await this.sessionService.revokeAllOfUser(

@@ -69,7 +69,8 @@ export class UserEmailService {
                 const user = await users.findOne({
                     where: { uuid: userUuid },
                     select: { uuid: true, name: true, email: true },
-                    lock: { mode: 'pessimistic_write' },
+                    // see UserSignOutService.signOut
+                    lock: { mode: 'for_no_key_update' },
                 });
                 if (!user) throw new NotFoundException('User not found');
                 if (!externalUsersAllowed(config)) {
@@ -106,12 +107,6 @@ export class UserEmailService {
                     );
                 }
 
-                // the column is `update: false`, which keeps every other save
-                // from changing the address; this is the one place that may
-                await manager.query(
-                    'UPDATE "user" SET email = $1, "updatedAt" = now() WHERE uuid = $2',
-                    [email, userUuid],
-                );
                 await this.affiliationGroupService.syncUserAffiliationGroups(
                     config,
                     userUuid,
@@ -135,6 +130,16 @@ export class UserEmailService {
                     manager,
                     admin,
                     userUuid,
+                );
+                // Changing a unique column takes the full row lock, which
+                // waits for the key share locks of audit events; taken last,
+                // once the key rows are locked, it waits for no lock that
+                // waits on this transaction.
+                // The column is `update: false`, which keeps every other save
+                // from changing the address; this is the one place that may.
+                await manager.query(
+                    'UPDATE "user" SET email = $1, "updatedAt" = now() WHERE uuid = $2',
+                    [email, userUuid],
                 );
             });
         } catch (error: unknown) {
