@@ -48,6 +48,7 @@ import {
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
+import type { JobsOptions } from 'bullmq';
 import { isUUID } from 'class-validator';
 import { EntityManager, Not, Repository } from 'typeorm';
 
@@ -527,11 +528,17 @@ export class TriggerService implements OnModuleInit, OnModuleDestroy {
         };
     }
 
-    async addFileEvent(fileUuid: string, event: TriggerEvent): Promise<void> {
-        await enqueue(this.triggerQueue, TriggerJob.FILE_EVENT, {
-            fileUuid,
-            event,
-        });
+    async addFileEvent(
+        fileUuid: string,
+        event: TriggerEvent,
+        options?: JobsOptions,
+    ): Promise<void> {
+        await enqueue(
+            this.triggerQueue,
+            TriggerJob.FILE_EVENT,
+            { fileUuid, event },
+            options,
+        );
     }
 
     /**

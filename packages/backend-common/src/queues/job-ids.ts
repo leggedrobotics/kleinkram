@@ -20,6 +20,13 @@ export const fileCopyJobId = (copyUuid: string): string =>
 export const fileCopyTriggerJobId = (copyUuid: string): string =>
     `file-copy-trigger-${copyUuid}`;
 
+/**
+ * Job id of the upload trigger of an uploaded file. The same id for every
+ * confirm of an upload, so one that is sent again triggers only once.
+ */
+export const fileUploadTriggerJobId = (uploadUuid: string): string =>
+    `file-upload-trigger-${uploadUuid}`;
+
 export const recordingTimesBackfillJobId = (fileUuid: string): string =>
     `recording-times-${fileUuid}`;
 

@@ -56,8 +56,8 @@ ingestion fails while its worker still runs: as long as its job exists, a confir
 of queueing a second ingestion.
 
 A job id only keeps a job from being added twice while the job is kept. Trigger jobs that must start their actions once
-also carry a BullMQ deduplication id with a time to live, which outlives the job: the upload trigger of a copy and the
-completion of an action for 1 day, the time trigger check of a minute for 10 minutes.
+also carry a BullMQ deduplication id with a time to live, which outlives the job: the upload trigger of an upload or a
+copy and the completion of an action for 1 day, the time trigger check of a minute for 10 minutes.
 
 ### File Copies
 
