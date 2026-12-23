@@ -5,11 +5,16 @@ import json
 import logging
 import time
 from collections import abc
+from concurrent.futures import Future
+from contextlib import contextmanager
+from contextvars import ContextVar
 from http.cookiejar import CookieJar
 from http.cookiejar import CookiePolicy
 from pathlib import Path
 from threading import Lock
+from threading import Thread
 from typing import Any
+from typing import Iterator
 from typing import List
 from typing import Mapping
 from typing import Optional
@@ -35,6 +40,49 @@ from kleinkram.errors import get_request_id
 from kleinkram.redact import redact_urls
 
 logger = logging.getLogger(__name__)
+
+
+class _ClientLifetime:
+    def __init__(self, client: AuthenticatedClient) -> None:
+        self.client = client
+        self.workers: List[Future] = []
+
+    def close(self) -> None:
+        pending = [worker for worker in self.workers if not worker.done()]
+        if not pending:
+            self.client.close()
+            return
+
+        def close_after_workers() -> None:
+            for worker in pending:
+                try:
+                    worker.result()
+                except BaseException:
+                    # Wait for every worker, including those that end by raising.
+                    pass
+            self.client.close()
+
+        Thread(target=close_after_workers, name="kleinkram-api-close", daemon=True).start()
+
+
+_client_lifetime: ContextVar[Optional[_ClientLifetime]] = ContextVar("kleinkram_client_lifetime", default=None)
+
+
+@contextmanager
+def _owned_client(client: AuthenticatedClient) -> Iterator[AuthenticatedClient]:
+    lifetime = _ClientLifetime(client)
+    token = _client_lifetime.set(lifetime)
+    try:
+        yield client
+    finally:
+        _client_lifetime.reset(token)
+        lifetime.close()
+
+
+def _retain_client_for_workers(client: AuthenticatedClient, workers: abc.Iterable[Future]) -> None:
+    lifetime = _client_lifetime.get()
+    if lifetime is not None and lifetime.client is client:
+        lifetime.workers.extend(worker for worker in workers if not worker.done())
 
 
 COOKIE_AUTH_TOKEN = "authtoken"
