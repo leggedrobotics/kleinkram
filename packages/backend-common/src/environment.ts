@@ -401,6 +401,20 @@ export default {
         return asString('ARTIFACTS_UPLOADER_IMAGE');
     },
 
+    /**
+     * Tag suffix of the images of system actions, which their templates store
+     * as `-latest`. CI pushes `-latest` from `main` and `-dev` from `dev`.
+     *
+     * @returns the suffix, by default `dev` with `DEV` and `latest` otherwise
+     * @example dev
+     */
+    get SYSTEM_ACTION_IMAGE_TAG(): string {
+        return (
+            asOptionalString('SYSTEM_ACTION_IMAGE_TAG') ??
+            (asBoolean('DEV') ? 'dev' : 'latest')
+        );
+    },
+
     get S3_ARTIFACTS_BUCKET_NAME(): string {
         return asString('S3_ARTIFACTS_BUCKET_NAME');
     },
