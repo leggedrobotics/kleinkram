@@ -36,6 +36,7 @@ import {
     TypedQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import { ingestionJobId } from '@kleinkram/backend-common/queues/job-ids';
+import { fileUploadTriggerJobOptions } from '@kleinkram/backend-common/queues/job-options';
 import {
     findFilesMissingRecordingTimes,
     recordingTimesBackfillJobOptions,
@@ -469,11 +470,22 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
         job.state = QueueState.AWAITING_PROCESSING;
         await this.queueRepository.save(job);
 
+        const versionNumber = version.versionNumber;
+
+        // Added before the ingestion: a confirm that is sent again only gets
+        // here while the ingestion is not queued. The queue consumer adds the
+        // trigger of a later version once that version is current.
+        if (versionNumber === 1) {
+            await this.triggerService.addFileEvent(
+                file.uuid,
+                TriggerEvent.UPLOAD,
+                fileUploadTriggerJobOptions(uuid),
+            );
+        }
+
         await this.queueIngestion(job, md5);
 
         logger.debug(`Confirmed upload for ${uuid}, job ${job.uuid} queued.`);
-
-        const versionNumber = version.versionNumber;
 
         await this.auditService.log(
             FileEventType.UPLOAD_COMPLETED,
@@ -510,14 +522,6 @@ export class QueueService implements OnModuleInit, OnModuleDestroy {
                     },
                 },
                 true,
-            );
-        }
-
-        // for a new version, once it became current
-        if (versionNumber === 1) {
-            await this.triggerService.addFileEvent(
-                file.uuid,
-                TriggerEvent.UPLOAD,
             );
         }
     }

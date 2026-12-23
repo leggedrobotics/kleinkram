@@ -4,6 +4,7 @@ import {
     actionCompletedJobId,
     cronCheckJobId,
     fileCopyTriggerJobId,
+    fileUploadTriggerJobId,
 } from './job-ids';
 
 const DAY_S = 24 * 60 * 60;
@@ -79,6 +80,10 @@ const onceFor = (id: string, ttlMs: number): JobsOptions => ({
  */
 export const fileCopyTriggerJobOptions = (copyUuid: string): JobsOptions =>
     onceFor(fileCopyTriggerJobId(copyUuid), DAY_S * 1000);
+
+/** The upload trigger of an upload; the key covers confirms sent again. */
+export const fileUploadTriggerJobOptions = (uploadUuid: string): JobsOptions =>
+    onceFor(fileUploadTriggerJobId(uploadUuid), DAY_S * 1000);
 
 /** One check per minute; the key covers clocks of API replicas that differ. */
 export const cronCheckJobOptions = (at: Date): JobsOptions =>
