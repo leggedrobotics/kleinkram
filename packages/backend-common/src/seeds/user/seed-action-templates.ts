@@ -1,3 +1,4 @@
+import { systemUser } from '@backend-common/consts';
 import { ActionTemplateEntity } from '@backend-common/entities/action/action-template.entity';
 import { ActionTriggerEntity } from '@backend-common/entities/action/action-trigger.entity';
 import { ProjectEntity } from '@backend-common/entities/project/project.entity';
@@ -13,13 +14,29 @@ import {
 } from '@kleinkram/shared';
 import { DataSource } from 'typeorm';
 
+/** The API creates the System user when it starts, maybe after the seed. */
+const getOrCreateSystemUser = async (
+    dataSource: DataSource,
+): Promise<UserEntity> => {
+    const userRepo = dataSource.getRepository(UserEntity);
+    return (
+        (await userRepo.findOne({ where: { uuid: systemUser.uuid } })) ??
+        (await userRepo.save(userRepo.create(systemUser)))
+    );
+};
+
+/**
+ * @param exampleCreator creator of the example templates, the System user if
+ * unset. System templates always belong to the System user.
+ */
 export const seedActionTemplates = async (
     dataSource: DataSource,
-    adminUser: UserEntity,
+    exampleCreator?: UserEntity,
 ): Promise<void> => {
     // eslint-disable-next-line no-console
     console.log('3. Creating Action Templates...');
     const tag = 'latest';
+    const system = await getOrCreateSystemUser(dataSource);
 
     const actionTemplates = [
         {
@@ -51,6 +68,7 @@ export const seedActionTemplates = async (
             overrides: {
                 uuid: SCRIPT_RUNNER_TEMPLATE_UUID,
                 isSystem: true,
+                creator: system,
                 cpuCores: 2,
                 cpuMemory: 4,
                 maxRuntime: 0.25,
@@ -65,6 +83,7 @@ export const seedActionTemplates = async (
             overrides: {
                 uuid: RECOVER_MCAP_TEMPLATE_UUID,
                 isSystem: true,
+                creator: system,
                 accessRights: AccessGroupRights.WRITE,
             },
         },
@@ -89,7 +108,7 @@ export const seedActionTemplates = async (
                 // eslint-disable-next-line @typescript-eslint/naming-convention
                 image_name: `rslethz/action:${templateDefinition.name}-${tag}`,
                 version: 1,
-                creator: adminUser,
+                creator: exampleCreator ?? system,
                 cpuCores: 1,
                 cpuMemory: 1,
                 gpuMemory: -1,
@@ -104,9 +123,11 @@ export const seedActionTemplates = async (
     }
 
     // Projects with automatic recovery get its trigger, as a migrated
-    // database does.
+    // database does. It acts for the project's creator: dispatching checks
+    // that the trigger's creator may write to the mission.
     const projects = await projectRepo.find({
         where: { autoRecoverMcap: true },
+        relations: { creator: true },
     });
     for (const project of projects) {
         const exists = await actionTriggerRepo.exists({
@@ -125,7 +146,7 @@ export const seedActionTemplates = async (
                     projectUuid: project.uuid,
                     type: TriggerType.CORRUPTED_FILE,
                     config: { patterns: ['*.mcap'] },
-                    creator: adminUser,
+                    creator: project.creator ?? system,
                 }),
             );
         }
