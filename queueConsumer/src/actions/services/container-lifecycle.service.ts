@@ -1,4 +1,8 @@
-import { ActionEntity, environment } from '@kleinkram/backend-common';
+import {
+    ActionEntity,
+    ActionTemplateEntity,
+    environment,
+} from '@kleinkram/backend-common';
 import { ActionRunnerEntity } from '@kleinkram/backend-common/entities/action/action-runner.entity';
 import { resolveExternalS3Endpoint } from '@kleinkram/backend-common/modules/storage/storage-config.factory';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -37,6 +41,20 @@ const RUNNER_INACTIVE_THRESHOLD_MS = 5 * 60 * 1000;
 // container only needs it once, at startup, but the image may still have to be
 // pulled first, so this is generous rather than tight.
 const SCRIPT_URL_EXPIRY_SECONDS = 60 * 60;
+
+/**
+ * The image a template runs. The migrations store the same `-latest` image of
+ * a system action on every instance, so its tag is chosen here.
+ */
+const imageOf = (
+    template: Pick<ActionTemplateEntity, 'image_name' | 'isSystem'>,
+): string =>
+    template.isSystem
+        ? template.image_name.replace(
+              /-latest$/,
+              () => `-${environment.SYSTEM_ACTION_IMAGE_TAG}`,
+          )
+        : template.image_name;
 
 /**
  * Service for managing container lifecycle with Docker Labels.
@@ -133,10 +151,11 @@ export class ContainerLifecycleService {
         };
 
         const needsGpu = action.template.gpuMemory > 0;
+        const dockerImage = imageOf(action.template);
 
         const containerOptions: Partial<ContainerStartOptions> = {
             // eslint-disable-next-line @typescript-eslint/naming-convention
-            docker_image: action.template.image_name,
+            docker_image: dockerImage,
             name: `${runnerId}-${action.uuid}`,
             limits: {
                 // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -169,7 +188,7 @@ export class ContainerLifecycleService {
 
         return {
             ...result,
-            dockerImage: action.template.image_name,
+            dockerImage,
         };
     }
 
