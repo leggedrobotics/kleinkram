@@ -242,6 +242,58 @@ describe('Comprehensive API Query Parameters Tests', () => {
         expect(pagedUuids).toHaveLength(4);
         expect(new Set(pagedUuids).size).toBe(4);
         expect(pagedUuids.slice(2)).toEqual([projectUuid, biggerProjectUuid]);
+
+        const pagedDescending = [
+            ...(await fetchSorted('desc', 3, 0)),
+            ...(await fetchSorted('desc', 3, 3)),
+        ].map((project) => project.uuid);
+        // projects of the same size are sorted by uuid in both directions
+        expect(pagedDescending).toEqual([
+            biggerProjectUuid,
+            projectUuid,
+            ...pagedUuids.slice(0, 2),
+        ]);
+    });
+
+    test('if projects are filtered, should sort only the matching ones by size and count them all (sortBy=size)', async () => {
+        const { user } = await setupTestEnvironment(
+            'proj-size-filter@leggedrobotics.com',
+            'Project Size Filter User',
+        );
+        for (const name of ['sized_a', 'sized_b', 'sized_c']) {
+            await createProjectUsingPost(
+                {
+                    name,
+                    description: 'matches the filter',
+                    metadataTypes: [
+                        { type: DataType.STRING, name: 'a', required: true },
+                        { type: DataType.STRING, name: 'b', required: true },
+                    ],
+                },
+                user,
+            );
+        }
+
+        const response = await fetch(
+            `${DEFAULT_URL}/projects?take=2&skip=1&sortBy=size&sortOrder=desc&projectPatterns=sized_*`,
+            { method: 'GET', headers: getAuthHeaders(user) },
+        );
+        expect(response.status).toBe(200);
+        const page = (await response.json()) as {
+            data: {
+                name: string;
+                creator: { uuid: string };
+                requiredMetadataTypes: unknown[];
+            }[];
+            count: number;
+        };
+        expect(page.count).toBe(3);
+        expect(page.data).toHaveLength(2);
+        for (const project of page.data) {
+            expect(project.name).toMatch(/^sized_/);
+            expect(project.creator.uuid).toBe(user.uuid);
+            expect(project.requiredMetadataTypes).toHaveLength(2);
+        }
     });
 
     test('if files are deleted, replaced or in deleted missions, should sort projects by the size of their active files (sortBy=size)', async () => {
