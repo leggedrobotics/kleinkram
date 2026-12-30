@@ -412,7 +412,6 @@ export const useProjectQuery = (
  * Fetches the mission for a given mission UUID
  * @param missionUuid
  * @param throwOnError
- * @param retryDelay
  */
 export const useMission = (
     missionUuid: Ref<string | undefined> | string,
@@ -422,7 +421,6 @@ export const useMission = (
         FlatMissionDto,
         readonly unknown[]
     >,
-    retryDelay = 1000,
 ): UseQueryReturnType<FlatMissionDto | undefined, Error> => {
     if (typeof missionUuid === 'string') {
         missionUuid = ref(missionUuid);
@@ -435,7 +433,6 @@ export const useMission = (
         enabled: computed(
             () => missionUuid.value !== undefined && missionUuid.value !== '',
         ),
-        retryDelay,
         throwOnError,
     });
 };

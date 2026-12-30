@@ -521,7 +521,7 @@ import {
     useMissionUUID,
     useProjectUUID,
 } from 'src/hooks/router-hooks';
-import { getErrorMessage } from 'src/services/error-handling';
+import { getErrorMessage, getPageLoadError } from 'src/services/error-handling';
 import { _downloadFile } from 'src/services/generic';
 import { imageMimeType } from 'src/services/image-blob';
 import { detectRemoteLogFormat, summaryTopics } from 'src/services/log-preview';
@@ -565,13 +565,13 @@ const {
     isLoading,
     data: file,
     error: fileError,
+    fetchStatus,
     isRefetching,
     refetch,
 } = useFile(fileUuid);
 
-/** A failed refresh keeps the file on screen, only a failed load does not. */
 const loadError = computed(() =>
-    file.value === undefined ? fileError.value : null,
+    getPageLoadError(file.value, fileError.value, fetchStatus.value),
 );
 
 // loaded by the breadcrumbs as well; the way back if the file is gone

@@ -1,5 +1,6 @@
 import axios, { AxiosRequestConfig, RawAxiosResponseHeaders } from 'axios';
 import { parseISO } from 'date-fns';
+import { createHealthPoll, healthPollDelay } from 'src/services/backoff';
 import { isBelowMinimum } from 'src/services/client-version';
 import { recordServerDate } from 'src/services/clock-skew';
 import { ref } from 'vue';
@@ -102,31 +103,36 @@ const setVersion = (headers: RawAxiosResponseHeaders): void => {
         clientRejected.value = true;
 };
 
-const HEALTH_POLL_MS = 5000;
-let healthPoll: ReturnType<typeof setInterval> | undefined;
+/**
+ * The health endpoint is a GET without credentials, so it goes out without a
+ * CORS preflight. While the API is unreachable it is the only request the
+ * tab sends: the query client is offline (see `connectOnlineManager`).
+ */
+const healthPoll = createHealthPoll({
+    check: async () => {
+        const response = await axios.get(`${ENV.BACKEND_URL}/api/health`);
+        setVersion(response.headers);
+        markReachable();
+        return true;
+    },
+    delay: healthPollDelay,
+    document: globalThis.document,
+    window: globalThis,
+});
 
 const markReachable = (): void => {
     apiReachable.value = true;
-    if (healthPoll !== undefined) {
-        clearInterval(healthPoll);
-        healthPoll = undefined;
-    }
+    healthPoll.stop();
 };
 
-/** Poll the health endpoint until the API answers again. */
 const markUnreachable = (): void => {
     apiReachable.value = false;
-    healthPoll ??= setInterval(() => {
-        axios
-            .get(`${ENV.BACKEND_URL}/api/health`)
-            .then((response) => {
-                setVersion(response.headers);
-                markReachable();
-            })
-            .catch(() => {
-                // still down, keep polling
-            });
-    }, HEALTH_POLL_MS);
+    healthPoll.start();
+};
+
+/** Checks at once whether an unreachable API answers again. */
+export const checkApiNow = (): void => {
+    healthPoll.checkNow();
 };
 
 type OriginalRequest = AxiosRequestConfig & {
