@@ -1,9 +1,11 @@
+import { runMigrations } from '@kleinkram/backend-common/database-migrations';
 import environment from '@kleinkram/backend-common/environment';
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import { Request } from 'express';
 import 'reflect-metadata';
+import { migrations } from '../migration';
 import { AppModule } from './app.module';
 import { AuthFlowExceptionRedirectFilter } from './routing/filters/auth-flow-exception';
 
@@ -83,6 +85,7 @@ function readSecrets(): void {
 
 async function bootstrap(): Promise<void> {
     readSecrets();
+    await runMigrations(migrations, logger);
 
     const app = await NestFactory.create<NestExpressApplication>(AppModule, {
         logger: new NestLoggerWrapper(),

@@ -31,6 +31,9 @@ else
     echo "skipping mypy: install the CLI with its dev group, pip install -e cli --group cli/pyproject.toml:dev" >&2
 fi
 
+step "migration index"
+node backend/migration/scripts/write-migration-index.mjs --check
+
 step "pre-commit (ruff, yaml, whitespace)"
 SKIP=eslint,prettier pre-commit run --all-files --show-diff-on-failure
 

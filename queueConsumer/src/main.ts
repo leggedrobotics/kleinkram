@@ -1,7 +1,11 @@
+import { waitForMigrations } from '@kleinkram/backend-common/database-migrations';
 import environment from '@kleinkram/backend-common/environment';
 import { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ActionManagerService } from './actions/services/action-manager.service';
+// The API runs the migrations; the worker only needs to know which ones its
+// code expects.
+import { migrations } from '../../backend/migration';
 import { AppModule } from './app.module';
 import logger, { NestLoggerWrapper } from './logger';
 import { flushTraces } from './tracing';
@@ -32,6 +36,7 @@ async function bootstrap(): Promise<void> {
     logger.info(
         `MCAP summary read timeout: ${String(environment.MCAP_SUMMARY_READ_TIMEOUT_MS / 1000)} s`,
     );
+    await waitForMigrations(migrations, logger);
     const instance = await NestFactory.create(AppModule, {
         logger: new NestLoggerWrapper(),
     });
@@ -53,7 +58,12 @@ declare const module: {
 };
 
 // eslint-disable-next-line unicorn/prefer-top-level-await
-bootstrap().catch((error: unknown) => {
+bootstrap().catch(async (error: unknown) => {
     logger.error('Failed to start application');
     logger.error(error);
+    await flushTraces();
+    // the Loki log transport keeps the event loop busy, so the process has to
+    // end itself to report the failed start to Docker
+    // eslint-disable-next-line unicorn/no-process-exit
+    process.exit(1);
 });

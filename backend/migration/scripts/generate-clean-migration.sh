@@ -18,6 +18,13 @@ fi
 
 echo "🚀 Starting clean migration generation for '$MIGRATION_NAME'..."
 
+# The CLI configs run the migrations listed in migration/index.ts
+if [ "$CHECK_MODE" = true ]; then
+  node migration/scripts/write-migration-index.mjs --check
+else
+  node migration/scripts/write-migration-index.mjs
+fi
+
 # 1. Start a temporary Postgres container
 CONTAINER_NAME="temp-migration-db-$(date +%s)"
 echo "📦 Starting temporary Postgres container: $CONTAINER_NAME"
@@ -52,7 +59,6 @@ echo "🔄 Running existing migrations..."
 pnpm run typeorm migration:run -d migration/dev/migration.config.ts > /dev/null
 
 # 5. Generate the new migration
-# 5. Generate the new migration
 echo "📝 Generating new migration..."
 set +e
 OUTPUT=$(pnpm run typeorm migration:generate "migration/migrations/$MIGRATION_NAME" -d migration/dev/migration.config.ts 2>&1)
@@ -82,6 +88,7 @@ else
     exit 1
   else
     echo "$OUTPUT"
+    node migration/scripts/write-migration-index.mjs
     echo "✅ Migration generation complete!"
   fi
 fi

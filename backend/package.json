@@ -17,6 +17,7 @@
         "typeorm": "typeorm-ts-node-commonjs",
         "migration:generate:clean": "./migration/scripts/generate-clean-migration.sh",
         "migration:check": "./migration/scripts/generate-clean-migration.sh --check",
+        "migration:index": "node migration/scripts/write-migration-index.mjs",
         "generate-openapi": "node -r ts-node/register ./scripts/generate-openapi.ts",
         "gen:docs": "node -r ts-node/register -r tsconfig-paths/register ./scripts/generate-openapi.ts"
     },
