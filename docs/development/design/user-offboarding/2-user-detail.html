@@ -1,0 +1,1149 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Admin user detail</title>
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono&display=swap"
+        />
+        <link
+            rel="stylesheet"
+            href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,300..400,0..1,0"
+        />
+        <style>
+            /* Kleinkram look: Carbon tokens from frontend/src/css/quasar.variables.sass, Inter, base-dialog sizes */
+            .mock-notes {
+                font-family: var(--font-sans, Inter, system-ui, sans-serif);
+                color: var(--foreground, #161616);
+                font-size: 13px;
+                line-height: 1.5;
+                margin: 4px 0 10px;
+            }
+            .mock-notes h3 {
+                font-size: 14px;
+                margin: 0 0 4px;
+                font-weight: 600;
+            }
+            .mock-notes ol,
+            .mock-notes ul {
+                margin: 4px 0 0;
+                padding-left: 20px;
+            }
+            .mock-notes .muted {
+                color: var(--muted-foreground, #525252);
+            }
+            .mock-gap {
+                height: 20px;
+            }
+            .mock-label {
+                display: inline-block;
+                margin: 0 0 6px;
+                padding: 2px 8px;
+                border-radius: 4px;
+                background: var(--secondary, #e8e8e8);
+                color: var(--secondary-foreground, #161616);
+                font: 600 11px/16px var(--font-sans, Inter, sans-serif);
+                letter-spacing: 0.02em;
+            }
+
+            .screen {
+                width: 1200px;
+                position: relative;
+                overflow: hidden;
+                border: 1px solid #c6c6c6;
+                border-radius: 8px;
+                background: #f4f4f4;
+                color: #161616;
+                font-family:
+                    Inter,
+                    -apple-system,
+                    'Helvetica Neue',
+                    Helvetica,
+                    Arial,
+                    sans-serif;
+                font-size: 14px;
+                line-height: 1.43;
+            }
+            .screen * {
+                box-sizing: border-box;
+            }
+            .ms {
+                font-family: 'Material Symbols Outlined';
+                font-weight: normal;
+                font-style: normal;
+                font-size: 20px;
+                line-height: 1;
+                display: inline-block;
+                vertical-align: middle;
+                -webkit-font-feature-settings: 'liga';
+            }
+
+            /* header */
+            .hdr {
+                height: 64px;
+                background: #fff;
+                display: flex;
+                align-items: center;
+                border-bottom: 1px solid #e0e0e0;
+            }
+            .hdr .logo {
+                width: 208px;
+                height: 64px;
+                border-right: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding-left: 24px;
+            }
+            .hdr .logo b {
+                display: block;
+                font-size: 16px;
+                font-weight: 600;
+                line-height: 18px;
+            }
+            .hdr .logo small {
+                display: block;
+                font-size: 10px;
+                color: #525252;
+            }
+            .hdr .menu {
+                margin-left: 32px;
+                display: flex;
+                gap: 10px;
+                align-items: center;
+                color: #525252;
+                font-size: 16px;
+            }
+            .hdr .right {
+                margin-left: auto;
+                display: flex;
+                align-items: center;
+                gap: 22px;
+                padding-right: 28px;
+                color: #525252;
+            }
+            .btn-new {
+                background: #0f62fe;
+                color: #fff;
+                height: 36px;
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                padding: 0 14px;
+                font-weight: 500;
+            }
+            .avatar {
+                width: 32px;
+                height: 32px;
+                border-radius: 50%;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 12px;
+                font-weight: 600;
+                color: #fff;
+                flex: none;
+            }
+            .av1 {
+                background: #8a3ffc;
+            }
+            .av2 {
+                background: #1192e8;
+            }
+            .av3 {
+                background: #005d5d;
+            }
+            .av4 {
+                background: #9f1853;
+            }
+            .av5 {
+                background: #fa4d56;
+            }
+            .av6 {
+                background: #570408;
+            }
+            .av7 {
+                background: #198038;
+            }
+            .avg {
+                background: #a8a8a8;
+            }
+
+            .crumbs {
+                height: 48px;
+                background: #fff;
+                border-bottom: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                padding: 0 25px;
+                gap: 12px;
+                color: #525252;
+            }
+            .crumbs a {
+                color: #0f62fe;
+                text-decoration: none;
+            }
+            .titlebar {
+                background: #fff;
+                padding: 28px 25px 0;
+                border-bottom: 1px solid #e0e0e0;
+            }
+            .titlebar h1 {
+                font-size: 24px;
+                font-weight: 500;
+                margin: 0 0 22px;
+            }
+            .tabs {
+                display: flex;
+                gap: 32px;
+            }
+            .tabs span {
+                padding-bottom: 8px;
+                color: #161616;
+                font-weight: 500;
+                border-bottom: 2px solid transparent;
+            }
+            .tabs span.on {
+                border-bottom-color: #161616;
+            }
+            .tabs .count {
+                color: #6f6f6f;
+                font-weight: 400;
+                margin-left: 4px;
+            }
+            .content {
+                padding: 24px 25px 28px;
+            }
+            .footer {
+                height: 40px;
+                border-top: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                padding: 0 25px;
+                color: #8d8d8d;
+                font-size: 13px;
+            }
+
+            /* toolbar */
+            .panel {
+                background: #fff;
+                border: 1px solid #e0e0e0;
+            }
+            .toolbar {
+                padding: 16px;
+                display: flex;
+                gap: 8px;
+                align-items: center;
+                margin-bottom: 24px;
+            }
+            .seg {
+                display: flex;
+                border: 1px solid #e0e0e0;
+            }
+            .seg span {
+                padding: 9px 16px;
+                font-weight: 500;
+                display: flex;
+                gap: 6px;
+                align-items: center;
+            }
+            .seg span.on {
+                background: #161616;
+                color: #fff;
+            }
+            .seg .n {
+                font-weight: 400;
+                opacity: 0.7;
+            }
+            .search {
+                flex: 1;
+                height: 40px;
+                border: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                padding: 0 14px;
+                color: #a8a8a8;
+            }
+            .icon-btn {
+                width: 36px;
+                height: 36px;
+                border: 1px solid #e0e0e0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: #525252;
+            }
+
+            /* table */
+            table.t {
+                width: 100%;
+                border-collapse: collapse;
+                background: #fff;
+            }
+            .t th {
+                background: #e8e8e8;
+                text-align: left;
+                font-size: 12px;
+                font-weight: 500;
+                padding: 15px 12px;
+                color: #161616;
+            }
+            .t td {
+                padding: 0 12px;
+                height: 56px;
+                border-bottom: 1px solid #e0e0e0;
+                vertical-align: middle;
+            }
+            .t td.num,
+            .t th.num {
+                text-align: right;
+            }
+            .t .cb {
+                width: 16px;
+                height: 16px;
+                border: 2px solid #161616;
+                display: inline-block;
+                border-radius: 2px;
+            }
+            .t .who {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+            }
+            .t .who small {
+                display: block;
+                color: #525252;
+                font-size: 12px;
+            }
+            .t tr.dim td {
+                color: #6f6f6f;
+            }
+            .t tr.dim .avatar {
+                filter: grayscale(1);
+                opacity: 0.6;
+            }
+            .t tr.sel td {
+                background: #e5f0ff;
+            }
+            .tfoot {
+                display: flex;
+                justify-content: flex-end;
+                padding: 14px 30px;
+                border-top: 0;
+                font-size: 13px;
+                background: #fff;
+            }
+            .dots {
+                width: 32px;
+                height: 32px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                border-radius: 50%;
+            }
+            .dots.on {
+                background: #e0e0e0;
+            }
+
+            /* chips */
+            .chip {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+                font-size: 11px;
+                font-weight: 500;
+                padding: 1px 8px;
+                border-radius: 10px;
+                line-height: 16px;
+                white-space: nowrap;
+            }
+            .chip.active {
+                background: #24a148;
+                color: #fff;
+            }
+            .chip.disabled {
+                background: #6f6f6f;
+                color: #fff;
+            }
+            .chip.tag {
+                border-radius: 2px;
+                padding: 1px 4px;
+            }
+            .chip.admin {
+                background: #d0e2ff;
+                color: #0043ce;
+            }
+            .chip.primary-g {
+                background: #e8daff;
+                color: #6929c4;
+            }
+            .chip.affil {
+                background: #defbe6;
+                color: #198038;
+            }
+            .chip.custom {
+                background: #e0e0e0;
+                color: #161616;
+            }
+            .chip.warn {
+                background: #fcf4d6;
+                color: #8e6a00;
+            }
+            .chip.cur {
+                background: #161616;
+                color: #fff;
+            }
+            .chip.revoked {
+                background: #fff1f1;
+                color: #a2191f;
+            }
+            .sub {
+                color: #525252;
+                font-size: 12px;
+            }
+            .link {
+                color: #0f62fe;
+            }
+            .mono {
+                font-family: 'IBM Plex Mono', ui-monospace, monospace;
+                font-size: 12.5px;
+            }
+
+            /* menu */
+            .qmenu {
+                position: absolute;
+                background: #fff;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+                width: 236px;
+                padding: 4px 0;
+                z-index: 5;
+            }
+            .qmenu div {
+                display: flex;
+                align-items: center;
+                gap: 18px;
+                padding: 11px 18px;
+            }
+            .qmenu hr {
+                border: 0;
+                border-top: 1px solid #e0e0e0;
+                margin: 4px 0;
+            }
+            .qmenu .danger {
+                color: #da1e28;
+            }
+
+            /* buttons */
+            .b {
+                height: 36px;
+                padding: 0 16px;
+                display: inline-flex;
+                align-items: center;
+                gap: 8px;
+                font-weight: 500;
+                border: 1px solid transparent;
+                white-space: nowrap;
+            }
+            .b.primary {
+                background: #0f62fe;
+                color: #fff;
+            }
+            .b.danger {
+                background: #da1e28;
+                color: #fff;
+            }
+            .b.ghost-danger {
+                border-color: #da1e28;
+                color: #da1e28;
+                background: #fff;
+            }
+            .b.outline {
+                border-color: #8d8d8d;
+                color: #161616;
+                background: #fff;
+            }
+            .b.flat {
+                color: #0f62fe;
+                padding: 0 8px;
+            }
+            .b.disabled {
+                background: #c6c6c6;
+                color: #8d8d8d;
+            }
+
+            /* dialog (base-dialog) */
+            .overlay {
+                position: absolute;
+                inset: 0;
+                background: rgba(0, 0, 0, 0.4);
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                z-index: 10;
+            }
+            .dlg {
+                background: #fff;
+                border-radius: 8px;
+                box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+                display: flex;
+                flex-direction: column;
+                overflow: hidden;
+            }
+            .dlg.sm {
+                width: 440px;
+            }
+            .dlg.md {
+                width: 600px;
+            }
+            .dlg.lg {
+                width: 840px;
+            }
+            .dlg header {
+                display: flex;
+                justify-content: space-between;
+                padding: 20px 16px 0 24px;
+            }
+            .dlg h2 {
+                margin: 4px 0 0;
+                font-size: 20px;
+                font-weight: 600;
+                line-height: 28px;
+            }
+            .dlg .subtitle {
+                font-family: monospace;
+                font-size: 12px;
+                color: #525252;
+                margin-top: 2px;
+            }
+            .dlg .body {
+                padding: 16px 24px 24px;
+            }
+            .dlg footer {
+                background: #f4f4f4;
+                padding: 12px 24px;
+                display: flex;
+                justify-content: flex-end;
+                gap: 8px;
+                align-items: center;
+            }
+            .dlg footer .start {
+                margin-right: auto;
+                color: #525252;
+                font-size: 13px;
+            }
+            .stepper {
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                margin: 12px 24px 0;
+                padding-bottom: 12px;
+                border-bottom: 1px solid #e0e0e0;
+                font-size: 13px;
+                color: #6f6f6f;
+            }
+            .stepper .st {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+            .stepper .st i {
+                font-style: normal;
+                width: 20px;
+                height: 20px;
+                border-radius: 50%;
+                border: 1px solid #8d8d8d;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 11px;
+            }
+            .stepper .st.on {
+                color: #161616;
+                font-weight: 600;
+            }
+            .stepper .st.on i {
+                background: #0f62fe;
+                border-color: #0f62fe;
+                color: #fff;
+            }
+            .stepper .st.done i {
+                background: #161616;
+                border-color: #161616;
+                color: #fff;
+            }
+            .stepper .line {
+                flex: 0 0 28px;
+                height: 1px;
+                background: #c6c6c6;
+            }
+
+            .notice {
+                display: flex;
+                gap: 10px;
+                padding: 12px 14px;
+                border-left: 3px solid #0f62fe;
+                background: #edf5ff;
+                font-size: 13px;
+            }
+            .notice.warn {
+                border-color: #f1c21b;
+                background: #fcf4d6;
+            }
+            .notice.err {
+                border-color: #da1e28;
+                background: #fff1f1;
+            }
+            .notice.ok {
+                border-color: #24a148;
+                background: #defbe6;
+            }
+            .list {
+                margin: 0;
+                padding: 0;
+                list-style: none;
+            }
+            .list li {
+                display: flex;
+                gap: 10px;
+                padding: 7px 0;
+                align-items: flex-start;
+            }
+            .list li .ms {
+                font-size: 18px;
+                color: #525252;
+                margin-top: 1px;
+            }
+            .h4 {
+                font-size: 13px;
+                font-weight: 600;
+                margin: 14px 0 4px;
+            }
+            .field {
+                margin-top: 14px;
+            }
+            .field label {
+                display: block;
+                font-size: 12px;
+                color: #525252;
+                margin-bottom: 4px;
+            }
+            .input {
+                height: 40px;
+                border: 0;
+                border-bottom: 1px solid #8d8d8d;
+                background: #f4f4f4;
+                display: flex;
+                align-items: center;
+                padding: 0 12px;
+                gap: 8px;
+            }
+            .input.select {
+                justify-content: space-between;
+            }
+            .check {
+                display: flex;
+                gap: 10px;
+                align-items: flex-start;
+                margin-top: 12px;
+            }
+            .check .box {
+                width: 16px;
+                height: 16px;
+                border: 2px solid #161616;
+                border-radius: 2px;
+                flex: none;
+                margin-top: 2px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+            .check .box.on {
+                background: #161616;
+                color: #fff;
+                font-size: 12px;
+            }
+            .toast {
+                position: absolute;
+                right: 24px;
+                bottom: 56px;
+                background: #161616;
+                color: #fff;
+                padding: 12px 16px;
+                display: flex;
+                gap: 12px;
+                align-items: center;
+                box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+                z-index: 20;
+                font-size: 14px;
+            }
+            .toast .ms {
+                color: #42be65;
+            }
+            .toast .b.flat {
+                color: #78a9ff;
+                height: auto;
+            }
+            .grid2 {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+                gap: 16px;
+            }
+            .card {
+                background: #fff;
+                border: 1px solid #e0e0e0;
+                padding: 16px;
+            }
+            .card h3 {
+                margin: 0 0 10px;
+                font-size: 16px;
+                font-weight: 500;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+            }
+            .kv {
+                align-self: start;
+                display: grid;
+                grid-template-columns: 170px 1fr;
+                border: 1px solid #e0e0e0;
+                background: #fff;
+            }
+            .kv div {
+                padding: 12px;
+                border-bottom: 1px solid #e0e0e0;
+            }
+            .kv div:nth-child(odd) {
+                color: #525252;
+                border-right: 1px solid #e0e0e0;
+            }
+            .term {
+                margin: 0;
+                background: #161616;
+                color: #f4f4f4;
+                font-family: 'IBM Plex Mono', ui-monospace, monospace;
+                font-size: 13px;
+                line-height: 1.6;
+                padding: 16px 20px;
+                white-space: pre;
+            }
+            .term .p {
+                color: #42be65;
+            }
+            .term .e {
+                color: #ff8389;
+            }
+            .term .d {
+                color: #a8a8a8;
+            }
+        </style>
+    </head>
+    <body>
+        <!--title:Admin user detail-->
+        <div class="mock-notes">
+            <h3>
+                Admin view of one user:
+                <span class="mono">/access-control/users/:uuid</span>
+            </h3>
+            <ol>
+                <li>
+                    Uses the layout of the own profile page (avatar, name,
+                    email, tabs) and reuses its Sessions and API key components,
+                    here read-only with revoke.
+                </li>
+                <li>
+                    The overview answers "what would disabling this person
+                    touch?" in one place: sessions, keys, memberships, things
+                    that run as them.
+                </li>
+                <li>
+                    The destructive actions sit in the title bar, like the row
+                    menu: <b>Sign out all logins</b> and <b>Disable user</b>.
+                </li>
+            </ol>
+        </div>
+        <span class="mock-label">A · Overview tab</span>
+        <div class="screen">
+            <div class="hdr">
+                <div class="logo">
+                    <svg width="28" height="28" viewBox="0 0 28 28">
+                        <path d="M2 3 L26 3 L14 14 Z" fill="#1f5fbf" />
+                        <path d="M2 25 L14 14 L26 25 Z" fill="#3d7fe0" />
+                        <path d="M2 3 L14 14 L2 25 Z" fill="#2a6dd6" />
+                    </svg>
+                    <div><b>Kleinkram</b><small>by Acme Robotics</small></div>
+                </div>
+                <div class="menu"><span class="ms">menu</span>Menu</div>
+                <div class="right">
+                    <div style="display: flex">
+                        <span class="btn-new"
+                            ><span class="ms">add</span>New</span
+                        ><span
+                            class="btn-new"
+                            style="margin-left: 1px; padding: 0 6px"
+                            ><span class="ms">arrow_drop_down</span></span
+                        >
+                    </div>
+                    <span class="ms">assignment</span
+                    ><span class="ms">help</span
+                    ><span class="ms">terminal</span>
+                    <span class="avatar av1">PN</span>
+                </div>
+            </div>
+            <div class="crumbs">
+                <a>Access control</a> / <a>Users</a> / <span>Tom Becker</span>
+            </div>
+            <div class="titlebar" style="padding-top: 24px">
+                <div
+                    style="
+                        display: flex;
+                        align-items: center;
+                        gap: 20px;
+                        margin-bottom: 22px;
+                    "
+                >
+                    <span
+                        class="avatar av2"
+                        style="width: 88px; height: 88px; font-size: 30px"
+                        >TB</span
+                    >
+                    <div style="flex: 1">
+                        <div
+                            style="
+                                font-size: 28px;
+                                font-weight: 500;
+                                line-height: 36px;
+                            "
+                        >
+                            Tom Becker
+                        </div>
+                        <div class="sub" style="font-size: 14px">
+                            tom.becker@acme-robotics.example · signs in with
+                            Google
+                        </div>
+                        <div style="margin-top: 8px; display: flex; gap: 6px">
+                            <span class="chip active">Active</span
+                            ><span class="chip tag custom">User</span>
+                        </div>
+                    </div>
+                    <div
+                        style="
+                            display: flex;
+                            gap: 8px;
+                            align-self: flex-start;
+                            margin-top: 8px;
+                        "
+                    >
+                        <span class="b outline"
+                            ><span class="ms">logout</span>Sign out all
+                            logins</span
+                        >
+                        <span class="b ghost-danger"
+                            ><span class="ms">person_off</span>Disable
+                            user</span
+                        >
+                    </div>
+                </div>
+                <div class="tabs">
+                    <span class="on">Overview</span
+                    ><span>Memberships<span class="count">5</span></span
+                    ><span>Sessions<span class="count">3</span></span
+                    ><span>API keys<span class="count">2</span></span
+                    ><span>Owned items<span class="count">7</span></span
+                    ><span>Activity</span>
+                </div>
+            </div>
+            <div class="content">
+                <div class="grid2">
+                    <div class="kv">
+                        <div>Name</div>
+                        <div>Tom Becker</div>
+                        <div>Email</div>
+                        <div>tom.becker@acme-robotics.example</div>
+                        <div>Role</div>
+                        <div>User</div>
+                        <div>UUID</div>
+                        <div class="mono">
+                            7c0e2b1a-4f1d-4f0b-9a6e-2d1c3b8e5f20
+                        </div>
+                        <div>Created</div>
+                        <div>3 Jan 2027</div>
+                        <div>Last sign-in</div>
+                        <div>Today, 09:12 · Google · CLI and web</div>
+                        <div style="border-bottom: 0">Status</div>
+                        <div style="border-bottom: 0">Active</div>
+                    </div>
+                    <div style="display: grid; gap: 16px">
+                        <div class="card">
+                            <h3>
+                                Access
+                                <span class="b flat" style="height: auto"
+                                    >Show memberships</span
+                                >
+                            </h3>
+                            <ul class="list">
+                                <li>
+                                    <span class="ms">group</span>
+                                    <div>
+                                        Member of <b>5 groups</b>: Perception
+                                        <span class="chip tag custom"
+                                            >Custom</span
+                                        >, Field tests
+                                        <span class="chip tag custom"
+                                            >Custom</span
+                                        >, Acme Robotics
+                                        <span class="chip tag affil"
+                                            >Affiliation</span
+                                        >, …
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="ms">folder</span>
+                                    <div>
+                                        Can open <b>9 projects</b>, edits 3 of
+                                        them
+                                    </div>
+                                </li>
+                            </ul>
+                        </div>
+                        <div class="card">
+                            <h3>Credentials</h3>
+                            <ul class="list">
+                                <li>
+                                    <span class="ms">devices</span>
+                                    <div>
+                                        <b>3 active sessions</b> (2 web, 1 CLI)
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="ms">key</span>
+                                    <div>
+                                        <b>2 personal API keys</b>, last used 40
+                                        min ago
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="ms">link</span>
+                                    <div>
+                                        <b>4 download links</b> valid until 14
+                                        Jan
+                                    </div>
+                                </li>
+                            </ul>
+                        </div>
+                        <div class="card">
+                            <h3>Runs as Tom</h3>
+                            <ul class="list">
+                                <li>
+                                    <span class="ms">bolt</span>
+                                    <div>
+                                        <b>3 triggers</b>: 2 webhooks, 1 nightly
+                                        schedule
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="ms">play_circle</span>
+                                    <div>
+                                        <b>1 running action</b> (<span
+                                            class="mono"
+                                            >recover-mcap</span
+                                        >
+                                        on <i>walk-2027-01-11</i>), 2 queued
+                                    </div>
+                                </li>
+                                <li>
+                                    <span class="ms">description</span>
+                                    <div>
+                                        <b>2 action templates</b> owned,
+                                        <b>1 access group</b> created
+                                    </div>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="footer">
+                © 2027 Acme Robotics • 0.72.0<span style="margin-left: auto"
+                    >● Server 0.72.0</span
+                >
+            </div>
+        </div>
+
+        <div class="mock-gap"></div>
+        <span class="mock-label"
+            >B · Sessions tab (API keys tab has the same table shape)</span
+        >
+        <div class="screen">
+            <div class="hdr">
+                <div class="logo">
+                    <svg width="28" height="28" viewBox="0 0 28 28">
+                        <path d="M2 3 L26 3 L14 14 Z" fill="#1f5fbf" />
+                        <path d="M2 25 L14 14 L26 25 Z" fill="#3d7fe0" />
+                        <path d="M2 3 L14 14 L2 25 Z" fill="#2a6dd6" />
+                    </svg>
+                    <div><b>Kleinkram</b><small>by Acme Robotics</small></div>
+                </div>
+                <div class="menu"><span class="ms">menu</span>Menu</div>
+                <div class="right">
+                    <div style="display: flex">
+                        <span class="btn-new"
+                            ><span class="ms">add</span>New</span
+                        ><span
+                            class="btn-new"
+                            style="margin-left: 1px; padding: 0 6px"
+                            ><span class="ms">arrow_drop_down</span></span
+                        >
+                    </div>
+                    <span class="ms">assignment</span
+                    ><span class="ms">help</span
+                    ><span class="ms">terminal</span>
+                    <span class="avatar av1">PN</span>
+                </div>
+            </div>
+            <div class="crumbs">
+                <a>Access control</a> / <a>Users</a> / <span>Tom Becker</span>
+            </div>
+            <div class="titlebar" style="padding-top: 24px">
+                <div
+                    style="
+                        display: flex;
+                        align-items: center;
+                        gap: 20px;
+                        margin-bottom: 22px;
+                    "
+                >
+                    <span
+                        class="avatar av2"
+                        style="width: 56px; height: 56px; font-size: 20px"
+                        >TB</span
+                    >
+                    <div style="flex: 1">
+                        <div style="font-size: 24px; font-weight: 500">
+                            Tom Becker
+                        </div>
+                        <div class="sub" style="font-size: 14px">
+                            tom.becker@acme-robotics.example
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 8px">
+                        <span class="b outline"
+                            ><span class="ms">logout</span>Sign out all
+                            logins</span
+                        ><span class="b ghost-danger"
+                            ><span class="ms">person_off</span>Disable
+                            user</span
+                        >
+                    </div>
+                </div>
+                <div class="tabs">
+                    <span>Overview</span
+                    ><span>Memberships<span class="count">5</span></span
+                    ><span class="on">Sessions<span class="count">3</span></span
+                    ><span>API keys<span class="count">2</span></span
+                    ><span>Owned items<span class="count">7</span></span
+                    ><span>Activity</span>
+                </div>
+            </div>
+            <div class="content">
+                <div class="panel">
+                    <table class="t">
+                        <tr>
+                            <th>Kind</th>
+                            <th>Device</th>
+                            <th>Signed in</th>
+                            <th>Last used</th>
+                            <th>IP address</th>
+                            <th>Expires</th>
+                            <th style="width: 120px"></th>
+                        </tr>
+                        <tr>
+                            <td><span class="chip tag custom">Web</span></td>
+                            <td>Chrome on macOS</td>
+                            <td>Today, 09:12</td>
+                            <td>2 hours ago</td>
+                            <td class="mono">185.12.40.7</td>
+                            <td>in 7 days</td>
+                            <td><span class="b flat">Sign out</span></td>
+                        </tr>
+                        <tr>
+                            <td><span class="chip tag custom">Web</span></td>
+                            <td>Firefox on Linux</td>
+                            <td>9 Jan 2027</td>
+                            <td>Yesterday</td>
+                            <td class="mono">10.4.2.19</td>
+                            <td>in 6 days</td>
+                            <td><span class="b flat">Sign out</span></td>
+                        </tr>
+                        <tr>
+                            <td><span class="chip tag custom">CLI</span></td>
+                            <td>klein 0.72.0 on Linux (robot-pc-03)</td>
+                            <td>5 Jan 2027</td>
+                            <td>40 min ago</td>
+                            <td class="mono">10.4.7.31</td>
+                            <td>in 30 days</td>
+                            <td><span class="b flat">Sign out</span></td>
+                        </tr>
+                    </table>
+                    <div class="tfoot">3 rows</div>
+                </div>
+                <div style="height: 20px"></div>
+                <div
+                    class="h4"
+                    style="font-size: 16px; font-weight: 500; margin: 0 0 10px"
+                >
+                    API keys
+                </div>
+                <div class="panel">
+                    <table class="t">
+                        <tr>
+                            <th>Name</th>
+                            <th>Scope</th>
+                            <th>Created</th>
+                            <th>Last used</th>
+                            <th>Expires</th>
+                            <th>Status</th>
+                            <th style="width: 120px"></th>
+                        </tr>
+                        <tr>
+                            <td>robot-pc-03 upload</td>
+                            <td>Project <i>Field tests</i>, write</td>
+                            <td>5 Jan 2027</td>
+                            <td>40 min ago</td>
+                            <td>5 Jul 2027</td>
+                            <td><span class="chip active">Active</span></td>
+                            <td><span class="b flat">Revoke</span></td>
+                        </tr>
+                        <tr>
+                            <td>notebook</td>
+                            <td>All my access, read</td>
+                            <td>3 Jan 2027</td>
+                            <td>4 days ago</td>
+                            <td>3 Jan 2028</td>
+                            <td><span class="chip active">Active</span></td>
+                            <td><span class="b flat">Revoke</span></td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+            <div class="footer">
+                © 2027 Acme Robotics • 0.72.0<span style="margin-left: auto"
+                    >● Server 0.72.0</span
+                >
+            </div>
+        </div>
+
+        <script>
+            function fit() {
+                document.querySelectorAll('.screen').forEach(function (s) {
+                    var w = s.parentElement.getBoundingClientRect().width;
+                    s.style.zoom = Math.min(1, w / 1200);
+                });
+            }
+            window.addEventListener('resize', fit);
+            fit();
+        </script>
+    </body>
+</html>
