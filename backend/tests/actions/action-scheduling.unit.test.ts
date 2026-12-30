@@ -69,6 +69,27 @@ describe('Action Scheduling Logic Unit Tests', () => {
             expect(worker).toBeUndefined();
         });
 
+        test('if a template asks for a fraction of a core, should look for workers with the next whole number', async () => {
+            mockWorkerRepository.find.mockResolvedValue([]);
+
+            await findWorkerForAction(
+                { cpuCores: 0.5, cpuMemory: 4, gpuMemory: 0, maxRuntime: 60 },
+                mockWorkerRepository as unknown as Repository<WorkerEntity>,
+                mockActionQueues,
+                mockLogger as unknown,
+            );
+
+            expect(mockWorkerRepository.find).toHaveBeenCalledWith({
+                where: {
+                    reachable: true,
+                    cpuMemory: MoreThanOrEqual(5),
+                    cpuCores: MoreThanOrEqual(1),
+                    gpuMemory: MoreThanOrEqual(0),
+                },
+                order: { hostname: 'DESC' },
+            });
+        });
+
         test('should skip workers that do not have an active queue initialized', async () => {
             const workers = [
                 { identifier: 'worker-1', hostname: 'host1' },

@@ -42,7 +42,6 @@ import { isUUID } from 'class-validator';
 import {
     Brackets,
     EntityManager,
-    ILike,
     In,
     Not,
     QueryFailedError,
@@ -62,6 +61,7 @@ import {
     addProjectFilters,
     addRecordedRangeFilter,
     addSort,
+    escapeLike,
     getMissionFileStats,
 } from './utilities';
 
@@ -499,7 +499,7 @@ export class MissionService {
                 idQuery.andWhere(
                     `mission.name ILIKE :search_${String(index)}`,
                     {
-                        [`search_${String(index)}`]: `%${token}%`,
+                        [`search_${String(index)}`]: `%${escapeLike(token)}%`,
                     },
                 );
             }
@@ -998,12 +998,21 @@ export class MissionService {
         name: string,
         actor: UserEntity,
     ): Promise<MissionEntity> {
+        const { project: ownProject } =
+            await this.missionRepository.findOneOrFail({
+                where: { uuid },
+                relations: { project: true },
+            });
         const exists = await this.missionRepository.exists({
-            where: { name: ILike(name), uuid: Not(uuid) },
+            where: {
+                name,
+                uuid: Not(uuid),
+                project: { uuid: ownProject?.uuid },
+            },
         });
         if (exists) {
             throw new ConflictException(
-                'Mission with that name already exists',
+                'Mission with that name already exists in the project',
             );
         }
         await this.missionRepository.manager.transaction(async (manager) => {

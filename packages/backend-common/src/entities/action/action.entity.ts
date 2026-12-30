@@ -294,7 +294,16 @@ export class ActionEntity extends BaseEntity {
     @Column({ type: 'json', nullable: true })
     resourceUsage?: ResourceUsage;
 
-    @Column({ type: 'bigint', nullable: true })
+    @Column({
+        type: 'bigint',
+        nullable: true,
+        // pg returns a bigint as a string
+        transformer: {
+            to: (value: number | null | undefined) => value,
+            from: (value: string | null): number | null =>
+                value === null ? null : Number(value),
+        },
+    })
     maxMemoryBytes?: number;
 
     @Column({ type: 'float', nullable: true })

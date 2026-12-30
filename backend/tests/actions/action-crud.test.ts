@@ -197,6 +197,48 @@ describe('Action Management Tests', () => {
         expect(actionAfter.state_cause).toBe('Action canceled by user');
     }, 30_000);
 
+    test('if a pending action has no worker, should cancel it', async () => {
+        const { user, missionUuid } = await setupTestEnvironment(
+            'test-cancel-unassigned@kleinkram.io',
+            'Cancel Unassigned User',
+        );
+        const templateUuid = await createActionUsingPost(
+            {
+                name: 'Cancel-Unassigned-Test-Action',
+                description: 'desc',
+                accessRights: AccessGroupRights.READ,
+                dockerImage: 'hello-world',
+                maxRuntime: 10,
+                cpuCores: 1,
+                cpuMemory: 2,
+                gpuMemory: 0,
+            },
+            user,
+        );
+        const actionRepo = database.getRepository(ActionEntity);
+        const { uuid } = await actionRepo.save({
+            mission: { uuid: missionUuid },
+            creator: { uuid: user.uuid },
+            template: { uuid: templateUuid },
+            state: ActionState.PENDING,
+            maxMemoryBytes: 1024,
+        });
+
+        const response = await fetch(`${DEFAULT_URL}/actions/${uuid}/cancel`, {
+            method: 'POST',
+            headers: getAuthHeaders(user),
+        });
+        expect(response.status).toBe(201);
+
+        const details = await fetch(`${DEFAULT_URL}/actions/${uuid}`, {
+            headers: getAuthHeaders(user),
+        });
+        expect(await details.json()).toMatchObject({
+            state: ActionState.CANCELED,
+            maxMemoryBytes: 1024,
+        });
+    });
+
     test('should successfully cancel a running action run (state: PROCESSING) and transition state', async () => {
         const { user, missionUuid } = await setupTestEnvironment(
             'test-cancel-running@kleinkram.io',

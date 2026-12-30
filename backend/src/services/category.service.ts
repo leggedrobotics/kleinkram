@@ -21,6 +21,7 @@ import {
 } from 'typeorm';
 import logger from '../logger';
 import { ProjectAuditService } from './project-audit.service';
+import { escapeLike } from './utilities';
 
 const categoryNameTaken = (name: string): ConflictException =>
     new ConflictException(
@@ -44,7 +45,7 @@ export class CategoryService {
             project: { uuid: projectUUID },
         };
         if (filter) {
-            where.name = ILike(`%${filter}%`);
+            where.name = ILike(`%${escapeLike(filter)}%`);
         }
         const [categories, count] = await this.categoryRepository.findAndCount({
             where,

@@ -124,7 +124,7 @@ export class ActionQueueProcessorProvider
             },
         });
 
-        if (this.workerEntity === undefined || action.worker === undefined) {
+        if (this.workerEntity === undefined || !action.worker) {
             logger.error('Worker not found');
             throw new StateCauseError({
                 code: ActionStateCause.WORKER_NOT_FOUND,
@@ -334,7 +334,7 @@ export class ActionQueueProcessorProvider
             return;
         }
 
-        if (action.executionEndedAt) {
+        if (!action.executionEndedAt) {
             await this.actionRepository.update(
                 { uuid: action.uuid },
                 { executionEndedAt: new Date() },

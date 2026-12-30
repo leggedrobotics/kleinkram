@@ -23,7 +23,8 @@ export async function findWorkerForAction(
     const defaultWhere = {
         reachable: true,
         cpuMemory: MoreThanOrEqual(runtimeRequirements.cpuMemory + 1), // +1 as OS requires at least 1GB
-        cpuCores: MoreThanOrEqual(runtimeRequirements.cpuCores),
+        // a worker has whole cores, a template may ask for a fraction
+        cpuCores: MoreThanOrEqual(Math.ceil(runtimeRequirements.cpuCores)),
         gpuMemory: MoreThanOrEqual(runtimeRequirements.gpuMemory),
     };
     const worker = await workerRepository.find({
