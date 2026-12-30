@@ -1,5 +1,6 @@
 import { ActionEntity, WorkerEntity } from '@kleinkram/backend-common';
 import {
+    ActionQueues,
     addActionQueue,
     findWorkerForAction,
 } from '@kleinkram/backend-common/scheduling-logic';
@@ -18,7 +19,12 @@ jest.mock('@kleinkram/backend-common/services/action-state-transition', () => ({
 describe('Action Scheduling Logic Unit Tests', () => {
     let mockWorkerRepository: Record<string, jest.Mock>;
     let mockActionRepository: Record<string, jest.Mock>;
-    let mockLogger: Record<string, jest.Mock>;
+    let mockLogger: {
+        debug: jest.Mock;
+        error: jest.Mock;
+        warn: jest.Mock;
+        info: jest.Mock;
+    };
     let mockActionQueues: Record<string, Record<string, jest.Mock | string>>;
 
     beforeEach(() => {
@@ -53,8 +59,8 @@ describe('Action Scheduling Logic Unit Tests', () => {
             const worker = await findWorkerForAction(
                 { cpuCores: 2, cpuMemory: 4, gpuMemory: 0, maxRuntime: 60 },
                 mockWorkerRepository as unknown as Repository<WorkerEntity>,
-                mockActionQueues,
-                mockLogger as unknown,
+                mockActionQueues as unknown as ActionQueues,
+                mockLogger,
             );
 
             expect(mockWorkerRepository.find).toHaveBeenCalledWith({
@@ -85,8 +91,8 @@ describe('Action Scheduling Logic Unit Tests', () => {
             const worker = await findWorkerForAction(
                 { cpuCores: 1, cpuMemory: 1, gpuMemory: 0, maxRuntime: 60 },
                 mockWorkerRepository as unknown as Repository<WorkerEntity>,
-                mockActionQueues,
-                mockLogger as unknown,
+                mockActionQueues as unknown as ActionQueues,
+                mockLogger,
             );
 
             expect(worker?.identifier).toBe('worker-2');
@@ -114,8 +120,8 @@ describe('Action Scheduling Logic Unit Tests', () => {
             const worker = await findWorkerForAction(
                 { cpuCores: 1, cpuMemory: 1, gpuMemory: 0, maxRuntime: 60 },
                 mockWorkerRepository as unknown as Repository<WorkerEntity>,
-                mockActionQueues,
-                mockLogger as unknown,
+                mockActionQueues as unknown as ActionQueues,
+                mockLogger,
             );
 
             expect(worker?.identifier).toBe('worker-B');
@@ -141,10 +147,10 @@ describe('Action Scheduling Logic Unit Tests', () => {
             await addActionQueue(
                 action,
                 runtimeDesc,
-                mockWorkerRepository as unknown,
-                mockActionRepository as unknown,
-                mockActionQueues,
-                mockLogger as unknown,
+                mockWorkerRepository as unknown as Repository<WorkerEntity>,
+                mockActionRepository as unknown as Repository<ActionEntity>,
+                mockActionQueues as unknown as ActionQueues,
+                mockLogger,
             );
 
             expect(transitionAction).toHaveBeenCalledWith(
@@ -160,7 +166,10 @@ describe('Action Scheduling Logic Unit Tests', () => {
 
         test('should assign worker and add job to queue if worker is found', async () => {
             const action = { uuid: 'action-uuid-2' } as ActionEntity;
-            const worker = { identifier: 'worker-1' } as WorkerEntity;
+            const worker = {
+                uuid: 'worker-uuid-1',
+                identifier: 'worker-1',
+            } as WorkerEntity;
 
             mockWorkerRepository.find.mockResolvedValue([worker]);
 
@@ -174,15 +183,17 @@ describe('Action Scheduling Logic Unit Tests', () => {
             await addActionQueue(
                 action,
                 runtimeDesc,
-                mockWorkerRepository as unknown,
-                mockActionRepository as unknown,
-                mockActionQueues,
-                mockLogger as unknown,
+                mockWorkerRepository as unknown as Repository<WorkerEntity>,
+                mockActionRepository as unknown as Repository<ActionEntity>,
+                mockActionQueues as unknown as ActionQueues,
+                mockLogger,
             );
 
             // DB was updated
             expect(mockActionRepository.execute).toHaveBeenCalled();
-            expect(mockActionRepository.set).toHaveBeenCalledWith({ worker });
+            expect(mockActionRepository.set).toHaveBeenCalledWith({
+                worker: { uuid: worker.uuid },
+            });
             expect(mockActionRepository.where).toHaveBeenCalledWith(
                 'uuid = :uuid',
                 { uuid: action.uuid },

@@ -31,7 +31,6 @@ import {
 import { Processor } from '@nestjs/bullmq';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Job } from 'bullmq';
 import { CronExpressionParser } from 'cron-parser';
 import { minimatch } from 'minimatch';
 import { Repository } from 'typeorm';
@@ -92,7 +91,7 @@ export class TriggerQueueProcessorProvider extends LoggedWorkerHost {
     }
 
     async handleFileEvent(
-        job: Job<{ fileUuid: string; event: TriggerEvent }>,
+        job: TypedJob<TriggerJobs, typeof TriggerJob.FILE_EVENT>,
     ): Promise<void> {
         const { fileUuid, event } = job.data;
         this.logger.debug(
@@ -213,7 +212,7 @@ export class TriggerQueueProcessorProvider extends LoggedWorkerHost {
     }
 
     async handleActionCompleted(
-        job: Job<{ actionUuid: string }>,
+        job: TypedJob<TriggerJobs, typeof TriggerJob.ACTION_COMPLETED>,
     ): Promise<void> {
         const upstream = await this.actionRepository.findOne({
             where: { uuid: job.data.actionUuid },
@@ -327,7 +326,9 @@ export class TriggerQueueProcessorProvider extends LoggedWorkerHost {
         return template?.name;
     }
 
-    async handleCronCheck(job: Job<{ timestamp: string }>): Promise<void> {
+    async handleCronCheck(
+        job: TypedJob<TriggerJobs, typeof TriggerJob.CRON_CHECK>,
+    ): Promise<void> {
         const timestamp = new Date(job.data.timestamp);
         this.logger.debug(
             `Processing cron check for ${timestamp.toISOString()}`,

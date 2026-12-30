@@ -1,10 +1,14 @@
+import type {
+    TriggerJob,
+    TriggerJobs,
+    TypedJob,
+} from '@kleinkram/backend-common/queues/contracts';
 import {
     ActionState,
     ActionTriggerSource,
     TriggerType,
 } from '@kleinkram/shared';
 import { HttpException } from '@nestjs/common';
-import type { Job } from 'bullmq';
 import {
     MAX_PIPELINE_DEPTH,
     TriggerQueueProcessorProvider,
@@ -145,7 +149,7 @@ const setup = (
     const run = () =>
         provider.handleActionCompleted({
             data: { actionUuid: 'upstream-uuid' },
-        } as Job<{ actionUuid: string }>);
+        } as TypedJob<TriggerJobs, typeof TriggerJob.ACTION_COMPLETED>);
     return { dispatch, findTriggers, run };
 };
 

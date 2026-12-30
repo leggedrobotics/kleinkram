@@ -254,7 +254,6 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
             };
 
             // Try to queue
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
             let queued = await addActionQueue(
                 action,
                 runtimeRequirements,
@@ -270,7 +269,6 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                     'Queue rejection, attempting to refresh workers and retry...',
                 );
                 await this.healthCheck();
-                // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
                 queued = await addActionQueue(
                     action,
                     runtimeRequirements,
