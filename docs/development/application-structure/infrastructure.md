@@ -50,8 +50,10 @@ plus 10000, `seaweedfs:18888` by default; see `S3_FILER_ENDPOINT`). SeaweedFS co
   larger size limit hold more than that, the capacity reads as full.
 
 The upload check is advisory, since SeaweedFS refuses writes itself once its disk is full. When the API cannot read the
-statistics, it lets the upload through, logs a warning and counts it in `backend_storage_check_skipped_total`. The API
-refreshes the figures every 20 s and uses the last ones for up to 5 minutes while SeaweedFS cannot be reached.
+statistics, or SeaweedFS reports a capacity of 0 bytes, it lets the upload through, logs a warning and counts it in
+`backend_storage_check_skipped_total`. The API refreshes the figures every 20 s and uses the last ones for up to 5
+minutes while SeaweedFS cannot be reached. Without usable figures, it asks the filer at most every 30 s, so uploads do
+not each wait for an unreachable filer.
 
 The shipped entrypoint runs SeaweedFS with `-volume.max=0`, where SeaweedFS derives the number of volume slots from the
 free disk space, so the disk limits the capacity. SeaweedFS grants a new slot only for free space that the unfilled part
