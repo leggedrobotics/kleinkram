@@ -19,6 +19,7 @@ import {
 } from '../helper/container-configs';
 import { redactEnvironment } from '../helper/redact-environment';
 import { dockerHubAuth } from '../helper/registry-auth';
+import { splitCommand } from '../helper/split-command';
 import { ImageResolutionService } from './image-resolution.service';
 
 export interface ContainerLimits {
@@ -260,8 +261,9 @@ export class DockerDaemon {
                 '/tmp_disk': {},
             },
         };
-        if (runOptions.entrypoint) {
-            containerCreateOptions.Entrypoint = runOptions.entrypoint;
+        const entrypoint = splitCommand(runOptions.entrypoint ?? '');
+        if (entrypoint.length > 0) {
+            containerCreateOptions.Entrypoint = entrypoint;
         }
         await start();
         const container = await this.docker

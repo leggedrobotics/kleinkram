@@ -236,7 +236,8 @@ export class AuthService implements OnModuleInit {
             },
         });
 
-        if (account !== null && account.user === undefined) {
+        // TypeORM loads a missing relation as null
+        if (account !== null && !account.user) {
             logger.error('Account exists but has no linked user!');
             throw new AuthFlowException(
                 'Account exists but has no linked user!',

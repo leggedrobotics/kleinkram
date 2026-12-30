@@ -43,6 +43,7 @@ import {
     addProjectCreatorFilter,
     addProjectFilters,
     addSort,
+    escapeLike,
 } from './utilities';
 
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
@@ -587,7 +588,7 @@ export class ProjectService {
         auth: AuthHeader,
     ): Promise<ProjectDto> {
         const exists = await this.projectRepository.exists({
-            where: { name: ILike(project.name) },
+            where: { name: ILike(escapeLike(project.name)) },
         });
         if (exists) {
             throw new ConflictException(
@@ -825,7 +826,7 @@ export class ProjectService {
             if (nameError) throw new BadRequestException(nameError);
 
             const exists = await this.projectRepository.exists({
-                where: { name: ILike(name), uuid: Not(uuid) },
+                where: { name: ILike(escapeLike(name)), uuid: Not(uuid) },
             });
             if (exists) {
                 throw new ConflictException(

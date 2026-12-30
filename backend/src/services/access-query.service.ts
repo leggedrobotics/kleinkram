@@ -589,7 +589,7 @@ export class AccessQueryService {
         }
         if (search !== '') {
             query = query.andWhere('accessGroup.name ILIKE :search', {
-                search: `%${search}%`,
+                search: `%${escapeLike(search)}%`,
             });
         }
 

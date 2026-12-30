@@ -51,7 +51,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
 import logger from '../logger';
-import { addSort } from './utilities';
+import { addSort, escapeLike } from './utilities';
 
 // `sortBy` is user input that ends up in ORDER BY, so only these keys (the
 // sortable columns of the actions table) are accepted.
@@ -337,7 +337,7 @@ export class ActionService {
 
         if (query.templateName) {
             qb.andWhere('template.name ILIKE :templateName', {
-                templateName: `%${query.templateName}%`,
+                templateName: `%${escapeLike(query.templateName)}%`,
             });
         }
 
@@ -706,13 +706,13 @@ export class ActionService {
         qb.andWhere(
             new Brackets((sub) => {
                 sub.where('template.name ILIKE :searchTerm', {
-                    searchTerm: `%${search}%`,
+                    searchTerm: `%${escapeLike(search)}%`,
                 })
                     .orWhere('action.state_cause ILIKE :searchTerm', {
-                        searchTerm: `%${search}%`,
+                        searchTerm: `%${escapeLike(search)}%`,
                     })
                     .orWhere('template.image_name ILIKE :searchTerm', {
-                        searchTerm: `%${search}%`,
+                        searchTerm: `%${escapeLike(search)}%`,
                     });
             }),
         );

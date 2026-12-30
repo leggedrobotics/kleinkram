@@ -376,7 +376,7 @@ describe('ActionDispatcherService Unit Tests', () => {
             );
         });
 
-        test('should throw Error if no worker found for the action', async () => {
+        test('if the action has no worker, should cancel it and publish the cancellation', async () => {
             const mockManager = {
                 findOne: jest.fn().mockResolvedValue({
                     uuid: 'action-uuid',
@@ -393,8 +393,21 @@ describe('ActionDispatcherService Unit Tests', () => {
                 },
             );
 
-            await expect(service.stopAction('action-uuid')).rejects.toThrow(
-                'No worker found for this action',
+            const publish = jest.fn().mockResolvedValue(1);
+            (service as unknown as Record<string, unknown>).redisPublisher = {
+                publish,
+            };
+
+            await service.stopAction('action-uuid');
+
+            expect(transitionAction).toHaveBeenCalledWith(
+                mockManager,
+                'action-uuid',
+                expect.objectContaining({ state: ActionState.CANCELED }),
+            );
+            expect(publish).toHaveBeenCalledWith(
+                'action-cancellation',
+                'action-uuid',
             );
         });
 

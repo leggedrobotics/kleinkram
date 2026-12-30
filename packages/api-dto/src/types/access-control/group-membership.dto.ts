@@ -25,21 +25,12 @@ export class GroupMembershipDto {
     @Expose()
     createdAt!: Date;
 
-    @ValidateIf((_, value) => {
-        // eslint-disable-next-line no-console
-        console.log(value, typeof value);
-        return true;
-    })
     @ApiProperty()
     @IsDate()
     @Expose()
     updatedAt!: Date;
 
-    @ValidateIf((_, value) => {
-        // eslint-disable-next-line no-console
-        console.log(value, typeof value);
-        return value !== null;
-    })
+    @ValidateIf((_, value) => value !== null)
     @ApiProperty()
     @IsDate()
     @Expose()

@@ -318,22 +318,33 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                     },
                 });
 
-                if (action?.worker === undefined)
-                    throw new Error('No worker found for this action');
+                if (!action) throw new NotFoundException('Action not found');
 
                 await transitionAction(manager, action.uuid, {
                     state: ActionState.CANCELED,
                     cause: { code: ActionStateCause.CANCELED_BY_USER },
                     actorUuid,
                 });
-                actionIdentifier = action.worker.identifier;
+                actionIdentifier = action.worker?.identifier;
             },
         );
 
-        if (actionIdentifier === undefined)
-            throw new ConflictException('Action or Worker not found');
+        // An action without a worker has no job in any queue.
+        if (actionIdentifier !== undefined)
+            await this.removeJob(actionIdentifier, actionRunId);
 
-        const queue = this.actionQueues[actionIdentifier];
+        await this.redisPublisher.publish(
+            ACTION_CANCELLATION_CHANNEL,
+            actionRunId,
+        );
+        this.logger.log(`Action ${actionRunId} stopped successfully`);
+    }
+
+    private async removeJob(
+        workerIdentifier: string,
+        actionRunId: string,
+    ): Promise<void> {
+        const queue = this.actionQueues[workerIdentifier];
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         if (!queue) throw new ConflictException('Worker queue not active');
 
@@ -351,12 +362,6 @@ export class ActionDispatcherService implements OnModuleInit, OnModuleDestroy {
                 `Job ${actionRunId} not found in queue to stop, publishing cancel event anyway`,
             );
         }
-
-        await this.redisPublisher.publish(
-            ACTION_CANCELLATION_CHANNEL,
-            actionRunId,
-        );
-        this.logger.log(`Action ${actionRunId} stopped successfully`);
     }
 
     /**

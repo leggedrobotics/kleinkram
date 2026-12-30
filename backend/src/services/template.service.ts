@@ -57,6 +57,7 @@ import {
     Repository,
     SelectQueryBuilder,
 } from 'typeorm';
+import { escapeLike } from './utilities';
 
 /**
  * Correlated sub-query counting the triggers that run or wait for any version
@@ -477,9 +478,9 @@ export class TemplateService {
             qb.andWhere(
                 new Brackets((sub) => {
                     sub.where('template.name ILIKE :searchTerm', {
-                        searchTerm: `%${search}%`,
+                        searchTerm: `%${escapeLike(search)}%`,
                     }).orWhere('template.image_name ILIKE :searchTerm', {
-                        searchTerm: `%${search}%`,
+                        searchTerm: `%${escapeLike(search)}%`,
                     });
                 }),
             );

@@ -133,6 +133,20 @@ describe('OIDC Login', () => {
         expect(second.uuid).toBe(first.uuid);
     });
 
+    test('if the account has no user, should refuse the login', async () => {
+        const { oauthID } = oidcProfile('orphan', 'orphan@leggedrobotics.com');
+        await database.getRepository(AccountEntity).save({
+            oauthID,
+            provider: Providers.OIDC,
+        });
+
+        await expect(
+            authServiceFor(config).validateAndCreateUserByOidc(
+                oidcProfile('orphan', 'orphan@leggedrobotics.com'),
+            ),
+        ).rejects.toThrow('Account exists but has no linked user!');
+    });
+
     test('if the provider did not verify the email, should refuse the login and create no user', async () => {
         await expect(
             authServiceFor(config).validateAndCreateUserByOidc(

@@ -1,4 +1,5 @@
 import { ActionEntity } from '@kleinkram/backend-common/entities/action/action.entity';
+import environment from '@kleinkram/backend-common/environment';
 import {
     ActionErrorHint,
     ActionState,
@@ -153,7 +154,7 @@ export class ActionErrorHintService {
         try {
             const response = await axios.get<{
                 data: { result: LokiStream[] };
-            }>('http://loki:3100/loki/api/v1/query_range', {
+            }>(`${environment.LOKI_URL}/loki/api/v1/query_range`, {
                 params: {
                     query: `{job="queue-consumer", action_run_uuid="${actionUuid}"}`,
                     limit: limit,
