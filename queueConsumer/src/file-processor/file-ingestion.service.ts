@@ -319,21 +319,15 @@ export class FileIngestionService {
             path.basename(source.filename),
         );
 
-        // Start Tagging in the Background
-        const taggingPromise = this.dataStorage
-            .addTags(queueItem.identifier, {
-                missionUuid: queueItem.mission?.uuid ?? '',
-                projectUuid: queueItem.mission?.project?.uuid ?? '',
-                filename: source.filename,
-            })
-            .then(() =>
-                logger.debug(`File Tags added for ${queueItem.identifier}`),
-            )
-            .catch((error: unknown) =>
-                logger.warn(
-                    `Failed to add tags during download: ${String(error)}`,
-                ),
-            );
+        // A Drive import has no object yet, `ensureFileIsInS3` tags it.
+        const taggingPromise =
+            queueItem.location === FileLocation.DRIVE
+                ? Promise.resolve()
+                : this.tagObject(
+                      queueItem,
+                      queueItem.identifier,
+                      source.filename,
+                  );
 
         const { stream: hashStream, getHash } = createHashingStream();
 
@@ -408,6 +402,25 @@ export class FileIngestionService {
     ): Promise<void> {
         if (queueItem.location === FileLocation.DRIVE) {
             await this.dataStorage.uploadFile(file.storageUuid, filePath);
+            await this.tagObject(queueItem, file.storageUuid, file.filename);
+        }
+    }
+
+    /** Best effort: the nightly reconciliation repairs missing tags. */
+    private async tagObject(
+        queueItem: IngestionJobEntity,
+        objectName: string,
+        filename: string,
+    ): Promise<void> {
+        try {
+            await this.dataStorage.addTags(objectName, {
+                missionUuid: queueItem.mission?.uuid ?? '',
+                projectUuid: queueItem.mission?.project?.uuid ?? '',
+                filename,
+            });
+            logger.debug(`File Tags added for ${objectName}`);
+        } catch (error: unknown) {
+            logger.warn(`Failed to tag ${objectName}: ${String(error)}`);
         }
     }
 

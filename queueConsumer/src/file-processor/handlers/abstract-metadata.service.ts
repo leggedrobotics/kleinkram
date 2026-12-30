@@ -91,10 +91,12 @@ export abstract class AbstractMetadataService {
             applyRecordingTimes(targetEntity, recordingTimes);
             targetEntity.topicStatsVersion = TOPIC_STATS_VERSION;
             if (attachmentIndex) {
-                await replaceAttachmentIndex(
-                    this.fileRepo.manager,
-                    targetEntity.storageUuid,
-                    attachmentIndex,
+                await this.fileRepo.manager.transaction((manager) =>
+                    replaceAttachmentIndex(
+                        manager,
+                        targetEntity.storageUuid,
+                        attachmentIndex,
+                    ),
                 );
                 targetEntity.attachmentIndexVersion = ATTACHMENT_INDEX_VERSION;
                 targetEntity.unindexedAttachmentCount =

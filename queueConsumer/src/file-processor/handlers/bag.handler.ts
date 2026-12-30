@@ -225,6 +225,7 @@ export class RosBagHandler implements FileHandler {
             await this.dataStorage
                 .addTags(savedMcapEntity.storageUuid, {
                     missionUuid: job.mission?.uuid ?? '',
+                    projectUuid: job.mission?.project?.uuid ?? '',
                     filename: mcapFilename,
                 })
                 .catch((error: unknown) =>
