@@ -43,6 +43,7 @@ import {
     addProjectCreatorFilter,
     addProjectFilters,
     addSort,
+    sortLikeIds,
 } from './utilities';
 
 import { AuthHeader } from '@/endpoints/auth/parameter-decorator';
@@ -77,17 +78,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 
 /**
- * Alias of the computed column holding the total file size of a project, see
- * {@link ProjectService._addProjectSizeForSorting}. The ORDER BY refers to the
+ * Alias of the computed column holding the number of missions of a project, see
+ * {@link ProjectService._addMissionCountForSorting}. The ORDER BY refers to the
  * column by this alias, which is what makes TypeORM carry the sort over into
  * the distinct-ids query it runs for paginated queries with joins.
- */
-const PROJECT_SIZE_SORT_ALIAS = 'project_total_size';
-
-/**
- * Alias of the computed column holding the number of missions of a project, see
- * {@link ProjectService._addMissionCountForSorting}. Same reasoning as
- * {@link PROJECT_SIZE_SORT_ALIAS}.
  */
 const PROJECT_MISSION_COUNT_SORT_ALIAS = 'project_mission_count';
 
@@ -99,7 +93,6 @@ const FIND_MANY_SORT_KEYS = {
     updatedAt: 'project.updatedAt',
     creator: 'creator.name',
     rights: 'projectAccessView.rights',
-    size: PROJECT_SIZE_SORT_ALIAS,
     nrOfMissions: PROJECT_MISSION_COUNT_SORT_ALIAS,
 };
 
@@ -152,7 +145,7 @@ export class ProjectService {
                 'activeVersion',
                 'activeVersion.deletedAt IS NULL',
             )
-            .where('project.uuid IN (:...projectUuids)', { projectUuids })
+            .where('project.uuid = ANY(:projectUuids)', { projectUuids })
             .groupBy('project.uuid')
             .getRawMany<{ projectUuid: string; totalSize: string }>();
 
@@ -295,45 +288,100 @@ export class ProjectService {
     }
 
     /**
-     * Adds the total size of a project (the summed size of the active versions
-     * of all files of all its non-deleted missions) as a computed column, so
-     * that the database can sort by it. Projects without files get 0.
+     * One page of the projects `query` matches, sorted by total size, and the
+     * number of all matches. Projects without files count as 0, projects of
+     * the same size are sorted by uuid.
      *
-     * The size is not stored on the project and `_getProjectSizes` only fetches
-     * it for the rows of the current page, which is too late for sorting.
+     * Adding up the files is by far the most expensive part of the list, so
+     * the sizes are fetched once and returned for the response as well.
      */
-    private _addProjectSizeForSorting(
+    private async _findPageBySize(
+        query: SelectQueryBuilder<ProjectEntity>,
+        sortOrder: SortOrder,
+        skip: number,
+        take: number,
+    ): Promise<{
+        projects: ProjectEntity[];
+        count: number;
+        sizes: Map<string, number>;
+    }> {
+        const matches = await query
+            .clone()
+            .select('project.uuid', 'uuid')
+            .orderBy('project.uuid', 'ASC')
+            .getRawMany<{ uuid: string }>();
+        const uuids = matches.map((match) => match.uuid);
+        const sizes = await this._getProjectSizes(uuids);
+
+        const direction = sortOrder === SortOrder.ASC ? 1 : -1;
+        const sizeOf = (uuid: string): number => sizes.get(uuid) ?? 0;
+        // a stable sort keeps the uuid order of the query between equal sizes
+        uuids.sort((a, b) => direction * (sizeOf(a) - sizeOf(b)));
+        // TypeORM, which pages the lists sorted by a column, takes 0 for both
+        // as no pagination
+        const isPaged = skip > 0 || take > 0;
+        const pageUuids = isPaged ? uuids.slice(skip, skip + take) : uuids;
+
+        const projects = await this._withListRelations(
+            this.projectRepository
+                .createQueryBuilder('project')
+                .where('project.uuid = ANY(:pageUuids)', { pageUuids }),
+        ).getMany();
+        return {
+            projects: sortLikeIds(projects, pageUuids),
+            count: uuids.length,
+            sizes,
+        };
+    }
+
+    /** One page of the projects `query` matches, sorted by a column. */
+    private async _findPage(
+        query: SelectQueryBuilder<ProjectEntity>,
+        sortBy: string | undefined,
+        sortOrder: SortOrder,
+        skip: number,
+        take: number,
+        userUuid: string,
+    ): Promise<{ projects: ProjectEntity[]; count: number; sizes?: never }> {
+        query = this._withListRelations(query);
+
+        if (sortBy === 'rights') {
+            query = query.leftJoinAndSelect(
+                ProjectAccessViewEntity,
+                'projectAccessView',
+                'projectAccessView.projectUuid = project.uuid AND projectAccessView.userUuid = :userUuidForSort',
+                { userUuidForSort: userUuid },
+            );
+        }
+
+        if (sortBy === 'nrOfMissions') {
+            query = this._addMissionCountForSorting(query);
+        }
+
+        if (sortBy !== undefined) {
+            query = addSort(query, FIND_MANY_SORT_KEYS, sortBy, sortOrder);
+
+            // Stable tie-breaker: rows that compare equal on the sort column
+            // (projects with the same mission count, most notably the empty
+            // ones) would otherwise be free to swap places between two
+            // requests, which duplicates and drops rows across LIMIT/OFFSET
+            // pages.
+            query.addOrderBy('project.uuid', 'ASC');
+        }
+
+        const [projects, count] = await query
+            .skip(skip)
+            .take(take)
+            .getManyAndCount();
+        return { projects, count };
+    }
+
+    private _withListRelations(
         query: SelectQueryBuilder<ProjectEntity>,
     ): SelectQueryBuilder<ProjectEntity> {
-        // One aggregate over all files, joined by project, sums the files of
-        // each project once per query, however often the metadata type join
-        // repeats the project row.
         return query
-            .leftJoin(
-                (subQuery) =>
-                    subQuery
-                        .select('"sizeMission"."projectUuid"', 'projectUuid')
-                        .addSelect('SUM(sizeVersion.size)', 'totalSize')
-                        .from(MissionEntity, 'sizeMission')
-                        .innerJoin(
-                            'sizeMission.files',
-                            'sizeFile',
-                            'sizeFile.deletedAt IS NULL',
-                        )
-                        .innerJoin(
-                            'sizeFile.activeVersion',
-                            'sizeVersion',
-                            'sizeVersion.deletedAt IS NULL',
-                        )
-                        .where('sizeMission.deletedAt IS NULL')
-                        .groupBy('"sizeMission"."projectUuid"'),
-                'projectSize',
-                '"projectSize"."projectUuid" = project.uuid',
-            )
-            .addSelect(
-                'COALESCE("projectSize"."totalSize", 0)',
-                PROJECT_SIZE_SORT_ALIAS,
-            );
+            .leftJoinAndSelect('project.creator', 'creator')
+            .leftJoinAndSelect('project.metadataTypes', 'metadataTypes');
     }
 
     /**
@@ -375,12 +423,10 @@ export class ProjectService {
         starredOnly = false,
         publicOnly = false,
     ): Promise<ProjectsDto> {
-        let query = this.projectRepository
-            .createQueryBuilder('project')
-            .leftJoinAndSelect('project.creator', 'creator')
-            .leftJoinAndSelect('project.metadataTypes', 'metadataTypes');
-
-        query = addAccessConstraintsToProjectQuery(query, userUuid);
+        let query = addAccessConstraintsToProjectQuery(
+            this.projectRepository.createQueryBuilder('project'),
+            userUuid,
+        );
 
         query = addProjectFilters(
             query,
@@ -398,43 +444,25 @@ export class ProjectService {
             query = this._addPublicFilter(query);
         }
 
-        if (sortBy === 'rights') {
-            query = query.leftJoinAndSelect(
-                ProjectAccessViewEntity,
-                'projectAccessView',
-                'projectAccessView.projectUuid = project.uuid AND projectAccessView.userUuid = :userUuidForSort',
-                { userUuidForSort: userUuid },
-            );
-        }
-
-        if (sortBy === 'size') {
-            query = this._addProjectSizeForSorting(query);
-        }
-
-        if (sortBy === 'nrOfMissions') {
-            query = this._addMissionCountForSorting(query);
-        }
-
-        if (sortBy !== undefined) {
-            query = addSort(query, FIND_MANY_SORT_KEYS, sortBy, sortOrder);
-
-            // Stable tie-breaker: rows that compare equal on the sort column
-            // (projects of the same size or mission count, most notably the
-            // empty ones) would otherwise be free to swap places between two
-            // requests, which duplicates and drops rows across LIMIT/OFFSET
-            // pages.
-            query.addOrderBy('project.uuid', 'ASC');
-        }
-
         query = addProjectCreatorFilter(query, creatorUuid);
 
-        query.skip(skip).take(take);
-        const [projects, count] = await query.getManyAndCount();
+        const page =
+            sortBy === 'size'
+                ? await this._findPageBySize(query, sortOrder, skip, take)
+                : await this._findPage(
+                      query,
+                      sortBy,
+                      sortOrder,
+                      skip,
+                      take,
+                      userUuid,
+                  );
+        const { projects, count } = page;
 
         const foundProjectUuids = projects.map((p) => p.uuid);
         const [sizes, missionCounts, starredUuids, publicUuids] =
             await Promise.all([
-                this._getProjectSizes(foundProjectUuids),
+                page.sizes ?? this._getProjectSizes(foundProjectUuids),
                 this._getMissionCounts(foundProjectUuids),
                 this._getStarredProjectUuids(foundProjectUuids, userUuid),
                 this._getPublicProjectUuids(foundProjectUuids),

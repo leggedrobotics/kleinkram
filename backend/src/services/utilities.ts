@@ -355,6 +355,21 @@ export const addFileFilters = <T extends ObjectLiteral>(
     return query;
 };
 
+/**
+ * Orders the rows of a page like the (already sorted and paginated) ids they
+ * were fetched by, so that the sorting only has to happen once.
+ */
+export const sortLikeIds = <T extends { uuid: string }>(
+    rows: T[],
+    ids: string[],
+): T[] => {
+    const position = new Map(ids.map((id, index) => [id, index]));
+    // eslint-disable-next-line unicorn/no-array-sort
+    return [...rows].sort(
+        (a, b) => (position.get(a.uuid) ?? 0) - (position.get(b.uuid) ?? 0),
+    );
+};
+
 export const addSort = <T extends ObjectLiteral>(
     query: SelectQueryBuilder<T>,
     allowedSortKeyMap: Record<string, string>,

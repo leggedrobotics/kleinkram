@@ -4,6 +4,7 @@ import {
     FileEntity,
     issueApiKey,
     MissionEntity,
+    ProjectEntity,
 } from '@kleinkram/backend-common';
 import {
     buildFile,
@@ -19,6 +20,7 @@ import {
     DataType,
     FileType,
     KeyTypes,
+    UserRole,
 } from '@kleinkram/shared';
 import { DEFAULT_URL } from '../auth/utilities';
 import {
@@ -242,6 +244,150 @@ describe('Comprehensive API Query Parameters Tests', () => {
         expect(pagedUuids).toHaveLength(4);
         expect(new Set(pagedUuids).size).toBe(4);
         expect(pagedUuids.slice(2)).toEqual([projectUuid, biggerProjectUuid]);
+
+        const pagedDescending = [
+            ...(await fetchSorted('desc', 3, 0)),
+            ...(await fetchSorted('desc', 3, 3)),
+        ].map((project) => project.uuid);
+        // projects of the same size are sorted by uuid in both directions
+        expect(pagedDescending).toEqual([
+            biggerProjectUuid,
+            projectUuid,
+            ...pagedUuids.slice(0, 2),
+        ]);
+    });
+
+    test('if projects are filtered, should sort only the matching and visible ones by size (sortBy=size)', async () => {
+        const { user } = await setupTestEnvironment(
+            'proj-size-filter@leggedrobotics.com',
+            'Project Size Filter User',
+            UserRole.USER,
+        );
+        const addFile = async (
+            missionUuid: string,
+            size: number,
+        ): Promise<unknown> =>
+            insertFile(
+                database.manager,
+                buildFile({
+                    filename: 'data.bag',
+                    mission: { uuid: missionUuid },
+                    creator: { uuid: user.uuid },
+                    date: new Date(),
+                    type: FileType.BAG,
+                    size,
+                }),
+            );
+        for (const [name, size] of [
+            ['sized_small', 100],
+            ['sized_large', 300],
+            ['sized_medium', 200],
+            ['other_project', 1000],
+        ] as const) {
+            const projectUUID = await createProjectUsingPost(
+                {
+                    name,
+                    description: name,
+                    metadataTypes: [
+                        { type: DataType.STRING, name: 'a', required: true },
+                        { type: DataType.STRING, name: 'b', required: true },
+                    ],
+                },
+                user,
+            );
+            const missionUuid = await createMissionUsingPost(
+                {
+                    name: 'mission',
+                    projectUUID,
+                    metadata: {},
+                    ignoreMissingMetadata: true,
+                },
+                user,
+            );
+            await addFile(missionUuid, size);
+        }
+
+        // matches the filter, but nobody has access to it
+        const hiddenProject = await database.getRepository(ProjectEntity).save({
+            name: 'sized_hidden',
+            description: 'hidden',
+            creator: { uuid: user.uuid },
+        });
+        const hiddenMission = await database.getRepository(MissionEntity).save({
+            name: 'mission',
+            project: { uuid: hiddenProject.uuid },
+            creator: { uuid: user.uuid },
+        });
+        await addFile(hiddenMission.uuid, 5000);
+
+        const response = await fetch(
+            `${DEFAULT_URL}/projects?take=2&skip=1&sortBy=size&sortOrder=desc&projectPatterns=sized_*`,
+            { method: 'GET', headers: getAuthHeaders(user) },
+        );
+        expect(response.status).toBe(200);
+        const page = (await response.json()) as {
+            data: {
+                name: string;
+                size: number;
+                creator: { uuid: string };
+                requiredMetadataTypes: unknown[];
+            }[];
+            count: number;
+        };
+        expect(page.count).toBe(3);
+        expect(
+            page.data.map((project) => ({
+                name: project.name,
+                size: project.size,
+                creatorUuid: project.creator.uuid,
+                fields: project.requiredMetadataTypes.length,
+            })),
+        ).toEqual([
+            {
+                name: 'sized_medium',
+                size: 200,
+                creatorUuid: user.uuid,
+                fields: 2,
+            },
+            {
+                name: 'sized_small',
+                size: 100,
+                creatorUuid: user.uuid,
+                fields: 2,
+            },
+        ]);
+    });
+
+    test('if take is 0, should return the same projects for every sort key', async () => {
+        const { user } = await setupTestEnvironment(
+            'proj-take-zero@leggedrobotics.com',
+            'Project Take Zero User',
+        );
+        for (const name of ['project_a', 'project_b']) {
+            await createProjectUsingPost(
+                { name, description: name, requiredMetadataTypes: [] },
+                user,
+            );
+        }
+
+        for (const skip of [0, 1]) {
+            const [bySize, byName] = await Promise.all(
+                ['size', 'name'].map(async (sortBy) => {
+                    const response = await fetch(
+                        `${DEFAULT_URL}/projects?take=0&skip=${String(skip)}&sortBy=${sortBy}`,
+                        { method: 'GET', headers: getAuthHeaders(user) },
+                    );
+                    expect(response.status).toBe(200);
+                    const page = (await response.json()) as {
+                        data: { uuid: string }[];
+                        count: number;
+                    };
+                    expect(page.count).toBe(3);
+                    return new Set(page.data.map((project) => project.uuid));
+                }),
+            );
+            expect(bySize).toEqual(byName);
+        }
     });
 
     test('if files are deleted, replaced or in deleted missions, should sort projects by the size of their active files (sortBy=size)', async () => {
@@ -287,8 +433,8 @@ describe('Comprehensive API Query Parameters Tests', () => {
                 }),
             );
 
-        // Metadata fields repeat the project row in the list query. Its size
-        // is below that of the next project, and three times its size above.
+        // Its size is below that of the next project, but three times its size
+        // is above: counting the files once per metadata field changes the order.
         const metadataProjectUuid = await createProject('metadata_project');
         for (const name of ['field_a', 'field_b', 'field_c']) {
             await createMetadataTypeUsingPost(

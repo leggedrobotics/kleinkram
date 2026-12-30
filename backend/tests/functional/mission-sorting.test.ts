@@ -131,9 +131,11 @@ const fetchSorted = async (
     sortBy: string,
     sortDirection: 'ASC' | 'DESC',
     minimal = false,
+    take = 10,
+    skip = 0,
 ): Promise<string[]> => {
     const response = await fetch(
-        `${DEFAULT_URL}/missions?take=10&skip=0&projectUuid=${projectUuid}&sortBy=${sortBy}&sortDirection=${sortDirection}&minimal=${String(minimal)}`,
+        `${DEFAULT_URL}/missions?take=${String(take)}&skip=${String(skip)}&projectUuid=${projectUuid}&sortBy=${sortBy}&sortDirection=${sortDirection}&minimal=${String(minimal)}`,
         { method: 'GET', headers: getAuthHeaders(user) },
     );
     expect(response.status).toBe(200);
@@ -265,6 +267,19 @@ describe('Mission sorting', () => {
             { uuid: partial, filesCount: 2, size: 200, metadataCount: 1 },
             { uuid: complete, filesCount: 1, size: 1000, metadataCount: 2 },
         ]);
+    });
+
+    test('if missions have several metadata values, should return each mission on one page only', async () => {
+        const fixture = await setup();
+        const { empty, partial, complete } = fixture;
+
+        const pages: string[][] = [];
+        for (const skip of [0, 1, 2]) {
+            pages.push(
+                await fetchSorted(fixture, 'name', 'DESC', false, 1, skip),
+            );
+        }
+        expect(pages).toEqual([[complete], [partial], [empty]]);
     });
 
     test('sorts missions by creator (sortBy=creator)', async () => {

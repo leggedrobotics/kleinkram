@@ -63,6 +63,7 @@ import {
     addRecordedRangeFilter,
     addSort,
     getMissionFileStats,
+    sortLikeIds,
 } from './utilities';
 
 import { SortOrder } from '@kleinkram/api-dto';
@@ -132,21 +133,6 @@ const METADATA_VALUE_COLUMN: Partial<Record<DataType, string>> = {
     [DataType.BOOLEAN]: 'BOOLEAN',
     [DataType.DATE]: 'DATE',
     [DataType.LOCATION]: 'LOCATION',
-};
-
-/**
- * Orders the missions of a page like the (already sorted and paginated) ids
- * they were fetched by, so that the sorting only has to happen once.
- */
-const sortLikeIds = (
-    missions: MissionEntity[],
-    ids: string[],
-): MissionEntity[] => {
-    const position = new Map(ids.map((id, index) => [id, index]));
-    // eslint-disable-next-line unicorn/no-array-sort
-    return [...missions].sort(
-        (a, b) => (position.get(a.uuid) ?? 0) - (position.get(b.uuid) ?? 0),
-    );
 };
 
 /** States of an action that hasn't finished yet. */
@@ -454,13 +440,13 @@ export class MissionService {
             }
         }
 
+        // Joins only what a mission has one of, so that every mission is one
+        // row; filters and sort keys on anything else are subqueries.
         let idQuery = this.missionRepository
             .createQueryBuilder('mission')
             .select('mission.uuid')
             .leftJoin('mission.project', 'project')
-            .leftJoin('mission.creator', 'creator')
-            .leftJoin('mission.metadata', 'metadata')
-            .leftJoin('metadata.metadataType', 'metadataType');
+            .leftJoin('mission.creator', 'creator');
 
         if (apiKeyMissionUuid !== undefined) {
             idQuery.andWhere('mission.uuid = :apiKeyMissionUuid', {
@@ -539,13 +525,6 @@ export class MissionService {
         // a different order for every page, which duplicates and drops rows
         // across LIMIT/OFFSET pages.
         idQuery.addOrderBy('mission.uuid', 'ASC');
-
-        // Get distinct mission UUIDs. Project and creator are grouped as well
-        // (one of each per mission), so that their columns can be sorted by.
-        idQuery
-            .groupBy('mission.uuid')
-            .addGroupBy('project.uuid')
-            .addGroupBy('creator.uuid');
 
         // Get count before pagination
         const count = await idQuery.getCount();
