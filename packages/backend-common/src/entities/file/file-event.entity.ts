@@ -76,6 +76,7 @@ export class FileEventEntity {
     @Index()
     mission?: MissionEntity;
 
+    @Index()
     @ManyToOne(() => ActionEntity, { nullable: true, onDelete: 'SET NULL' })
     action?: ActionEntity;
 

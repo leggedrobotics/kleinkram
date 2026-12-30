@@ -1,6 +1,6 @@
 import type { TriggerConfig } from '@kleinkram/api-dto/types/actions/action-trigger.dto';
 import { TriggerType } from '@kleinkram/shared';
-import { Check, Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Check, Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import { BaseEntity } from '../base-entity.entity';
 import { MissionEntity } from '../mission/mission.entity';
 import { ProjectEntity } from '../project/project.entity';
@@ -31,6 +31,7 @@ export class ActionTriggerEntity extends BaseEntity {
     @Column()
     templateUuid!: string;
 
+    @Index()
     @ManyToOne(() => MissionEntity, {
         nullable: true,
         onDelete: 'CASCADE',
@@ -41,6 +42,7 @@ export class ActionTriggerEntity extends BaseEntity {
     @Column({ nullable: true })
     missionUuid?: string | null;
 
+    @Index()
     @ManyToOne(() => ProjectEntity, {
         nullable: true,
         onDelete: 'CASCADE',

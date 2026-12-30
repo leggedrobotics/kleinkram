@@ -22,6 +22,7 @@ export class ProjectAccessEntity extends BaseEntity {
     })
     accessGroup?: AccessGroupEntity;
 
+    @Index()
     @ManyToOne(() => ProjectEntity, (project) => project.project_accesses, {
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE',
