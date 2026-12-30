@@ -12,14 +12,9 @@ import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/inge
 import { UploadEntity } from '@kleinkram/backend-common/entities/file/upload.entity';
 
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
-import {
-    FileCopyJobs,
-    QueueName,
-    TypedQueue,
-} from '@kleinkram/backend-common/queues/contracts';
+import { FileCopiesQueue } from '@kleinkram/backend-common/queues/contracts';
 import { fileCopyJobId } from '@kleinkram/backend-common/queues/job-ids';
 import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
-import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 
@@ -46,8 +41,7 @@ export class FileCleanupQueueProcessorProvider {
 
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
-        @InjectQueue(QueueName.FILE_COPIES)
-        private readonly fileCopyQueue: TypedQueue<FileCopyJobs>,
+        private readonly fileCopyQueue: FileCopiesQueue,
     ) {}
 
     async fixFileHashes(): Promise<void> {

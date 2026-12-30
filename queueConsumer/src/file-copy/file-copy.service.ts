@@ -7,15 +7,12 @@ import { UserEntity } from '@kleinkram/backend-common/entities/user/user.entity'
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
 import {
     enqueue,
-    QueueName,
     TriggerJob,
-    TriggerJobs,
-    TypedQueue,
+    TriggersQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import { fileCopyTriggerJobOptions } from '@kleinkram/backend-common/queues/job-options';
 import { FileCopyJob } from '@kleinkram/backend-common/services/file-copy';
 import { FileEventType, FileState, TriggerEvent } from '@kleinkram/shared';
-import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
@@ -50,8 +47,7 @@ export class FileCopyService {
         @Inject('DataStorageBucket')
         private readonly dataStorage: IStorageBucket,
         private readonly auditService: FileAuditService,
-        @InjectQueue(QueueName.TRIGGERS)
-        private readonly triggerQueue: TypedQueue<TriggerJobs>,
+        private readonly triggerQueue: TriggersQueue,
     ) {}
 
     /** Throws if the attempt failed and the job should be tried again. */

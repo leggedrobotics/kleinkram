@@ -15,7 +15,6 @@ import {
 import environment from '@kleinkram/backend-common/environment';
 import {
     createQueue,
-    FileJobs,
     QueueName,
 } from '@kleinkram/backend-common/queues/contracts';
 import { FileEventType, FileState, QueueState } from '@kleinkram/shared';
@@ -252,7 +251,7 @@ describe('Sealing confirmed uploads', () => {
         const upload = await reserve(user, missionUuid);
         await put(upload, upload.fileUUID, 'again: 1');
         // keeps the first ingestion waiting while the second confirm arrives
-        const fileQueue = createQueue<FileJobs>(QueueName.FILES);
+        const fileQueue = createQueue(QueueName.FILES);
         await fileQueue.pause();
         try {
             expect(await confirm(user, upload.fileUUID, 'again: 1')).toBe(201);

@@ -1,10 +1,5 @@
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
-import {
-    FileCopyJobs,
-    QueueName,
-    TypedQueue,
-} from '@kleinkram/backend-common/queues/contracts';
-import { InjectQueue } from '@nestjs/bullmq';
+import { FileCopiesQueue } from '@kleinkram/backend-common/queues/contracts';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -16,8 +11,7 @@ export class LostCopiesProvider {
     constructor(
         @InjectRepository(FileEntity)
         private readonly fileRepository: Repository<FileEntity>,
-        @InjectQueue(QueueName.FILE_COPIES)
-        private readonly fileCopyQueue: TypedQueue<FileCopyJobs>,
+        private readonly fileCopyQueue: FileCopiesQueue,
     ) {}
 
     async requeueLostCopies(): Promise<void> {

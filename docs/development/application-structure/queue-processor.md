@@ -26,9 +26,21 @@ environment variables are shared with the API in the `packages/backend-common` w
 
 `packages/backend-common/src/queues/contracts.ts` holds what the API and the queue consumer agree on: the queue names
 (`QueueName`, `actionQueueName`), the job names of each queue and a map from job name to payload (`FileJobs`,
-`TriggerJobs`, …). Add a job there first. `enqueue(queue, name, data, options)` only accepts the payload of that name,
-and a worker narrows `TypedJob<…>` to the payload with a `switch` on `job.name`. Every queue uses the Redis key prefix
-`bullmq` (`QUEUE_PREFIX`).
+`TriggerJobs`, …). Add a job there first. `QueueJobs` ties each queue name to its job map, so the type of a queue follows
+from its name: `createQueue(QueueName.FILES)` returns a queue of `FileJobs`. `enqueue(queue, name, data, options)` only
+accepts the payload of that name, and a worker narrows `TypedJob<…>` to the payload with a `switch` on `job.name`. Every
+queue uses the Redis key prefix `bullmq` (`QUEUE_PREFIX`).
+
+The queue consumer registers every queue once, in `src/queues/queues.module.ts`; each registration opens a Redis
+connection. A feature module imports `QueuesModule` and injects a queue by its token class, without a decorator:
+
+```ts
+constructor(private readonly fileQueue: FilesQueue) {}
+```
+
+The token classes (`FilesQueue`, `TriggersQueue`, …, and `OwnActionQueue` for the action queue of the queue consumer)
+are typed as their queue, so the job map cannot differ from the queue's name. The API creates its queues with
+`createQueue` and closes them in `onModuleDestroy`.
 
 A job with a custom id (`jobId`) is added once: while a job with that id exists, in any state, adding another one has
 no effect. A custom id must not be a number and must not contain `:`, so the ids in Kleinkram join their parts

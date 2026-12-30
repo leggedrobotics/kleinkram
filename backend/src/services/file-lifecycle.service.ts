@@ -166,10 +166,8 @@ export class FileLifecycleService implements OnModuleInit, OnModuleDestroy {
     ) {}
 
     onModuleInit(): void {
-        this.fileRepairQueue = createQueue<FileRepairJobs>(
-            QueueName.FILE_REPAIR,
-        );
-        this.fileCopyQueue = createQueue<FileCopyJobs>(QueueName.FILE_COPIES);
+        this.fileRepairQueue = createQueue(QueueName.FILE_REPAIR);
+        this.fileCopyQueue = createQueue(QueueName.FILE_COPIES);
     }
 
     async onModuleDestroy(): Promise<void> {

@@ -39,8 +39,10 @@ export type QueueName = (typeof QueueName)[keyof typeof QueueName];
  * Every queue consumer has an action queue of its own, so the API can send an
  * action to the worker with the right hardware.
  */
-export const actionQueueName = (workerIdentifier: string): string =>
+export const actionQueueName = (workerIdentifier: string): ActionQueueName =>
     `actions-${workerIdentifier}`;
+
+export type ActionQueueName = `actions-${string}`;
 
 export const FileJob = {
     PROCESS_DRIVE_FILE: 'processDriveFile',
@@ -112,14 +114,39 @@ export type ScheduledJobName = (typeof ScheduledJob)[keyof typeof ScheduledJob];
 /** The scheduler fires them, they carry no data. */
 export type ScheduledJobs = Record<ScheduledJobName, Record<string, never>>;
 
+/** The jobs of each queue with a fixed name. */
+export interface QueueJobs {
+    [QueueName.FILES]: FileJobs;
+    [QueueName.FILE_COPIES]: FileCopyJobs;
+    [QueueName.FILE_REPAIR]: FileRepairJobs;
+    [QueueName.TRIGGERS]: TriggerJobs;
+    [QueueName.MAINTENANCE]: ScheduledJobs;
+}
+
+export type KnownQueueName = QueueName | ActionQueueName;
+
+/** The job map of the queue `Name`. */
+export type JobsOf<Name extends KnownQueueName> = Name extends QueueName
+    ? QueueJobs[Name]
+    : ActionJobs;
+
 /** Job names of a queue, from its map of job name to payload. */
 export type JobName<Jobs> = Extract<keyof Jobs, string>;
 
-/** A queue that takes jobs only through {@link enqueue}. */
+declare const jobsOfQueue: unique symbol;
+
+/**
+ * A queue that takes jobs only through {@link enqueue}. The property under
+ * `jobsOfQueue` never exists at runtime; it carries `Jobs`, so {@link enqueue}
+ * infers the job map also from a type that only extends this one.
+ */
 export type TypedQueue<Jobs> = Omit<
     Queue<Jobs[JobName<Jobs>], unknown, JobName<Jobs>>,
     'add' | 'addBulk'
->;
+> & { readonly [jobsOfQueue]?: Jobs };
+
+/** The type of the queue `Name`. */
+export type QueueOf<Name extends KnownQueueName> = TypedQueue<JobsOf<Name>>;
 
 /**
  * A job of the queue, narrowed to its payload by a check of `job.name`.
@@ -160,8 +187,40 @@ export const enqueue = <Jobs, Name extends JobName<Jobs>>(
  * A queue to add jobs to, outside of a Nest module that registers it. The
  * caller closes it.
  */
-export const createQueue = <Jobs>(name: string): TypedQueue<Jobs> =>
-    new Queue(name, queueConnection);
+export const createQueue = <Name extends KnownQueueName>(
+    name: Name,
+): QueueOf<Name> => new Queue(name, queueConnection);
+
+/** A Nest injection token for the queue `Name`, see {@link queueToken}. */
+export type QueueToken<Name extends KnownQueueName> =
+    (abstract new () => QueueOf<Name>) & { readonly queueName: Name };
+
+/**
+ * A class that stands for the queue `name` as a Nest injection token. Its
+ * instance type is the queue's type, so a constructor parameter typed with it
+ * gets the queue whose jobs it declares. Only the name is real at runtime.
+ */
+export const queueToken = <Name extends KnownQueueName>(
+    name: Name,
+): QueueToken<Name> => {
+    // eslint-disable-next-line @typescript-eslint/no-extraneous-class -- a token, never instantiated
+    abstract class Token {
+        static readonly queueName = name;
+    }
+    return Token as unknown as QueueToken<Name>;
+};
+
+export abstract class FilesQueue extends queueToken(QueueName.FILES) {}
+export abstract class FileCopiesQueue extends queueToken(
+    QueueName.FILE_COPIES,
+) {}
+export abstract class FileRepairQueue extends queueToken(
+    QueueName.FILE_REPAIR,
+) {}
+export abstract class TriggersQueue extends queueToken(QueueName.TRIGGERS) {}
+export abstract class MaintenanceQueue extends queueToken(
+    QueueName.MAINTENANCE,
+) {}
 
 /**
  * States of a job that will still run, or is running. A finished job that was

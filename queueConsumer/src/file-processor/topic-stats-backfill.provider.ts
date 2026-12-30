@@ -3,15 +3,12 @@ import environment from '@kleinkram/backend-common/environment';
 import {
     enqueue,
     FileJob,
-    FileJobs,
-    QueueName,
-    TypedQueue,
+    FilesQueue,
 } from '@kleinkram/backend-common/queues/contracts';
 import {
     findFilesNeedingTopicStats,
     topicStatsBackfillJobOptions,
 } from '@kleinkram/backend-common/services/topic-stats-backfill';
-import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -36,8 +33,7 @@ export class TopicStatsBackfillProvider {
     constructor(
         @InjectRepository(FileEntity)
         private readonly fileRepository: Repository<FileEntity>,
-        @InjectQueue(QueueName.FILES)
-        private readonly fileQueue: TypedQueue<FileJobs>,
+        private readonly fileQueue: FilesQueue,
     ) {}
 
     async backfillTopicStats(): Promise<void> {

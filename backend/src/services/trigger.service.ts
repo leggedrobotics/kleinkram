@@ -68,7 +68,7 @@ export class TriggerService implements OnModuleInit, OnModuleDestroy {
     ) {}
 
     onModuleInit(): void {
-        this.triggerQueue = createQueue<TriggerJobs>(QueueName.TRIGGERS);
+        this.triggerQueue = createQueue(QueueName.TRIGGERS);
     }
 
     async onModuleDestroy(): Promise<void> {

@@ -1,8 +1,7 @@
-import { QueueName } from '@kleinkram/backend-common/queues/contracts';
-import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
+import { QueuesModule } from '../queues/queues.module';
 import { FileIngestionService } from './file-ingestion.service';
 import { FILE_HANDLER, FileHandler } from './handlers/file-handler.interface';
 import { McapHandler } from './handlers/mcap.handler';
@@ -43,11 +42,7 @@ import { TumHandler } from './handlers/tum.handler';
             TopicEntity,
             FileEventEntity,
         ]),
-        BullModule.registerQueue(
-            { name: QueueName.FILES },
-            { name: QueueName.FILE_REPAIR },
-            { name: QueueName.TRIGGERS },
-        ),
+        QueuesModule,
         StorageModule,
     ],
     providers: [

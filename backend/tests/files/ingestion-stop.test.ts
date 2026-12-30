@@ -1,6 +1,5 @@
 import { QueueService } from '@/services/queue.service';
 import {
-    createQueue,
     enqueue,
     FileJob,
     FileJobs,
@@ -12,7 +11,7 @@ import { ingestionJobId } from '@kleinkram/backend-common/queues/job-ids';
 import { jobRetention } from '@kleinkram/backend-common/queues/job-options';
 import { QueueState } from '@kleinkram/shared';
 import { ConflictException } from '@nestjs/common';
-import { Worker } from 'bullmq';
+import { Queue, Worker } from 'bullmq';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 
@@ -34,7 +33,10 @@ describe('Stopping an ingestion', () => {
     beforeEach(async () => {
         // A queue of its own, so no queue consumer takes the job.
         queueName = `test-files-${randomUUID()}`;
-        fileQueue = createQueue<FileJobs>(queueName);
+        fileQueue = new Queue(
+            queueName,
+            queueConnection,
+        ) as TypedQueue<FileJobs>;
         finished = new EventTarget();
         worker = new Worker(
             queueName,

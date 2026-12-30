@@ -272,8 +272,8 @@ describe('Copy Files', () => {
     };
 
     beforeAll(() => {
-        copyQueue = createQueue<FileCopyJobs>(QueueName.FILE_COPIES);
-        triggerQueue = createQueue<TriggerJobs>(QueueName.TRIGGERS);
+        copyQueue = createQueue(QueueName.FILE_COPIES);
+        triggerQueue = createQueue(QueueName.TRIGGERS);
     });
 
     afterAll(async () => {
