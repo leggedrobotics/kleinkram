@@ -67,58 +67,36 @@ export class FileCleanupQueueProcessorProvider {
             },
         });
         for (const file of files) {
-            const hash = crypto.createHash('md5');
-
-            if (file.mission === undefined) {
+            if (!file.mission?.project) {
                 logger.error(
-                    `Mission of file ${file.uuid} is undefined, skipping`,
+                    `File ${file.uuid} has no mission or project, skipping`,
                 );
                 continue;
             }
 
-            if (file.mission.project === undefined) {
-                logger.error(
-                    `Project of file ${file.uuid} is undefined, skipping`,
+            // one unreadable object must not keep the others from their hash
+            try {
+                const hash = await this.hashObject(file.storageUuid);
+                // A repaired hash is not a change to the file, so
+                // it must not bump `updatedAt`.
+                await this.fileRepository.manager.update(
+                    FileVersionEntity,
+                    { uuid: file.storageUuid },
+                    { hash, ...KEEP_UPDATED_AT },
                 );
-                continue;
+            } catch (error: unknown) {
+                logger.warn(
+                    `Could not hash file ${file.uuid}: ${String(error)}`,
+                );
             }
-
-            // Each version owns its storage object, so the bytes to
-            // hash are the ones of the active version.
-            const datastream = await this.dataStorage.getFileStream(
-                file.storageUuid,
-            );
-            await new Promise((resolve, reject) => {
-                datastream.on('error', (error) => {
-                    logger.error(error);
-                    resolve(void 0);
-                });
-                datastream.on('data', (chunk: Buffer) => {
-                    hash.update(chunk);
-                });
-                datastream.on('end', () => {
-                    // A repaired hash is not a change to the file, so
-                    // it must not bump `updatedAt`.
-                    this.fileRepository.manager
-                        .update(
-                            FileVersionEntity,
-                            { uuid: file.storageUuid },
-                            {
-                                hash: hash.digest('base64'),
-                                ...KEEP_UPDATED_AT,
-                            },
-                        )
-                        .then(resolve)
-                        .catch((error: unknown) => {
-                            reject(
-                                error instanceof Error
-                                    ? error
-                                    : new Error(String(error)),
-                            );
-                        });
-                });
-            });
         }
+    }
+
+    private async hashObject(storageUuid: string): Promise<string> {
+        const hash = crypto.createHash('md5');
+        const stream = await this.dataStorage.getFileStream(storageUuid);
+        for await (const chunk of stream) hash.update(chunk as Buffer);
+        return hash.digest('base64');
     }
 
     /**
@@ -171,42 +149,24 @@ export class FileCleanupQueueProcessorProvider {
             (uuid) => this.fileCopyQueue.getJob(fileCopyJobId(uuid)),
             logger,
         );
-        await Promise.all(
-            failedUploads.map(async (file) => {
-                if (file.mission === undefined) {
-                    logger.error(
-                        `Mission of file ${file.uuid} is undefined, skipping`,
-                    );
-                    return;
-                }
-
-                const queue = await this.queueRepository.findOne({
-                    where: {
-                        displayName: file.filename,
-                        mission: { uuid: file.mission.uuid },
-                    },
-                });
-                if (queue) {
-                    queue.state = QueueState.ERROR;
-                    await this.queueRepository.save(queue);
-                }
-            }),
+        // the identifier of an upload's queue entry is its version
+        await this.queueRepository.update(
+            {
+                identifier: In(failedUploads.map((file) => file.storageUuid)),
+                state: QueueState.AWAITING_UPLOAD,
+            },
+            { state: QueueState.ERROR },
         );
 
         // set pending queue entries to error
-        const pendingQueues = await this.queueRepository.find({
-            where: {
+        await this.queueRepository.update(
+            {
                 state: QueueState.AWAITING_UPLOAD,
                 updatedAt: LessThanOrEqual(
                     new Date(Date.now() - 1000 * 60 * 60 * 12),
                 ),
             },
-        });
-        await Promise.all(
-            pendingQueues.map(async (queue) => {
-                queue.state = QueueState.ERROR;
-                await this.queueRepository.save(queue);
-            }),
+            { state: QueueState.ERROR },
         );
 
         await this.cancelAbandonedVersions();

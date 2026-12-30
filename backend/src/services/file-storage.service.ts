@@ -5,7 +5,6 @@ import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-
 import {
     isConfirmed,
     resolveFileUuid,
-    saveVersionContent,
 } from '@kleinkram/backend-common/entities/file/file-version.helpers';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { McapAttachmentEntity } from '@kleinkram/backend-common/entities/file/mcap-attachment.entity';
@@ -28,6 +27,9 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import logger from '../logger';
+
+/** Objects `recomputeFileSizes` asks the storage about at the same time. */
+const SIZE_CHECKS = 50;
 
 /**
  * Superseded versions are downloaded under a suffixed name so that several
@@ -283,26 +285,30 @@ export class FileStorageService {
                 },
             },
         });
-        await Promise.all(
-            files.map(async (file) => {
-                const stats = await this.dataStorage.getFileInfo(
-                    file.storageUuid,
-                );
+        for (let start = 0; start < files.length; start += SIZE_CHECKS) {
+            await Promise.all(
+                files
+                    .slice(start, start + SIZE_CHECKS)
+                    .map((file) => this.recomputeFileSize(file)),
+            );
+        }
+    }
 
-                if (stats) {
-                    file.size = stats.size;
-                    logger.debug(
-                        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                        `Updated size for ${file.filename}: ${file.size?.toString()}`,
-                    );
-                } else {
-                    logger.error(
-                        `File ${file.uuid} not found in storage, setting state to LOST`,
-                    );
-                    file.state = FileState.LOST;
-                }
-                await saveVersionContent(this.fileRepository.manager, file);
-            }),
+    private async recomputeFileSize(file: FileEntity): Promise<void> {
+        const stats = await this.dataStorage.getFileInfo(file.storageUuid);
+        if (!stats) {
+            logger.error(
+                `File ${file.uuid} not found in storage, setting state to LOST`,
+            );
+        }
+        // only what was checked: an ingestion may change the rest meanwhile
+        await this.fileRepository.manager.update(
+            FileVersionEntity,
+            {
+                uuid: file.storageUuid,
+                state: In([FileState.OK, FileState.FOUND]),
+            },
+            stats ? { size: stats.size } : { state: FileState.LOST },
         );
     }
 }

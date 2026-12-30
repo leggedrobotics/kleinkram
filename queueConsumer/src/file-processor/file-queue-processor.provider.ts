@@ -1,4 +1,5 @@
-import { saveVersionContent } from '@kleinkram/backend-common/entities/file/file-version.helpers';
+import { KEEP_UPDATED_AT } from '@kleinkram/backend-common/entities/base-entity.entity';
+import { FileVersionEntity } from '@kleinkram/backend-common/entities/file/file-version.entity';
 import { FileEntity } from '@kleinkram/backend-common/entities/file/file.entity';
 import { IngestionJobEntity } from '@kleinkram/backend-common/entities/file/ingestion-job.entity';
 import { IStorageBucket } from '@kleinkram/backend-common/modules/storage/types';
@@ -11,7 +12,7 @@ import {
     TypedQueue,
     unknownJob,
 } from '@kleinkram/backend-common/queues/contracts';
-import { FileLocation, FileState, QueueState } from '@kleinkram/shared';
+import { FileLocation, QueueState } from '@kleinkram/shared';
 import { InjectQueue, Processor } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -204,11 +205,12 @@ export class FileQueueProcessorProvider extends LoggedWorkerHost {
                 hash = await this.calculateHash(stream);
             }
 
-            file.hash = hash;
-            // Ensure state is OK if it was somehow different
-            file.state = FileState.OK;
-            file.stateComment = null;
-            await saveVersionContent(this.fileRepo.manager, file);
+            // only the hash: an ingestion may change the rest meanwhile
+            await this.fileRepo.manager.update(
+                FileVersionEntity,
+                { uuid: file.storageUuid },
+                { hash, ...KEEP_UPDATED_AT },
+            );
             logger.debug(`Updated hash for ${fileUuid}`);
         } catch (error) {
             logger.error(
