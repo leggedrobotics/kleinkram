@@ -99,7 +99,7 @@ describe('Google Drive Import Setting', () => {
         expect(add).toHaveBeenCalledWith(
             FileJob.PROCESS_DRIVE_FILE,
             { queueUuid: 'queue-entry' },
-            undefined,
+            {},
         );
     });
 });
