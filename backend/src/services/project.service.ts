@@ -317,11 +317,10 @@ export class ProjectService {
         const sizeOf = (uuid: string): number => sizes.get(uuid) ?? 0;
         // a stable sort keeps the uuid order of the query between equal sizes
         uuids.sort((a, b) => direction * (sizeOf(a) - sizeOf(b)));
-        // a `take` of 0 is no limit, like in the lists TypeORM paginates
-        const pageUuids = uuids.slice(
-            skip,
-            take === 0 ? undefined : skip + take,
-        );
+        // TypeORM, which pages the lists sorted by a column, takes 0 for both
+        // as no pagination
+        const isPaged = skip > 0 || take > 0;
+        const pageUuids = isPaged ? uuids.slice(skip, skip + take) : uuids;
 
         const projects = await this._withListRelations(
             this.projectRepository
