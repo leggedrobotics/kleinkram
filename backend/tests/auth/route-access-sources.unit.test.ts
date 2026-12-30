@@ -10,6 +10,7 @@ import {
     FileAccessGuard,
     FilesAccessGuard,
     MissionAccessGuard,
+    MissionsAccessGuard,
     ProjectAccessGuard,
     QueueItemAccessGuard,
 } from '@/endpoints/auth/guards';
@@ -32,6 +33,7 @@ const ENDPOINTS_DIRECTORY = path.join(
  */
 const SOURCE_AWARE_GUARDS = new Set<unknown>([
     MissionAccessGuard,
+    MissionsAccessGuard,
     FileAccessGuard,
     FilesAccessGuard,
     ProjectAccessGuard,
@@ -80,6 +82,7 @@ const EXPECTED_ACCESS_SOURCES = new Map<string, AccessSource>([
     ['MissionController.getMissionById', fromParameter('uuid')],
     ['MissionController.downloadWithToken', fromParameter('uuid')],
     ['MissionController.deleteMission', fromParameter('uuid')],
+    ['MissionController.deleteMissions', fromBody('missionUUIDs')],
     ['MissionController.auditLog', fromParameter('uuid')],
     ['MissionController.updateMetadata', fromParameter('uuid')],
     ['MyAccessController.mission', fromParameter('uuid')],

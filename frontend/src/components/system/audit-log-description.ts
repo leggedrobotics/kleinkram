@@ -352,7 +352,15 @@ const describeProject = (entry: SystemAuditLogEntryDto): DescriptionPart[] => {
             ];
         }
         case ProjectEventType.MISSION_DELETED: {
-            return [text('Deleted the mission '), target];
+            const files = typeof details.files === 'number' ? details.files : 0;
+            if (files === 0) return [text('Deleted the mission '), target];
+            return [
+                text('Deleted the mission '),
+                target,
+                text(
+                    ` with ${files === 1 ? '1 file' : `${String(files)} files`}`,
+                ),
+            ];
         }
         case ProjectEventType.MISSION_METADATA_CHANGED: {
             const metadata =

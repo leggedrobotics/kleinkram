@@ -104,6 +104,8 @@ describe('FileLifecycleService.getTemporaryAccess credential issuing', () => {
 
         let rows = 0;
         const nestedManager = {
+            // the mission a new file goes into exists
+            query: jest.fn().mockResolvedValue([{}]),
             create: jest.fn((_entity: unknown, data: object) => data),
             save: jest.fn((_entity: unknown, data: object) =>
                 // new rows get their uuid here, a new file brings its own

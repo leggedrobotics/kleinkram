@@ -76,6 +76,7 @@ export * from '@api-dto/file/reextract-topics-response.dto';
 export * from '@api-dto/file/temporary-access-request.dto';
 export * from '@api-dto/file/transfer-files.dto';
 export * from '@api-dto/is-date-or-never.constraint';
+export * from '@api-dto/mission/delete-missions.dto';
 export * from '@api-dto/mission/mission-download.dto';
 export * from '@api-dto/mission/mission-query.dto';
 export * from '@api-dto/mission/mission-readme.dto';
