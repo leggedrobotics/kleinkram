@@ -162,10 +162,27 @@
                     class="q-pa-md flex flex-center column q-gutter-md"
                     style="min-height: 200px"
                 >
-                    <span class="text-subtitle1"> No missions found </span>
+                    <template v-if="isSearching">
+                        <span class="text-subtitle1">
+                            No missions match the search and filters
+                        </span>
+                        <q-btn
+                            flat
+                            dense
+                            no-caps
+                            padding="6px"
+                            class="button-border"
+                            label="Clear search and filters"
+                            icon="sym_o_filter_alt_off"
+                            @click="clearSearchAndFilters"
+                        />
+                    </template>
+                    <span v-else class="text-subtitle1">
+                        No missions found
+                    </span>
 
                     <create-mission-dialog-opener
-                        v-if="!isReadOnlyPublicView"
+                        v-if="!isReadOnlyPublicView && !isSearching"
                         :project-uuid="projectUuid"
                     >
                         <q-btn
@@ -416,6 +433,7 @@ import {
     missionSortKey,
 } from 'components/explorer-page/explorer-page-table-columns';
 import { useQuasar } from 'quasar';
+import { useMissionFilters } from 'src/composables/use-mission-filters';
 import { usePublicReadOnlyView } from 'src/composables/use-public-read-only-view';
 import { useRowActivation } from 'src/composables/use-row-activation';
 import { useTableColumns } from 'src/composables/use-table-columns';
@@ -508,6 +526,19 @@ const pagination = computed({
 
 const projectUuid = useProjectUUID();
 const { data: project } = useProjectQuery(projectUuid);
+const {
+    apiFilters,
+    isFiltered,
+    isReady: areFiltersReady,
+} = useMissionFilters();
+
+const isSearching = computed(
+    () => isFiltered.value || !!queryHandler.value.searchParams.name,
+);
+
+function clearSearchAndFilters(): void {
+    queryHandler.value.setSearch({ name: '', filters: '' });
+}
 
 /** The sort of the table as `GET /missions` takes it */
 const apiSortBy = computed(() =>
@@ -526,6 +557,7 @@ watch(
         apiSortBy.value,
         queryHandler.value.descending,
         queryHandler.value.searchParams.name,
+        apiFilters.value,
     ],
     () => {
         // the handler follows the URL, so while leaving for a mission page it
@@ -535,6 +567,7 @@ watch(
             sortBy: apiSortBy.value,
             descending: queryHandler.value.descending,
             search: queryHandler.value.searchParams.name ?? '',
+            filters: apiFilters.value,
         });
     },
     { immediate: true },
@@ -554,6 +587,7 @@ const queryKey = computed(() => [
     projectUuid,
     queryHandler.value.queryKey,
     apiSortBy.value,
+    apiFilters.value,
 ]);
 
 /**
@@ -567,7 +601,8 @@ function fetchMissionsPage(take: number, skip: number): Promise<MissionsDto> {
         skip,
         apiSortBy.value,
         queryHandler.value.descending,
-        queryHandler.value.searchParams as { name: string },
+        { name: queryHandler.value.searchParams.name ?? '' },
+        apiFilters.value,
     );
 }
 
@@ -580,6 +615,7 @@ const {
     queryFn: () =>
         fetchMissionsPage(queryHandler.value.take, queryHandler.value.skip),
     placeholderData: keepPreviousData,
+    enabled: areFiltersReady,
 });
 
 const data = computed(() => (rawData.value ? rawData.value.data : []));
@@ -611,6 +647,7 @@ const filterKey = computed(() =>
     JSON.stringify({
         project: projectUuid.value,
         search: queryHandler.value.searchParams,
+        filters: apiFilters.value,
     }),
 );
 

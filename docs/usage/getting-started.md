@@ -22,8 +22,8 @@ Kleinkram organizes data in a three-level hierarchy: **Project**, **Mission**, a
 - **File**: The actual data files (e.g., `.bag`, `.mcap`, `.db3`, `.yaml`) collected during a mission. Files belong to exactly one mission.
 
 On a mission page, the arrows at the end of the breadcrumb bar ("Mission 6 of 14") open the previous or next mission of
-the project, on the same tab. The order is the one the project's mission list last had in this browser tab (its sorting
-and search), by name otherwise. The keys `K` and `J` do the same.
+the project, on the same tab. The order is the one the project's mission list last had in this browser tab (its sorting,
+search and filters), by name otherwise. The keys `K` and `J` do the same.
 
 A file page has the same arrows ("File 3 of 40") for the files of its mission. They follow the mission's file list as it
 was last sorted and filtered in this browser tab, by name otherwise.
@@ -166,6 +166,27 @@ The GrandTourDataset uses the metadata field `Short Name` to identify the missio
 
 ![Mission metadata in the UI](/assets/metadata.png)
 :::
+
+##### Filtering the Mission List
+
+**Filters** next to the search of a project's mission list adds a filter for any column of the list and for every
+metadata field of the project. A filter fits its column:
+
+| Column                                             | Filter                                |
+| -------------------------------------------------- | ------------------------------------- |
+| Mission, Creator, string, link and location fields | Contains a text, ignoring case        |
+| # Files, Size, number fields                       | At least and at most                  |
+| Recorded, Created, date fields                     | From and to a day, both days included |
+| Boolean fields                                     | True or false                         |
+| Metadata verification                              | Complete or incomplete                |
+
+**Recorded** finds the missions whose recording overlaps the days. Recorded and the metadata fields can also be filtered for missions that have a value or that are empty. A mission is
+listed if it matches every filter and the search. The filters are part of the URL, so a link to the list shows the
+same missions. Days of **Recorded** and **Created** are days in your browser's time zone; see
+[Recording, Upload and Creation Times](./files/files.md#recording-upload-and-creation-times).
+
+In the API, `GET /missions` takes the filters as `filters`, a JSON object keyed by column. A metadata field is keyed by
+the uuid of its type, `metadata:<uuid>`, and needs `projectUuid`.
 
 #### File Level: Categories
 

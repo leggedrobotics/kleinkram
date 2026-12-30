@@ -5,6 +5,7 @@ import type {
 import { AxiosResponse } from 'axios';
 import qs from 'qs';
 import axios from 'src/api/axios';
+import type { MissionFilters } from 'src/services/mission-filters';
 
 export const getMission = async (uuid: string): Promise<FlatMissionDto> => {
     const response: AxiosResponse<FlatMissionDto> =
@@ -21,6 +22,7 @@ export const missionsOfProjectMinimal = async (
     searchParameters?: {
         name: string;
     },
+    filters: MissionFilters = {},
 ): Promise<MissionsDto> => {
     if (!projectUUID) {
         return {
@@ -42,6 +44,9 @@ export const missionsOfProjectMinimal = async (
     if (searchParameters?.name) {
         parameters.search = searchParameters.name;
     }
+    if (Object.keys(filters).length > 0) {
+        parameters.filters = JSON.stringify(filters);
+    }
     const response: AxiosResponse<MissionsDto> = await axios.get<MissionsDto>(
         `/missions`,
         {
@@ -60,6 +65,7 @@ export const missionsOfProject = async (
     searchParameters?: {
         name: string;
     },
+    filters: MissionFilters = {},
 ): Promise<MissionsDto> => {
     if (!projectUUID) {
         return {
@@ -79,6 +85,9 @@ export const missionsOfProject = async (
     };
     if (searchParameters?.name) {
         parameters.search = searchParameters.name;
+    }
+    if (Object.keys(filters).length > 0) {
+        parameters.filters = JSON.stringify(filters);
     }
     const response: AxiosResponse<MissionsDto> = await axios.get<MissionsDto>(
         `/missions`,
