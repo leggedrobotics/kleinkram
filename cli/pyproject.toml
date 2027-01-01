@@ -6,7 +6,7 @@ build-backend = "hatchling.build"
 name = "kleinkram"
 # Kept in step with every package.json by scripts/version.mjs; release.py adds
 # the .dev<timestamp> suffix for builds from the dev branch.
-version = "0.71.3"
+version = "0.71.4"
 description = "give me your bags"
 readme = "README.md"
 license = "MIT"
